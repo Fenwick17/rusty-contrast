@@ -1,0 +1,25 @@
+# Rust build output
+/target
+
+# Mutation testing (cargo-mutants)
+mutants.out/
+mutants.out.old/
+
+# Secrets and local environment
+.env
+.env.*
+*.pem
+*.key
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Scratch output from manual testing
+/tmp/
+*.heat.png
+heat_*.png
+out.*

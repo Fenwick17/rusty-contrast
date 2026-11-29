@@ -1,0 +1,23 @@
+[package]
+name = "framecheck-core"
+version.workspace = true
+edition.workspace = true
+description = "Pure, WASM-safe image and video accessibility analysis for Frame Check"
+
+[dependencies]
+thiserror = "2"
+
+[dev-dependencies]
+proptest = "1"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+# `disallowed_types`/`disallowed_methods` are warn-by-default in current clippy,
+# so they apply workspace-wide. Denying them here (with the disallowed list in
+# the workspace-root `clippy.toml`) keeps the core crate free of APIs that
+# compile for wasm32-unknown-unknown but panic at runtime. The CLI explicitly
+# allows them in its own manifest because it is native-only.
+[lints.clippy]
+disallowed_types = "deny"
+disallowed_methods = "deny"

@@ -1,0 +1,10 @@
+[workspace]
+resolver = "3"
+members = ["crates/framecheck-core", "crates/framecheck-cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+framecheck-core = { path = "crates/framecheck-core" }

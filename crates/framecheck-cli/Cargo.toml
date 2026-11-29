@@ -1,0 +1,28 @@
+[package]
+name = "framecheck-cli"
+version.workspace = true
+edition.workspace = true
+description = "Command-line interface for Frame Check"
+
+[[bin]]
+name = "framecheck"
+path = "src/main.rs"
+
+[dependencies]
+framecheck-core.workspace = true
+clap = { version = "4", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
+# Fixtures are generated in code by the integration tests, so the tests need
+# the same PNG codec the binary uses.
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+# The CLI is native-only, so it may use time and threads. The WASM-safety
+# rules in the workspace-root `clippy.toml` are enforced in `framecheck-core`
+# only; opt out here.
+[lints.clippy]
+disallowed_types = "allow"
+disallowed_methods = "allow"

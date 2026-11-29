@@ -1,0 +1,22 @@
+# WASM-safety rules for `framecheck-core`.
+#
+# The types and methods below compile for `wasm32-unknown-unknown` but panic at
+# runtime, so a successful `cargo build --target wasm32-unknown-unknown` does
+# not catch them. Time and threads must be supplied by the caller (the CLI or
+# the browser frontend), never obtained inside the core library.
+#
+# The disallowed list lives here at the workspace root. `framecheck-core`
+# denies these lints in its own manifest; the CLI explicitly allows them
+# because it is native-only and may use `Instant`, `SystemTime`, and threads.
+#
+# `std::time::Duration` is intentionally allowed: it is a plain value type and
+# is safe on every target.
+
+disallowed-types = [
+    { path = "std::time::Instant", reason = "panics on wasm32-unknown-unknown; pass timestamps into core" },
+    { path = "std::time::SystemTime", reason = "panics on wasm32-unknown-unknown; pass timestamps into core" },
+]
+
+disallowed-methods = [
+    { path = "std::thread::spawn", reason = "threads panic on wasm32-unknown-unknown; keep parallelism in the CLI" },
+]
