@@ -6,7 +6,7 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 
 - CLI first; the browser (WASM) version and a Tauri desktop app come after Slice 4 works natively
 - Cargo workspace: `framecheck-core` (pure library) and `framecheck-cli` (native binary); `framecheck-wasm` and `web/` later
-- Latest stable Rust, edition 2024, no MSRV pinning for now
+- Rust toolchain pinned in `rust-toolchain.toml` (currently 1.100.1), edition 2024; no MSRV pinning beyond the toolchain file
 - Colour space: sRGB only. HDR and wide-gamut are out of scope
 
 ## framecheck-core boundary
@@ -87,6 +87,7 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
   3. `cargo test --workspace`
   4. `cargo build -p framecheck-core --target wasm32-unknown-unknown`
 - Never weaken lints, tests, `clippy.toml` or CI config to make a check pass; ask first
+- The toolchain is pinned in `rust-toolchain.toml`, and CI reads the version from that file. Upgrading the toolchain is a deliberate, separate commit that also fixes any new lints; never bump it as a drive-by change
 - Work one roadmap slice at a time and stop at the end of each for review
 
 ## Agent workflow

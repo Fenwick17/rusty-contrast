@@ -72,13 +72,13 @@ pub fn render_heatmap(
         });
     }
 
+    let (background_pixels, background_remainder) = background.rgba().as_chunks::<4>();
+    let (text_pixels, text_remainder) = text.rgba().as_chunks::<4>();
+    debug_assert!(background_remainder.is_empty());
+    debug_assert!(text_remainder.is_empty());
+
     let mut output = Vec::with_capacity(pixel_count * 4);
-    for (index, (bg, tx)) in background
-        .rgba()
-        .chunks_exact(4)
-        .zip(text.rgba().chunks_exact(4))
-        .enumerate()
-    {
+    for (index, (bg, tx)) in background_pixels.iter().zip(text_pixels.iter()).enumerate() {
         let background_pixel = Rgb8::new(bg[0], bg[1], bg[2]);
         let overlay_pixel = Rgba8::new(tx[0], tx[1], tx[2], tx[3]);
         let composited = composite_over(overlay_pixel, background_pixel);

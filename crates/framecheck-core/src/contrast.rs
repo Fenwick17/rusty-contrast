@@ -153,12 +153,12 @@ pub fn analyse_contrast(
     let mut ratios = Vec::with_capacity(pixel_count);
     let mut failing = 0usize;
 
-    for (index, (bg, tx)) in background
-        .rgba()
-        .chunks_exact(4)
-        .zip(text.rgba().chunks_exact(4))
-        .enumerate()
-    {
+    let (background_pixels, background_remainder) = background.rgba().as_chunks::<4>();
+    let (text_pixels, text_remainder) = text.rgba().as_chunks::<4>();
+    debug_assert!(background_remainder.is_empty());
+    debug_assert!(text_remainder.is_empty());
+
+    for (index, (bg, tx)) in background_pixels.iter().zip(text_pixels.iter()).enumerate() {
         let alpha = f64::from(tx[3]) / 255.0;
         if alpha < text_threshold {
             continue;
@@ -209,9 +209,10 @@ pub fn analyse_contrast(
 ///
 /// Returns `None` when every pixel is fully transparent.
 fn detect_solid_opacity(text: &Frame) -> Option<f64> {
-    let mut alphas: Vec<f64> = text
-        .rgba()
-        .chunks_exact(4)
+    let (pixels, remainder) = text.rgba().as_chunks::<4>();
+    debug_assert!(remainder.is_empty());
+    let mut alphas: Vec<f64> = pixels
+        .iter()
         .map(|px| f64::from(px[3]) / 255.0)
         .filter(|&alpha| alpha > 0.0)
         .collect();
