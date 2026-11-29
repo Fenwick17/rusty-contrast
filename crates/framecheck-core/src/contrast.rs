@@ -358,6 +358,19 @@ mod tests {
     }
 
     #[test]
+    fn large_text_uses_the_three_to_one_threshold() {
+        // WCAG large text is 3:1; body text is 4.5:1.
+        assert!(approx_eq(ContrastConfig::large_text().threshold, 3.0));
+        assert!(approx_eq(ContrastConfig::default().threshold, 4.5));
+
+        // The other fields keep their defaults.
+        let large = ContrastConfig::large_text();
+        let default = ContrastConfig::default();
+        assert!(approx_eq(large.alpha_cutoff, default.alpha_cutoff));
+        assert!(approx_eq(large.max_failing_pct, default.max_failing_pct));
+    }
+
+    #[test]
     fn gray_777_text_on_white_fails() {
         let background = [opaque(Rgb8::WHITE)];
         let text = [opaque(Rgb8::new(0x77, 0x77, 0x77))];
@@ -403,6 +416,28 @@ mod tests {
 
         assert_eq!(result.finding.text_pixel_count, 9);
         assert!(approx_eq(result.finding.solid_opacity, 1.0));
+    }
+
+    #[test]
+    fn alpha_exactly_at_cutoff_is_text() {
+        // Solid opacity is 1.0 (three opaque pixels), so the cutoff equals
+        // alpha_cutoff exactly. The comparison is strict (`alpha < cutoff`
+        // skips), so a pixel whose alpha equals the cutoff is still text.
+        let background = vec![opaque(Rgb8::WHITE); 4];
+        let text = vec![
+            opaque(Rgb8::BLACK),
+            opaque(Rgb8::BLACK),
+            opaque(Rgb8::BLACK),
+            Rgba8::new(0, 0, 0, 128), // 128/255, exactly the cutoff below
+        ];
+        let config = ContrastConfig {
+            alpha_cutoff: 128.0 / 255.0,
+            ..ContrastConfig::default()
+        };
+        let result = run(&background, &text, config).unwrap();
+
+        assert!(approx_eq(result.finding.solid_opacity, 1.0));
+        assert_eq!(result.finding.text_pixel_count, 4);
     }
 
     fn anti_aliased_glyph() -> Vec<Rgba8> {
@@ -483,6 +518,45 @@ mod tests {
                 text_height: 1,
             }
         );
+    }
+
+    #[test]
+    fn single_dimension_mismatch_is_an_error() {
+        // A mismatch in either dimension alone must be rejected, not only when
+        // both differ.
+        let bg_buffer = buffer(&[opaque(Rgb8::WHITE); 4]); // 2x2
+        let bg = Frame::new(2, 2, &bg_buffer, 0.0).unwrap();
+
+        // Width differs, height matches.
+        let text_buffer = buffer(&[opaque(Rgb8::BLACK); 2]); // 1x2
+        let tx = Frame::new(1, 2, &text_buffer, 0.0).unwrap();
+        assert!(matches!(
+            analyse_contrast(&bg, &tx, &ContrastConfig::default()),
+            Err(ContrastError::DimensionMismatch { .. })
+        ));
+
+        // Height differs, width matches.
+        let text_buffer = buffer(&[opaque(Rgb8::BLACK); 2]); // 2x1
+        let tx = Frame::new(2, 1, &text_buffer, 0.0).unwrap();
+        assert!(matches!(
+            analyse_contrast(&bg, &tx, &ContrastConfig::default()),
+            Err(ContrastError::DimensionMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn failure_mask_covers_every_pixel_of_a_non_square_frame() {
+        // 3x2 = 6 pixels. All pass, so the mask is all zeros and its length
+        // must be width * height (not width / height).
+        let bg_buffer = buffer(&[opaque(Rgb8::WHITE); 6]);
+        let text_buffer = buffer(&[opaque(Rgb8::BLACK); 6]);
+        let bg = Frame::new(3, 2, &bg_buffer, 0.0).unwrap();
+        let tx = Frame::new(3, 2, &text_buffer, 0.0).unwrap();
+
+        let result = analyse_contrast(&bg, &tx, &ContrastConfig::default()).unwrap();
+        assert_eq!(result.failure_mask.len(), 6);
+        assert_eq!(result.failure_mask, vec![0u8; 6]);
+        assert_eq!(result.finding.text_pixel_count, 6);
     }
 
     #[test]

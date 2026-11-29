@@ -133,6 +133,20 @@ mod tests {
     }
 
     #[test]
+    fn heatmap_handles_a_non_square_frame() {
+        // 3x2 = 6 pixels. The mask length must be width * height, not
+        // width / height.
+        let bg_buffer = buffer(&[opaque(Rgb8::WHITE); 6]);
+        let tx_buffer = buffer(&[opaque(Rgb8::BLACK); 6]);
+        let bg = Frame::new(3, 2, &bg_buffer, 0.0).unwrap();
+        let tx = Frame::new(3, 2, &tx_buffer, 0.0).unwrap();
+        let mask = [0u8; 6];
+
+        let output = render_heatmap(&bg, &tx, &mask).unwrap();
+        assert_eq!(output.len(), 6 * 4);
+    }
+
+    #[test]
     fn failing_pixels_are_red_tinted() {
         let bg_buffer = buffer(&[opaque(Rgb8::WHITE)]);
         let tx_buffer = buffer(&[opaque(Rgb8::BLACK)]);
@@ -144,6 +158,16 @@ mod tests {
         // Black composited over white is black. Tinted toward red at 0.65:
         // r = 0.35*0 + 0.65*255 = 166, g = 0, b = 0.
         assert_eq!(output, vec![166, 0, 0, 255]);
+    }
+
+    #[test]
+    fn tint_red_blends_known_colour_toward_pure_red() {
+        // HEATMAP_STRENGTH = 0.65, so each channel keeps 0.35 of its value and
+        // takes 0.65 of the target:
+        //   r = 101 * 0.35 + 255 * 0.65 = 35.35 + 165.75 = 201.10 -> 201
+        //   g = 151 * 0.35 +   0 * 0.65 = 52.85 +   0.00 =  52.85 ->  53
+        //   b = 201 * 0.35 +   0 * 0.65 = 70.35 +   0.00 =  70.35 ->  70
+        assert_eq!(tint_red(Rgb8::new(101, 151, 201)), (201, 53, 70));
     }
 
     #[test]

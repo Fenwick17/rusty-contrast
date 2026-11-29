@@ -118,6 +118,33 @@ mod tests {
     }
 
     #[test]
+    fn pixel_indexes_a_non_square_frame() {
+        // 3x2 frame; each pixel has a unique red channel value.
+        let mut buffer = Vec::new();
+        for value in 1u8..=6 {
+            buffer.extend_from_slice(&[value, 0, 0, 255]);
+        }
+        let frame = Frame::new(3, 2, &buffer, 0.0).expect("valid frame");
+
+        // Row-major: (x, y) -> value = y * 3 + x + 1.
+        for y in 0..2 {
+            for x in 0..3 {
+                let expected = (y * 3 + x + 1) as u8;
+                assert_eq!(
+                    frame.pixel(x, y),
+                    Some(Rgba8::new(expected, 0, 0, 255)),
+                    "pixel ({x},{y})"
+                );
+            }
+        }
+
+        // Coordinates with both x and y non-zero, spelled out explicitly.
+        assert_eq!(frame.pixel(0, 1), Some(Rgba8::new(4, 0, 0, 255)));
+        assert_eq!(frame.pixel(1, 1), Some(Rgba8::new(5, 0, 0, 255)));
+        assert_eq!(frame.pixel(2, 1), Some(Rgba8::new(6, 0, 0, 255)));
+    }
+
+    #[test]
     fn rejects_wrong_buffer_size() {
         let buffer = [0u8; 7];
         assert_eq!(

@@ -182,6 +182,28 @@ mod tests {
     }
 
     #[test]
+    fn linear_segment_matches_srgb_transfer_function() {
+        // Channels 5 and 10 are below the 0.04045 knee, so the transfer
+        // function is c / 12.92 (not c % 12.92 or c * 12.92).
+        //
+        // channel 5:  c = 5/255 = 0.0196078; linear = c/12.92 = 0.00151763;
+        //   grey luminance = 0.00151763; ratio vs black =
+        //   (0.00151763 + 0.05) / 0.05 = 1.0303527.
+        // channel 10: c = 10/255 = 0.0392157; linear = c/12.92 = 0.00303527;
+        //   ratio vs black = (0.00303527 + 0.05) / 0.05 = 1.0607054.
+        assert_close(
+            contrast_ratio(Rgb8::new(5, 5, 5), Rgb8::BLACK),
+            1.030_352_698_354_883_9,
+            1e-9,
+        );
+        assert_close(
+            contrast_ratio(Rgb8::new(10, 10, 10), Rgb8::BLACK),
+            1.060_705_396_709_767_5,
+            1e-9,
+        );
+    }
+
+    #[test]
     fn fully_opaque_overlay_replaces_background() {
         let over = Rgba8::new(10, 20, 30, 255);
         assert_eq!(composite_over(over, Rgb8::WHITE), Rgb8::new(10, 20, 30));
