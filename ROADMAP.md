@@ -1,36 +1,47 @@
 # Frame Check: Roadmap
 
-A Rust CLI that analyses images and video for accessibility problems that are hard to spot by eye:
-
-1. **Contrast**: text and animated overlays over images or video (WCAG 2.x, optionally APCA)
-2. **Flashing**: rapid luminance and red flashes that can trigger photosensitive seizures
-
-Both analysers share one pipeline: decode frames, run analysers, aggregate into a timeline, report.
+A tool that checks colour contrast of text placed over images, and shows **where** it fails and **how badly**. Built in Rust: a pure core library, a CLI, and later a browser UI (WASM) and optionally a desktop app.
 
 Settled decisions live in `docs/DECISIONS.md`. If this roadmap and that file disagree, DECISIONS.md wins.
 
+## Core use case
+
+Text over images: thumbnails, banners, overlays, screenshots. The user wants to know:
+
+1. Does the text meet WCAG contrast (WCAG 2.x first)?
+2. If it partly fails: which regions, and how severely?
+
+Video, animated text and flash detection are deferred to Phase 2 until the still-image tool works in a GUI. APCA comes after WCAG is solid and the GUI exists.
+
 ## Status
 
+Phase 1: still images
 - [x] Slice 0: workspace, CI, colour maths, Frame type
-- [x] Slice 1: still-image contrast check
-- [ ] Slice 2: heatmap output
-- [ ] Slice 3: video input via ffmpeg
-- [ ] Slice 4: timeline and report
-- [ ] Slice 5: moving or animated text
-- [ ] Slice 6: performance
-- [ ] Slice 7: flash analyser
-- [ ] Slice 8: polish
-- [ ] Later: WASM crate and browser UI, then Tauri desktop app
+- [x] Slice 1: still-image contrast check (separate text layer)
+- [x] Slice 2: heatmap output
+- [x] Test hardening: CLI integration tests, property tests, mutation testing (0 missed), pinned toolchain
+- [ ] Slice 3: severity bands, region findings, graded heatmap, JSON output
+- [ ] Slice 4: flattened-image mode (region plus text colour)
+- [ ] Slice 5: WASM crate and browser UI (MVP)
+- [ ] Slice 6: GUI polish, docs, distribution (optional Tauri wrapper)
+- [ ] Slice 7: APCA toggle
+
+Phase 2: later
+- [ ] Video input via ffmpeg, timeline report
+- [ ] Moving or animated text
+- [ ] Performance work
+- [ ] Flash (photosensitivity) analyser
 
 ---
 
 ## Architecture
 
-Cargo workspace. The core must stay WASM-safe so the browser version can reuse it later.
+Cargo workspace. The core must stay WASM-safe so the browser version can reuse it.
 
 ```
 framecheck/
   Cargo.toml                (workspace)
+  rust-toolchain.toml       pinned toolchain
   clippy.toml               disallowed types/methods (WASM safety)
   crates/
     framecheck-core/        library: pure logic, no IO
@@ -38,136 +49,129 @@ framecheck/
         lib.rs
         color.rs            sRGB -> linear, relative luminance, contrast ratio, compositing
         frame.rs            Frame<'a> (borrowed RGBA, width, height, timestamp)
-        analyser.rs         Analyser trait, Finding enum
-        contrast/           ContrastAnalyser, thresholds, text mask
+        contrast.rs         analysis, thresholds, text mask, solid opacity
+        bands.rs            severity bands (Slice 3)
+        regions.rs          failing-region grouping (Slice 3)
         heatmap.rs          pure buffer-to-buffer heatmap rendering
-        flash.rs            FlashAnalyser (Slice 7)
-        timeline.rs         merge per-frame results into time ranges (Slice 4)
-    framecheck-cli/         native binary: clap, PNG/file IO, ffmpeg, exit codes
-    framecheck-wasm/        (later) wasm-bindgen wrapper around core
-  web/                      (later) browser UI, real DOM for accessibility
+        report.rs           serialisable result structs (Slice 3)
+        apca.rs             (Slice 7)
+    framecheck-cli/         native binary: clap, PNG/file IO, JSON output, exit codes
+    framecheck-wasm/        (Slice 5) wasm-bindgen wrapper around core
+  web/                      (Slice 5) browser UI, real DOM for accessibility
   docs/DECISIONS.md
 ```
 
 Rules for `framecheck-core`:
 
-- Raw RGBA buffers in, findings and buffers out
+- Raw RGBA buffers in; findings, reports and buffers out
 - No filesystem, no `std::process`, no threads, no `Instant`/`SystemTime`
-- No `image` crate and no ffmpeg (PNG decode/encode happens in the CLI)
+- No `image` crate and no ffmpeg (PNG decode/encode happens in the CLI or browser)
+- `serde` derives are allowed on report structs (WASM-safe); `serde_json` lives in the CLI
 - All colour maths in f64
+- Keep the contrast calculation in one place so another model (APCA) can be added later
 - Must build with `cargo build -p framecheck-core --target wasm32-unknown-unknown`
 
-Shared analyser shape:
+---
 
-```rust
-enum Finding { Contrast(ContrastFinding), Flash(FlashFinding) }
+## Done so far
 
-trait Analyser {
-    fn process(&mut self, frame: &Frame) -> Option<Finding>;
-    fn finish(&mut self) -> Vec<Finding>;
-}
-```
+**Slice 0:** workspace, CI (fmt, clippy -D warnings, tests, wasm build of core), colour maths, `Frame<'a>` with timestamp.
 
-Use concrete types in the pipeline unless a heterogeneous collection is actually needed.
+**Slice 1:** `framecheck contrast --bg photo.png --text overlay.png`. Text layer is text only. Solid-opacity method (see DECISIONS.md) so anti-aliased edges don't cause false failures. Pass/fail by `--max-failing-pct`; exit 0/1/2.
+
+**Slice 2:** `--heatmap out.png`, `--threshold`, `--large-text`. Heatmap rendering is a pure function in core.
+
+**Test hardening:** generated-fixture CLI tests with hardcoded WCAG expectations, property tests, `cargo mutants` with zero missed mutants in core.
 
 ---
 
-## Slice 0: Setup (done)
+## Slice 3: Severity bands, regions, graded heatmap, JSON
 
-Workspace, CI (fmt, clippy -D warnings, tests, wasm build of core), colour maths with unit tests, `Frame<'a>` with timestamp.
+Answers "where and how badly".
 
-## Slice 1: Still-image contrast check (done)
+- **Severity bands**, relative to the active threshold: pass (ratio >= threshold), fail (threshold x 2/3 <= ratio < threshold), severe (ratio < threshold x 2/3). At the default 4.5 that is 3.0 and 4.5; for large text, 2.0 and 3.0.
+- **Region findings:** group failing text pixels into regions (grid-bucket grouping with `--region-gap`, default 12 px). Each region reports bounding box, failing pixel count, worst ratio, median ratio and severity. Sorted worst first. Text output shows the top N (`--max-regions`, default 10).
+- **Graded heatmap:** two failure tints (fail, severe) on the composited frame; passing pixels unchanged.
+- **JSON output:** `--format json` prints a versioned, structured report to stdout (includes `"model": "wcag2"`).
+- Pass/fail rule and exit codes unchanged.
 
-`framecheck contrast --bg photo.png --text overlay.png`
+**Done when:** you can look at the heatmap and the region list for a real banner and say "the subtitle fails badly in the bottom-left, the headline is fine".
 
-- Text layer is text only (no panels or boxes behind the text)
-- Text pixel = overlay alpha >= cutoff (default 0.5, `--alpha-cutoff`)
-- Composite the overlay onto the background, then compare the text colour against the local background
-- Report worst ratio, 5th-percentile ratio, median, % failing, text pixel count
-- Fail (exit 1) if % of text pixels below the threshold is strictly greater than `--max-failing-pct` (default 5)
-- Threshold 4.5 by default, 3.0 with `--large-text`; a ratio exactly at the threshold passes
-- Exit 2 for no text pixels found, dimension mismatch, or IO/usage errors
+## Slice 4: Flattened-image mode
 
-## Slice 2: Heatmap output
+Most people only have the flattened image, not a separate text layer.
 
-- `--heatmap out.png` and `--threshold <ratio>` (1.0 to 21.0, conflicts with `--large-text`)
-- Heatmap rendering is a pure function in core: failing text pixels are tinted red on the composited frame
-- CLI only encodes the buffer to PNG; refuse to overwrite an input file; no partial file on error
-- Written on both pass and fail results
+- `framecheck contrast --image banner.png --region x,y,w,h --text-colour "#ffffff"` measures that colour against every pixel under the region
+- Same bands, regions, heatmap and JSON as Slice 3
+- Several regions allowed, each with its own text colour
+- Automatic text detection (OCR) stays a later experiment
 
-**Done when:** you can open the heatmap and immediately see which words fail.
+## Slice 5: WASM crate and browser UI
 
-## Slice 3: Video input via ffmpeg
+- `framecheck-wasm` exposes core to JS with a small, typed API
+- UI: drop in an image; load a text layer or draw a region and pick a text colour (colour picker); see the graded heatmap; a list of failing regions you can click to jump to
+- Build with real HTML/DOM so it works with screen readers, keyboard navigation and zoom
+- The browser decodes images (canvas) and passes RGBA buffers to core
 
-`framecheck contrast --video clip.mp4 --overlay overlay.png`
+## Slice 6: Polish and distribution
 
-- Shell out to `ffprobe` for dimensions/fps and `ffmpeg` to pipe raw RGBA frames
-- Read exactly one frame per iteration, looping until the buffer is full (pipes return short reads)
-- Drain ffmpeg's stderr (spawn a thread or inherit it) so it never blocks
-- Clear error if ffmpeg/ffprobe is missing
-- Timestamps from frame index and fps; if frames are skipped, map back to source time
-- One fixed overlay image across the whole video to start
+- README with screenshots, `cargo install` instructions, documented limitations (sRGB only, text-layer assumptions)
+- Hosting the web version; optional Tauri wrapper for a desktop app
+- Accessibility audit of the UI itself
 
-**Done when:** a 10-second clip produces a per-frame list of worst ratios.
+## Slice 7: APCA toggle
 
-## Slice 4: Timeline and report
+Only after WCAG is verified on real images and the GUI exists.
 
-- Merge consecutive failing frames into ranges (`0:42.3 - 0:47.1, worst 2.1:1`); timeline merging lives in core
-- `--min-duration` to ignore sub-half-second dips
-- JSON output and a plain-text summary
-- Save a thumbnail of the worst frame per failing range
-
-**Done when:** the output is something you'd read before uploading a video.
-
-**After Slice 4:** use the tool on real videos, then start the WASM crate and a minimal browser page for the still-image case.
-
-## Slice 5: Moving or animated text
-
-Pick one first:
-
-- **Overlay video input:** an alpha video as the text layer, decoded in lockstep with the source
-- **Region mode:** `--region x,y,w,h --text-colour #fff` for flattened footage, with optional keyframes when the region moves
-
-## Slice 6: Performance
-
-- Parallelism lives in the CLI driver, not in core (rayon panics at runtime on wasm32-unknown-unknown without extra setup)
-- Optional frame sampling (`--every N`) applies to contrast only; flash detection needs full frame rate
-- `criterion` benchmarks on a fixed clip; profile before optimising
-
-## Slice 7: Flash analyser
-
-Document these approximations precisely; this is a screening tool, not a formal certification:
-
-- A flash is a pair of opposing luminance transitions of at least 10% relative luminance
-- Count flashes per one-second sliding window; more than 3 fails (WCAG 2.3.1)
-- Area rule: only count flashes covering roughly 25% of a 10-degree field; approximate with tile-based area counting, not whole-frame averages
-- Red flashes use a saturated-red measure, not just "red channel high"
-- Runs at full frame rate
-
-## Slice 8: Polish
-
-- APCA behind `--model apca`
-- HTML report with thumbnail strips and a timeline bar
-- README with screenshots, `cargo install`, and documented limitations (sRGB only, YUV conversion differences, flash approximation)
+- A `ContrastModel` selection (WCAG 2.x or APCA) in core, UI and CLI
+- APCA lightness contrast (Lc) is polarity-aware (text lighter or darker than background) and its requirements depend on font size and weight, so the tool needs size/weight inputs for APCA mode
+- APCA thresholds and severity bands are defined separately from the WCAG ones
+- Check the APCA licence terms before shipping; keep it in its own module with attribution
+- Reference values come from the published APCA test cases, not from our own code
 
 ---
 
-## Later: Web and desktop
+## Phase 2 (deferred)
 
-- `framecheck-wasm` exposes core to JS; the browser decodes video (WebCodecs or a canvas) and passes RGBA frames in
-- Build the browser UI with real HTML/DOM so it works with screen readers, keyboard navigation and zoom
-- Wrap the same UI in Tauri for a desktop app, calling core natively (and ffmpeg if wanted)
+Notes kept from earlier planning, to reuse when this phase starts.
+
+**Video input**
+- `framecheck contrast --video clip.mp4 --text overlay.png`; shell out to `ffprobe`/`ffmpeg`, piping raw RGBA frames
+- Loop until each frame buffer is full (pipes return short reads); drain ffmpeg's stderr; clear error if ffmpeg is missing
+- Timestamps from frame index and fps (variable frame rate makes them approximate)
+- Compute the text mask and solid opacity once from the overlay, not per frame
+- Tests need ffmpeg: skip locally, fail when `CI` is set
+
+**Timeline report**
+- Merge consecutive failing frames into ranges (`0:42.3 - 0:47.1, worst 2.1:1`); merging lives in core
+- `--min-duration` to ignore sub-half-second dips; worst-frame thumbnails; JSON
+
+**Moving or animated text**
+- Alpha overlay video decoded in lockstep, or a region mode with keyframes
+
+**Performance**
+- Parallelism lives in the CLI driver, not core (rayon panics at runtime on wasm without extra setup)
+- Frame sampling applies to contrast only; `criterion` benchmarks
+
+**Flash analyser**
+- Screening tool, not formal certification; say so in docs and output
+- Opposing luminance transitions of at least 10% relative luminance; more than 3 flashes in any one-second window fails (WCAG 2.3.1)
+- Area rule approximated with tile-based counting; red flashes use a saturated-red measure; full frame rate
+
+---
 
 ## Testing approach
 
-- Colour maths: published WCAG reference values, not values the code computed itself
-- Analysers: hand-built `Frame` values; fixtures generated in code where practical
-- CLI: integration tests for exit codes 0/1/2
-- Property tests: ratio always in [1, 21]; swapping foreground and background gives the same ratio
-- CI also runs the wasm build of core
+- Colour maths: published WCAG reference values (black on white = 21:1, `#777` about 4.48, `#767676` about 4.54, `#949494` about 3.03, `#999` about 2.85), never values the code computed itself
+- Fixtures generated in code (anti-aliased glyph, translucent layer, grayscale and RGB inputs)
+- CLI integration tests for exit codes 0, 1, 2; error cases leave no output files and leave inputs untouched
+- Property tests: ratio always in [1, 21]; swapping foreground and background gives the same ratio; results stable across `--alpha-cutoff` on anti-aliased input
+- Mutation testing: `cargo mutants -p framecheck-core` must report zero unexplained missed mutants
+- Real-world golden fixture checked by hand against WebAIM
 
 ## Risks to keep in mind
 
 - `Instant`, `SystemTime` and thread spawning compile for wasm but panic at runtime; clippy.toml guards against them
-- YUV-to-RGB conversion (BT.601 vs BT.709, limited vs full range) shifts ratios slightly; document it
+- Newer clippy versions add lints; the toolchain is pinned and upgraded deliberately
+- The text-layer input is unrealistic for most users, which is why Slice 4 matters
 - Never weaken lints, tests or CI config to make a check pass

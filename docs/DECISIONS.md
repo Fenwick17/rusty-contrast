@@ -2,41 +2,51 @@
 
 Settled design decisions for Frame Check. Read this before starting a slice. If a decision needs to change, ask first and then update this file.
 
-## Scope and structure
+## Scope and priorities
 
-- CLI first; the browser (WASM) version and a Tauri desktop app come after Slice 4 works natively
+- Core use case: text over images. Show whether contrast passes, and where and how badly it fails
+- Order: still images first (CLI, then browser UI via WASM), then APCA as a toggle, then video/animation/flash as Phase 2
+- WCAG 2.x contrast comes first and must be solid before APCA is added
 - Cargo workspace: `framecheck-core` (pure library) and `framecheck-cli` (native binary); `framecheck-wasm` and `web/` later
-- Rust toolchain pinned in `rust-toolchain.toml` (currently 1.100.1), edition 2024; no MSRV pinning beyond the toolchain file
 - Colour space: sRGB only. HDR and wide-gamut are out of scope
+
+## Toolchain and CI
+
+- Toolchain is pinned in `rust-toolchain.toml` (currently 1.100.1, with rustfmt, clippy and the wasm32-unknown-unknown target); CI reads the same file, with no floating `stable`
+- Upgrades are a deliberate, separate commit that also fixes any new lints
+- Use `as_chunks::<4>()` for RGBA pixel iteration with an explicit empty-remainder assertion (clippy `chunks_exact_to_as_chunks`)
+- Never use `#[allow]` or change lint config to make a check pass; ask first
 
 ## framecheck-core boundary
 
-- Raw RGBA buffers in, findings and buffers out
+- Raw RGBA buffers in; findings, reports and buffers out
 - No filesystem, no `std::process`, no threads, no `Instant`/`SystemTime`
-- No `image` crate and no ffmpeg; PNG decoding/encoding and video decoding live in the CLI
+- No `image` crate and no ffmpeg; PNG decoding/encoding lives in the CLI (and the browser later)
 - `std::time::Duration` is fine; `Instant` and `SystemTime` are not
+- `serde` derives on report structs are allowed in core (WASM-safe); `serde_json` is CLI-only
 - Enforced with `clippy.toml` (disallowed types and methods), denied in core and allowed in the CLI
 - CI builds core for `wasm32-unknown-unknown`
-- Timeline merging, heatmap rendering and report data structures live in core so the browser can reuse them
+- Region grouping, severity bands, heatmap rendering and report structures live in core so the browser can reuse them
 - Parallelism (rayon, threads) lives in the CLI driver only
+- The contrast calculation lives in one place, so another contrast model can be added later without touching callers
 
 ## Types
 
 - `Frame<'a>` borrows `&'a [u8]` RGBA, validated with checked arithmetic, and carries `timestamp: f64` seconds (0.0 for stills)
-- `Finding` is a shared enum (`Contrast`, `Flash`); `Analyser::finish` takes `&mut self`
-- Use concrete analyser types in the pipeline; add `dyn` only if a heterogeneous collection is genuinely needed
 - All colour maths in f64; compare unrounded values, display to 2 decimal places
+- Use concrete analyser types; add `dyn` only if a heterogeneous collection is genuinely needed
 
-## Contrast method (Slice 1)
+## Contrast method (separate text layer)
 
 - The text layer contains text only (no panels or boxes behind the text)
-- The layer's **solid opacity** is the 95th percentile of alpha among pixels with alpha > 0. Fully opaque text gives 1.0; a layer exported at 80% opacity gives 0.8
-- A pixel is text if its alpha >= `alpha_cutoff * solid_opacity` (default cutoff 0.5, configurable with `--alpha-cutoff`). The cutoff keeps its meaning as a fraction of the intended opacity
-- Composite every text pixel at the solid opacity, not at its own alpha, then compare the composited text colour against the background pixel underneath it
-- Compositing at the solid opacity avoids anti-aliased edge pixels scoring artificially low ratios: an edge pixel is part of the glyph, not a lighter version of it. Without this, worst/p05 ratios depend on `--alpha-cutoff` and thin text can falsely fail
+- Solid opacity of the layer = 95th percentile of alpha among pixels with alpha > 0 (fully opaque text gives 1.0; a layer exported at 80% opacity gives 0.8)
+- A pixel is a text pixel if alpha >= `alpha_cutoff` x solid opacity (default cutoff 0.5, `--alpha-cutoff`)
+- Every text pixel is composited at the solid opacity (not its own edge alpha), then compared against the background pixel underneath it
+- Reason: compositing at edge alpha made anti-aliased glyph edges score low ratios and caused false failures, with results that depended on the cutoff
 - The "background underneath" is a proxy for the surrounding background the viewer compares against
 - Reported stats: worst ratio, 5th-percentile ratio, median, % failing, text pixel count, solid opacity
 - Percentile and median use `total_cmp` (or `select_nth_unstable_by`); luminance maths cannot produce NaN, asserted in a test
+- Loading: grayscale and RGB PNG inputs are converted correctly in the CLI
 
 ## Pass/fail and exit codes
 
@@ -47,48 +57,58 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - Exit codes: 0 pass, 1 findings, 2 usage or IO error
 - A check that examines nothing must not pass: zero text pixels is exit 2 with a clear message
 - Dimension mismatch between background and text layer is exit 2 with both sizes in the message; no offset support yet
-- Output: human-readable summary to stdout, errors to stderr; JSON arrives in Slice 4
+- Output: human-readable summary to stdout, errors to stderr
 
-## Heatmap (Slice 2)
+## Heatmap
 
-- Pure function in core: composited frame plus failure mask in, RGBA buffer out
-- Failing text pixels are tinted red by blending toward pure red at a fixed, named strength (`HEATMAP_STRENGTH = 0.65`); passing pixels stay byte-identical to the composited frame
-- The blend target is pure red `(255, 0, 0)`: the red channel moves toward 255, green and blue toward 0
+- Pure function in core: composited frame plus failure data in, RGBA buffer out
+- Passing pixels stay byte-identical to the composited frame
 - CLI encodes to PNG only; the format comes from the file extension, other extensions are exit 2
-- Refuse to write if the output path is the same file as an input (canonicalised where possible)
+- Refuse to write if the output path is the same file as an input
 - Written on both pass and fail; never written on an exit 2 error, and no partial file is left behind
-- The PNG is encoded in memory first, then written to a temporary file in the same directory and renamed into place; the temporary file is removed on error
-- The heatmap path is printed to stdout next to the summary
+- Slice 3 replaces the single red tint with graded tints (fail and severe)
 
-## Video pipeline (Slice 3 onwards)
+## Severity bands, regions and JSON (Slice 3)
 
-- Shell out to `ffmpeg`/`ffprobe`, piping raw RGBA frames
-- Loop until each frame buffer is completely filled (short reads are normal on pipes)
-- Drain ffmpeg's stderr so it can't block
-- Clear error when ffmpeg is missing
-- Frame sampling applies to contrast only; flash detection runs at full frame rate
-- If frames are skipped, timestamps must map back to source time
+- Bands are relative to the active threshold: pass (ratio >= threshold), fail (threshold x 2/3 <= ratio < threshold), severe (ratio < threshold x 2/3)
+- Region findings: failing text pixels grouped with a grid-bucket method (cell size = `--region-gap`, default 12 px, 8-neighbour connection of non-empty cells); the bounding box comes from the actual pixels
+- Each region reports bounding box, failing pixel count, worst ratio, median ratio and severity; sorted worst first
+- JSON output (`--format json`) is versioned (`schema_version`) and includes the contrast model (`"model": "wcag2"`)
+- Pass/fail rule and exit codes are unchanged by bands and regions
 
-## Flash analyser (Slice 7)
+## Flattened-image mode (Slice 4)
 
-- Screening tool, not formal certification; the docs and report must say so
-- Count opposing luminance transitions of at least 10% relative luminance; more than 3 flashes in any one-second window fails
-- Area rule approximated with tile-based counting; red flashes use a saturated-red measure
-- Frame timestamps are required (variable frame rate must not break the maths)
+- Input is a flat image plus a region (x,y,w,h) and a text colour; contrast is the text colour against every pixel in the region
+- Same bands, regions, heatmap and JSON as the text-layer mode
+- Automatic text detection (OCR) is out of scope for now
+
+## APCA (Slice 7, not yet)
+
+- Added as a toggle only after WCAG is verified on real images and the GUI exists
+- APCA is polarity-aware and depends on font size and weight, so APCA mode needs those inputs; thresholds and bands are defined separately from WCAG
+- Check the APCA licence terms before shipping; keep it in its own module with attribution
+- Expected values come from published APCA test cases, not from our own code
 
 ## Testing and quality
 
-- Test against published WCAG reference values (black on white = 21:1, `#777` on white is about 4.48, `#767676` about 4.54, `#949494` about 3.03), not values the code produced itself
-- Generate fixtures in code where practical
-- CLI integration tests cover exit codes 0, 1 and 2
+- Expected values are hardcoded from published references (black on white = 21:1, `#777` on white about 4.48, `#767676` about 4.54, `#949494` about 3.03, `#999999` about 2.85), never computed by the code under test
+- Fixtures are generated in code where practical; the CLI tests do not depend on ImageMagick
+- CLI integration tests cover exit codes 0, 1 and 2, error side effects (no output file, inputs unchanged), heatmap pixels and input formats
+- Property tests: ratio in [1, 21]; swapping foreground and background gives the same ratio; results stable across `--alpha-cutoff` on anti-aliased input
+- Mutation testing: `cargo mutants -p framecheck-core` must report zero unexplained missed mutants (equivalent mutants are excluded in `.cargo/mutants.toml` with a comment)
 - Definition of done, run in order:
   1. `cargo fmt --all -- --check`
   2. `cargo clippy --workspace --all-targets -- -D warnings`
   3. `cargo test --workspace`
   4. `cargo build -p framecheck-core --target wasm32-unknown-unknown`
-- Never weaken lints, tests, `clippy.toml` or CI config to make a check pass; ask first
-- The toolchain is pinned in `rust-toolchain.toml`, and CI reads the version from that file. Upgrading the toolchain is a deliberate, separate commit that also fixes any new lints; never bump it as a drive-by change
 - Work one roadmap slice at a time and stop at the end of each for review
+
+## Deferred to Phase 2 (video and flash)
+
+- Video via `ffmpeg`/`ffprobe` raw RGBA pipe: read until the buffer is full, drain stderr, clear error if ffmpeg is missing; text mask and solid opacity computed once from the overlay
+- Timeline merging of failing frames lives in core; frame sampling applies to contrast only
+- Flash analyser is a screening tool, not formal certification: opposing luminance transitions of at least 10%, more than 3 flashes per second fails, tile-based area approximation, full frame rate
+- Tests needing ffmpeg skip locally but fail when `CI` is set
 
 ## Agent workflow
 
