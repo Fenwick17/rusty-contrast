@@ -1,0 +1,3 @@
+[alias]
+fixtures = "run -p framecheck-cli --example gen_fixtures"
+visual = "run -p framecheck-cli --example visual_check"
