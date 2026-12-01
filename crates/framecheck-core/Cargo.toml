@@ -5,6 +5,7 @@ edition.workspace = true
 description = "Pure, WASM-safe image and video accessibility analysis for Frame Check"
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 
 [dev-dependencies]

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 
 #[derive(Parser)]
 #[command(
@@ -50,4 +50,25 @@ pub struct ContrastArgs {
     /// Write a heatmap PNG highlighting failing text pixels.
     #[arg(long, value_name = "FILE")]
     pub heatmap: Option<PathBuf>,
+
+    /// Grid cell size in pixels used to group failing pixels into regions.
+    #[arg(long, default_value_t = 12, value_name = "PX")]
+    pub region_gap: u32,
+
+    /// Maximum number of regions to show in text output and JSON.
+    #[arg(long, default_value_t = 10, value_name = "N")]
+    pub max_regions: usize,
+
+    /// Output format.
+    #[arg(long, value_enum, default_value_t = OutputFormat::Text)]
+    pub format: OutputFormat,
+}
+
+/// How the report is rendered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum OutputFormat {
+    /// Human-readable summary.
+    Text,
+    /// Versioned JSON document.
+    Json,
 }

@@ -20,7 +20,7 @@ Phase 1: still images
 - [x] Slice 1: still-image contrast check (separate text layer)
 - [x] Slice 2: heatmap output
 - [x] Test hardening: CLI integration tests, property tests, mutation testing (0 missed), pinned toolchain
-- [ ] Slice 3: severity bands, region findings, graded heatmap, JSON output
+- [x] Slice 3: severity bands, region findings, graded heatmap, JSON output
 - [ ] Slice 4: flattened-image mode (region plus text colour)
 - [ ] Slice 5: WASM crate and browser UI (MVP)
 - [ ] Slice 6: GUI polish, docs, distribution (optional Tauri wrapper)
@@ -82,6 +82,8 @@ Rules for `framecheck-core`:
 **Slice 2:** `--heatmap out.png`, `--threshold`, `--large-text`. Heatmap rendering is a pure function in core.
 
 **Test hardening:** generated-fixture CLI tests with hardcoded WCAG expectations, property tests, `cargo mutants` with zero missed mutants in core.
+
+**Slice 3:** severity bands (pass/fail/severe relative to the active threshold), region findings (grid-bucket grouping, `--region-gap`, `--max-regions`), graded heatmap (fail and severe tints), and `--format json` with a versioned report. Core stays WASM-safe; `serde` derives live in core and `serde_json` in the CLI.
 
 ---
 

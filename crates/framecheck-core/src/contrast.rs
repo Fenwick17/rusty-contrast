@@ -19,8 +19,10 @@
 //! The background is assumed opaque; its alpha channel is ignored.
 
 use crate::analyser::{Analyser, Finding};
+use crate::bands::{BAND_NON_TEXT, Severity, classify};
 use crate::color::{Rgb8, Rgba8, composite_over, contrast_ratio};
 use crate::frame::Frame;
+use crate::regions::{FailingPixel, Region, group_regions};
 
 /// Tuning for a contrast check.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -32,6 +34,8 @@ pub struct ContrastConfig {
     pub alpha_cutoff: f64,
     /// Fail when more than this percentage of text pixels are below `threshold`.
     pub max_failing_pct: f64,
+    /// Grid cell size, in pixels, used to group failing pixels into regions.
+    pub region_gap: u32,
 }
 
 impl Default for ContrastConfig {
@@ -40,6 +44,7 @@ impl Default for ContrastConfig {
             threshold: 4.5,
             alpha_cutoff: 0.5,
             max_failing_pct: 5.0,
+            region_gap: 12,
         }
     }
 }
@@ -74,15 +79,19 @@ pub struct ContrastFinding {
     pub failed: bool,
 }
 
-/// A contrast finding plus the data Slice 2's heatmap needs.
+/// A contrast finding plus the per-pixel data the heatmap and regions need.
 #[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct ContrastResult {
     pub finding: ContrastFinding,
     pub width: u32,
     pub height: u32,
-    /// One byte per pixel: `1` for a failing text pixel, `0` otherwise.
-    pub failure_mask: Vec<u8>,
+    /// One byte per pixel: `0` non-text, `1` pass, `2` fail, `3` severe.
+    pub band_map: Vec<u8>,
+    /// Failing text pixels with their coordinates and ratios.
+    pub failing_pixels: Vec<FailingPixel>,
+    /// Failing pixels grouped into regions, worst first.
+    pub regions: Vec<Region>,
 }
 
 /// Why a contrast check could not run.
@@ -108,7 +117,8 @@ pub enum ContrastError {
 
 /// Analyse a background frame against a text layer.
 ///
-/// Returns the summary statistics and a one-byte-per-pixel failure mask.
+/// Returns the summary statistics, a one-byte-per-pixel band map and the list
+/// of failing pixels.
 ///
 /// # Errors
 ///
@@ -149,7 +159,9 @@ pub fn analyse_contrast(
     let solid_alpha = (solid_opacity * 255.0).round().clamp(0.0, 255.0) as u8;
 
     let pixel_count = (width as usize) * (height as usize);
-    let mut failure_mask = vec![0u8; pixel_count];
+    let width_usize = width as usize;
+    let mut band_map = vec![BAND_NON_TEXT; pixel_count];
+    let mut failing_pixels = Vec::new();
     let mut ratios = Vec::with_capacity(pixel_count);
     let mut failing = 0usize;
 
@@ -168,9 +180,13 @@ pub fn analyse_contrast(
         let composited = composite_over(overlay_pixel, background_pixel);
         let ratio = contrast_ratio(composited, background_pixel);
         ratios.push(ratio);
-        if ratio < config.threshold {
+        let severity = classify(ratio, config.threshold);
+        band_map[index] = severity.band();
+        if severity != Severity::Pass {
             failing += 1;
-            failure_mask[index] = 1;
+            let x = (index % width_usize) as u32;
+            let y = (index / width_usize) as u32;
+            failing_pixels.push(FailingPixel { x, y, ratio });
         }
     }
 
@@ -187,6 +203,7 @@ pub fn analyse_contrast(
     let median_ratio = percentile(&ratios, 0.5);
     let failing_pct = 100.0 * failing as f64 / text_pixel_count as f64;
     let failed = failing_pct > config.max_failing_pct;
+    let regions = group_regions(&failing_pixels, config.region_gap, config.threshold);
 
     Ok(ContrastResult {
         finding: ContrastFinding {
@@ -200,7 +217,9 @@ pub fn analyse_contrast(
         },
         width,
         height,
-        failure_mask,
+        band_map,
+        failing_pixels,
+        regions,
     })
 }
 
@@ -224,7 +243,7 @@ fn detect_solid_opacity(text: &Frame) -> Option<f64> {
 }
 
 /// Linear-interpolated percentile of an ascending slice.
-fn percentile(sorted: &[f64], p: f64) -> f64 {
+pub(crate) fn percentile(sorted: &[f64], p: f64) -> f64 {
     debug_assert!(!sorted.is_empty());
     debug_assert!((0.0..=1.0).contains(&p));
     if sorted.len() == 1 {
@@ -252,7 +271,6 @@ pub struct ContrastAnalyser {
     height: u32,
     config: ContrastConfig,
     findings: Vec<ContrastFinding>,
-    last_mask: Option<Vec<u8>>,
 }
 
 impl ContrastAnalyser {
@@ -264,11 +282,11 @@ impl ContrastAnalyser {
             height: text.height(),
             config,
             findings: Vec::new(),
-            last_mask: None,
         }
     }
 
-    /// Analyse one background frame, returning the summary statistics.
+    /// Analyse one background frame, returning the summary statistics and the
+    /// per-pixel band data.
     ///
     /// # Errors
     ///
@@ -280,24 +298,20 @@ impl ContrastAnalyser {
     ///
     /// Panics if the stored text layer is invalid. It was validated at
     /// construction, so this is a bug-only invariant.
-    pub fn analyse(&mut self, background: &Frame) -> Result<ContrastFinding, ContrastError> {
+    pub fn analyse(&mut self, background: &Frame) -> Result<ContrastResult, ContrastError> {
         let text = Frame::new(self.width, self.height, &self.text, 0.0)
             .expect("text layer was validated at construction");
         let result = analyse_contrast(background, &text, &self.config)?;
-        self.last_mask = Some(result.failure_mask);
         self.findings.push(result.finding.clone());
-        Ok(result.finding)
-    }
-
-    /// The failure mask from the most recent [`ContrastAnalyser::analyse`] call.
-    pub fn last_mask(&self) -> Option<&[u8]> {
-        self.last_mask.as_deref()
+        Ok(result)
     }
 }
 
 impl Analyser for ContrastAnalyser {
     fn process(&mut self, frame: &Frame) -> Option<Finding> {
-        self.analyse(frame).ok().map(Finding::Contrast)
+        self.analyse(frame)
+            .ok()
+            .map(|result| Finding::Contrast(result.finding))
     }
 
     fn finish(&mut self) -> Vec<Finding> {
@@ -311,6 +325,7 @@ impl Analyser for ContrastAnalyser {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bands::{BAND_FAIL, BAND_PASS, BAND_SEVERE};
     use crate::color::Rgb8;
     use proptest::prelude::*;
 
@@ -355,7 +370,8 @@ mod tests {
         assert!(approx_eq(result.finding.median_ratio, 21.0));
         assert!(approx_eq(result.finding.failing_pct, 0.0));
         assert!(!result.finding.failed);
-        assert_eq!(result.failure_mask, vec![0, 0]);
+        assert_eq!(result.band_map, vec![BAND_PASS, BAND_NON_TEXT]);
+        assert!(result.failing_pixels.is_empty());
     }
 
     #[test]
@@ -369,6 +385,8 @@ mod tests {
         let default = ContrastConfig::default();
         assert!(approx_eq(large.alpha_cutoff, default.alpha_cutoff));
         assert!(approx_eq(large.max_failing_pct, default.max_failing_pct));
+        assert_eq!(large.region_gap, default.region_gap);
+        assert_eq!(default.region_gap, 12);
     }
 
     #[test]
@@ -380,7 +398,23 @@ mod tests {
         assert!((result.finding.worst_ratio - 4.48).abs() < 0.01);
         assert!(approx_eq(result.finding.failing_pct, 100.0));
         assert!(result.finding.failed);
-        assert_eq!(result.failure_mask, vec![1]);
+        assert_eq!(result.band_map, vec![BAND_FAIL]);
+        assert_eq!(result.failing_pixels.len(), 1);
+        assert_eq!(result.failing_pixels[0].x, 0);
+        assert_eq!(result.failing_pixels[0].y, 0);
+        assert!((result.failing_pixels[0].ratio - 4.48).abs() < 0.01);
+    }
+
+    #[test]
+    fn severe_band_is_used_below_two_thirds_of_the_threshold() {
+        // #999999 on white is about 2.85:1, below 4.5 * 2/3 = 3.0.
+        let background = [opaque(Rgb8::WHITE)];
+        let text = [opaque(Rgb8::new(0x99, 0x99, 0x99))];
+        let result = run(&background, &text, ContrastConfig::default()).unwrap();
+
+        assert!((result.finding.worst_ratio - 2.85).abs() < 0.01);
+        assert_eq!(result.band_map, vec![BAND_SEVERE]);
+        assert_eq!(result.failing_pixels.len(), 1);
     }
 
     #[test]
@@ -546,18 +580,38 @@ mod tests {
     }
 
     #[test]
-    fn failure_mask_covers_every_pixel_of_a_non_square_frame() {
-        // 3x2 = 6 pixels. All pass, so the mask is all zeros and its length
-        // must be width * height (not width / height).
+    fn band_map_covers_every_pixel_of_a_non_square_frame() {
+        // 3x2 = 6 pixels. All pass, so the band map is all pass bytes and its
+        // length must be width * height (not width / height).
         let bg_buffer = buffer(&[opaque(Rgb8::WHITE); 6]);
         let text_buffer = buffer(&[opaque(Rgb8::BLACK); 6]);
         let bg = Frame::new(3, 2, &bg_buffer, 0.0).unwrap();
         let tx = Frame::new(3, 2, &text_buffer, 0.0).unwrap();
 
         let result = analyse_contrast(&bg, &tx, &ContrastConfig::default()).unwrap();
-        assert_eq!(result.failure_mask.len(), 6);
-        assert_eq!(result.failure_mask, vec![0u8; 6]);
+        assert_eq!(result.band_map.len(), 6);
+        assert_eq!(result.band_map, vec![BAND_PASS; 6]);
         assert_eq!(result.finding.text_pixel_count, 6);
+        assert!(result.failing_pixels.is_empty());
+    }
+
+    #[test]
+    fn failing_pixel_coordinates_are_correct_in_a_non_square_frame() {
+        // 3x2 frame; only the pixel at (2,1) is text and it fails. Index 5 is
+        // the last pixel, so x = 5 % 3 = 2 and y = 5 / 3 = 1.
+        let mut text = vec![transparent(); 6];
+        text[5] = opaque(Rgb8::new(0x77, 0x77, 0x77));
+        let bg_buffer = buffer(&[opaque(Rgb8::WHITE); 6]);
+        let text_buffer = buffer(&text);
+        let bg = Frame::new(3, 2, &bg_buffer, 0.0).unwrap();
+        let tx = Frame::new(3, 2, &text_buffer, 0.0).unwrap();
+
+        let result = analyse_contrast(&bg, &tx, &ContrastConfig::default()).unwrap();
+        assert_eq!(result.failing_pixels.len(), 1);
+        let pixel = result.failing_pixels[0];
+        assert_eq!(pixel.x, 2);
+        assert_eq!(pixel.y, 1);
+        assert!((pixel.ratio - 4.48).abs() < 0.01);
     }
 
     #[test]
@@ -621,16 +675,16 @@ mod tests {
     }
 
     #[test]
-    fn analyser_accumulates_findings_and_exposes_mask() {
+    fn analyser_accumulates_findings_and_returns_band_data() {
         let bg_buffer = buffer(&[opaque(Rgb8::WHITE); 2]);
         let text_buffer = buffer(&[opaque(Rgb8::BLACK), transparent()]);
         let bg = Frame::new(2, 1, &bg_buffer, 0.0).unwrap();
         let tx = Frame::new(2, 1, &text_buffer, 0.0).unwrap();
 
         let mut analyser = ContrastAnalyser::new(&tx, ContrastConfig::default());
-        let finding = analyser.analyse(&bg).unwrap();
-        assert!(!finding.failed);
-        assert_eq!(analyser.last_mask(), Some(&[0u8, 0u8][..]));
+        let result = analyser.analyse(&bg).unwrap();
+        assert!(!result.finding.failed);
+        assert_eq!(result.band_map, vec![BAND_PASS, BAND_NON_TEXT]);
 
         let findings = analyser.finish();
         assert_eq!(findings.len(), 1);

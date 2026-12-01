@@ -45,6 +45,8 @@ pub enum CliError {
     Contrast(#[from] ContrastError),
     #[error("{0}")]
     Heatmap(#[from] HeatmapError),
+    #[error("could not serialise JSON report: {0}")]
+    Json(serde_json::Error),
     #[error("{0}")]
     InvalidArgument(String),
 }

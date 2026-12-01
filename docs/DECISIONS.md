@@ -67,13 +67,21 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - Refuse to write if the output path is the same file as an input
 - Written on both pass and fail; never written on an exit 2 error, and no partial file is left behind
 - Slice 3 replaces the single red tint with graded tints (fail and severe)
+- Fail tint: blend toward pure red `(255, 0, 0)` at `HEATMAP_STRENGTH = 0.65`; this is the Slice 2 tint, kept byte-identical
+- Severe tint: blend toward pure red `(255, 0, 0)` at `SEVERE_HEATMAP_STRENGTH = 0.9`, deliberately stronger so severe pixels read as a deeper red
+- Both strengths are named constants in `heatmap.rs`; the fail tint must not change without updating the Slice 2 pixel tests
 
 ## Severity bands, regions and JSON (Slice 3)
 
 - Bands are relative to the active threshold: pass (ratio >= threshold), fail (threshold x 2/3 <= ratio < threshold), severe (ratio < threshold x 2/3)
+- Band-map bytes are stable: `0` non-text, `1` pass, `2` fail, `3` severe; a zero-filled map is a valid no-text map
+- The band map replaces the Slice 2 failure mask; per-pixel f64 ratios are not retained (memory), only the band map and the failing-pixel list `(x, y, ratio)`
 - Region findings: failing text pixels grouped with a grid-bucket method (cell size = `--region-gap`, default 12 px, 8-neighbour connection of non-empty cells); the bounding box comes from the actual pixels
-- Each region reports bounding box, failing pixel count, worst ratio, median ratio and severity; sorted worst first
-- JSON output (`--format json`) is versioned (`schema_version`) and includes the contrast model (`"model": "wcag2"`)
+- Each region reports bounding box, failing pixel count, worst ratio, median ratio and severity; sorted worst first (ties break on bounding box, then pixel count)
+- Core returns all regions; `--max-regions` (default 10) is a CLI truncation only, not a core setting
+- JSON output (`--format json`) is versioned (`schema_version: 1`) and includes the contrast model (`"model": "wcag2"`)
+- JSON shape: `schema_version`, `model`, `settings` (threshold, alpha_cutoff, max_failing_pct, region_gap, max_regions), `result` (failed, worst_ratio, p05_ratio, median_ratio, failing_pct, text_pixel_count, width, height), `solid_opacity`, `bands` (pass/fail/severe with pixels and percent), `regions` (truncated to `--max-regions`), `regions_total`, `regions_omitted`
+- In JSON mode stdout contains only the JSON object; human-readable text goes to stderr or is omitted
 - Pass/fail rule and exit codes are unchanged by bands and regions
 
 ## Flattened-image mode (Slice 4)

@@ -1,0 +1,142 @@
+//! Serialisable report structures for JSON output.
+//!
+//! These types derive `serde::Serialize` so the CLI (and, later, the browser)
+//! can emit a versioned JSON document without re-implementing the schema. The
+//! core crate does not depend on `serde_json`; serialisation to text happens in
+//! the CLI.
+
+use serde::Serialize;
+
+use crate::bands::{BAND_FAIL, BAND_PASS, BAND_SEVERE};
+use crate::regions::Region;
+
+/// Version of the JSON schema. Bump this when the shape changes incompatibly.
+pub const SCHEMA_VERSION: u32 = 1;
+
+/// Identifier of the contrast model used for the report.
+pub const MODEL_WCAG2: &str = "wcag2";
+
+/// Pixel counts and percentages for one severity band.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct BandCount {
+    /// Number of text pixels in this band.
+    pub pixels: usize,
+    /// Percentage of all text pixels in this band.
+    pub percent: f64,
+}
+
+/// Band breakdown for a contrast check.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct BandCounts {
+    pub pass: BandCount,
+    pub fail: BandCount,
+    pub severe: BandCount,
+}
+
+impl BandCounts {
+    /// Count band-map bytes and express each band as a percentage of text pixels.
+    ///
+    /// The band map uses `0` for non-text pixels and the band constants for text
+    /// pixels. Non-text pixels are ignored.
+    #[must_use]
+    pub fn from_band_map(band_map: &[u8], text_pixel_count: usize) -> Self {
+        let mut pass = 0usize;
+        let mut fail = 0usize;
+        let mut severe = 0usize;
+        for &band in band_map {
+            match band {
+                BAND_PASS => pass += 1,
+                BAND_FAIL => fail += 1,
+                BAND_SEVERE => severe += 1,
+                _ => {}
+            }
+        }
+        let percent = |count: usize| -> f64 {
+            if text_pixel_count == 0 {
+                0.0
+            } else {
+                100.0 * count as f64 / text_pixel_count as f64
+            }
+        };
+        Self {
+            pass: BandCount {
+                pixels: pass,
+                percent: percent(pass),
+            },
+            fail: BandCount {
+                pixels: fail,
+                percent: percent(fail),
+            },
+            severe: BandCount {
+                pixels: severe,
+                percent: percent(severe),
+            },
+        }
+    }
+}
+
+/// Settings used for a contrast check.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct ReportSettings {
+    pub threshold: f64,
+    pub alpha_cutoff: f64,
+    pub max_failing_pct: f64,
+    pub region_gap: u32,
+    pub max_regions: usize,
+}
+
+/// Overall result of a contrast check.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct ReportResult {
+    pub failed: bool,
+    pub worst_ratio: f64,
+    pub p05_ratio: f64,
+    pub median_ratio: f64,
+    pub failing_pct: f64,
+    pub text_pixel_count: usize,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// A versioned JSON report for one contrast check.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Report {
+    pub schema_version: u32,
+    pub model: &'static str,
+    pub settings: ReportSettings,
+    pub result: ReportResult,
+    pub solid_opacity: f64,
+    pub bands: BandCounts,
+    pub regions: Vec<Region>,
+    pub regions_total: usize,
+    pub regions_omitted: usize,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bands::{BAND_FAIL, BAND_SEVERE};
+
+    #[test]
+    fn band_counts_ignore_non_text_pixels() {
+        let band_map = [0, BAND_PASS, BAND_PASS, BAND_FAIL, BAND_SEVERE];
+        let counts = BandCounts::from_band_map(&band_map, 4);
+        assert_eq!(counts.pass.pixels, 2);
+        assert_eq!(counts.fail.pixels, 1);
+        assert_eq!(counts.severe.pixels, 1);
+        assert!((counts.pass.percent - 50.0).abs() < 1e-12);
+        assert!((counts.fail.percent - 25.0).abs() < 1e-12);
+        assert!((counts.severe.percent - 25.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn band_counts_with_zero_text_pixels_are_zero_percent() {
+        let counts = BandCounts::from_band_map(&[0, 0], 0);
+        assert_eq!(counts.pass.pixels, 0);
+        assert_eq!(counts.fail.pixels, 0);
+        assert_eq!(counts.severe.pixels, 0);
+        assert!(counts.pass.percent.abs() < 1e-12);
+        assert!(counts.fail.percent.abs() < 1e-12);
+        assert!(counts.severe.percent.abs() < 1e-12);
+    }
+}
