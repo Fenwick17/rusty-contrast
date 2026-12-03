@@ -47,30 +47,9 @@ fn validate_common(args: &ContrastArgs) -> Result<(), CliError> {
             "--alpha-cutoff must be between 0 and 1, got {cutoff}"
         )));
     }
-    if !(0.0..=100.0).contains(&args.max_failing_pct) {
-        let max = args.max_failing_pct;
-        return Err(CliError::InvalidArgument(format!(
-            "--max-failing-pct must be between 0 and 100, got {max}"
-        )));
-    }
-    if !(0.0..=1.0).contains(&args.max_text_share) {
-        let share = args.max_text_share;
-        return Err(CliError::InvalidArgument(format!(
-            "--max-text-share must be between 0 and 1, got {share}"
-        )));
-    }
-    if let Some(threshold) = args.threshold
-        && !(1.0..=21.0).contains(&threshold)
-    {
-        return Err(CliError::InvalidArgument(format!(
-            "--threshold must be between 1 and 21, got {threshold}"
-        )));
-    }
-    if args.region_gap == 0 {
-        return Err(CliError::InvalidArgument(
-            "--region-gap must be a positive integer".into(),
-        ));
-    }
+    args.flat_config()
+        .validate()
+        .map_err(|error| CliError::InvalidArgument(error.to_string()))?;
     if args.max_regions == 0 {
         return Err(CliError::InvalidArgument(
             "--max-regions must be a positive integer".into(),

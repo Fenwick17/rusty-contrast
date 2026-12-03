@@ -24,6 +24,7 @@ Phase 1: still images
 - [x] Slice 4: flattened-image mode (area plus text colour) — done
 - [x] Slice 4c: flat-mode reliability and tolerance — lower default tolerance (12), text-share and background-proximity reliability signals, unverified status, warnings and JSON fields
 - [x] Slice 5a: WASM bindings and a minimal browser page (one flat-mode area, CLI parity)
+- [x] Slice 5a.1: WASM API tidy: one call for report plus heatmap, shared colour parsing and config validation, browser CI job, release build option
 - [ ] Slice 5b: interactive box drawing and multi-area UI
 - [ ] Slice 5c: automatic text detection and visual styling
 - [ ] Slice 6: GUI polish, docs, distribution (optional Tauri wrapper)
@@ -94,7 +95,9 @@ Rules for `framecheck-core`:
 
 **Slice 4c:** flat-mode reliability. The default text tolerance is 12, chosen from a JPEG tolerance sweep recorded in `docs/DECISIONS.md`. Each area reports its text share and a reliability signal (`ok` or `low`); a low-reliability area whose measured result would pass is `unverified` instead of `pass`, and the check exits 1 with a warning. The JSON report gains `text_share`, `reliability` and `status` per area plus a top-level `status` and `warnings`; the schema version stays 1. The visual page shows the sweep table and reliability/status badges.
 
-**Slice 5a:** WASM bindings and a minimal browser page. The `FlatResult` to `FlatReport` builder moved into `framecheck-core` so the CLI and WASM share one schema. `framecheck-wasm` exposes `analyse_flat` and `render_flat_heatmap` to JavaScript. `web/` is plain HTML and ES modules: load a PNG or JPEG, enter one area box and a text colour, press Run, and see the status badge, key numbers, warnings, the box on the image and the heatmap. `cargo web` builds and serves the page; `cargo web-test` runs a Playwright parity test against the CLI. PNG parity is exact; JPEG decoders differ, so exact parity is only guaranteed for PNG.
+**Slice 5a:** WASM bindings and a minimal browser page. The `FlatResult` to `FlatReport` builder moved into `framecheck-core` so the CLI and WASM share one schema. `framecheck-wasm` exposes `analyse_flat` to JavaScript. `web/` is plain HTML and ES modules: load a PNG or JPEG, enter one area box and a text colour, press Run, and see the status badge, key numbers, warnings, the box on the image and the heatmap. `cargo web` builds and serves the page; `cargo web-test` runs a Playwright parity test against the CLI. PNG parity is exact; JPEG decoders differ, so exact parity is only guaranteed for PNG.
+
+**Slice 5a.1:** WASM API tidy before 5b. `analyse_flat` returns one `FlatOutput` with the report JSON, the heatmap bytes, width and height, so the analysis runs once. Hex colour parsing (`Rgb8::from_hex`) and `FlatConfig::validate` live in core and are shared by the CLI and WASM. A GitHub Actions job runs the browser parity test and uploads the screenshots. `cargo web --release` builds the WASM in release mode; the default stays dev.
 
 ---
 
@@ -127,7 +130,7 @@ Split into three slices so the pipeline is proven before UI work.
 
 ### Slice 5a: pipeline and parity (done)
 
-- `framecheck-wasm` exposes `analyse_flat(rgba, width, height, request_json)` and `render_flat_heatmap(...)` to JS
+- `framecheck-wasm` exposes `analyse_flat(rgba, width, height, request_json)` returning one `FlatOutput` with the report JSON and heatmap bytes
 - The `FlatResult` to `FlatReport` builder lives in core and is shared by the CLI and WASM
 - `web/` is plain HTML and ES modules: file picker, text colour, one area box, Run, status badge, key numbers, warnings, box overlay and heatmap
 - `cargo web` builds and serves; `cargo web-test` runs the Playwright parity test

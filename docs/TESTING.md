@@ -67,6 +67,8 @@ and print the install command when one is missing.
 - `cargo web` builds `crates/framecheck-wasm` with wasm-pack and serves `web/`
   on localhost. The server prints the URL, normally
   `http://127.0.0.1:8080/`. Stop it with Ctrl-C.
+- `cargo web --release` does the same with a release-mode WASM build. The
+  default is a dev build.
 - `cargo web-test` builds the WASM package, installs the web dev dependencies
   if `web/node_modules` is missing, and runs the Playwright test. It writes
   screenshots to `target/web-test/`.
@@ -96,7 +98,8 @@ exact parity is only guaranteed for PNG.
 
 ### Request JSON
 
-`analyse_flat` and `render_flat_heatmap` take the same request object:
+`analyse_flat` takes this request object and returns one `FlatOutput` with the
+report JSON, the heatmap bytes, width and height. The analysis runs once.
 
 ```json
 {
@@ -113,6 +116,15 @@ exact parity is only guaranteed for PNG.
 
 Only `areas` is required; every other field defaults to the CLI value. The
 report JSON uses the same `schema_version: 1` schema as the CLI.
+
+In JavaScript, read `output.report_json` for the report and call
+`output.take_heatmap_rgba()` once for the heatmap bytes; the buffer is moved out
+of the object, so a second call returns an empty array. Call `output.free()`
+when done.
+
+The `browser` GitHub Actions job installs Node 20, wasm-pack and the Playwright
+Chromium browser, runs `cargo web-test`, and uploads `target/web-test/*.png` as
+the `web-test-screenshots` artifact.
 
 ## How it works
 

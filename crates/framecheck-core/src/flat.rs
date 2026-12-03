@@ -188,6 +188,56 @@ impl FlatConfig {
             ..Self::default()
         }
     }
+
+    /// Check that every setting is in its accepted range.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FlatConfigError`] for the first setting that is out of range:
+    /// `max_failing_pct` outside `0.0..=100.0`, `max_text_share` outside
+    /// `0.0..=1.0`, `threshold` outside `1.0..=21.0`, or `region_gap` equal to
+    /// zero. The order matches the CLI's original validation order.
+    pub fn validate(&self) -> Result<(), FlatConfigError> {
+        if !(0.0..=100.0).contains(&self.max_failing_pct) {
+            return Err(FlatConfigError::MaxFailingPct {
+                value: self.max_failing_pct,
+            });
+        }
+        if !(0.0..=1.0).contains(&self.max_text_share) {
+            return Err(FlatConfigError::MaxTextShare {
+                value: self.max_text_share,
+            });
+        }
+        if !(1.0..=21.0).contains(&self.threshold) {
+            return Err(FlatConfigError::Threshold {
+                value: self.threshold,
+            });
+        }
+        if self.region_gap == 0 {
+            return Err(FlatConfigError::RegionGap);
+        }
+        Ok(())
+    }
+}
+
+/// Why a [`FlatConfig`] is invalid.
+///
+/// The messages match the CLI flags so the CLI can surface them unchanged.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[non_exhaustive]
+pub enum FlatConfigError {
+    /// The threshold is outside `1.0..=21.0`.
+    #[error("--threshold must be between 1 and 21, got {value}")]
+    Threshold { value: f64 },
+    /// The maximum failing percentage is outside `0.0..=100.0`.
+    #[error("--max-failing-pct must be between 0 and 100, got {value}")]
+    MaxFailingPct { value: f64 },
+    /// The maximum text share is outside `0.0..=1.0`.
+    #[error("--max-text-share must be between 0 and 1, got {value}")]
+    MaxTextShare { value: f64 },
+    /// The region gap is zero.
+    #[error("--region-gap must be a positive integer")]
+    RegionGap,
 }
 
 /// Summary statistics for one area.
@@ -674,6 +724,122 @@ mod tests {
 
     fn approx_eq(a: f64, b: f64) -> bool {
         (a - b).abs() < 1e-9
+    }
+
+    #[test]
+    fn validate_accepts_every_boundary() {
+        let lower = FlatConfig {
+            threshold: 1.0,
+            max_failing_pct: 0.0,
+            max_text_share: 0.0,
+            region_gap: 1,
+            ..FlatConfig::default()
+        };
+        assert!(lower.validate().is_ok());
+
+        let upper = FlatConfig {
+            threshold: 21.0,
+            max_failing_pct: 100.0,
+            max_text_share: 1.0,
+            region_gap: u32::MAX,
+            ..FlatConfig::default()
+        };
+        assert!(upper.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_accepts_just_inside_each_boundary() {
+        let config = FlatConfig {
+            threshold: 1.000_001,
+            max_failing_pct: 0.000_001,
+            max_text_share: 0.000_001,
+            region_gap: 2,
+            ..FlatConfig::default()
+        };
+        assert!(config.validate().is_ok());
+
+        let config = FlatConfig {
+            threshold: 20.999_999,
+            max_failing_pct: 99.999_999,
+            max_text_share: 0.999_999,
+            region_gap: 2,
+            ..FlatConfig::default()
+        };
+        assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn validate_rejects_threshold_just_outside() {
+        for value in [0.999_999, 21.000_001] {
+            let config = FlatConfig {
+                threshold: value,
+                ..FlatConfig::default()
+            };
+            assert!(
+                matches!(config.validate(), Err(FlatConfigError::Threshold { .. })),
+                "threshold {value} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_rejects_max_failing_pct_just_outside() {
+        for value in [-0.000_001, 100.000_001] {
+            let config = FlatConfig {
+                max_failing_pct: value,
+                ..FlatConfig::default()
+            };
+            assert!(
+                matches!(
+                    config.validate(),
+                    Err(FlatConfigError::MaxFailingPct { .. })
+                ),
+                "max_failing_pct {value} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_rejects_max_text_share_just_outside() {
+        for value in [-0.000_001, 1.000_001] {
+            let config = FlatConfig {
+                max_text_share: value,
+                ..FlatConfig::default()
+            };
+            assert!(
+                matches!(config.validate(), Err(FlatConfigError::MaxTextShare { .. })),
+                "max_text_share {value} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_rejects_zero_region_gap() {
+        let config = FlatConfig {
+            region_gap: 0,
+            ..FlatConfig::default()
+        };
+        assert!(matches!(config.validate(), Err(FlatConfigError::RegionGap)));
+    }
+
+    #[test]
+    fn config_errors_keep_the_cli_messages() {
+        assert_eq!(
+            FlatConfigError::Threshold { value: 0.5 }.to_string(),
+            "--threshold must be between 1 and 21, got 0.5"
+        );
+        assert_eq!(
+            FlatConfigError::MaxFailingPct { value: -1.0 }.to_string(),
+            "--max-failing-pct must be between 0 and 100, got -1"
+        );
+        assert_eq!(
+            FlatConfigError::MaxTextShare { value: 1.1 }.to_string(),
+            "--max-text-share must be between 0 and 1, got 1.1"
+        );
+        assert_eq!(
+            FlatConfigError::RegionGap.to_string(),
+            "--region-gap must be a positive integer"
+        );
     }
 
     #[test]

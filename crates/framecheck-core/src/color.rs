@@ -25,6 +25,57 @@ impl Rgb8 {
     pub const fn new(r: u8, g: u8, b: u8) -> Self {
         Self { r, g, b }
     }
+
+    /// Parse a hex colour: 3 or 6 hex digits, with or without a leading `#`.
+    ///
+    /// Three-digit colours expand by doubling each digit, so `#f0a` is
+    /// `#ff00aa`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`HexColourError::Invalid`] if the string is not 3 or 6 hex
+    /// digits after an optional leading `#`.
+    pub fn from_hex(value: &str) -> Result<Self, HexColourError> {
+        let hex = value.strip_prefix('#').unwrap_or(value);
+        let digit = |index: usize| -> Result<u8, HexColourError> {
+            hex.as_bytes()
+                .get(index)
+                .and_then(|byte| (*byte as char).to_digit(16))
+                .map(|digit| digit as u8)
+                .ok_or_else(|| HexColourError::Invalid {
+                    value: value.to_string(),
+                })
+        };
+        match hex.len() {
+            3 => {
+                let r = digit(0)?;
+                let g = digit(1)?;
+                let b = digit(2)?;
+                Ok(Self::new(r * 17, g * 17, b * 17))
+            }
+            6 => {
+                let mut channels = [0u8; 3];
+                for (channel, slot) in channels.iter_mut().enumerate() {
+                    let high = digit(channel * 2)?;
+                    let low = digit(channel * 2 + 1)?;
+                    *slot = high * 16 + low;
+                }
+                Ok(Self::new(channels[0], channels[1], channels[2]))
+            }
+            _ => Err(HexColourError::Invalid {
+                value: value.to_string(),
+            }),
+        }
+    }
+}
+
+/// Why a hex colour string could not be parsed.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum HexColourError {
+    /// The string was not 3 or 6 hex digits, with an optional leading `#`.
+    #[error("colour must be 3 or 6 hex digits, got {value:?}")]
+    Invalid { value: String },
 }
 
 /// An 8-bit sRGB colour with straight (non-premultiplied) alpha.
@@ -227,6 +278,66 @@ mod tests {
         // 1 * 128/255 + 255 * 127/255 = 127.50196, which rounds to 128.
         let over = Rgba8::new(1, 1, 1, 128);
         assert_eq!(composite_over(over, Rgb8::WHITE), Rgb8::new(128, 128, 128));
+    }
+
+    #[test]
+    fn from_hex_parses_six_digits_with_hash() {
+        assert_eq!(
+            Rgb8::from_hex("#12ab00").expect("valid hex"),
+            Rgb8::new(0x12, 0xab, 0x00)
+        );
+    }
+
+    #[test]
+    fn from_hex_parses_six_digits_without_hash() {
+        assert_eq!(Rgb8::from_hex("ffffff").expect("valid hex"), Rgb8::WHITE);
+    }
+
+    #[test]
+    fn from_hex_expands_three_digits() {
+        assert_eq!(
+            Rgb8::from_hex("#f0a").expect("valid hex"),
+            Rgb8::new(0xff, 0x00, 0xaa)
+        );
+        assert_eq!(Rgb8::from_hex("000").expect("valid hex"), Rgb8::BLACK);
+        assert_eq!(Rgb8::from_hex("#fff").expect("valid hex"), Rgb8::WHITE);
+    }
+
+    #[test]
+    fn from_hex_accepts_uppercase_digits() {
+        assert_eq!(
+            Rgb8::from_hex("#FFAA00").expect("valid hex"),
+            Rgb8::new(0xff, 0xaa, 0x00)
+        );
+    }
+
+    #[test]
+    fn from_hex_rejects_bad_lengths() {
+        for value in ["#ffff", "#ff", "#fffffff", "#", ""] {
+            assert!(
+                matches!(Rgb8::from_hex(value), Err(HexColourError::Invalid { .. })),
+                "{value:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn from_hex_rejects_non_hex_digits() {
+        for value in ["#ggg", "#12g456", "#f0g", "#-12"] {
+            assert!(
+                matches!(Rgb8::from_hex(value), Err(HexColourError::Invalid { .. })),
+                "{value:?} should be rejected"
+            );
+        }
+    }
+
+    #[test]
+    fn from_hex_error_names_the_input() {
+        let error = Rgb8::from_hex("#ggg").expect_err("invalid hex");
+        assert_eq!(
+            error.to_string(),
+            "colour must be 3 or 6 hex digits, got \"#ggg\""
+        );
     }
 
     proptest! {

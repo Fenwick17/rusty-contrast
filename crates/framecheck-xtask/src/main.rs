@@ -3,6 +3,8 @@
 //! Run through the cargo aliases:
 //!
 //! - `cargo web` builds the WASM package and serves `web/` on localhost.
+//! - `cargo web --release` builds the WASM package in release mode before
+//!   serving it. The default is a dev build.
 //! - `cargo web-test` builds the WASM package and runs the Playwright test.
 //!
 //! The aliases live in `.cargo/config.toml`; this binary only orchestrates the
@@ -23,10 +25,12 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), String> {
     let root = workspace_root()?;
-    let command = std::env::args().nth(1);
+    let mut args = std::env::args().skip(1);
+    let command = args.next();
+    let release = args.any(|arg| arg == "--release");
     match command.as_deref() {
-        Some("web") => web(&root),
-        Some("web-test") => web_test(&root),
+        Some("web") => web(&root, release),
+        Some("web-test") => web_test(&root, release),
         Some(other) => Err(format!(
             "unknown xtask command {other:?}; expected `web` or `web-test`"
         )),
@@ -34,17 +38,17 @@ fn run() -> Result<(), String> {
     }
 }
 
-fn web(root: &Path) -> Result<(), String> {
+fn web(root: &Path, release: bool) -> Result<(), String> {
     require_tool("wasm-pack", "cargo install wasm-pack --locked")?;
     require_tool(
         "node",
         "install Node.js 20 or newer from https://nodejs.org/",
     )?;
-    build_wasm(root)?;
+    build_wasm(root, release)?;
     run_in("node", &["web/serve.mjs"], root)
 }
 
-fn web_test(root: &Path) -> Result<(), String> {
+fn web_test(root: &Path, release: bool) -> Result<(), String> {
     require_tool("wasm-pack", "cargo install wasm-pack --locked")?;
     require_tool(
         "node",
@@ -58,7 +62,7 @@ fn web_test(root: &Path) -> Result<(), String> {
         "npx",
         "install Node.js 20 or newer from https://nodejs.org/",
     )?;
-    build_wasm(root)?;
+    build_wasm(root, release)?;
 
     let web_dir = root.join("web");
     if !web_dir.join("node_modules").is_dir() {
@@ -69,14 +73,15 @@ fn web_test(root: &Path) -> Result<(), String> {
     run_in("npx", &["--no-install", "playwright", "test"], &web_dir)
 }
 
-fn build_wasm(root: &Path) -> Result<(), String> {
+fn build_wasm(root: &Path, release: bool) -> Result<(), String> {
     let crate_dir = root.join("crates/framecheck-wasm");
+    let mode = if release { "--release" } else { "--dev" };
     run_in(
         "wasm-pack",
         &[
             "build",
             ".",
-            "--dev",
+            mode,
             "--target",
             "web",
             "--out-dir",
