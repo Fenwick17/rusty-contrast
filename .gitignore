@@ -23,3 +23,6 @@ Thumbs.db
 *.heat.png
 heat_*.png
 out.*
+
+/web/node_modules/
+web/node_modules/
