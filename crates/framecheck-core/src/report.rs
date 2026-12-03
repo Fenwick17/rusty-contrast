@@ -8,6 +8,7 @@
 use serde::Serialize;
 
 use crate::bands::{BAND_FAIL, BAND_PASS, BAND_SEVERE};
+use crate::flat::{Reliability, Status};
 use crate::regions::Region;
 
 /// Version of the JSON schema. Bump this when the shape changes incompatibly.
@@ -160,6 +161,9 @@ pub struct FlatAreaReport {
     pub median_ratio: f64,
     pub failing_pct: f64,
     pub failed: bool,
+    pub text_share: f64,
+    pub reliability: Reliability,
+    pub status: Status,
     pub bands: BandCounts,
     pub regions: Vec<Region>,
     pub regions_total: usize,
@@ -176,6 +180,8 @@ pub struct FlatReport {
     pub width: u32,
     pub height: u32,
     pub failed: bool,
+    pub status: Status,
+    pub warnings: Vec<String>,
     pub areas: Vec<FlatAreaReport>,
 }
 

@@ -12,7 +12,8 @@ use clap::Parser;
 use framecheck_core::{
     AreaBox, BandCounts, ContrastAnalyser, ContrastConfig, FlatAreaReport, FlatReport,
     FlatReportSettings, Frame, MODE_FLAT, MODE_TEXT_LAYER, MODEL_WCAG2, Report, ReportResult,
-    ReportSettings, SCHEMA_VERSION, analyse_flat, hex_colour, render_flat_heatmap, render_heatmap,
+    ReportSettings, SCHEMA_VERSION, Status, analyse_flat, hex_colour, render_flat_heatmap,
+    render_heatmap,
 };
 
 use crate::args::{Cli, Command, ContrastArgs, OutputFormat};
@@ -51,6 +52,12 @@ fn validate_common(args: &ContrastArgs) -> Result<(), CliError> {
         let max = args.max_failing_pct;
         return Err(CliError::InvalidArgument(format!(
             "--max-failing-pct must be between 0 and 100, got {max}"
+        )));
+    }
+    if !(0.0..=1.0).contains(&args.max_text_share) {
+        let share = args.max_text_share;
+        return Err(CliError::InvalidArgument(format!(
+            "--max-text-share must be between 0 and 1, got {share}"
         )));
     }
     if let Some(threshold) = args.threshold
@@ -224,6 +231,9 @@ fn run_flat(args: ContrastArgs) -> Result<ExitCode, CliError> {
                         median_ratio: finding.median_ratio,
                         failing_pct: finding.failing_pct,
                         failed: finding.failed,
+                        text_share: finding.text_share,
+                        reliability: finding.reliability,
+                        status: finding.status,
                         bands: area_result.bands,
                         regions: area_result.regions[..shown].to_vec(),
                         regions_total: total,
@@ -246,11 +256,16 @@ fn run_flat(args: ContrastArgs) -> Result<ExitCode, CliError> {
                 width: result.width,
                 height: result.height,
                 failed: result.failed,
+                status: result.status,
+                warnings: result.warnings.clone(),
                 areas,
             };
             print_json(&report)?;
         }
     }
 
-    Ok(exit_code(result.failed))
+    Ok(exit_code(matches!(
+        result.status,
+        Status::Fail | Status::Unverified
+    )))
 }

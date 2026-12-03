@@ -43,6 +43,8 @@ pub struct Expect {
     #[serde(default)]
     pub mode: Option<String>,
     #[serde(default)]
+    pub status: Option<String>,
+    #[serde(default)]
     pub result: Option<ResultExpect>,
     #[serde(default)]
     pub bands: Option<BandsExpect>,
@@ -66,6 +68,10 @@ pub struct AreaExpect {
     pub colour: String,
     #[serde(default)]
     pub pass: Option<bool>,
+    #[serde(default)]
+    pub reliability: Option<String>,
+    #[serde(default)]
+    pub status: Option<String>,
     pub text_pixels: CountExpect,
     pub background_pixels: CountExpect,
     pub failing_pct: RangeExpect,
@@ -284,6 +290,15 @@ pub fn check_report(case: &Case, report: &serde_json::Value) -> Vec<String> {
     if let Some(mode) = &case.expect.mode {
         check_str(&mut failures, case, "mode", mode, report["mode"].as_str());
     }
+    if let Some(status) = &case.expect.status {
+        check_str(
+            &mut failures,
+            case,
+            "status",
+            status,
+            report["status"].as_str(),
+        );
+    }
     if let Some(result) = &case.expect.result {
         check_bool(
             &mut failures,
@@ -432,6 +447,24 @@ fn check_area(
             &format!("areas[{index}].failed"),
             !pass,
             actual["failed"].as_bool(),
+        );
+    }
+    if let Some(reliability) = &expected.reliability {
+        check_str(
+            failures,
+            case,
+            &format!("areas[{index}].reliability"),
+            reliability,
+            actual["reliability"].as_str(),
+        );
+    }
+    if let Some(status) = &expected.status {
+        check_str(
+            failures,
+            case,
+            &format!("areas[{index}].status"),
+            status,
+            actual["status"].as_str(),
         );
     }
     check_count(

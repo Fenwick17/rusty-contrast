@@ -164,6 +164,217 @@ pub fn generate() -> Vec<Fixture> {
             ),
             90,
         ),
+        // Tolerance-sweep fixtures: flat text on flat backgrounds at three JPEG
+        // qualities. The text rectangle is (40, 50) 160x60 in a 240x160 image,
+        // so the true text set is 9600 pixels and the true background set is
+        // 28800 pixels. The first three pairs are well separated; the last
+        // three are deliberately close.
+        jpeg_fixture(
+            "flat_jpeg_white_on_black_q75_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [0x00, 0x00, 0x00],
+                &[(40, 50, 160, 60, [255, 255, 255])],
+            ),
+            75,
+        ),
+        jpeg_fixture(
+            "flat_jpeg_white_on_black_q85_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [0x00, 0x00, 0x00],
+                &[(40, 50, 160, 60, [255, 255, 255])],
+            ),
+            85,
+        ),
+        jpeg_fixture(
+            "flat_jpeg_white_on_black_q95_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [0x00, 0x00, 0x00],
+                &[(40, 50, 160, 60, [255, 255, 255])],
+            ),
+            95,
+        ),
+        jpeg_fixture(
+            "flat_jpeg_black_on_white_q75_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [255, 255, 255],
+                &[(40, 50, 160, 60, [0x00, 0x00, 0x00])],
+            ),
+            75,
+        ),
+        jpeg_fixture(
+            "flat_jpeg_black_on_white_q85_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [255, 255, 255],
+                &[(40, 50, 160, 60, [0x00, 0x00, 0x00])],
+            ),
+            85,
+        ),
+        jpeg_fixture(
+            "flat_jpeg_black_on_white_q95_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [255, 255, 255],
+                &[(40, 50, 160, 60, [0x00, 0x00, 0x00])],
+            ),
+            95,
+        ),
+        jpeg_fixture(
+            "flat_jpeg_white_on_navy_q75_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [0x1e, 0x3a, 0x5f],
+                &[(40, 50, 160, 60, [255, 255, 255])],
+            ),
+            75,
+        ),
+        jpeg_fixture(
+            "flat_jpeg_white_on_navy_q85_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [0x1e, 0x3a, 0x5f],
+                &[(40, 50, 160, 60, [255, 255, 255])],
+            ),
+            85,
+        ),
+        jpeg_fixture(
+            "flat_jpeg_white_on_navy_q95_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [0x1e, 0x3a, 0x5f],
+                &[(40, 50, 160, 60, [255, 255, 255])],
+            ),
+            95,
+        ),
+        jpeg_fixture(
+            "flat_jpeg_white_on_b0b7c7_q75_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [0xb0, 0xb7, 0xc7],
+                &[(40, 50, 160, 60, [255, 255, 255])],
+            ),
+            75,
+        ),
+        jpeg_fixture(
+            "flat_jpeg_white_on_b0b7c7_q85_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [0xb0, 0xb7, 0xc7],
+                &[(40, 50, 160, 60, [255, 255, 255])],
+            ),
+            85,
+        ),
+        jpeg_fixture(
+            "flat_jpeg_white_on_b0b7c7_q95_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [0xb0, 0xb7, 0xc7],
+                &[(40, 50, 160, 60, [255, 255, 255])],
+            ),
+            95,
+        ),
+        jpeg_fixture(
+            "flat_jpeg_white_on_d0d0d0_q75_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [0xd0, 0xd0, 0xd0],
+                &[(40, 50, 160, 60, [255, 255, 255])],
+            ),
+            75,
+        ),
+        jpeg_fixture(
+            "flat_jpeg_white_on_d0d0d0_q85_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [0xd0, 0xd0, 0xd0],
+                &[(40, 50, 160, 60, [255, 255, 255])],
+            ),
+            85,
+        ),
+        jpeg_fixture(
+            "flat_jpeg_white_on_d0d0d0_q95_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [0xd0, 0xd0, 0xd0],
+                &[(40, 50, 160, 60, [255, 255, 255])],
+            ),
+            95,
+        ),
+        jpeg_fixture(
+            "flat_jpeg_black_on_404040_q75_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [0x40, 0x40, 0x40],
+                &[(40, 50, 160, 60, [0x00, 0x00, 0x00])],
+            ),
+            75,
+        ),
+        jpeg_fixture(
+            "flat_jpeg_black_on_404040_q85_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [0x40, 0x40, 0x40],
+                &[(40, 50, 160, 60, [0x00, 0x00, 0x00])],
+            ),
+            85,
+        ),
+        jpeg_fixture(
+            "flat_jpeg_black_on_404040_q95_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [0x40, 0x40, 0x40],
+                &[(40, 50, 160, 60, [0x00, 0x00, 0x00])],
+            ),
+            95,
+        ),
+        // Reliability fixtures. (a) is a large white text block on a thin
+        // #E8E8E8 panel over black: the text share is high, so the separation
+        // is unreliable, while the measured black background still passes.
+        image_fixture(
+            "flat_white_text_on_e8e8e8_400x200.png",
+            flat_with_text(
+                400,
+                200,
+                [0x00, 0x00, 0x00],
+                &[
+                    (47, 22, 305, 155, [0xe8, 0xe8, 0xe8]),
+                    (50, 25, 300, 150, [255, 255, 255]),
+                ],
+            ),
+        ),
+        // (b) is white text on a mid-grey background: the separation is fine
+        // and the measured background fails.
+        image_fixture(
+            "flat_white_text_on_808080_400x200.png",
+            flat_with_text(
+                400,
+                200,
+                [0x80, 0x80, 0x80],
+                &[(50, 75, 100, 50, [255, 255, 255])],
+            ),
+        ),
         Fixture {
             name: "corrupt.png",
             content: FixtureContent::Raw(b"this is not a png".to_vec()),

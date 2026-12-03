@@ -25,8 +25,10 @@ pub use contrast::{
     analyse_contrast,
 };
 pub use flat::{
-    CLASS_BACKGROUND, CLASS_EDGE, CLASS_OUTSIDE, CLASS_TEXT, FlatArea, FlatAreaFinding,
-    FlatAreaResult, FlatConfig, FlatError, FlatResult, analyse_flat, hex_colour,
+    CLASS_BACKGROUND, CLASS_EDGE, CLASS_OUTSIDE, CLASS_TEXT, DEFAULT_MAX_TEXT_SHARE,
+    DEFAULT_TEXT_TOLERANCE, FlatArea, FlatAreaFinding, FlatAreaResult, FlatConfig, FlatError,
+    FlatResult, NEAR_TEXT_TOLERANCE, Reliability, Status, analyse_flat, area_status, hex_colour,
+    overall_status, reliability, text_share,
 };
 pub use frame::{Frame, FrameError};
 pub use heatmap::{HEATMAP_STRENGTH, HeatmapError, render_flat_heatmap, render_heatmap};

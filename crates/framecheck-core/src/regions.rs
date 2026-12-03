@@ -176,8 +176,15 @@ impl UnionFind {
     }
 
     fn find(&mut self, mut index: usize) -> usize {
-        while self.parent[index] != index {
-            let grandparent = self.parent[self.parent[index]];
+        // The loop is bounded by the number of nodes. Path compression makes
+        // it terminate in O(log n) in practice, and the bound keeps a broken
+        // parent link from looping forever.
+        for _ in 0..self.parent.len() {
+            let parent = self.parent[index];
+            if parent == index {
+                return index;
+            }
+            let grandparent = self.parent[parent];
             self.parent[index] = grandparent;
             index = grandparent;
         }
@@ -205,6 +212,17 @@ impl UnionFind {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn find_follows_parent_links_to_the_root() {
+        // Build a chain 0 -> 1 -> 2 without calling union, so the test never
+        // calls find on a root. The mutant that replaces `!=` with `==` would
+        // loop forever on a root, so this shape catches it without hanging.
+        let mut uf = UnionFind::new(3);
+        uf.parent = vec![1, 2, 2];
+        assert_eq!(uf.find(0), 2);
+        assert_eq!(uf.find(1), 2);
+    }
 
     fn pixel(x: u32, y: u32, ratio: f64) -> FailingPixel {
         FailingPixel { x, y, ratio }

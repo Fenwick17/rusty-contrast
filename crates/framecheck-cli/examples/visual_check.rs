@@ -27,8 +27,8 @@ use clap::Parser;
 use framecheck_core::{
     AreaBox, BandCounts, CLASS_BACKGROUND, CLASS_EDGE, CLASS_TEXT, ContrastAnalyser, FlatArea,
     FlatAreaReport, FlatConfig, FlatError, FlatReport, FlatReportSettings, Frame, MODE_FLAT,
-    MODE_TEXT_LAYER, MODEL_WCAG2, Report, ReportResult, ReportSettings, Rgb8, SCHEMA_VERSION,
-    analyse_flat, hex_colour, render_flat_heatmap, render_heatmap,
+    MODE_TEXT_LAYER, MODEL_WCAG2, Reliability, Report, ReportResult, ReportSettings, Rgb8,
+    SCHEMA_VERSION, Status, analyse_flat, hex_colour, render_flat_heatmap, render_heatmap,
 };
 use image::{Rgba, RgbaImage, imageops::FilterType};
 
@@ -68,6 +68,10 @@ fn run_manifest() {
     fs::create_dir_all(&out_dir).expect("create visual-check dir");
 
     let mut sections = Vec::new();
+    match render_tolerance_sweep(&fixtures) {
+        Ok(sweep) => sections.push(sweep),
+        Err(error) => eprintln!("skip tolerance sweep: {error}"),
+    }
     for case in &manifest.case {
         if case.expect.exit_code == 2 {
             continue;
@@ -312,6 +316,277 @@ fn render_text_case(
     ))
 }
 
+/// One fixture in the tolerance-sweep table.
+struct SweepFixture {
+    label: String,
+    path: String,
+    quality: String,
+    area: FlatArea,
+    truth: Truth,
+    separated: bool,
+}
+
+/// How the true text and background pixels are known for a sweep fixture.
+enum Truth {
+    /// A generated fixture: a known text rectangle on a flat background.
+    Rect {
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+    },
+    /// The real image: white text on a known flat background colour.
+    Real { background: Rgb8 },
+}
+
+const SWEEP_TOLERANCES: [u8; 8] = [2, 4, 6, 8, 10, 12, 16, 32];
+
+fn sweep_fixtures() -> Vec<SweepFixture> {
+    let mut fixtures = Vec::new();
+    let pairs = [
+        ("white_on_black", Rgb8::WHITE, true),
+        ("black_on_white", Rgb8::new(0, 0, 0), true),
+        ("white_on_navy", Rgb8::WHITE, true),
+        ("white_on_b0b7c7", Rgb8::WHITE, false),
+        ("white_on_d0d0d0", Rgb8::WHITE, false),
+        ("black_on_404040", Rgb8::new(0, 0, 0), false),
+    ];
+    for quality in [75, 85, 95] {
+        for (label, text, separated) in pairs {
+            fixtures.push(SweepFixture {
+                label: format!("{label} q{quality}"),
+                path: format!("generated/flat_jpeg_{label}_q{quality}_240x160.jpg"),
+                quality: format!("q{quality}"),
+                area: FlatArea::new(0, 0, 240, 160, text),
+                truth: Truth::Rect {
+                    x: 40,
+                    y: 50,
+                    width: 160,
+                    height: 60,
+                },
+                separated,
+            });
+        }
+    }
+    let real = [
+        (
+            "testing_left",
+            130,
+            642,
+            410,
+            200,
+            Rgb8::new(0x1e, 0x3a, 0x5f),
+        ),
+        (
+            "testing_right",
+            540,
+            642,
+            258,
+            200,
+            Rgb8::new(0xb0, 0xb7, 0xc7),
+        ),
+        (
+            "colour_left",
+            133,
+            888,
+            407,
+            150,
+            Rgb8::new(0x1e, 0x3a, 0x5f),
+        ),
+        (
+            "colour_right",
+            540,
+            888,
+            212,
+            150,
+            Rgb8::new(0xb0, 0xb7, 0xc7),
+        ),
+        (
+            "contrast_left",
+            133,
+            1135,
+            407,
+            143,
+            Rgb8::new(0x1e, 0x3a, 0x5f),
+        ),
+        (
+            "contrast_right",
+            540,
+            1135,
+            408,
+            143,
+            Rgb8::new(0xb0, 0xb7, 0xc7),
+        ),
+    ];
+    for (label, x, y, width, height, background) in real {
+        fixtures.push(SweepFixture {
+            label: format!("real {label}"),
+            path: "real/colour-contrast-test.jpg".to_string(),
+            quality: "real".to_string(),
+            area: FlatArea::new(x, y, width, height, Rgb8::WHITE),
+            truth: Truth::Real { background },
+            separated: false,
+        });
+    }
+    fixtures
+}
+
+fn render_tolerance_sweep(fixtures_dir: &Path) -> Result<String, String> {
+    let mut rows = String::new();
+    for fixture in sweep_fixtures() {
+        let path = fixtures_dir.join(&fixture.path);
+        let (width, height, buffer) = load_rgba(&path)?;
+        let frame = Frame::new(width, height, &buffer, 0.0).map_err(|e| e.to_string())?;
+        for tolerance in SWEEP_TOLERANCES {
+            let mut config = FlatConfig::default();
+            config.text_tolerance = tolerance;
+            let result = analyse_flat(&frame, std::slice::from_ref(&fixture.area), &config)
+                .map_err(|e| e.to_string())?;
+            let area_result = &result.areas[0];
+            let (text_pct, background_pct) = sweep_metrics(
+                &frame,
+                &fixture.area,
+                &fixture.truth,
+                &result.classification_map,
+                config.edge_radius,
+            );
+            let status = status_verdict(area_result.finding.status);
+            let reliability = area_result.finding.reliability.label();
+            let marker = if tolerance == framecheck_core::DEFAULT_TEXT_TOLERANCE {
+                " class=\"default\""
+            } else {
+                ""
+            };
+            rows.push_str(&format!(
+                "<tr{marker}><th scope=\"row\">{label}</th><td>{quality}</td><td>{tolerance}</td><td>{text_pct:.2}%</td><td>{background_pct:.2}%</td><td>{status}</td><td>{reliability}</td><td>{separated}</td></tr>\n",
+                label = escape(&fixture.label),
+                quality = escape(&fixture.quality),
+                tolerance = tolerance,
+                text_pct = text_pct,
+                background_pct = background_pct,
+                status = status,
+                reliability = reliability,
+                separated = if fixture.separated { "yes" } else { "no" },
+            ));
+        }
+    }
+    Ok(format!(
+        "<section>\n<h2>Tolerance sweep</h2>\n<p>Each row runs the flat analysis at one per-channel text tolerance. <strong>Text recovered</strong> is the share of true text pixels classified as text; <strong>background measured</strong> is the share of true background pixels beyond the edge radius classified as background. The default tolerance is <strong>{default}</strong>: the smallest candidate where both figures are at least 98% on the well-separated fixtures at quality 75 or better. The real-image rows use the known flat background colours and white text as an approximation of the true sets.</p>\n<table class=\"sweep\">\n<caption>Tolerance sweep (default row highlighted)</caption>\n<thead>\n<tr><th scope=\"col\">Fixture</th><th scope=\"col\">Quality</th><th scope=\"col\">Tolerance</th><th scope=\"col\">Text recovered</th><th scope=\"col\">Background measured</th><th scope=\"col\">Result</th><th scope=\"col\">Reliability</th><th scope=\"col\">Well separated</th></tr>\n</thead>\n<tbody>\n{rows}</tbody>\n</table>\n</section>",
+        default = framecheck_core::DEFAULT_TEXT_TOLERANCE,
+        rows = rows,
+    ))
+}
+
+fn sweep_metrics(
+    frame: &Frame,
+    area: &FlatArea,
+    truth: &Truth,
+    classification_map: &[u8],
+    edge_radius: u32,
+) -> (f64, f64) {
+    let frame_width = frame.width() as usize;
+    let area_width = area.width as usize;
+    let mut real_text = vec![false; area_width * area.height as usize];
+    if matches!(truth, Truth::Real { .. }) {
+        for local_y in 0..area.height {
+            for local_x in 0..area.width {
+                let pixel = frame
+                    .pixel(area.x + local_x, area.y + local_y)
+                    .expect("area pixels were validated to be inside the frame");
+                if pixel.r >= 200 && pixel.g >= 200 && pixel.b >= 200 {
+                    real_text[local_y as usize * area_width + local_x as usize] = true;
+                }
+            }
+        }
+    }
+
+    let mut true_text = 0usize;
+    let mut recovered_text = 0usize;
+    let mut true_background = 0usize;
+    let mut measured_background = 0usize;
+    for local_y in 0..area.height {
+        for local_x in 0..area.width {
+            let x = area.x + local_x;
+            let y = area.y + local_y;
+            let class = classification_map[y as usize * frame_width + x as usize];
+            let (is_text, is_background) = match truth {
+                Truth::Rect {
+                    x: rx,
+                    y: ry,
+                    width: rw,
+                    height: rh,
+                } => {
+                    let in_text = x >= *rx && x < rx + rw && y >= *ry && y < ry + rh;
+                    let near_text = x + edge_radius >= *rx
+                        && x <= rx + rw - 1 + edge_radius
+                        && y + edge_radius >= *ry
+                        && y <= ry + rh - 1 + edge_radius;
+                    (in_text, !in_text && !near_text)
+                }
+                Truth::Real { background } => {
+                    let pixel = frame
+                        .pixel(x, y)
+                        .expect("area pixels were validated to be inside the frame");
+                    let is_text = real_text[local_y as usize * area_width + local_x as usize];
+                    let is_background =
+                        rgb_close(Rgb8::new(pixel.r, pixel.g, pixel.b), *background, 8)
+                            && !near_real_text(&real_text, area, local_x, local_y, edge_radius);
+                    (is_text, is_background)
+                }
+            };
+            if is_text {
+                true_text += 1;
+                if class == CLASS_TEXT {
+                    recovered_text += 1;
+                }
+            } else if is_background {
+                true_background += 1;
+                if class == CLASS_BACKGROUND {
+                    measured_background += 1;
+                }
+            }
+        }
+    }
+    let text_pct = if true_text == 0 {
+        100.0
+    } else {
+        100.0 * recovered_text as f64 / true_text as f64
+    };
+    let background_pct = if true_background == 0 {
+        100.0
+    } else {
+        100.0 * measured_background as f64 / true_background as f64
+    };
+    (text_pct, background_pct)
+}
+
+fn near_real_text(mask: &[bool], area: &FlatArea, local_x: u32, local_y: u32, radius: u32) -> bool {
+    let width = i64::from(area.width);
+    let height = i64::from(area.height);
+    let radius = i64::from(radius);
+    for dy in -radius..=radius {
+        for dx in -radius..=radius {
+            let nx = i64::from(local_x) + dx;
+            let ny = i64::from(local_y) + dy;
+            if nx >= 0
+                && nx < width
+                && ny >= 0
+                && ny < height
+                && mask[ny as usize * area.width as usize + nx as usize]
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn rgb_close(a: Rgb8, b: Rgb8, tolerance: u8) -> bool {
+    a.r.abs_diff(b.r) <= tolerance
+        && a.g.abs_diff(b.g) <= tolerance
+        && a.b.abs_diff(b.b) <= tolerance
+}
+
 /// Everything needed to render one flat-mode section.
 struct FlatSection<'a> {
     name: &'a str,
@@ -399,6 +674,9 @@ fn render_flat_section(input: FlatSection, out_dir: &Path) -> Result<String, Str
                 median_ratio: finding.median_ratio,
                 failing_pct: finding.failing_pct,
                 failed: finding.failed,
+                text_share: finding.text_share,
+                reliability: finding.reliability,
+                status: finding.status,
                 bands: area_result.bands,
                 regions: area_result.regions[..shown].to_vec(),
                 regions_total: total,
@@ -421,6 +699,8 @@ fn render_flat_section(input: FlatSection, out_dir: &Path) -> Result<String, Str
         width: result.width,
         height: result.height,
         failed: result.failed,
+        status: result.status,
+        warnings: result.warnings.clone(),
         areas: area_reports,
     };
     let report_json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
@@ -442,7 +722,8 @@ fn render_flat_section(input: FlatSection, out_dir: &Path) -> Result<String, Str
         Some(_) => ("did not meet expectations", "bad"),
         None => ("ad hoc run (no manifest expectations)", "ok"),
     };
-    let verdict = if result.failed { "FAIL" } else { "PASS" };
+    let verdict = status_verdict(result.status);
+    let warnings = render_warnings(&result.warnings);
     let heatmap_image = RgbaImage::from_raw(width, height, heatmap.clone())
         .ok_or_else(|| "heatmap buffer size mismatch".to_string())?;
 
@@ -471,7 +752,7 @@ fn render_flat_section(input: FlatSection, out_dir: &Path) -> Result<String, Str
     let overlay_figure = overlay_figure_html(input.name, width, height, input.areas);
 
     Ok(format!(
-        "<section>\n<h2>{name}</h2>\n<p>{description}</p>\n<p><strong>Provenance:</strong> {provenance}</p>\n<p><strong>Mode:</strong> flat (text found by colour {tolerance_txt}; edge radius {edge_radius})</p>\n<p><strong>Result:</strong> {verdict} — {area_count} area(s)</p>\n<div class=\"pair\">\n{overlay_figure}\n<figure><a href=\"{name}/heatmap.png\"><img class=\"overlay\" src=\"{name}/heatmap.png\" alt=\"Heatmap for {name}, tinting background pixels that fight the text colour\"></a><figcaption>Heatmap (tinted pixels are background pixels that fight the text colour)</figcaption></figure>\n</div>\n{area_blocks}\n{marker_block}\n</section>",
+        "<section>\n<h2>{name}</h2>\n<p>{description}</p>\n<p><strong>Provenance:</strong> {provenance}</p>\n<p><strong>Mode:</strong> flat (text found by colour {tolerance_txt}; edge radius {edge_radius})</p>\n<p><strong>Result:</strong> {verdict} — {area_count} area(s)</p>\n{warnings}\n<div class=\"pair\">\n{overlay_figure}\n<figure><a href=\"{name}/heatmap.png\"><img class=\"overlay\" src=\"{name}/heatmap.png\" alt=\"Heatmap for {name}, tinting background pixels that fight the text colour\"></a><figcaption>Heatmap (tinted pixels are background pixels that fight the text colour)</figcaption></figure>\n</div>\n{area_blocks}\n{marker_block}\n</section>",
         name = escape(input.name),
         description = escape(input.description),
         provenance = escape(input.provenance),
@@ -483,6 +764,7 @@ fn render_flat_section(input: FlatSection, out_dir: &Path) -> Result<String, Str
         edge_radius = input.config.edge_radius,
         verdict = verdict,
         area_count = result.areas.len(),
+        warnings = warnings,
         overlay_figure = overlay_figure,
         area_blocks = area_blocks,
         marker_block = marker_block(marker, marker_class, &failures),
@@ -533,18 +815,29 @@ fn flat_area_block(
     } else {
         String::new()
     };
-    let verdict = if finding.failed { "FAIL" } else { "PASS" };
+    let verdict = status_verdict(finding.status);
     let area_pixels = u64::from(area.width) * u64::from(area.height);
-    let text_share = if area_pixels == 0 {
-        0.0
-    } else {
-        100.0 * finding.text_pixel_count as f64 / area_pixels as f64
-    };
-    let note = if text_share > 40.0 {
-        "<p class=\"warn\"><strong>Note:</strong> Large share of the area matches the text colour; background may be misclassified as text.</p>"
+    let text_share = finding.text_share * 100.0;
+    let note = if finding.reliability == Reliability::Low {
+        "<p class=\"warn\"><strong>Warning:</strong> the text/background separation is unreliable; this area is unverified if the measured result would otherwise pass.</p>"
     } else {
         ""
     };
+    let badges = format!(
+        "<p class=\"badges\"><span class=\"badge {reliability_class}\">reliability: {reliability}</span> <span class=\"badge {status_class}\">status: {status}</span></p>",
+        reliability_class = if finding.reliability == Reliability::Low {
+            "bad"
+        } else {
+            "ok"
+        },
+        reliability = finding.reliability.label(),
+        status_class = match finding.status {
+            Status::Pass => "ok",
+            Status::Fail => "bad",
+            _ => "warn",
+        },
+        status = finding.status.label(),
+    );
     let edge_pixels = area_pixels
         .saturating_sub(finding.text_pixel_count as u64)
         .saturating_sub(finding.background_pixel_count as u64);
@@ -601,7 +894,7 @@ fn flat_area_block(
     };
 
     Ok(format!(
-        "<h3>Area {index}: box ({x}, {y}) {w}x{h}, text colour {colour}</h3>\n<p><strong>{verdict}</strong> — text pixels {text} ({text_share:.2}% of the box area), background pixels {background}, worst {worst:.2}:1, median {median:.2}:1, failing {failing:.2}%</p>\n{note}\n<p><strong>Bands:</strong> pass {pass} ({pass_pct:.2}%), fail {fail} ({fail_pct:.2}%), severe {severe} ({severe_pct:.2}%)</p>\n<p><strong>Regions:</strong> {total} total{omitted}</p>\n<ul>{region_lines}</ul>\n{dominant}\n<div class=\"crops\">\n<figure><img class=\"zoom\" src=\"{case_name}/{original_crop}\" alt=\"Zoomed original crop of area {index} for {case_name}\"><figcaption>Original, area {index} (2x)</figcaption></figure>\n<figure><img class=\"zoom\" src=\"{case_name}/{heatmap_crop}\" alt=\"Zoomed heatmap crop of area {index} for {case_name}\"><figcaption>Heatmap, area {index} (2x)</figcaption></figure>\n</div>\n{classification}\n{legend}",
+        "<h3>Area {index}: box ({x}, {y}) {w}x{h}, text colour {colour}</h3>\n<p><strong>{verdict}</strong> — text pixels {text} ({text_share:.2}% of the box area), background pixels {background}, worst {worst:.2}:1, median {median:.2}:1, failing {failing:.2}%</p>\n{badges}\n{note}\n<p><strong>Bands:</strong> pass {pass} ({pass_pct:.2}%), fail {fail} ({fail_pct:.2}%), severe {severe} ({severe_pct:.2}%)</p>\n<p><strong>Regions:</strong> {total} total{omitted}</p>\n<ul>{region_lines}</ul>\n{dominant}\n<div class=\"crops\">\n<figure><img class=\"zoom\" src=\"{case_name}/{original_crop}\" alt=\"Zoomed original crop of area {index} for {case_name}\"><figcaption>Original, area {index} (2x)</figcaption></figure>\n<figure><img class=\"zoom\" src=\"{case_name}/{heatmap_crop}\" alt=\"Zoomed heatmap crop of area {index} for {case_name}\"><figcaption>Heatmap, area {index} (2x)</figcaption></figure>\n</div>\n{classification}\n{legend}",
         x = area.x,
         y = area.y,
         w = area.width,
@@ -614,6 +907,7 @@ fn flat_area_block(
         worst = finding.worst_ratio,
         median = finding.median_ratio,
         failing = finding.failing_pct,
+        badges = badges,
         note = note,
         pass = area_result.bands.pass.pixels,
         pass_pct = area_result.bands.pass.percent,
@@ -643,7 +937,8 @@ struct SweepRow {
     error: Option<String>,
     text_share: f64,
     background_pixels: usize,
-    failed: bool,
+    reliability: Reliability,
+    status: Status,
     bands: BandCounts,
 }
 
@@ -689,7 +984,8 @@ fn sweep_rows(
                     error: None,
                     text_share,
                     background_pixels: finding.background_pixel_count,
-                    failed: finding.failed,
+                    reliability: finding.reliability,
+                    status: finding.status,
                     bands: area_result.bands,
                 });
             }
@@ -709,7 +1005,8 @@ fn sweep_rows(
                     error: Some(format!("error: {error}")),
                     text_share: 0.0,
                     background_pixels: 0,
-                    failed: false,
+                    reliability: Reliability::Ok,
+                    status: Status::Fail,
                     bands: BandCounts::from_counts(0, 0, 0, 0),
                 });
             }
@@ -721,7 +1018,8 @@ fn sweep_rows(
                     error: Some(format!("error: {error}")),
                     text_share: 0.0,
                     background_pixels: 0,
-                    failed: false,
+                    reliability: Reliability::Ok,
+                    status: Status::Fail,
                     bands: BandCounts::from_counts(0, 0, 0, 0),
                 });
             }
@@ -737,25 +1035,26 @@ fn render_sweep_table(area_index: usize, rows: &[SweepRow]) -> String {
     for row in rows {
         if let Some(error) = &row.error {
             body.push_str(&format!(
-                "<tr><th scope=\"row\">{tolerance}</th><td colspan=\"6\" class=\"bad\">{error}</td></tr>\n",
+                "<tr><th scope=\"row\">{tolerance}</th><td colspan=\"7\" class=\"bad\">{error}</td></tr>\n",
                 tolerance = row.tolerance,
                 error = escape(error),
             ));
             continue;
         }
-        let verdict = if row.failed { "FAIL" } else { "PASS" };
-        let note = if row.text_share > 40.0 {
-            "Large share of the area matches the text colour; background may be misclassified as text."
+        let verdict = status_verdict(row.status);
+        let note = if row.reliability == Reliability::Low {
+            "Separation is unreliable; the result is unverified if it would otherwise pass."
         } else {
             "—"
         };
         body.push_str(&format!(
-            "<tr><th scope=\"row\">{tolerance}</th><td><img class=\"zoom\" src=\"{map}\" alt=\"Classification map of area {area_index} at text tolerance {tolerance}: text, excluded edge and measured background pixels\"></td><td>{text_share:.2}%</td><td>{background}</td><td>{verdict}</td><td>pass {pass} ({pass_pct:.2}%), fail {fail} ({fail_pct:.2}%), severe {severe} ({severe_pct:.2}%)</td><td>{note}</td></tr>\n",
+            "<tr><th scope=\"row\">{tolerance}</th><td><img class=\"zoom\" src=\"{map}\" alt=\"Classification map of area {area_index} at text tolerance {tolerance}: text, excluded edge and measured background pixels\"></td><td>{text_share:.2}%</td><td>{background}</td><td>{verdict}</td><td>{reliability}</td><td>pass {pass} ({pass_pct:.2}%), fail {fail} ({fail_pct:.2}%), severe {severe} ({severe_pct:.2}%)</td><td>{note}</td></tr>\n",
             tolerance = row.tolerance,
             map = escape(row.map_path.as_deref().unwrap_or("")),
             text_share = row.text_share,
             background = row.background_pixels,
             verdict = verdict,
+            reliability = row.reliability.label(),
             pass = row.bands.pass.pixels,
             pass_pct = row.bands.pass.percent,
             fail = row.bands.fail.pixels,
@@ -766,7 +1065,7 @@ fn render_sweep_table(area_index: usize, rows: &[SweepRow]) -> String {
         ));
     }
     format!(
-        "<table class=\"sweep\">\n<caption>Classification by text tolerance for area {area_index}</caption>\n<thead>\n<tr><th scope=\"col\">Tolerance</th><th scope=\"col\">Classification map</th><th scope=\"col\">Text share</th><th scope=\"col\">Background pixels</th><th scope=\"col\">Result</th><th scope=\"col\">Bands</th><th scope=\"col\">Note</th></tr>\n</thead>\n<tbody>\n{body}</tbody>\n</table>"
+        "<table class=\"sweep\">\n<caption>Classification by text tolerance for area {area_index}</caption>\n<thead>\n<tr><th scope=\"col\">Tolerance</th><th scope=\"col\">Classification map</th><th scope=\"col\">Text share</th><th scope=\"col\">Background pixels</th><th scope=\"col\">Result</th><th scope=\"col\">Reliability</th><th scope=\"col\">Bands</th><th scope=\"col\">Note</th></tr>\n</thead>\n<tbody>\n{body}</tbody>\n</table>"
     )
 }
 
@@ -835,6 +1134,26 @@ fn map_scale(area: &FlatArea) -> u32 {
     } else {
         1
     }
+}
+
+fn status_verdict(status: Status) -> &'static str {
+    match status {
+        Status::Pass => "PASS",
+        Status::Fail => "FAIL",
+        _ => "UNVERIFIED",
+    }
+}
+
+fn render_warnings(warnings: &[String]) -> String {
+    if warnings.is_empty() {
+        return String::new();
+    }
+    let items = warnings
+        .iter()
+        .map(|warning| format!("<li>{}</li>", escape(warning)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!("<div class=\"warn\"><strong>Warnings:</strong><ul>{items}</ul></div>")
 }
 
 fn marker_block(marker: &str, marker_class: &str, failures: &[String]) -> String {
@@ -1037,6 +1356,11 @@ figcaption { font-size: 0.9rem; opacity: 0.8; }
 .warn { border: 2px solid #cf222e; background: #cf222e22; padding: 0.5rem; border-radius: 0.25rem; }
 .ok { color: #1a7f37; }
 .bad { color: #cf222e; }
+.badges { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.badge { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid currentColor; font-size: 0.9rem; }
+.badge.ok { color: #1a7f37; }
+.badge.bad { color: #cf222e; }
+.badge.warn { color: #9a6700; }
 code { font-family: ui-monospace, monospace; }
 .dominant .swatches { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 0.75rem; }
 .dominant .swatches li { display: flex; align-items: center; gap: 0.35rem; }
@@ -1045,6 +1369,7 @@ code { font-family: ui-monospace, monospace; }
 .sweep th, .sweep td { border: 1px solid #8884; padding: 0.35rem 0.5rem; vertical-align: top; text-align: left; }
 .sweep thead th { background: #8881; }
 .sweep img { max-width: 22rem; height: auto; }
+.sweep tr.default { background: #1a7f3722; }
 "#;
 
 #[cfg(test)]
@@ -1104,7 +1429,7 @@ mod tests {
         assert_eq!(rows[0].tolerance, 4);
         assert!((rows[0].text_share - 6.25).abs() < 1e-9);
         assert_eq!(rows[0].background_pixels, 60);
-        assert!(!rows[0].failed);
+        assert_eq!(rows[0].status, Status::Pass);
         assert_eq!(rows[0].bands.pass.pixels, 59);
         assert_eq!(rows[0].bands.severe.pixels, 1);
 
@@ -1112,7 +1437,7 @@ mod tests {
         assert_eq!(rows[1].tolerance, 8);
         assert!((rows[1].text_share - 7.8125).abs() < 1e-9);
         assert_eq!(rows[1].background_pixels, 59);
-        assert!(!rows[1].failed);
+        assert_eq!(rows[1].status, Status::Pass);
         assert_eq!(rows[1].bands.pass.pixels, 59);
 
         let html = render_sweep_table(1, &rows);

@@ -862,6 +862,8 @@ width = 400
 height = 200
 colour = "#ffffff"
 pass = false
+reliability = "ok"
+status = "fail"
 text_pixels = { value = 5000 }
 background_pixels = { value = 74384 }
 failing_pct = { min = 100.0, max = 100.0 }
@@ -919,6 +921,8 @@ width = 400
 height = 200
 colour = "#ffffff"
 pass = true
+reliability = "ok"
+status = "pass"
 text_pixels = { value = 5000 }
 background_pixels = { value = 74384 }
 failing_pct = { min = 0.0, max = 0.0 }
@@ -947,6 +951,8 @@ width = 400
 height = 250
 colour = "#ffffff"
 pass = false
+reliability = "ok"
+status = "fail"
 text_pixels = { value = 2500 }
 background_pixels = { value = 97084 }
 failing_pct = { min = 51.50, max = 51.51 }
@@ -998,6 +1004,8 @@ width = 200
 height = 100
 colour = "#ffffff"
 pass = false
+reliability = "ok"
+status = "fail"
 text_pixels = { value = 2500 }
 background_pixels = { value = 17296 }
 failing_pct = { min = 57.81, max = 57.82 }
@@ -1033,6 +1041,8 @@ width = 80
 height = 80
 colour = "#ffffff"
 pass = true
+reliability = "ok"
+status = "pass"
 text_pixels = { value = 2500 }
 background_pixels = { value = 3484 }
 failing_pct = { min = 0.0, max = 0.0 }
@@ -1071,6 +1081,8 @@ width = 80
 height = 80
 colour = "#ffffff"
 pass = false
+reliability = "ok"
+status = "fail"
 text_pixels = { value = 2500 }
 background_pixels = { value = 3900 }
 failing_pct = { min = 10.66, max = 10.67 }
@@ -1112,6 +1124,8 @@ width = 400
 height = 200
 colour = "#ffffff"
 pass = true
+reliability = "ok"
+status = "pass"
 text_pixels = { value = 5000 }
 background_pixels = { value = 74384 }
 failing_pct = { min = 0.0, max = 0.0 }
@@ -1139,6 +1153,8 @@ width = 200
 height = 200
 colour = "#ffffff"
 pass = true
+reliability = "ok"
+status = "pass"
 text_pixels = { value = 3000 }
 background_pixels = { value = 36544 }
 failing_pct = { min = 0.0, max = 0.0 }
@@ -1157,6 +1173,8 @@ width = 200
 height = 200
 colour = "#ffffff"
 pass = false
+reliability = "ok"
+status = "fail"
 text_pixels = { value = 3000 }
 background_pixels = { value = 36544 }
 failing_pct = { min = 100.0, max = 100.0 }
@@ -1192,6 +1210,8 @@ width = 400
 height = 200
 colour = "#ffffff"
 pass = true
+reliability = "ok"
+status = "pass"
 text_pixels = { value = 5000 }
 background_pixels = { value = 74384 }
 failing_pct = { min = 0.0, max = 0.0 }
@@ -1220,6 +1240,8 @@ width = 240
 height = 160
 colour = "#ffffff"
 pass = true
+reliability = "ok"
+status = "pass"
 text_pixels = { min = 9000, max = 10500 }
 background_pixels = { min = 25500, max = 27500 }
 failing_pct = { min = 0.0, max = 1.0 }
@@ -1228,6 +1250,88 @@ failing_pct = { min = 0.0, max = 1.0 }
 pass = { min = 25000, max = 27500 }
 fail = { min = 0, max = 500 }
 severe = { min = 0, max = 200 }
+
+[[case]]
+name = "flat_reliability_low_unverified"
+description = "White text on a thin #E8E8E8 panel over black: the text share is high, so the passing measured result is unverified."
+provenance = "Hand-computed: 400x200 = 80000 px. The white text block is 300x150 = 45000 px (56.25% of the box, above the 40% limit). The 2 px edge ring is 304x154 - 45000 = 1816 px. The #E8E8E8 panel is 305x155 = 47275 px, so the measured background is 80000 - 45000 - 1816 = 33184 px. Of those, 47275 - 45000 - 1816 = 459 are #E8E8E8 (1.38% failing, below the 5% limit) and the rest are black (21:1). The measured result passes, but reliability is low, so the area and the check are unverified and exit 1."
+args = ["--image", "generated/flat_white_text_on_e8e8e8_400x200.png", "--area", "0,0,400,200,#ffffff"]
+
+[case.expect]
+exit_code = 1
+mode = "flat"
+status = "unverified"
+
+[[case.expect.areas]]
+x = 0
+y = 0
+width = 400
+height = 200
+colour = "#ffffff"
+pass = true
+reliability = "low"
+status = "unverified"
+text_pixels = { value = 45000 }
+background_pixels = { value = 33184 }
+failing_pct = { min = 1.38, max = 1.39 }
+
+[case.expect.areas.bands]
+pass = { value = 32725 }
+fail = { value = 0 }
+severe = { value = 459 }
+
+[[case]]
+name = "flat_reliability_ok_fail"
+description = "White text on mid-grey #808080: the separation is reliable and the measured background fails."
+provenance = "Hand-computed: 400x200 = 80000 px; the 100x50 white text block is 5000 px; the 2 px ring is 104x54 - 5000 = 616 px, leaving 74384 background px. #808080 against white is 3.95:1, below 4.5:1, so all 74384 fail. The text share is 6.25% and the background is far from white, so reliability is ok."
+args = ["--image", "generated/flat_white_text_on_808080_400x200.png", "--area", "0,0,400,200,#ffffff"]
+
+[case.expect]
+exit_code = 1
+mode = "flat"
+status = "fail"
+
+[[case.expect.areas]]
+x = 0
+y = 0
+width = 400
+height = 200
+colour = "#ffffff"
+pass = false
+reliability = "ok"
+status = "fail"
+text_pixels = { value = 5000 }
+background_pixels = { value = 74384 }
+failing_pct = { min = 100.0, max = 100.0 }
+
+[case.expect.areas.bands]
+pass = { value = 0 }
+fail = { value = 74384 }
+severe = { value = 0 }
+
+[[case]]
+name = "flat_max_text_share_override"
+description = "Raising --max-text-share above the fixture's text share makes the same area reliable and passing."
+provenance = "The same arithmetic as flat_reliability_low_unverified: text share 56.25%. With --max-text-share 0.9 the share is below the limit and the measured background passes, so the area is ok and passes."
+args = ["--image", "generated/flat_white_text_on_e8e8e8_400x200.png", "--area", "0,0,400,200,#ffffff", "--max-text-share", "0.9"]
+
+[case.expect]
+exit_code = 0
+mode = "flat"
+status = "pass"
+
+[[case.expect.areas]]
+x = 0
+y = 0
+width = 400
+height = 200
+colour = "#ffffff"
+pass = true
+reliability = "ok"
+status = "pass"
+text_pixels = { value = 45000 }
+background_pixels = { value = 33184 }
+failing_pct = { min = 1.38, max = 1.39 }
 
 # ---------------------------------------------------------------------------
 # 15. Synthetic real-image fixture: flat navy/pale-blue halves, white text.
@@ -1259,11 +1363,15 @@ severe = { min = 0, max = 200 }
 # takes x,y,w,h, so width = right - left + 1 and height = bottom - top + 1.
 # ---------------------------------------------------------------------------
 
+# The six cases below pin --text-tolerance 32. They test the old wide-tolerance
+# behaviour and keep their hand-derived pixel-count ranges unchanged. The
+# default-tolerance variants further down exercise the current default of 12.
+
 [[case]]
 name = "testing_left"
 description = "The left half of the word Testing: white on flat navy, which passes at about 11.50:1."
 provenance = "Independent sRGB arithmetic: #1E3A5F has relative luminance 0.041284, so white is 1.05/0.091284 = 11.5026:1. The box is x 130..539, y 642..841 inclusive (410x200). Pixel counts are ranges around the committed JPEG's measured counts, widened for JPEG fringe."
-args = ["--image", "real/colour-contrast-test.jpg", "--area", "130,642,410,200,#ffffff"]
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "130,642,410,200,#ffffff", "--text-tolerance", "32"]
 
 [case.expect]
 exit_code = 0
@@ -1276,6 +1384,8 @@ width = 410
 height = 200
 colour = "#ffffff"
 pass = true
+reliability = "ok"
+status = "pass"
 text_pixels = { min = 19000, max = 20500 }
 background_pixels = { min = 56000, max = 58500 }
 failing_pct = { min = 0.0, max = 0.0 }
@@ -1289,7 +1399,7 @@ pass = { min = 100.0, max = 100.0 }
 name = "testing_right"
 description = "The right half of the word Testing: white on flat pale blue, which fails severely at about 2.01:1."
 provenance = "Independent sRGB arithmetic: #B0B7C7 has relative luminance 0.472206, so white is 1.05/0.522206 = 2.0107:1. The box is x 540..797, y 642..841 inclusive (258x200). Pixel counts are ranges around the committed JPEG's measured counts, widened for JPEG fringe."
-args = ["--image", "real/colour-contrast-test.jpg", "--area", "540,642,258,200,#ffffff"]
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "540,642,258,200,#ffffff", "--text-tolerance", "32"]
 
 [case.expect]
 exit_code = 1
@@ -1302,6 +1412,8 @@ width = 258
 height = 200
 colour = "#ffffff"
 pass = false
+reliability = "ok"
+status = "fail"
 text_pixels = { min = 13500, max = 14500 }
 background_pixels = { min = 33500, max = 35000 }
 failing_pct = { min = 100.0, max = 100.0 }
@@ -1314,7 +1426,7 @@ severe = { min = 100.0, max = 100.0 }
 name = "colour_left"
 description = "The left half of the word Colour: white on flat navy, which passes at about 11.50:1."
 provenance = "Independent sRGB arithmetic: #1E3A5F has relative luminance 0.041284, so white is 11.5026:1. The box is x 133..539, y 888..1037 inclusive (407x150). Pixel counts are ranges around the committed JPEG's measured counts, widened for JPEG fringe."
-args = ["--image", "real/colour-contrast-test.jpg", "--area", "133,888,407,150,#ffffff"]
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "133,888,407,150,#ffffff", "--text-tolerance", "32"]
 
 [case.expect]
 exit_code = 0
@@ -1327,6 +1439,8 @@ width = 407
 height = 150
 colour = "#ffffff"
 pass = true
+reliability = "ok"
+status = "pass"
 text_pixels = { min = 18800, max = 20300 }
 background_pixels = { min = 36000, max = 37500 }
 failing_pct = { min = 0.0, max = 0.0 }
@@ -1340,7 +1454,7 @@ pass = { min = 100.0, max = 100.0 }
 name = "colour_right"
 description = "The right half of the word Colour: white on flat pale blue, which fails severely at about 2.01:1."
 provenance = "Independent sRGB arithmetic: #B0B7C7 has relative luminance 0.472206, so white is 2.0107:1. The box is x 540..751, y 888..1037 inclusive (212x150). Pixel counts are ranges around the committed JPEG's measured counts, widened for JPEG fringe."
-args = ["--image", "real/colour-contrast-test.jpg", "--area", "540,888,212,150,#ffffff"]
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "540,888,212,150,#ffffff", "--text-tolerance", "32"]
 
 [case.expect]
 exit_code = 1
@@ -1353,6 +1467,8 @@ width = 212
 height = 150
 colour = "#ffffff"
 pass = false
+reliability = "ok"
+status = "fail"
 text_pixels = { min = 8000, max = 8700 }
 background_pixels = { min = 20800, max = 22000 }
 failing_pct = { min = 100.0, max = 100.0 }
@@ -1365,7 +1481,7 @@ severe = { min = 100.0, max = 100.0 }
 name = "contrast_left"
 description = "The left half of the word Contrast: white on flat navy, which passes at about 11.50:1."
 provenance = "Independent sRGB arithmetic: #1E3A5F has relative luminance 0.041284, so white is 11.5026:1. The box is x 133..539, y 1135..1277 inclusive (407x143). Pixel counts are ranges around the committed JPEG's measured counts, widened for JPEG fringe."
-args = ["--image", "real/colour-contrast-test.jpg", "--area", "133,1135,407,143,#ffffff"]
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "133,1135,407,143,#ffffff", "--text-tolerance", "32"]
 
 [case.expect]
 exit_code = 0
@@ -1378,6 +1494,8 @@ width = 407
 height = 143
 colour = "#ffffff"
 pass = true
+reliability = "ok"
+status = "pass"
 text_pixels = { min = 17500, max = 18900 }
 background_pixels = { min = 34800, max = 36400 }
 failing_pct = { min = 0.0, max = 0.0 }
@@ -1391,7 +1509,7 @@ pass = { min = 100.0, max = 100.0 }
 name = "contrast_right"
 description = "The right half of the word Contrast: white on flat pale blue, which fails severely at about 2.01:1."
 provenance = "Independent sRGB arithmetic: #B0B7C7 has relative luminance 0.472206, so white is 2.0107:1. The box is x 540..947, y 1135..1277 inclusive (408x143). Pixel counts are ranges around the committed JPEG's measured counts, widened for JPEG fringe."
-args = ["--image", "real/colour-contrast-test.jpg", "--area", "540,1135,408,143,#ffffff"]
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "540,1135,408,143,#ffffff", "--text-tolerance", "32"]
 
 [case.expect]
 exit_code = 1
@@ -1404,6 +1522,8 @@ width = 408
 height = 143
 colour = "#ffffff"
 pass = false
+reliability = "ok"
+status = "fail"
 text_pixels = { min = 18200, max = 19700 }
 background_pixels = { min = 34000, max = 35500 }
 failing_pct = { min = 100.0, max = 100.0 }
@@ -1416,7 +1536,7 @@ severe = { min = 100.0, max = 100.0 }
 name = "colour_contrast_whole_image"
 description = "All six half-line areas at once: the three left areas pass and the three right areas fail severely, so the whole image fails."
 provenance = "The six area cases above, combined. Independent sRGB arithmetic gives 11.5026:1 for #1E3A5F and 2.0107:1 for #B0B7C7; the right areas fail, so the overall verdict is FAIL. Pixel counts are ranges around the committed JPEG's measured counts, widened for JPEG fringe."
-args = ["--image", "real/colour-contrast-test.jpg", "--area", "130,642,410,200,#ffffff", "--area", "540,642,258,200,#ffffff", "--area", "133,888,407,150,#ffffff", "--area", "540,888,212,150,#ffffff", "--area", "133,1135,407,143,#ffffff", "--area", "540,1135,408,143,#ffffff"]
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "130,642,410,200,#ffffff", "--area", "540,642,258,200,#ffffff", "--area", "133,888,407,150,#ffffff", "--area", "540,888,212,150,#ffffff", "--area", "133,1135,407,143,#ffffff", "--area", "540,1135,408,143,#ffffff", "--text-tolerance", "32"]
 
 [case.expect]
 exit_code = 1
@@ -1514,6 +1634,255 @@ median_ratio = { value = 2.01, tolerance = 0.05 }
 
 [case.expect.areas.band_share]
 severe = { min = 100.0, max = 100.0 }
+
+# ---------------------------------------------------------------------------
+# Default-tolerance variants of the real-image cases above.
+#
+# These do not pin --text-tolerance, so they exercise the current default of
+# 12. The text and background pixel ranges are empirical regression bounds
+# around the committed JPEG's measured counts at tolerance 12, widened by 5
+# percent. They are not independent arithmetic; the ratios are. Pass/fail,
+# reliability, status and failing pct are the behavioural facts under test.
+# ---------------------------------------------------------------------------
+
+[[case]]
+name = "testing_left_default_tolerance"
+description = "The left half of the word Testing at the default text tolerance: white on flat navy, which passes at about 11.50:1."
+provenance = "Default --text-tolerance 12. Measured at 12: 19639 text pixels and 57408 background pixels. The text and background ranges are empirical regression bounds around those counts, widened by 5 percent, not independent arithmetic. The 11.5026:1 median is independent sRGB arithmetic."
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "130,642,410,200,#ffffff"]
+
+[case.expect]
+exit_code = 0
+mode = "flat"
+
+[[case.expect.areas]]
+x = 130
+y = 642
+width = 410
+height = 200
+colour = "#ffffff"
+pass = true
+reliability = "ok"
+status = "pass"
+text_pixels = { min = 18657, max = 20621 }
+background_pixels = { min = 54537, max = 60279 }
+failing_pct = { min = 0.0, max = 2.0 }
+median_ratio = { value = 11.50, tolerance = 0.05 }
+
+[[case]]
+name = "testing_right_default_tolerance"
+description = "The right half of the word Testing at the default text tolerance: white on flat pale blue, which fails severely at about 2.01:1."
+provenance = "Default --text-tolerance 12. Measured at 12: 13706 text pixels and 34572 background pixels. The text and background ranges are empirical regression bounds around those counts, widened by 5 percent, not independent arithmetic. The 2.0107:1 median is independent sRGB arithmetic."
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "540,642,258,200,#ffffff"]
+
+[case.expect]
+exit_code = 1
+mode = "flat"
+
+[[case.expect.areas]]
+x = 540
+y = 642
+width = 258
+height = 200
+colour = "#ffffff"
+pass = false
+reliability = "ok"
+status = "fail"
+text_pixels = { min = 13020, max = 14392 }
+background_pixels = { min = 32843, max = 36301 }
+failing_pct = { min = 98.0, max = 100.0 }
+median_ratio = { value = 2.01, tolerance = 0.05 }
+
+[[case]]
+name = "colour_left_default_tolerance"
+description = "The left half of the word Colour at the default text tolerance: white on flat navy, which passes at about 11.50:1."
+provenance = "Default --text-tolerance 12. Measured at 12: 19355 text pixels and 36940 background pixels. The text and background ranges are empirical regression bounds around those counts, widened by 5 percent, not independent arithmetic. The 11.5026:1 median is independent sRGB arithmetic."
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "133,888,407,150,#ffffff"]
+
+[case.expect]
+exit_code = 0
+mode = "flat"
+
+[[case.expect.areas]]
+x = 133
+y = 888
+width = 407
+height = 150
+colour = "#ffffff"
+pass = true
+reliability = "ok"
+status = "pass"
+text_pixels = { min = 18387, max = 20323 }
+background_pixels = { min = 35093, max = 38787 }
+failing_pct = { min = 0.0, max = 2.0 }
+median_ratio = { value = 11.50, tolerance = 0.05 }
+
+[[case]]
+name = "colour_right_default_tolerance"
+description = "The right half of the word Colour at the default text tolerance: white on flat pale blue, which fails severely at about 2.01:1."
+provenance = "Default --text-tolerance 12. Measured at 12: 7975 text pixels and 21760 background pixels. The text and background ranges are empirical regression bounds around those counts, widened by 5 percent, not independent arithmetic. The 2.0107:1 median is independent sRGB arithmetic."
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "540,888,212,150,#ffffff"]
+
+[case.expect]
+exit_code = 1
+mode = "flat"
+
+[[case.expect.areas]]
+x = 540
+y = 888
+width = 212
+height = 150
+colour = "#ffffff"
+pass = false
+reliability = "ok"
+status = "fail"
+text_pixels = { min = 7576, max = 8374 }
+background_pixels = { min = 20672, max = 22848 }
+failing_pct = { min = 98.0, max = 100.0 }
+median_ratio = { value = 2.01, tolerance = 0.05 }
+
+[[case]]
+name = "contrast_left_default_tolerance"
+description = "The left half of the word Contrast at the default text tolerance: white on flat navy, which passes at about 11.50:1."
+provenance = "Default --text-tolerance 12. Measured at 12: 18006 text pixels and 35762 background pixels. The text and background ranges are empirical regression bounds around those counts, widened by 5 percent, not independent arithmetic. The 11.5026:1 median is independent sRGB arithmetic."
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "133,1135,407,143,#ffffff"]
+
+[case.expect]
+exit_code = 0
+mode = "flat"
+
+[[case.expect.areas]]
+x = 133
+y = 1135
+width = 407
+height = 143
+colour = "#ffffff"
+pass = true
+reliability = "ok"
+status = "pass"
+text_pixels = { min = 17105, max = 18907 }
+background_pixels = { min = 33973, max = 37551 }
+failing_pct = { min = 0.0, max = 2.0 }
+median_ratio = { value = 11.50, tolerance = 0.05 }
+
+[[case]]
+name = "contrast_right_default_tolerance"
+description = "The right half of the word Contrast at the default text tolerance: white on flat pale blue, which fails severely at about 2.01:1."
+provenance = "Default --text-tolerance 12. Measured at 12: 18446 text pixels and 35213 background pixels. The text and background ranges are empirical regression bounds around those counts, widened by 5 percent, not independent arithmetic. The 2.0107:1 median is independent sRGB arithmetic."
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "540,1135,408,143,#ffffff"]
+
+[case.expect]
+exit_code = 1
+mode = "flat"
+
+[[case.expect.areas]]
+x = 540
+y = 1135
+width = 408
+height = 143
+colour = "#ffffff"
+pass = false
+reliability = "ok"
+status = "fail"
+text_pixels = { min = 17523, max = 19369 }
+background_pixels = { min = 33452, max = 36974 }
+failing_pct = { min = 98.0, max = 100.0 }
+median_ratio = { value = 2.01, tolerance = 0.05 }
+
+[[case]]
+name = "colour_contrast_whole_image_default_tolerance"
+description = "All six half-line areas at the default text tolerance: the three left areas pass and the three right areas fail severely, so the whole image fails."
+provenance = "Default --text-tolerance 12. The six default-tolerance area cases above, combined. Measured counts at 12 are recorded per area; the text and background ranges are empirical regression bounds around them, widened by 5 percent, not independent arithmetic. The 11.5026:1 and 2.0107:1 medians are independent sRGB arithmetic."
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "130,642,410,200,#ffffff", "--area", "540,642,258,200,#ffffff", "--area", "133,888,407,150,#ffffff", "--area", "540,888,212,150,#ffffff", "--area", "133,1135,407,143,#ffffff", "--area", "540,1135,408,143,#ffffff"]
+
+[case.expect]
+exit_code = 1
+mode = "flat"
+status = "fail"
+
+[[case.expect.areas]]
+x = 130
+y = 642
+width = 410
+height = 200
+colour = "#ffffff"
+pass = true
+reliability = "ok"
+status = "pass"
+text_pixels = { min = 18657, max = 20621 }
+background_pixels = { min = 54537, max = 60279 }
+failing_pct = { min = 0.0, max = 2.0 }
+median_ratio = { value = 11.50, tolerance = 0.05 }
+
+[[case.expect.areas]]
+x = 540
+y = 642
+width = 258
+height = 200
+colour = "#ffffff"
+pass = false
+reliability = "ok"
+status = "fail"
+text_pixels = { min = 13020, max = 14392 }
+background_pixels = { min = 32843, max = 36301 }
+failing_pct = { min = 98.0, max = 100.0 }
+median_ratio = { value = 2.01, tolerance = 0.05 }
+
+[[case.expect.areas]]
+x = 133
+y = 888
+width = 407
+height = 150
+colour = "#ffffff"
+pass = true
+reliability = "ok"
+status = "pass"
+text_pixels = { min = 18387, max = 20323 }
+background_pixels = { min = 35093, max = 38787 }
+failing_pct = { min = 0.0, max = 2.0 }
+median_ratio = { value = 11.50, tolerance = 0.05 }
+
+[[case.expect.areas]]
+x = 540
+y = 888
+width = 212
+height = 150
+colour = "#ffffff"
+pass = false
+reliability = "ok"
+status = "fail"
+text_pixels = { min = 7576, max = 8374 }
+background_pixels = { min = 20672, max = 22848 }
+failing_pct = { min = 98.0, max = 100.0 }
+median_ratio = { value = 2.01, tolerance = 0.05 }
+
+[[case.expect.areas]]
+x = 133
+y = 1135
+width = 407
+height = 143
+colour = "#ffffff"
+pass = true
+reliability = "ok"
+status = "pass"
+text_pixels = { min = 17105, max = 18907 }
+background_pixels = { min = 33973, max = 37551 }
+failing_pct = { min = 0.0, max = 2.0 }
+median_ratio = { value = 11.50, tolerance = 0.05 }
+
+[[case.expect.areas]]
+x = 540
+y = 1135
+width = 408
+height = 143
+colour = "#ffffff"
+pass = false
+reliability = "ok"
+status = "fail"
+text_pixels = { min = 17523, max = 19369 }
+background_pixels = { min = 33452, max = 36974 }
+failing_pct = { min = 98.0, max = 100.0 }
+median_ratio = { value = 2.01, tolerance = 0.05 }
 
 [[case]]
 name = "flat_text_colour_outside_tolerance"

@@ -138,6 +138,8 @@ Each `[[case]]` has:
 - `expect.stderr_contains`: required for most exit 2 cases.
 - `expect.no_output_files`: true for error cases.
 - `expect.mode`: optional `"text-layer"` or `"flat"` assertion on the report.
+- `expect.status`: optional overall `"pass"`, `"fail"` or `"unverified"`
+  assertion on a flat report.
 - For exit 0/1 text-layer cases:
   - `expect.result`: `pass`, `worst_ratio`, `median_ratio`, `failing_pct`,
     `solid_opacity`, `text_pixels`.
@@ -148,8 +150,9 @@ Each `[[case]]` has:
   - `expect.areas`: a list, one entry per `--area`, in the same order. Each
     entry has `x`, `y`, `width`, `height` and `colour` (the box and colour as
     reported), required `text_pixels`, `background_pixels` and `failing_pct`,
-    optional `pass`, `worst_ratio`, `p05_ratio`, `median_ratio`, `bands`,
-    `band_share`, `regions_total` and `regions`.
+    optional `pass`, `reliability` (`"ok"` or `"low"`), `status` (`"pass"`,
+    `"fail"` or `"unverified"`), `worst_ratio`, `p05_ratio`, `median_ratio`,
+    `bands`, `band_share`, `regions_total` and `regions`.
   - `band_share` asserts each band's percentage of the measured pixels without
     knowing the measured count. It is additive and useful for real images with
     coarse, hand-verified expectations:
@@ -215,13 +218,16 @@ target/visual-check/
   <case>/report.json
 ```
 
-`index.html` has one section per case with the description, provenance,
-background, text layer, heatmap, result, band counts, top regions, and whether
-the case met its expectations. Flat cases show the untouched original with the
-area boxes drawn as an inline SVG overlay (the photo and the boxes share one
-`viewBox`, tall images are capped at about 70vh, and clicking opens the
-full-size SVG), the heatmap beside it, and a block per area with its box, text
-colour, counts, result, bands and regions. Each area block also has a 2x
+`index.html` starts with a tolerance-sweep table (see "Tolerance sweep"), then
+has one section per case with the description, provenance, background, text
+layer, heatmap, result, band counts, top regions, and whether the case met its
+expectations. Flat cases show the untouched original with the area boxes drawn
+as an inline SVG overlay (the photo and the boxes share one `viewBox`, tall
+images are capped at about 70vh, and clicking opens the full-size SVG), the
+heatmap beside it, and a block per area with its box, text colour, counts,
+result, bands and regions. Each flat area block shows reliability and status
+badges, the text share of the box, and a warning when the separation is
+unreliable; the section also lists the report's warnings at the top. Each area block also has a 2x
 nearest-neighbour crop of the original and the heatmap side by side, and a 2x
 classification map that distinguishes text pixels, excluded edge pixels and
 measured background pixels. The classification map uses a colour-blind-safe
@@ -249,8 +255,9 @@ cargo visual -- --image PATH --area "x,y,w,h,#hex" [--area ...] [existing flags]
 This reuses the CLI's argument parsing and flat-mode analysis, and writes
 `target/visual-check/adhoc/index.html` for that one run. It accepts the same
 flags as `framecheck contrast --image`, including `--large-text`,
-`--region-gap`, `--max-regions`, `--text-tolerance`, `--edge-radius`,
-`--threshold` and `--max-failing-pct`. The page has the same overlay, heatmap,
+`--region-gap`, `--max-regions`, `--text-tolerance` (alias `--tolerance`),
+`--max-text-share`, `--edge-radius`, `--threshold` and `--max-failing-pct`.
+The page has the same overlay, heatmap,
 crops, classification maps and per-area stats as a manifest flat case, but no
 expectations are checked.
 
@@ -260,6 +267,14 @@ Text/background separation depends on `--text-tolerance`, and the right value
 is often a judgement call. A sweep runs the same flat analysis once per
 tolerance and shows the results side by side so you can pick one.
 
+The top of the manifest page has a fixed sweep table over the generated JPEG
+fixtures at qualities 75, 85 and 95 and the real image. For each fixture and
+tolerance it shows the share of true text pixels recovered as text and the
+share of true background pixels beyond the edge radius measured as background.
+The default tolerance (12) is highlighted. The table is the evidence behind the
+default recorded in `docs/DECISIONS.md`; the real-image rows use the known flat
+background colours and white text as an approximation of the true sets.
+
 - In the manifest, add `sweep_tolerances = [4, 8, 16, 32]` to a flat case.
 - In ad hoc mode, pass `--sweep` for the default `4,8,16,32`, or a comma list
   such as `--sweep 4,8,12`.
@@ -267,11 +282,11 @@ tolerance and shows the results side by side so you can pick one.
 For each area, the page shows one row per tolerance with the tolerance value,
 a small classification map (1x or 2x depending on the box size, same palette
 and legend as the single map), the text share of the box, the measured
-background pixel count, the result, the band counts, and the same
-misclassification note when text exceeds 40% of the box. If a tolerance finds
-no text pixels in an area, that row shows the error the CLI would print instead
-of a map; rows are never skipped silently. The sweep reuses `analyse_flat`; it
-adds no new measurement logic.
+background pixel count, the result, the reliability, the band counts, and a
+note when the separation is unreliable. If a tolerance finds no text pixels in
+an area, that row shows the error the CLI would print instead of a map; rows
+are never skipped silently. The sweep reuses `analyse_flat`; it adds no new
+measurement logic.
 
 To use it, run one command and open the page it prints:
 
@@ -304,3 +319,9 @@ The JPEG fixture is encoded by the `image` crate at a fixed quality (90). The
 encoder is deterministic, so the drift test compares the committed bytes with
 a freshly encoded copy. JPEG is lossy, so the manifest case for it uses ranges
 rather than exact counts.
+
+The tolerance-sweep fixtures are flat text on flat backgrounds at qualities 75,
+85 and 95: white on black, black on white, white on #1E3A5F, white on #B0B7C7,
+white on #D0D0D0 and black on #404040. The text rectangle is (40, 50) 160x60 in
+a 240x160 image. The reliability fixtures are a high-text-share white-on-#E8E8E8
+panel over black (unverified) and white on #808080 (reliable fail).

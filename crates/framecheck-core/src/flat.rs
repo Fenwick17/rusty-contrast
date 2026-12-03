@@ -25,12 +25,37 @@
 //! method as the text-layer mode. Areas must not overlap, so every pixel has
 //! at most one text colour and the band map stays unambiguous.
 
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+
 use crate::bands::{BAND_NON_TEXT, Severity, classify};
 use crate::color::{Rgb8, Rgba8, contrast_ratio};
 use crate::contrast::percentile;
 use crate::frame::Frame;
 use crate::regions::{FailingPixel, Region, group_regions};
 use crate::report::BandCounts;
+
+/// Default per-channel text tolerance, chosen from the JPEG tolerance sweep.
+///
+/// The sweep is recorded in `docs/DECISIONS.md`; 12 is the smallest candidate
+/// that recovers at least 98% of true text pixels and at least 98% of true
+/// background pixels on the well-separated fixtures at JPEG quality 75 or
+/// better.
+pub const DEFAULT_TEXT_TOLERANCE: u8 = 12;
+
+/// Per-channel distance at which a measured background colour is considered
+/// "near" the text colour for the reliability check.
+///
+/// This is deliberately independent of [`FlatConfig::text_tolerance`]. A
+/// background pixel that is within the active tolerance is classified as text
+/// and never measured, so the reliability check needs a wider reference to
+/// catch backgrounds that are close enough to be confused with the text.
+pub const NEAR_TEXT_TOLERANCE: u8 = 32;
+
+/// Default maximum share of an area's box that may match the text colour
+/// before the separation is considered unreliable.
+pub const DEFAULT_MAX_TEXT_SHARE: f64 = 0.40;
 
 /// Classification-map byte for a pixel outside every area.
 pub const CLASS_OUTSIDE: u8 = 0;
@@ -40,6 +65,55 @@ pub const CLASS_TEXT: u8 = 1;
 pub const CLASS_EDGE: u8 = 2;
 /// Classification-map byte for a measured background pixel.
 pub const CLASS_BACKGROUND: u8 = 3;
+
+/// How much the text/background separation in an area can be trusted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum Reliability {
+    /// The separation is reliable.
+    Ok,
+    /// The separation is unreliable: too much of the box matches the text
+    /// colour, or the measured background is close to the text colour.
+    Low,
+}
+
+impl Reliability {
+    /// The lowercase label used in text and JSON output.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Low => "low",
+        }
+    }
+}
+
+/// Outcome of one area or of the whole flattened-image check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum Status {
+    /// The measured result passes and the separation is reliable.
+    Pass,
+    /// The measured result fails.
+    Fail,
+    /// The measured result would pass, but the separation is unreliable, so
+    /// the result cannot be verified.
+    Unverified,
+}
+
+impl Status {
+    /// The lowercase label used in text and JSON output.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Pass => "pass",
+            Self::Fail => "fail",
+            Self::Unverified => "unverified",
+        }
+    }
+}
 
 /// A user-supplied area and the solid colour of the text inside it.
 ///
@@ -88,6 +162,9 @@ pub struct FlatConfig {
     /// Chebyshev radius around text pixels where non-text pixels are treated as
     /// blended edges and excluded from measurement.
     pub edge_radius: u32,
+    /// Maximum share of an area's box that may match the text colour before the
+    /// separation is considered unreliable. Expressed as a fraction (0.0-1.0).
+    pub max_text_share: f64,
 }
 
 impl Default for FlatConfig {
@@ -96,8 +173,9 @@ impl Default for FlatConfig {
             threshold: 4.5,
             max_failing_pct: 5.0,
             region_gap: 12,
-            text_tolerance: 32,
+            text_tolerance: DEFAULT_TEXT_TOLERANCE,
             edge_radius: 2,
+            max_text_share: DEFAULT_MAX_TEXT_SHARE,
         }
     }
 }
@@ -130,6 +208,12 @@ pub struct FlatAreaFinding {
     pub text_pixel_count: usize,
     /// Number of measured background pixels (text and edges excluded).
     pub background_pixel_count: usize,
+    /// Share of the area's box that matched the text colour, as a fraction.
+    pub text_share: f64,
+    /// Whether the text/background separation can be trusted.
+    pub reliability: Reliability,
+    /// The area's outcome: pass, fail, or unverified.
+    pub status: Status,
     /// Whether this area failed (`failing_pct > max_failing_pct`).
     pub failed: bool,
 }
@@ -160,6 +244,11 @@ pub struct FlatResult {
     pub areas: Vec<FlatAreaResult>,
     /// Whether any area failed.
     pub failed: bool,
+    /// Overall outcome: fail if any area fails, else unverified if any area is
+    /// unverified, else pass.
+    pub status: Status,
+    /// One warning per low-reliability area, naming the area and the reason.
+    pub warnings: Vec<String>,
 }
 
 /// Why a flattened-image check could not run.
@@ -226,6 +315,7 @@ pub fn analyse_flat(
     let mut classification_map = vec![CLASS_OUTSIDE; pixel_count];
     let mut area_results = Vec::with_capacity(areas.len());
     let mut any_failed = false;
+    let mut warnings = Vec::new();
 
     for (index, area) in areas.iter().enumerate() {
         let masks = classify_area(frame, area, config.text_tolerance, config.edge_radius);
@@ -244,6 +334,7 @@ pub fn analyse_flat(
         let mut pass = 0usize;
         let mut fail = 0usize;
         let mut severe = 0usize;
+        let mut background_colours: BTreeMap<[u8; 3], usize> = BTreeMap::new();
 
         let width = area.width as usize;
         for local_y in 0..area.height as usize {
@@ -266,6 +357,9 @@ pub fn analyse_flat(
                     .pixel(x, y)
                     .expect("area pixels were validated to be inside the frame");
                 let background = Rgb8::new(pixel.r, pixel.g, pixel.b);
+                *background_colours
+                    .entry([background.r, background.g, background.b])
+                    .or_insert(0) += 1;
                 let ratio = contrast_ratio(area.colour, background);
                 ratios.push(ratio);
                 let severity = classify(ratio, config.threshold);
@@ -296,6 +390,26 @@ pub fn analyse_flat(
         let failed = failing_pct > config.max_failing_pct;
         any_failed |= failed;
 
+        let box_pixels = u64::from(area.width) * u64::from(area.height);
+        let share = text_share(text_pixel_count, box_pixels);
+        let dominant_background = dominant_colour(&background_colours);
+        let reliability = reliability(
+            share,
+            dominant_background,
+            area.colour,
+            config.max_text_share,
+        );
+        let status = area_status(failed, reliability);
+        if reliability == Reliability::Low {
+            warnings.push(low_reliability_warning(
+                index + 1,
+                share,
+                config.max_text_share,
+                dominant_background,
+                area.colour,
+            ));
+        }
+
         let regions = group_regions(&failing_pixels, config.region_gap, config.threshold);
         let bands = BandCounts::from_counts(pass, fail, severe, background_pixel_count);
 
@@ -308,12 +422,17 @@ pub fn analyse_flat(
                 failing_pct,
                 text_pixel_count,
                 background_pixel_count,
+                text_share: share,
+                reliability,
+                status,
                 failed,
             },
             regions,
             bands,
         });
     }
+
+    let status = overall_status(area_results.iter().map(|area| area.finding.status));
 
     Ok(FlatResult {
         width: frame.width(),
@@ -322,6 +441,8 @@ pub fn analyse_flat(
         classification_map,
         areas: area_results,
         failed: any_failed,
+        status,
+        warnings,
     })
 }
 
@@ -329,6 +450,109 @@ pub fn analyse_flat(
 #[must_use]
 pub fn hex_colour(colour: Rgb8) -> String {
     format!("#{:02x}{:02x}{:02x}", colour.r, colour.g, colour.b)
+}
+
+/// Share of an area's box that matched the text colour, as a fraction.
+///
+/// Returns `0.0` for an empty box. The box pixel count is a `u64` so the
+/// product of two `u32` dimensions cannot overflow on a 32-bit target.
+#[must_use]
+pub fn text_share(text_pixels: usize, box_pixels: u64) -> f64 {
+    if box_pixels == 0 {
+        0.0
+    } else {
+        text_pixels as f64 / box_pixels as f64
+    }
+}
+
+/// Whether the text/background separation can be trusted.
+///
+/// The separation is low when too much of the box matches the text colour, or
+/// when the dominant measured background colour is within
+/// [`NEAR_TEXT_TOLERANCE`] of the text colour.
+#[must_use]
+pub fn reliability(
+    text_share: f64,
+    dominant_background: Rgb8,
+    text_colour: Rgb8,
+    max_text_share: f64,
+) -> Reliability {
+    if text_share > max_text_share
+        || rgb_close_to(dominant_background, text_colour, NEAR_TEXT_TOLERANCE)
+    {
+        Reliability::Low
+    } else {
+        Reliability::Ok
+    }
+}
+
+/// The outcome of one area from its measured result and reliability.
+///
+/// A failing area stays [`Status::Fail`] regardless of reliability; a passing
+/// area with low reliability becomes [`Status::Unverified`].
+#[must_use]
+pub fn area_status(failed: bool, reliability: Reliability) -> Status {
+    if failed {
+        Status::Fail
+    } else if reliability == Reliability::Low {
+        Status::Unverified
+    } else {
+        Status::Pass
+    }
+}
+
+/// Combine area statuses: fail wins, then unverified, then pass.
+#[must_use]
+pub fn overall_status(statuses: impl IntoIterator<Item = Status>) -> Status {
+    let mut overall = Status::Pass;
+    for status in statuses {
+        match status {
+            Status::Fail => return Status::Fail,
+            Status::Unverified => overall = Status::Unverified,
+            Status::Pass => {}
+        }
+    }
+    overall
+}
+
+fn dominant_colour(counts: &BTreeMap<[u8; 3], usize>) -> Rgb8 {
+    counts
+        .iter()
+        .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
+        .map(|(rgb, _)| Rgb8::new(rgb[0], rgb[1], rgb[2]))
+        .expect("background pixels are non-empty")
+}
+
+fn rgb_close_to(a: Rgb8, b: Rgb8, tolerance: u8) -> bool {
+    a.r.abs_diff(b.r) <= tolerance
+        && a.g.abs_diff(b.g) <= tolerance
+        && a.b.abs_diff(b.b) <= tolerance
+}
+
+fn low_reliability_warning(
+    index: usize,
+    share: f64,
+    max_share: f64,
+    dominant_background: Rgb8,
+    text_colour: Rgb8,
+) -> String {
+    let mut reasons = Vec::new();
+    if share > max_share {
+        reasons.push(format!(
+            "text share {:.1}% exceeds the {:.1}% limit",
+            share * 100.0,
+            max_share * 100.0
+        ));
+    }
+    if rgb_close_to(dominant_background, text_colour, NEAR_TEXT_TOLERANCE) {
+        reasons.push(format!(
+            "measured background {} is within {} of text colour {}",
+            hex_colour(dominant_background),
+            NEAR_TEXT_TOLERANCE,
+            hex_colour(text_colour)
+        ));
+    }
+    format!("area {index}: {}", reasons.join("; "))
 }
 
 fn validate_areas(frame: &Frame, areas: &[FlatArea]) -> Result<(), FlatError> {
@@ -430,9 +654,7 @@ fn classify_area(frame: &Frame, area: &FlatArea, tolerance: u8, edge_radius: u32
 }
 
 fn close_to(pixel: Rgba8, colour: Rgb8, tolerance: u8) -> bool {
-    pixel.r.abs_diff(colour.r) <= tolerance
-        && pixel.g.abs_diff(colour.g) <= tolerance
-        && pixel.b.abs_diff(colour.b) <= tolerance
+    rgb_close_to(Rgb8::new(pixel.r, pixel.g, pixel.b), colour, tolerance)
 }
 
 #[cfg(test)]
@@ -893,8 +1115,9 @@ mod tests {
         assert!((config.threshold - 3.0).abs() < 1e-12);
         assert!((config.max_failing_pct - 5.0).abs() < 1e-12);
         assert_eq!(config.region_gap, 12);
-        assert_eq!(config.text_tolerance, 32);
+        assert_eq!(config.text_tolerance, DEFAULT_TEXT_TOLERANCE);
         assert_eq!(config.edge_radius, 2);
+        assert!((config.max_text_share - DEFAULT_MAX_TEXT_SHARE).abs() < 1e-12);
     }
 
     #[test]
@@ -1062,7 +1285,178 @@ mod tests {
         assert!(!masks.edge[0] && !masks.edge[4] && !masks.edge[10] && !masks.edge[14]);
     }
 
+    #[test]
+    fn reliability_labels_are_stable() {
+        assert_eq!(Reliability::Ok.label(), "ok");
+        assert_eq!(Reliability::Low.label(), "low");
+    }
+
+    #[test]
+    fn status_labels_are_stable() {
+        assert_eq!(Status::Pass.label(), "pass");
+        assert_eq!(Status::Fail.label(), "fail");
+        assert_eq!(Status::Unverified.label(), "unverified");
+    }
+
+    #[test]
+    fn warning_omits_the_text_share_reason_at_the_limit() {
+        // share == max_share, so the text-share reason must not appear; the
+        // background is near white, so the proximity reason must appear.
+        let warning =
+            low_reliability_warning(1, 0.40, 0.40, Rgb8::new(0xe8, 0xe8, 0xe8), Rgb8::WHITE);
+        assert!(!warning.contains("text share"), "{warning}");
+        assert!(warning.contains("within 32"), "{warning}");
+    }
+
+    #[test]
+    fn the_dominant_background_colour_is_counted() {
+        // 4x4: one white text pixel, twelve #E8E8E8 background pixels and
+        // three black background pixels. #E8E8E8 is dominant, so the area is
+        // low reliability. If the counts were all zero, the tie-break would
+        // pick black (the smaller key) and the area would look reliable.
+        let mut pixels = vec![Rgba8::new(0, 0, 0, 255); 16];
+        for pixel in pixels.iter_mut().take(13).skip(1) {
+            *pixel = Rgba8::new(0xe8, 0xe8, 0xe8, 255);
+        }
+        pixels[0] = Rgba8::new(255, 255, 255, 255);
+        let bytes = buffer(4, 4, &pixels);
+        let image = frame(4, 4, &bytes);
+        let area = FlatArea::new(0, 0, 4, 4, Rgb8::WHITE);
+        let config = FlatConfig {
+            edge_radius: 0,
+            ..FlatConfig::default()
+        };
+
+        let result = analyse_flat(&image, &[area], &config).expect("analysis");
+        assert_eq!(result.areas[0].finding.reliability, Reliability::Low);
+    }
+
+    #[test]
+    fn text_share_is_text_pixels_over_box_pixels() {
+        assert!((text_share(0, 100) - 0.0).abs() < 1e-12);
+        assert!((text_share(25, 100) - 0.25).abs() < 1e-12);
+        assert!((text_share(100, 100) - 1.0).abs() < 1e-12);
+        assert!((text_share(5, 0) - 0.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn reliability_is_low_when_text_share_exceeds_the_limit() {
+        let background = Rgb8::new(0, 0, 0);
+        let text = Rgb8::WHITE;
+        assert_eq!(reliability(0.40, background, text, 0.40), Reliability::Ok);
+        assert_eq!(reliability(0.41, background, text, 0.40), Reliability::Low);
+    }
+
+    #[test]
+    fn reliability_is_low_when_the_background_is_near_the_text_colour() {
+        // #E8E8E8 is 23 away from white, inside NEAR_TEXT_TOLERANCE (32).
+        let near = Rgb8::new(0xe8, 0xe8, 0xe8);
+        assert_eq!(reliability(0.10, near, Rgb8::WHITE, 0.40), Reliability::Low);
+        // #808080 is 127 away, outside the reference tolerance.
+        let far = Rgb8::new(0x80, 0x80, 0x80);
+        assert_eq!(reliability(0.10, far, Rgb8::WHITE, 0.40), Reliability::Ok);
+    }
+
+    #[test]
+    fn status_table_covers_pass_fail_and_reliability() {
+        assert_eq!(area_status(false, Reliability::Ok), Status::Pass);
+        assert_eq!(area_status(false, Reliability::Low), Status::Unverified);
+        assert_eq!(area_status(true, Reliability::Ok), Status::Fail);
+        assert_eq!(area_status(true, Reliability::Low), Status::Fail);
+    }
+
+    #[test]
+    fn overall_status_prioritises_fail_then_unverified() {
+        assert_eq!(overall_status(std::iter::empty::<Status>()), Status::Pass);
+        assert_eq!(overall_status([Status::Pass, Status::Pass]), Status::Pass);
+        assert_eq!(
+            overall_status([Status::Pass, Status::Unverified]),
+            Status::Unverified
+        );
+        assert_eq!(
+            overall_status([Status::Unverified, Status::Fail]),
+            Status::Fail
+        );
+        assert_eq!(
+            overall_status([Status::Fail, Status::Unverified]),
+            Status::Fail
+        );
+    }
+
+    #[test]
+    fn high_text_share_marks_a_passing_area_unverified() {
+        // 4x4: 8 white text pixels on black. The measured background passes at
+        // 21:1, but half the box matches the text colour, so the separation is
+        // unreliable and the area is unverified.
+        let mut pixels = vec![Rgba8::new(0, 0, 0, 255); 16];
+        for y in 0..4 {
+            for x in 0..2 {
+                pixels[y * 4 + x] = Rgba8::new(255, 255, 255, 255);
+            }
+        }
+        let bytes = buffer(4, 4, &pixels);
+        let image = frame(4, 4, &bytes);
+        let area = FlatArea::new(0, 0, 4, 4, Rgb8::WHITE);
+        let config = FlatConfig {
+            edge_radius: 0,
+            ..FlatConfig::default()
+        };
+
+        let result = analyse_flat(&image, &[area], &config).expect("analysis");
+        let finding = result.areas[0].finding;
+        assert!(!finding.failed);
+        assert!((finding.text_share - 0.5).abs() < 1e-12);
+        assert_eq!(finding.reliability, Reliability::Low);
+        assert_eq!(finding.status, Status::Unverified);
+        assert_eq!(result.status, Status::Unverified);
+        assert_eq!(result.warnings.len(), 1);
+        assert!(result.warnings[0].contains("area 1"));
+        assert!(result.warnings[0].contains("text share"));
+    }
+
+    #[test]
+    fn a_background_near_the_text_colour_is_low_reliability() {
+        // 4x4: one white text pixel, the rest #E8E8E8. The background is
+        // measured (23 away from white, outside the default tolerance 12) and
+        // fails, so the area stays fail; reliability is low because the
+        // measured background is within the reference tolerance.
+        let mut pixels = vec![Rgba8::new(0xe8, 0xe8, 0xe8, 255); 16];
+        pixels[0] = Rgba8::new(255, 255, 255, 255);
+        let bytes = buffer(4, 4, &pixels);
+        let image = frame(4, 4, &bytes);
+        let area = FlatArea::new(0, 0, 4, 4, Rgb8::WHITE);
+        let config = FlatConfig {
+            edge_radius: 0,
+            ..FlatConfig::default()
+        };
+
+        let result = analyse_flat(&image, &[area], &config).expect("analysis");
+        let finding = result.areas[0].finding;
+        assert!(finding.failed);
+        assert_eq!(finding.reliability, Reliability::Low);
+        assert_eq!(finding.status, Status::Fail);
+        assert_eq!(result.status, Status::Fail);
+        assert!(result.warnings[0].contains("within 32"));
+    }
+
     proptest! {
+        #[test]
+        fn text_share_is_between_zero_and_one(
+            box_pixels in 1u64..10_000,
+            fraction in 0.0f64..=1.0,
+        ) {
+            let text_pixels = (fraction * box_pixels as f64) as usize;
+            let share = text_share(text_pixels, box_pixels);
+            prop_assert!((0.0..=1.0).contains(&share));
+        }
+
+        #[test]
+        fn a_failing_area_is_always_fail(
+            reliability in prop::sample::select(vec![Reliability::Ok, Reliability::Low]),
+        ) {
+            prop_assert_eq!(area_status(true, reliability), Status::Fail);
+        }
+
         #[test]
         fn every_area_pixel_is_text_edge_or_background(
             width in 1u32..8,

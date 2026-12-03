@@ -4,7 +4,7 @@ use std::path::Path;
 
 use framecheck_core::{
     BandCounts, ContrastConfig, ContrastFinding, FlatAreaResult, FlatConfig, FlatResult, Region,
-    hex_colour,
+    Status, hex_colour,
 };
 use serde::Serialize;
 
@@ -87,7 +87,7 @@ pub fn print_flat_summary(
     max_regions: usize,
     heatmap: Option<&Path>,
 ) {
-    let verdict = if result.failed { "FAIL" } else { "PASS" };
+    let verdict = status_verdict(result.status);
     println!("Flat contrast check: {verdict}");
     println!(
         "  {} area(s); text pixels are found by colour and only background pixels are measured",
@@ -95,6 +95,9 @@ pub fn print_flat_summary(
     );
     if let Some(path) = heatmap {
         println!("  heatmap:      {}", path.display());
+    }
+    for warning in &result.warnings {
+        println!("  warning:      {warning}");
     }
 
     for (index, area_result) in result.areas.iter().enumerate() {
@@ -104,13 +107,31 @@ pub fn print_flat_summary(
     let failed = result
         .areas
         .iter()
-        .filter(|area| area.finding.failed)
+        .filter(|area| area.finding.status == Status::Fail)
+        .count();
+    let unverified = result
+        .areas
+        .iter()
+        .filter(|area| area.finding.status == Status::Unverified)
         .count();
     println!(
-        "Overall: {verdict} ({failed} of {} areas failed)",
+        "Overall: {verdict} ({failed} failed, {unverified} unverified, {} areas)",
         result.areas.len()
     );
+    if result.status == Status::Unverified {
+        println!(
+            "Unverified: the measured result would pass, but the text/background separation is unreliable, so the result could not be verified."
+        );
+    }
     println!("Tinted pixels are background pixels that fight the text colour.");
+}
+
+fn status_verdict(status: Status) -> &'static str {
+    match status {
+        Status::Pass => "PASS",
+        Status::Fail => "FAIL",
+        _ => "UNVERIFIED",
+    }
 }
 
 fn print_area_summary(
@@ -121,7 +142,7 @@ fn print_area_summary(
 ) {
     let finding = &area_result.finding;
     let area = finding.area;
-    let verdict = if finding.failed { "FAIL" } else { "PASS" };
+    let verdict = status_verdict(finding.status);
     println!(
         "  area {number}: box ({}, {}) {}x{}, text colour {}",
         area.x,
@@ -132,6 +153,8 @@ fn print_area_summary(
     );
     println!("    text pixels:       {}", finding.text_pixel_count);
     println!("    background pixels: {}", finding.background_pixel_count);
+    println!("    text share:        {:.2}%", finding.text_share * 100.0);
+    println!("    reliability:       {}", finding.reliability.label());
     println!("    worst ratio:  {:.2}:1", finding.worst_ratio);
     println!("    p05 ratio:    {:.2}:1", finding.p05_ratio);
     println!("    median:       {:.2}:1", finding.median_ratio);
@@ -167,7 +190,13 @@ fn print_area_summary(
     if regions_total > shown {
         println!("    ... {} more regions omitted", regions_total - shown);
     }
+    println!("    status:       {}", finding.status.label());
     println!("    result:       {verdict}");
+    if finding.status == Status::Unverified {
+        println!(
+            "    note:         the measured result would pass, but the separation is unreliable; this area is unverified"
+        );
+    }
 }
 
 /// Print a versioned JSON report as one object on stdout.

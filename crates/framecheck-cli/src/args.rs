@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
-use framecheck_core::{FlatArea, FlatConfig};
+use framecheck_core::{DEFAULT_MAX_TEXT_SHARE, DEFAULT_TEXT_TOLERANCE, FlatArea, FlatConfig};
 
 #[derive(Parser)]
 #[command(
@@ -49,14 +49,24 @@ pub struct ContrastArgs {
     pub area: Vec<FlatArea>,
 
     /// Maximum per-channel difference (0-255) for a pixel to count as text
-    /// colour in flattened mode.
-    #[arg(long, default_value_t = 32, value_name = "N")]
+    /// colour in flattened mode. `--tolerance` is accepted as an alias.
+    #[arg(
+        long,
+        visible_alias = "tolerance",
+        default_value_t = DEFAULT_TEXT_TOLERANCE,
+        value_name = "N"
+    )]
     pub text_tolerance: u8,
 
     /// Chebyshev radius around text pixels where non-text pixels are treated as
     /// blended edges and excluded in flattened mode.
     #[arg(long, default_value_t = 2, value_name = "N")]
     pub edge_radius: u32,
+
+    /// Maximum share of an area's box that may match the text colour before
+    /// the separation is considered unreliable (0.0-1.0).
+    #[arg(long, default_value_t = DEFAULT_MAX_TEXT_SHARE, value_name = "SHARE")]
+    pub max_text_share: f64,
 
     /// Use the large-text threshold (3:1) instead of 4.5:1.
     #[arg(long)]
@@ -104,6 +114,7 @@ impl ContrastArgs {
         config.region_gap = self.region_gap;
         config.text_tolerance = self.text_tolerance;
         config.edge_radius = self.edge_radius;
+        config.max_text_share = self.max_text_share;
         if let Some(threshold) = self.threshold {
             config.threshold = threshold;
         }
