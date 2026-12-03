@@ -1,3 +1,5 @@
 [alias]
 fixtures = "run -p framecheck-cli --example gen_fixtures"
 visual = "run -p framecheck-cli --example visual_check"
+web = "run -p framecheck-xtask -- web"
+web-test = "run -p framecheck-xtask -- web-test"

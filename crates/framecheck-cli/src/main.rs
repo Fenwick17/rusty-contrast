@@ -10,10 +10,9 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use framecheck_core::{
-    AreaBox, BandCounts, ContrastAnalyser, ContrastConfig, FlatAreaReport, FlatReport,
-    FlatReportSettings, Frame, MODE_FLAT, MODE_TEXT_LAYER, MODEL_WCAG2, Report, ReportResult,
-    ReportSettings, SCHEMA_VERSION, Status, analyse_flat, hex_colour, render_flat_heatmap,
-    render_heatmap,
+    BandCounts, ContrastAnalyser, ContrastConfig, Frame, MODE_TEXT_LAYER, MODEL_WCAG2, Report,
+    ReportResult, ReportSettings, SCHEMA_VERSION, Status, analyse_flat, build_flat_report,
+    render_flat_heatmap, render_heatmap,
 };
 
 use crate::args::{Cli, Command, ContrastArgs, OutputFormat};
@@ -209,57 +208,7 @@ fn run_flat(args: ContrastArgs) -> Result<ExitCode, CliError> {
             print_flat_summary(&result, &config, args.max_regions, args.heatmap.as_deref());
         }
         OutputFormat::Json => {
-            let areas = result
-                .areas
-                .iter()
-                .map(|area_result| {
-                    let finding = &area_result.finding;
-                    let total = area_result.regions.len();
-                    let shown = total.min(args.max_regions);
-                    FlatAreaReport {
-                        area: AreaBox {
-                            x: finding.area.x,
-                            y: finding.area.y,
-                            width: finding.area.width,
-                            height: finding.area.height,
-                        },
-                        colour: hex_colour(finding.area.colour),
-                        text_pixel_count: finding.text_pixel_count,
-                        background_pixel_count: finding.background_pixel_count,
-                        worst_ratio: finding.worst_ratio,
-                        p05_ratio: finding.p05_ratio,
-                        median_ratio: finding.median_ratio,
-                        failing_pct: finding.failing_pct,
-                        failed: finding.failed,
-                        text_share: finding.text_share,
-                        reliability: finding.reliability,
-                        status: finding.status,
-                        bands: area_result.bands,
-                        regions: area_result.regions[..shown].to_vec(),
-                        regions_total: total,
-                        regions_omitted: total - shown,
-                    }
-                })
-                .collect();
-            let report = FlatReport {
-                schema_version: SCHEMA_VERSION,
-                model: MODEL_WCAG2,
-                mode: MODE_FLAT,
-                settings: FlatReportSettings {
-                    threshold: config.threshold,
-                    max_failing_pct: config.max_failing_pct,
-                    region_gap: config.region_gap,
-                    max_regions: args.max_regions,
-                    text_tolerance: config.text_tolerance,
-                    edge_radius: config.edge_radius,
-                },
-                width: result.width,
-                height: result.height,
-                failed: result.failed,
-                status: result.status,
-                warnings: result.warnings.clone(),
-                areas,
-            };
+            let report = build_flat_report(&result, &config, args.max_regions);
             print_json(&report)?;
         }
     }

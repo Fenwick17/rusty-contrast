@@ -44,3 +44,5 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build core for wasm32-unknown-unknown
         run: cargo build -p framecheck-core --target wasm32-unknown-unknown
+      - name: Build WASM bindings for wasm32-unknown-unknown
+        run: cargo build -p framecheck-wasm --target wasm32-unknown-unknown

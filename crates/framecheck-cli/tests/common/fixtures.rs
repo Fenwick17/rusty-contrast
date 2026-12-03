@@ -139,6 +139,7 @@ pub fn generate() -> Vec<Fixture> {
         image_fixture("flat_antialiased_text_80x80.png", flat_anti_aliased_text()),
         image_fixture("flat_noisy_white_on_555_400x200.png", flat_noisy_text()),
         image_fixture("flat_two_areas_400x200.png", flat_two_areas()),
+        image_fixture("flat_parity_split_400x200.png", flat_parity_split()),
         image_fixture(
             "flat_near_white_text_400x200.png",
             flat_with_text(
@@ -629,6 +630,21 @@ fn flat_noisy_text() -> RgbaImage {
             let value = u8::try_from((base + delta).clamp(0, 255)).expect("channel in range");
             image.put_pixel(x, y, Rgba([value, value, value, 255]));
         }
+    }
+    image
+}
+
+/// 400x200: navy #1E3A5F left half, pale #B0B7C7 right half, with three solid
+/// white rectangles crossing the split standing in for text.
+fn flat_parity_split() -> RgbaImage {
+    let mut image = RgbaImage::from_pixel(400, 200, Rgba([0x1e, 0x3a, 0x5f, 255]));
+    fill_rect(
+        &mut image,
+        (200, 0, 200, 200),
+        Rgba([0xb0, 0xb7, 0xc7, 255]),
+    );
+    for y in [40, 90, 140] {
+        fill_rect(&mut image, (170, y, 60, 20), Rgba([255, 255, 255, 255]));
     }
     image
 }

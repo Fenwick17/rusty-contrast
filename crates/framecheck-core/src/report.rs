@@ -8,7 +8,7 @@
 use serde::Serialize;
 
 use crate::bands::{BAND_FAIL, BAND_PASS, BAND_SEVERE};
-use crate::flat::{Reliability, Status};
+use crate::flat::{FlatConfig, FlatResult, Reliability, Status, hex_colour};
 use crate::regions::Region;
 
 /// Version of the JSON schema. Bump this when the shape changes incompatibly.
@@ -185,10 +185,81 @@ pub struct FlatReport {
     pub areas: Vec<FlatAreaReport>,
 }
 
+/// Build the serialisable report for a flattened-image check.
+///
+/// This is the single report builder shared by the CLI and the WASM wrapper, so
+/// both emit the same JSON schema. `max_regions` truncates each area's region
+/// list; the full count is kept in `regions_total` and the omitted count in
+/// `regions_omitted`.
+#[must_use]
+pub fn build_flat_report(
+    result: &FlatResult,
+    config: &FlatConfig,
+    max_regions: usize,
+) -> FlatReport {
+    let areas = result
+        .areas
+        .iter()
+        .map(|area_result| {
+            let finding = &area_result.finding;
+            let total = area_result.regions.len();
+            let shown = total.min(max_regions);
+            FlatAreaReport {
+                area: AreaBox {
+                    x: finding.area.x,
+                    y: finding.area.y,
+                    width: finding.area.width,
+                    height: finding.area.height,
+                },
+                colour: hex_colour(finding.area.colour),
+                text_pixel_count: finding.text_pixel_count,
+                background_pixel_count: finding.background_pixel_count,
+                worst_ratio: finding.worst_ratio,
+                p05_ratio: finding.p05_ratio,
+                median_ratio: finding.median_ratio,
+                failing_pct: finding.failing_pct,
+                failed: finding.failed,
+                text_share: finding.text_share,
+                reliability: finding.reliability,
+                status: finding.status,
+                bands: area_result.bands,
+                regions: area_result.regions[..shown].to_vec(),
+                regions_total: total,
+                regions_omitted: total - shown,
+            }
+        })
+        .collect();
+
+    FlatReport {
+        schema_version: SCHEMA_VERSION,
+        model: MODEL_WCAG2,
+        mode: MODE_FLAT,
+        settings: FlatReportSettings {
+            threshold: config.threshold,
+            max_failing_pct: config.max_failing_pct,
+            region_gap: config.region_gap,
+            max_regions,
+            text_tolerance: config.text_tolerance,
+            edge_radius: config.edge_radius,
+        },
+        width: result.width,
+        height: result.height,
+        failed: result.failed,
+        status: result.status,
+        warnings: result.warnings.clone(),
+        areas,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bands::{BAND_FAIL, BAND_SEVERE};
+    use crate::bands::{BAND_FAIL, BAND_SEVERE, Severity};
+    use crate::color::Rgb8;
+    use crate::flat::{
+        FlatArea, FlatAreaFinding, FlatAreaResult, FlatConfig, FlatResult, Reliability, Status,
+    };
+    use crate::regions::Region;
 
     #[test]
     fn band_counts_ignore_non_text_pixels() {
@@ -222,5 +293,185 @@ mod tests {
         assert!((counts.pass.percent - 37.5).abs() < 1e-12);
         assert!((counts.fail.percent - 12.5).abs() < 1e-12);
         assert!(counts.severe.percent.abs() < 1e-12);
+    }
+
+    fn region(x: u32, y: u32, worst_ratio: f64) -> Region {
+        Region {
+            x,
+            y,
+            width: 2,
+            height: 3,
+            failing_pixels: 4,
+            worst_ratio,
+            median_ratio: worst_ratio + 0.5,
+            severity: Severity::Fail,
+        }
+    }
+
+    fn area_result(
+        area: FlatArea,
+        status: Status,
+        failed: bool,
+        regions: Vec<Region>,
+    ) -> FlatAreaResult {
+        FlatAreaResult {
+            finding: FlatAreaFinding {
+                area,
+                worst_ratio: 2.25,
+                p05_ratio: 2.5,
+                median_ratio: 3.75,
+                failing_pct: 62.5,
+                text_pixel_count: 11,
+                background_pixel_count: 22,
+                text_share: 0.125,
+                reliability: Reliability::Low,
+                status,
+                failed,
+            },
+            regions,
+            bands: BandCounts::from_counts(1, 2, 3, 6),
+        }
+    }
+
+    fn flat_result(areas: Vec<FlatAreaResult>) -> FlatResult {
+        FlatResult {
+            width: 100,
+            height: 50,
+            band_map: vec![0; 5000],
+            classification_map: vec![0; 5000],
+            areas,
+            failed: true,
+            status: Status::Fail,
+            warnings: vec!["area 1: warning".to_string()],
+        }
+    }
+
+    #[test]
+    fn build_flat_report_maps_every_field_and_truncates_regions() {
+        let area = FlatArea::new(3, 4, 5, 6, Rgb8::new(0x0a, 0x14, 0x1e));
+        let result = flat_result(vec![area_result(
+            area,
+            Status::Unverified,
+            false,
+            vec![region(1, 2, 2.0), region(3, 4, 2.5), region(5, 6, 2.75)],
+        )]);
+        let config = FlatConfig {
+            threshold: 3.0,
+            max_failing_pct: 7.5,
+            region_gap: 9,
+            text_tolerance: 21,
+            edge_radius: 4,
+            ..FlatConfig::default()
+        };
+
+        let report = build_flat_report(&result, &config, 2);
+
+        assert_eq!(report.schema_version, SCHEMA_VERSION);
+        assert_eq!(report.model, MODEL_WCAG2);
+        assert_eq!(report.mode, MODE_FLAT);
+        assert_eq!(report.width, 100);
+        assert_eq!(report.height, 50);
+        assert!(report.failed);
+        assert_eq!(report.status, Status::Fail);
+        assert_eq!(report.warnings, vec!["area 1: warning".to_string()]);
+        assert_eq!(
+            report.settings,
+            FlatReportSettings {
+                threshold: 3.0,
+                max_failing_pct: 7.5,
+                region_gap: 9,
+                max_regions: 2,
+                text_tolerance: 21,
+                edge_radius: 4,
+            }
+        );
+
+        assert_eq!(report.areas.len(), 1);
+        let area_report = &report.areas[0];
+        assert_eq!(
+            area_report.area,
+            AreaBox {
+                x: 3,
+                y: 4,
+                width: 5,
+                height: 6
+            }
+        );
+        assert_eq!(area_report.colour, "#0a141e");
+        assert_eq!(area_report.text_pixel_count, 11);
+        assert_eq!(area_report.background_pixel_count, 22);
+        assert!((area_report.worst_ratio - 2.25).abs() < 1e-12);
+        assert!((area_report.p05_ratio - 2.5).abs() < 1e-12);
+        assert!((area_report.median_ratio - 3.75).abs() < 1e-12);
+        assert!((area_report.failing_pct - 62.5).abs() < 1e-12);
+        assert!(!area_report.failed);
+        assert!((area_report.text_share - 0.125).abs() < 1e-12);
+        assert_eq!(area_report.reliability, Reliability::Low);
+        assert_eq!(area_report.status, Status::Unverified);
+        assert_eq!(area_report.bands, BandCounts::from_counts(1, 2, 3, 6));
+        assert_eq!(
+            area_report.regions,
+            vec![region(1, 2, 2.0), region(3, 4, 2.5)]
+        );
+        assert_eq!(area_report.regions_total, 3);
+        assert_eq!(area_report.regions_omitted, 1);
+    }
+
+    #[test]
+    fn build_flat_report_keeps_all_regions_when_under_the_limit() {
+        let area = FlatArea::new(0, 0, 1, 1, Rgb8::WHITE);
+        let result = flat_result(vec![area_result(
+            area,
+            Status::Pass,
+            false,
+            vec![region(1, 2, 2.0), region(3, 4, 2.5)],
+        )]);
+
+        let report = build_flat_report(&result, &FlatConfig::default(), 5);
+
+        let area_report = &report.areas[0];
+        assert_eq!(area_report.regions.len(), 2);
+        assert_eq!(area_report.regions_total, 2);
+        assert_eq!(area_report.regions_omitted, 0);
+    }
+
+    #[test]
+    fn build_flat_report_keeps_all_regions_when_the_limit_is_exact() {
+        let area = FlatArea::new(0, 0, 1, 1, Rgb8::WHITE);
+        let result = flat_result(vec![area_result(
+            area,
+            Status::Pass,
+            false,
+            vec![region(1, 2, 2.0), region(3, 4, 2.5)],
+        )]);
+
+        let report = build_flat_report(&result, &FlatConfig::default(), 2);
+
+        let area_report = &report.areas[0];
+        assert_eq!(area_report.regions.len(), 2);
+        assert_eq!(area_report.regions_total, 2);
+        assert_eq!(area_report.regions_omitted, 0);
+    }
+
+    #[test]
+    fn build_flat_report_handles_no_areas() {
+        let result = FlatResult {
+            width: 1,
+            height: 1,
+            band_map: vec![0],
+            classification_map: vec![0],
+            areas: Vec::new(),
+            failed: false,
+            status: Status::Pass,
+            warnings: Vec::new(),
+        };
+
+        let report = build_flat_report(&result, &FlatConfig::default(), 10);
+
+        assert!(report.areas.is_empty());
+        assert!(!report.failed);
+        assert_eq!(report.status, Status::Pass);
+        assert!(report.warnings.is_empty());
+        assert_eq!(report.settings.max_regions, 10);
     }
 }
