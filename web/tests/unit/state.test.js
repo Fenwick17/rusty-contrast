@@ -1,0 +1,287 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  DEFAULT_COLOUR,
+  areaAtPoint,
+  areaContainsPoint,
+  areaName,
+  canvasPointToImage,
+  clampArea,
+  colourForPicker,
+  handlePositions,
+  hitHandle,
+  imagePointToCanvas,
+  moveArea,
+  nextAreaId,
+  normaliseColour,
+  rectFromPoints,
+  resizeArea,
+} from '../../state.js';
+
+test('clampArea clamps size first, then position', () => {
+  assert.deepEqual(clampArea({ x: -10, y: -5, width: 500, height: 400 }, 400, 200), {
+    x: 0,
+    y: 0,
+    width: 400,
+    height: 200,
+  });
+  assert.deepEqual(clampArea({ x: 350, y: 190, width: 100, height: 50 }, 400, 200), {
+    x: 300,
+    y: 150,
+    width: 100,
+    height: 50,
+  });
+});
+
+test('clampArea enforces a minimum size of 1x1', () => {
+  assert.deepEqual(clampArea({ x: 10, y: 20, width: 0, height: -3 }, 400, 200), {
+    x: 10,
+    y: 20,
+    width: 1,
+    height: 1,
+  });
+});
+
+test('clampArea keeps ids and colours', () => {
+  assert.deepEqual(
+    clampArea({ id: 7, colour: '#ff0000', x: -1, y: -1, width: 10, height: 10 }, 400, 200),
+    { id: 7, colour: '#ff0000', x: 0, y: 0, width: 10, height: 10 },
+  );
+});
+
+test('rectFromPoints normalises a drag in either direction', () => {
+  const forward = rectFromPoints({ x: 10, y: 20 }, { x: 110, y: 80 }, 400, 200);
+  const backward = rectFromPoints({ x: 110, y: 80 }, { x: 10, y: 20 }, 400, 200);
+  assert.deepEqual(forward, { x: 10, y: 20, width: 100, height: 60 });
+  assert.deepEqual(backward, forward);
+});
+
+test('rectFromPoints enforces a minimum size and clamps to the image', () => {
+  assert.deepEqual(rectFromPoints({ x: 40, y: 40 }, { x: 40, y: 40 }, 400, 200), {
+    x: 40,
+    y: 40,
+    width: 1,
+    height: 1,
+  });
+  assert.deepEqual(rectFromPoints({ x: -10, y: -20 }, { x: 500, y: 300 }, 400, 200), {
+    x: 0,
+    y: 0,
+    width: 400,
+    height: 200,
+  });
+  assert.deepEqual(rectFromPoints({ x: 400, y: 200 }, { x: 400, y: 200 }, 400, 200), {
+    x: 399,
+    y: 199,
+    width: 1,
+    height: 1,
+  });
+});
+
+test('moveArea translates and clamps to the image', () => {
+  const area = { x: 10, y: 10, width: 50, height: 40 };
+  assert.deepEqual(moveArea(area, 5, -3, 400, 200), {
+    x: 15,
+    y: 7,
+    width: 50,
+    height: 40,
+  });
+  assert.deepEqual(moveArea(area, -100, -100, 400, 200), {
+    x: 0,
+    y: 0,
+    width: 50,
+    height: 40,
+  });
+  assert.deepEqual(moveArea({ x: 300, y: 150, width: 50, height: 40 }, 200, 100, 400, 200), {
+    x: 350,
+    y: 160,
+    width: 50,
+    height: 40,
+  });
+});
+
+test('resizeArea moves exactly the named edges', () => {
+  const area = { x: 100, y: 50, width: 100, height: 50 };
+
+  assert.deepEqual(resizeArea(area, 'e', 20, 0, 400, 200), {
+    x: 100,
+    y: 50,
+    width: 120,
+    height: 50,
+  });
+  assert.deepEqual(resizeArea(area, 'w', 20, 0, 400, 200), {
+    x: 120,
+    y: 50,
+    width: 80,
+    height: 50,
+  });
+  assert.deepEqual(resizeArea(area, 'n', 0, 10, 400, 200), {
+    x: 100,
+    y: 60,
+    width: 100,
+    height: 40,
+  });
+  assert.deepEqual(resizeArea(area, 's', 0, 10, 400, 200), {
+    x: 100,
+    y: 50,
+    width: 100,
+    height: 60,
+  });
+});
+
+test('resizeArea handles all four corners', () => {
+  const area = { x: 100, y: 50, width: 100, height: 50 };
+
+  assert.deepEqual(resizeArea(area, 'nw', 10, 10, 400, 200), {
+    x: 110,
+    y: 60,
+    width: 90,
+    height: 40,
+  });
+  assert.deepEqual(resizeArea(area, 'ne', 10, 10, 400, 200), {
+    x: 100,
+    y: 60,
+    width: 110,
+    height: 40,
+  });
+  assert.deepEqual(resizeArea(area, 'se', 20, 20, 400, 200), {
+    x: 100,
+    y: 50,
+    width: 120,
+    height: 70,
+  });
+  assert.deepEqual(resizeArea(area, 'sw', 10, 10, 400, 200), {
+    x: 110,
+    y: 50,
+    width: 90,
+    height: 60,
+  });
+});
+
+test('resizeArea stops at 1x1 and at the image edges', () => {
+  const area = { x: 100, y: 50, width: 100, height: 50 };
+
+  assert.deepEqual(resizeArea(area, 'w', 500, 0, 400, 200), {
+    x: 199,
+    y: 50,
+    width: 1,
+    height: 50,
+  });
+  assert.deepEqual(resizeArea(area, 'e', -500, 0, 400, 200), {
+    x: 100,
+    y: 50,
+    width: 1,
+    height: 50,
+  });
+  assert.deepEqual(resizeArea(area, 'se', 500, 500, 400, 200), {
+    x: 100,
+    y: 50,
+    width: 300,
+    height: 150,
+  });
+  assert.deepEqual(resizeArea(area, 'n', 0, -500, 400, 200), {
+    x: 100,
+    y: 0,
+    width: 100,
+    height: 100,
+  });
+});
+
+test('canvasPointToImage maps a 1080x1920 image shown 360 px wide', () => {
+  const rect = { left: 0, top: 0, width: 360, height: 640 };
+
+  assert.deepEqual(canvasPointToImage({ x: 0, y: 0 }, rect, 1080, 1920), { x: 0, y: 0 });
+  assert.deepEqual(canvasPointToImage({ x: 100, y: 200 }, rect, 1080, 1920), {
+    x: 300,
+    y: 600,
+  });
+  assert.deepEqual(canvasPointToImage({ x: 359, y: 639 }, rect, 1080, 1920), {
+    x: 1077,
+    y: 1917,
+  });
+  assert.deepEqual(canvasPointToImage({ x: -10, y: -10 }, rect, 1080, 1920), {
+    x: 0,
+    y: 0,
+  });
+  assert.deepEqual(canvasPointToImage({ x: 400, y: 700 }, rect, 1080, 1920), {
+    x: 1080,
+    y: 1920,
+  });
+});
+
+test('canvasPointToImage accounts for a canvas offset on the page', () => {
+  const rect = { left: 20, top: 30, width: 360, height: 640 };
+  assert.deepEqual(canvasPointToImage({ x: 120, y: 230 }, rect, 1080, 1920), {
+    x: 300,
+    y: 600,
+  });
+});
+
+test('imagePointToCanvas is the inverse mapping', () => {
+  const rect = { left: 0, top: 0, width: 360, height: 640 };
+  assert.deepEqual(imagePointToCanvas({ x: 300, y: 600 }, rect, 1080, 1920), {
+    x: 100,
+    y: 200,
+  });
+  assert.deepEqual(imagePointToCanvas({ x: 1080, y: 1920 }, rect, 1080, 1920), {
+    x: 360,
+    y: 640,
+  });
+});
+
+test('areaContainsPoint includes the edges and areaAtPoint returns the topmost', () => {
+  const first = { id: 1, x: 0, y: 0, width: 100, height: 100 };
+  const second = { id: 2, x: 50, y: 50, width: 100, height: 100 };
+
+  assert.equal(areaContainsPoint(first, { x: 0, y: 0 }), true);
+  assert.equal(areaContainsPoint(first, { x: 100, y: 100 }), true);
+  assert.equal(areaContainsPoint(first, { x: 101, y: 50 }), false);
+  assert.equal(areaAtPoint([first, second], { x: 60, y: 60 }).id, 2);
+  assert.equal(areaAtPoint([first, second], { x: 10, y: 10 }).id, 1);
+  assert.equal(areaAtPoint([first, second], { x: 300, y: 300 }), null);
+});
+
+test('handlePositions and hitHandle find all eight handles', () => {
+  const area = { x: 100, y: 50, width: 100, height: 50 };
+  assert.deepEqual(handlePositions(area), {
+    nw: { x: 100, y: 50 },
+    n: { x: 150, y: 50 },
+    ne: { x: 200, y: 50 },
+    e: { x: 200, y: 75 },
+    se: { x: 200, y: 100 },
+    s: { x: 150, y: 100 },
+    sw: { x: 100, y: 100 },
+    w: { x: 100, y: 75 },
+  });
+
+  assert.equal(hitHandle(area, { x: 100, y: 50 }, 5), 'nw');
+  assert.equal(hitHandle(area, { x: 150, y: 50 }, 5), 'n');
+  assert.equal(hitHandle(area, { x: 200, y: 50 }, 5), 'ne');
+  assert.equal(hitHandle(area, { x: 200, y: 75 }, 5), 'e');
+  assert.equal(hitHandle(area, { x: 200, y: 100 }, 5), 'se');
+  assert.equal(hitHandle(area, { x: 150, y: 100 }, 5), 's');
+  assert.equal(hitHandle(area, { x: 100, y: 100 }, 5), 'sw');
+  assert.equal(hitHandle(area, { x: 100, y: 75 }, 5), 'w');
+  assert.equal(hitHandle(area, { x: 150, y: 75 }, 5), null);
+  assert.equal(hitHandle(area, { x: 104, y: 54 }, 4), 'nw');
+  assert.equal(hitHandle(area, { x: 106, y: 56 }, 4), null);
+});
+
+test('normaliseColour accepts three and six hex digits', () => {
+  assert.equal(normaliseColour('#FFF'), '#ffffff');
+  assert.equal(normaliseColour('abc'), '#aabbcc');
+  assert.equal(normaliseColour('#a1b2c3'), '#a1b2c3');
+  assert.equal(normaliseColour(' fff '), '#ffffff');
+  assert.equal(normaliseColour('#GGG'), null);
+  assert.equal(normaliseColour(''), null);
+  assert.equal(normaliseColour(null), null);
+  assert.equal(colourForPicker('abc'), '#aabbcc');
+  assert.equal(colourForPicker('nope'), DEFAULT_COLOUR);
+});
+
+test('ids and names are stable', () => {
+  assert.equal(nextAreaId([]), 1);
+  assert.equal(nextAreaId([{ id: 1 }, { id: 3 }]), 4);
+  assert.equal(areaName(0), 'Area 1');
+  assert.equal(areaName(9), 'Area 10');
+});

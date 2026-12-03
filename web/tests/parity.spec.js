@@ -31,9 +31,11 @@ test.afterAll(() => {
 
 test('flat mode matches the CLI for the parity fixture', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('#run')).toBeEnabled();
   await page.setInputFiles('#file', fixturePath);
   await expect(page.locator('#image-status')).toContainText('Loaded 400x200');
+  await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
+
+  await page.getByRole('button', { name: 'Add area' }).click();
 
   // Left area: white on navy passes at 11.50:1.
   await setArea(page, {
@@ -43,8 +45,7 @@ test('flat mode matches the CLI for the parity fixture', async ({ page }) => {
     height: 200,
     colour: '#ffffff',
   });
-  await page.click('#run');
-  await expect(page.locator('#status-badge')).toHaveText('PASS');
+  await expect(page.locator('#status-badge')).toContainText('PASS');
   const leftReport = await readReport(page);
   expect(leftReport.areas[0].status).toBe('pass');
   expect(Math.abs(leftReport.areas[0].median_ratio - 11.5)).toBeLessThan(0.05);
@@ -63,8 +64,7 @@ test('flat mode matches the CLI for the parity fixture', async ({ page }) => {
     height: 200,
     colour: '#ffffff',
   });
-  await page.click('#run');
-  await expect(page.locator('#status-badge')).toHaveText('FAIL');
+  await expect(page.locator('#status-badge')).toContainText('FAIL');
   const rightReport = await readReport(page);
   expect(rightReport.areas[0].status).toBe('fail');
   expect(Math.abs(rightReport.areas[0].median_ratio - 2.01)).toBeLessThan(0.05);
@@ -83,24 +83,20 @@ test('flat mode matches the CLI for the parity fixture', async ({ page }) => {
     fullPage: true,
   });
 
-  // A box outside the image must surface as a readable alert, not a panic.
-  await setArea(page, {
-    x: 9999,
-    y: 0,
-    width: 200,
-    height: 200,
-    colour: '#ffffff',
-  });
-  await page.click('#run');
-  await expect(page.getByRole('alert')).toContainText(/outside/i);
+  // An invalid request (overlapping areas) must surface as a readable alert,
+  // not a panic, and must keep the last good result on screen.
+  await page.getByRole('button', { name: 'Add area' }).click();
+  await expect(page.getByRole('alert')).toContainText(/overlap/i);
+  expect(await readReport(page)).toEqual(rightReport);
 });
 
 async function setArea(page, area) {
-  await page.fill('#x', String(area.x));
-  await page.fill('#y', String(area.y));
-  await page.fill('#width', String(area.width));
-  await page.fill('#height', String(area.height));
-  await page.fill('#colour', area.colour);
+  const item = page.locator('#area-list li').first();
+  await item.locator('[data-field="x"]').fill(String(area.x));
+  await item.locator('[data-field="y"]').fill(String(area.y));
+  await item.locator('[data-field="width"]').fill(String(area.width));
+  await item.locator('[data-field="height"]').fill(String(area.height));
+  await item.locator('[data-field="colour"]').fill(area.colour);
 }
 
 async function readReport(page) {

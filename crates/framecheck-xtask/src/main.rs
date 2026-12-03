@@ -5,7 +5,8 @@
 //! - `cargo web` builds the WASM package and serves `web/` on localhost.
 //! - `cargo web --release` builds the WASM package in release mode before
 //!   serving it. The default is a dev build.
-//! - `cargo web-test` builds the WASM package and runs the Playwright test.
+//! - `cargo web-test` builds the WASM package, runs the Node unit tests, and
+//!   then runs the Playwright tests.
 //!
 //! The aliases live in `.cargo/config.toml`; this binary only orchestrates the
 //! external tools.
@@ -65,12 +66,49 @@ fn web_test(root: &Path, release: bool) -> Result<(), String> {
     build_wasm(root, release)?;
 
     let web_dir = root.join("web");
+    run_unit_tests(&web_dir)?;
     if !web_dir.join("node_modules").is_dir() {
         run_in("npm", &["install"], &web_dir)?;
     }
     std::fs::create_dir_all(root.join("target/web-test"))
         .map_err(|error| format!("could not create target/web-test: {error}"))?;
     run_in("npx", &["--no-install", "playwright", "test"], &web_dir)
+}
+
+fn run_unit_tests(web_dir: &Path) -> Result<(), String> {
+    let unit_dir = web_dir.join("tests/unit");
+    let mut files = std::fs::read_dir(&unit_dir)
+        .map_err(|error| format!("could not read {}: {error}", unit_dir.display()))?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.ends_with(".test.js"))
+        })
+        .collect::<Vec<_>>();
+    files.sort();
+    if files.is_empty() {
+        return Err(format!(
+            "no *.test.js files found in {}; add unit tests for the web model",
+            unit_dir.display()
+        ));
+    }
+
+    let mut command = Command::new("node");
+    command.arg("--test");
+    for file in &files {
+        command.arg(file);
+    }
+    let status = command
+        .current_dir(web_dir)
+        .status()
+        .map_err(|error| format!("could not run node: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("node --test exited with {status}"))
+    }
 }
 
 fn build_wasm(root: &Path, release: bool) -> Result<(), String> {

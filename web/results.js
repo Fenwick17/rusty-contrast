@@ -1,0 +1,229 @@
+// Result rendering helpers: status badges, per-area numbers and warnings.
+
+const STATUS_ICON = {
+  pass: '✓',
+  fail: '✕',
+  unverified: '?',
+  none: '—',
+};
+
+const STATUS_TEXT = {
+  pass: 'PASS',
+  fail: 'FAIL',
+  unverified: 'UNVERIFIED',
+  none: 'NOT RUN',
+};
+
+const KNOWN_STATUSES = new Set(['pass', 'fail', 'unverified']);
+
+function badgeStatus(status) {
+  return KNOWN_STATUSES.has(status) ? status : 'none';
+}
+
+/** Build a status badge with an icon and text, so colour is never the only cue. */
+export function createBadge(status) {
+  const kind = badgeStatus(status);
+  const badge = document.createElement('span');
+  badge.className = `badge ${kind}`;
+
+  const icon = document.createElement('span');
+  icon.className = 'badge-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  icon.textContent = STATUS_ICON[kind];
+
+  const label = document.createElement('span');
+  label.textContent = STATUS_TEXT[kind];
+
+  badge.append(icon, label);
+  return badge;
+}
+
+/** Warnings that belong to the area at a zero-based index. */
+export function areaWarnings(report, index) {
+  if (!report || !Array.isArray(report.warnings)) {
+    return [];
+  }
+  const prefix = `area ${index + 1}:`;
+  return report.warnings.filter((warning) => warning.startsWith(prefix));
+}
+
+function setBadge(badge, status) {
+  const kind = badgeStatus(status);
+  if (badge.dataset.status === kind) {
+    return;
+  }
+  badge.dataset.status = kind;
+  badge.className = `badge ${kind}`;
+  badge.replaceChildren();
+  const icon = document.createElement('span');
+  icon.className = 'badge-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  icon.textContent = STATUS_ICON[kind];
+  const label = document.createElement('span');
+  label.textContent = STATUS_TEXT[kind];
+  badge.append(icon, label);
+}
+
+/**
+ * Write text only when it changed.
+ *
+ * The status element is a live region. Rewriting identical text on every
+ * pointer move would make a screen reader announce the same result again and
+ * again; this keeps announcements to the debounced result change.
+ */
+function setText(element, value) {
+  if (element.textContent !== value) {
+    element.textContent = value;
+  }
+}
+
+function definition(label, value) {
+  const term = document.createElement('dt');
+  term.textContent = label;
+  const description = document.createElement('dd');
+  description.textContent = value;
+  return [term, description];
+}
+
+function warningList(warnings) {
+  const list = document.createElement('ul');
+  list.className = 'area-warnings';
+  for (const warning of warnings) {
+    const item = document.createElement('li');
+    item.textContent = warning;
+    list.append(item);
+  }
+  return list;
+}
+
+/**
+ * Render the overall status badge, summary and warnings.
+ */
+export function renderOverall(elements, { report, areaCount, stale }) {
+  const { badge, summary, warnings } = elements;
+  if (report) {
+    setBadge(badge, report.status);
+    const counts = { pass: 0, fail: 0, unverified: 0 };
+    for (const area of report.areas) {
+      counts[area.status] += 1;
+    }
+    setText(
+      summary,
+      `${report.areas.length} area${report.areas.length === 1 ? '' : 's'}: ` +
+        `${counts.pass} pass, ${counts.fail} fail, ${counts.unverified} unverified.` +
+        (stale ? ' Showing the last valid result.' : ''),
+    );
+  } else {
+    setBadge(badge, 'none');
+    setText(
+      summary,
+      areaCount === 0 ? 'No areas yet.' : 'Waiting for a valid result.',
+    );
+  }
+
+  if (warnings) {
+    const next = report?.warnings ?? [];
+    const signature = JSON.stringify(next);
+    if (warnings.dataset.signature !== signature) {
+      warnings.dataset.signature = signature;
+      warnings.replaceChildren(
+        ...next.map((warning) => {
+          const item = document.createElement('li');
+          item.textContent = warning;
+          return item;
+        }),
+      );
+    }
+  }
+}
+
+/** Build the text alternative for the heatmap: one table row per region. */
+function regionsTable(area, index) {
+  const table = document.createElement('table');
+  table.className = 'regions';
+
+  const caption = document.createElement('caption');
+  caption.textContent = `Failing regions in Area ${index + 1}`;
+  table.append(caption);
+
+  const head = document.createElement('thead');
+  const headRow = document.createElement('tr');
+  for (const label of ['Region', 'Position and size (image px)', 'Worst ratio', 'Severity']) {
+    const cell = document.createElement('th');
+    cell.scope = 'col';
+    cell.textContent = label;
+    headRow.append(cell);
+  }
+  head.append(headRow);
+
+  const body = document.createElement('tbody');
+  area.regions.forEach((region, regionIndex) => {
+    const row = document.createElement('tr');
+    const values = [
+      String(regionIndex + 1),
+      `x ${region.x}, y ${region.y}, ${region.width} wide, ${region.height} high`,
+      `${region.worst_ratio.toFixed(2)}:1`,
+      region.severity,
+    ];
+    for (const value of values) {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      row.append(cell);
+    }
+    body.append(row);
+  });
+  table.append(head, body);
+  return table;
+}
+
+/** Render one area's status badge, numbers, regions, reliability and warnings. */
+export function renderAreaResult(container, { report, index }) {
+  container.replaceChildren();
+  const area = report?.areas?.[index];
+  if (!area) {
+    const empty = document.createElement('p');
+    empty.className = 'area-empty';
+    empty.textContent = 'No result yet.';
+    container.append(createBadge('none'), empty);
+    return;
+  }
+
+  const header = document.createElement('p');
+  header.className = 'area-result-header';
+  header.append(createBadge(area.status));
+
+  const list = document.createElement('dl');
+  list.className = 'area-stats';
+  list.append(
+    ...definition('Median ratio', `${area.median_ratio.toFixed(2)}:1`),
+    ...definition('Worst ratio', `${area.worst_ratio.toFixed(2)}:1`),
+    ...definition('Failing', `${area.failing_pct.toFixed(2)}%`),
+    ...definition('Text share', `${(area.text_share * 100).toFixed(2)}%`),
+    ...definition('Reliability', area.reliability),
+  );
+
+  container.append(header, list);
+
+  if (area.regions.length > 0) {
+    container.append(regionsTable(area, index));
+    if (area.regions_omitted > 0) {
+      const omitted = document.createElement('p');
+      omitted.className = 'regions-omitted';
+      omitted.textContent =
+        `${area.regions_omitted} more failing region` +
+        `${area.regions_omitted === 1 ? '' : 's'} not listed ` +
+        `(raise Max regions in Advanced settings to see them).`;
+      container.append(omitted);
+    }
+  }
+
+  const warnings = areaWarnings(report, index);
+  if (warnings.length > 0) {
+    container.append(warningList(warnings));
+  }
+}
+
+/** Put the full report JSON into the collapsed details block. */
+export function renderReportJson(element, report) {
+  element.textContent = report ? JSON.stringify(report, null, 2) : '';
+}
