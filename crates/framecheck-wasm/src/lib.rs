@@ -64,72 +64,32 @@ struct AreaRequest {
     colour: String,
 }
 
-/// The RGBA heatmap buffer and its dimensions.
-struct HeatmapData {
-    rgba: Vec<u8>,
-    width: u32,
-    height: u32,
-}
-
-/// Analyse a flattened image and return the report JSON.
-///
-/// `rgba` must be exactly `width * height * 4` bytes. Errors are returned as a
-/// [`JsError`] with a readable message; this function never panics on bad input.
-///
-/// # Errors
-///
-/// Returns an error if the request JSON is invalid, the pixel buffer length does
-/// not match the dimensions, or the core analysis rejects the areas.
+/// The report and heatmap for one flattened-image analysis.
+#[derive(Debug)]
 #[wasm_bindgen]
-pub fn analyse_flat(
-    rgba: &[u8],
-    width: u32,
-    height: u32,
-    request_json: &str,
-) -> Result<String, JsError> {
-    analyse_flat_impl(rgba, width, height, request_json).map_err(|message| JsError::new(&message))
-}
-
-/// Render the heatmap for a flattened image.
-///
-/// The returned [`Heatmap`] carries the RGBA bytes and the image dimensions.
-/// The bytes are identical to the PNG pixels the CLI writes for the same image
-/// and options.
-///
-/// # Errors
-///
-/// Returns an error if the request JSON is invalid, the pixel buffer length does
-/// not match the dimensions, or the core analysis rejects the areas.
-#[wasm_bindgen]
-pub fn render_flat_heatmap(
-    rgba: &[u8],
-    width: u32,
-    height: u32,
-    request_json: &str,
-) -> Result<Heatmap, JsError> {
-    heatmap_impl(rgba, width, height, request_json)
-        .map(|data| Heatmap {
-            rgba: data.rgba,
-            width: data.width,
-            height: data.height,
-        })
-        .map_err(|message| JsError::new(&message))
-}
-
-/// An RGBA heatmap buffer with its dimensions.
-#[wasm_bindgen]
-pub struct Heatmap {
-    rgba: Vec<u8>,
+pub struct FlatOutput {
+    report_json: String,
+    heatmap_rgba: Vec<u8>,
     width: u32,
     height: u32,
 }
 
 #[wasm_bindgen]
-impl Heatmap {
-    /// The RGBA8 pixels, row-major, top-left origin.
+impl FlatOutput {
+    /// The report JSON, identical to the CLI's `--format json` output.
     #[wasm_bindgen(getter)]
-    pub fn rgba(&self) -> Vec<u8> {
-        self.rgba.clone()
+    pub fn report_json(&self) -> String {
+        self.report_json.clone()
+    }
+
+    /// Take the RGBA8 heatmap pixels, row-major, top-left origin.
+    ///
+    /// The buffer is moved out of the object, so this can be called once; a
+    /// second call returns an empty array. Taking avoids copying the buffer on
+    /// every access.
+    #[must_use]
+    pub fn take_heatmap_rgba(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.heatmap_rgba)
     }
 
     /// Image width in pixels.
@@ -145,34 +105,43 @@ impl Heatmap {
     }
 }
 
+/// Analyse a flattened image once and return the report and heatmap.
+///
+/// `rgba` must be exactly `width * height * 4` bytes. Errors are returned as a
+/// [`JsError`] with a readable message; this function never panics on bad input.
+///
+/// # Errors
+///
+/// Returns an error if the request JSON is invalid, the pixel buffer length does
+/// not match the dimensions, or the core analysis rejects the areas.
+#[wasm_bindgen]
+pub fn analyse_flat(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    request_json: &str,
+) -> Result<FlatOutput, JsError> {
+    analyse_flat_impl(rgba, width, height, request_json).map_err(|message| JsError::new(&message))
+}
+
 fn analyse_flat_impl(
     rgba: &[u8],
     width: u32,
     height: u32,
     request_json: &str,
-) -> Result<String, String> {
+) -> Result<FlatOutput, String> {
     let request = parse_request(request_json)?;
     let frame = make_frame(rgba, width, height)?;
     let result = core_analyse_flat(&frame, &request.areas, &request.config)
         .map_err(|error| error.to_string())?;
     let report = build_flat_report(&result, &request.config, request.max_regions);
-    serde_json::to_string(&report).map_err(|error| format!("could not serialise report: {error}"))
-}
-
-fn heatmap_impl(
-    rgba: &[u8],
-    width: u32,
-    height: u32,
-    request_json: &str,
-) -> Result<HeatmapData, String> {
-    let request = parse_request(request_json)?;
-    let frame = make_frame(rgba, width, height)?;
-    let result = core_analyse_flat(&frame, &request.areas, &request.config)
-        .map_err(|error| error.to_string())?;
-    let rgba =
+    let report_json = serde_json::to_string(&report)
+        .map_err(|error| format!("could not serialise report: {error}"))?;
+    let heatmap_rgba =
         core_render_flat_heatmap(&frame, &result.band_map).map_err(|error| error.to_string())?;
-    Ok(HeatmapData {
-        rgba,
+    Ok(FlatOutput {
+        report_json,
+        heatmap_rgba,
         width,
         height,
     })
@@ -204,33 +173,15 @@ fn parse_request(json: &str) -> Result<ParsedRequest, String> {
 
     let mut config = FlatConfig::default();
     if let Some(threshold) = request.threshold {
-        if !(1.0..=21.0).contains(&threshold) {
-            return Err(format!(
-                "threshold must be between 1 and 21, got {threshold}"
-            ));
-        }
         config.threshold = threshold;
     }
     if let Some(max_failing_pct) = request.max_failing_pct {
-        if !(0.0..=100.0).contains(&max_failing_pct) {
-            return Err(format!(
-                "max_failing_pct must be between 0 and 100, got {max_failing_pct}"
-            ));
-        }
         config.max_failing_pct = max_failing_pct;
     }
     if let Some(max_text_share) = request.max_text_share {
-        if !(0.0..=1.0).contains(&max_text_share) {
-            return Err(format!(
-                "max_text_share must be between 0 and 1, got {max_text_share}"
-            ));
-        }
         config.max_text_share = max_text_share;
     }
     if let Some(region_gap) = request.region_gap {
-        if region_gap == 0 {
-            return Err("region_gap must be a positive integer".to_string());
-        }
         config.region_gap = region_gap;
     }
     if let Some(text_tolerance) = request.text_tolerance {
@@ -239,6 +190,7 @@ fn parse_request(json: &str) -> Result<ParsedRequest, String> {
     if let Some(edge_radius) = request.edge_radius {
         config.edge_radius = edge_radius;
     }
+    config.validate().map_err(|error| error.to_string())?;
 
     let max_regions = request.max_regions.unwrap_or(DEFAULT_MAX_REGIONS);
     if max_regions == 0 {
@@ -254,7 +206,7 @@ fn parse_request(json: &str) -> Result<ParsedRequest, String> {
                 area.y,
                 area.width,
                 area.height,
-                parse_hex_colour(&area.colour)?,
+                Rgb8::from_hex(&area.colour).map_err(|error| error.to_string())?,
             ))
         })
         .collect::<Result<Vec<_>, String>>()?;
@@ -264,35 +216,6 @@ fn parse_request(json: &str) -> Result<ParsedRequest, String> {
         config,
         max_regions,
     })
-}
-
-fn parse_hex_colour(value: &str) -> Result<Rgb8, String> {
-    let hex = value.strip_prefix('#').unwrap_or(value);
-    let digit = |index: usize| -> Result<u8, String> {
-        hex.as_bytes()
-            .get(index)
-            .and_then(|byte| (*byte as char).to_digit(16))
-            .map(|digit| digit as u8)
-            .ok_or_else(|| format!("colour must be 3 or 6 hex digits, got {value:?}"))
-    };
-    match hex.len() {
-        3 => {
-            let r = digit(0)?;
-            let g = digit(1)?;
-            let b = digit(2)?;
-            Ok(Rgb8::new(r * 17, g * 17, b * 17))
-        }
-        6 => {
-            let mut channels = [0u8; 3];
-            for (channel, slot) in channels.iter_mut().enumerate() {
-                let high = digit(channel * 2)?;
-                let low = digit(channel * 2 + 1)?;
-                *slot = high * 16 + low;
-            }
-            Ok(Rgb8::new(channels[0], channels[1], channels[2]))
-        }
-        _ => Err(format!("colour must be 3 or 6 hex digits, got {value:?}")),
-    }
 }
 
 #[cfg(test)]
@@ -389,51 +312,6 @@ mod tests {
     }
 
     #[test]
-    fn threshold_out_of_range_is_rejected() {
-        for value in ["0.5", "21.5"] {
-            let json = one_area_request(&format!(r#","threshold":{value}"#));
-            let error = parse_request(&json).unwrap_err();
-            assert!(
-                error.contains("threshold must be between 1 and 21"),
-                "{value}: {error}"
-            );
-        }
-    }
-
-    #[test]
-    fn max_failing_pct_out_of_range_is_rejected() {
-        for value in ["-1.0", "101.0"] {
-            let json = one_area_request(&format!(r#","max_failing_pct":{value}"#));
-            let error = parse_request(&json).unwrap_err();
-            assert!(
-                error.contains("max_failing_pct must be between 0 and 100"),
-                "{value}: {error}"
-            );
-        }
-    }
-
-    #[test]
-    fn max_text_share_out_of_range_is_rejected() {
-        for value in ["-0.1", "1.1"] {
-            let json = one_area_request(&format!(r#","max_text_share":{value}"#));
-            let error = parse_request(&json).unwrap_err();
-            assert!(
-                error.contains("max_text_share must be between 0 and 1"),
-                "{value}: {error}"
-            );
-        }
-    }
-
-    #[test]
-    fn zero_region_gap_is_rejected() {
-        let error = parse_request(&one_area_request(r#","region_gap":0"#)).unwrap_err();
-        assert!(
-            error.contains("region_gap must be a positive integer"),
-            "{error}"
-        );
-    }
-
-    #[test]
     fn zero_max_regions_is_rejected() {
         let error = parse_request(&one_area_request(r#","max_regions":0"#)).unwrap_err();
         assert!(
@@ -484,7 +362,8 @@ mod tests {
         let rgba = image(10, 10, [0, 0, 0], (4, 4, 2, 2), [255, 255, 255]);
         let json = one_area_request(r#","edge_radius":1"#);
         let output = analyse_flat_impl(&rgba, 10, 10, &json).expect("analysis succeeds");
-        let report: serde_json::Value = serde_json::from_str(&output).expect("valid JSON");
+        let report: serde_json::Value =
+            serde_json::from_str(&output.report_json).expect("valid JSON");
 
         assert_eq!(report["schema_version"], 1);
         assert_eq!(report["model"], "wcag2");
@@ -516,7 +395,8 @@ mod tests {
         let rgba = image(10, 10, [0x77, 0x77, 0x77], (4, 4, 2, 2), [255, 255, 255]);
         let json = one_area_request(r#","edge_radius":1"#);
         let output = analyse_flat_impl(&rgba, 10, 10, &json).expect("analysis succeeds");
-        let report: serde_json::Value = serde_json::from_str(&output).expect("valid JSON");
+        let report: serde_json::Value =
+            serde_json::from_str(&output.report_json).expect("valid JSON");
 
         assert_eq!(report["failed"], true);
         assert_eq!(report["status"], "fail");
@@ -531,21 +411,31 @@ mod tests {
     fn heatmap_matches_the_original_when_everything_passes() {
         let rgba = image(10, 10, [0, 0, 0], (4, 4, 2, 2), [255, 255, 255]);
         let json = one_area_request(r#","edge_radius":1"#);
-        let heatmap = heatmap_impl(&rgba, 10, 10, &json).expect("heatmap succeeds");
+        let output = analyse_flat_impl(&rgba, 10, 10, &json).expect("analysis succeeds");
 
-        assert_eq!(heatmap.width, 10);
-        assert_eq!(heatmap.height, 10);
-        assert_eq!(heatmap.rgba, rgba);
+        assert_eq!(output.width, 10);
+        assert_eq!(output.height, 10);
+        assert_eq!(output.heatmap_rgba, rgba);
     }
 
     #[test]
     fn heatmap_tints_failing_background_pixels() {
         let rgba = image(10, 10, [0x77, 0x77, 0x77], (4, 4, 2, 2), [255, 255, 255]);
         let json = one_area_request(r#","edge_radius":1"#);
-        let heatmap = heatmap_impl(&rgba, 10, 10, &json).expect("heatmap succeeds");
+        let output = analyse_flat_impl(&rgba, 10, 10, &json).expect("analysis succeeds");
 
-        assert_eq!(heatmap.rgba.len(), 10 * 10 * 4);
+        assert_eq!(output.heatmap_rgba.len(), 10 * 10 * 4);
         // #777777 tinted toward red at 0.65: r = 207, g = b = 42.
-        assert_eq!(&heatmap.rgba[0..4], &[207, 42, 42, 255]);
+        assert_eq!(&output.heatmap_rgba[0..4], &[207, 42, 42, 255]);
+    }
+
+    #[test]
+    fn heatmap_buffer_is_taken_once() {
+        let rgba = image(10, 10, [0, 0, 0], (4, 4, 2, 2), [255, 255, 255]);
+        let json = one_area_request(r#","edge_radius":1"#);
+        let mut output = analyse_flat_impl(&rgba, 10, 10, &json).expect("analysis succeeds");
+
+        assert_eq!(output.take_heatmap_rgba().len(), 10 * 10 * 4);
+        assert!(output.take_heatmap_rgba().is_empty());
     }
 }

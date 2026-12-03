@@ -1,4 +1,4 @@
-import init, { analyse_flat, render_flat_heatmap } from './pkg/framecheck_wasm.js';
+import init, { analyse_flat } from './pkg/framecheck_wasm.js';
 
 const fileInput = document.getElementById('file');
 const colourInput = document.getElementById('colour');
@@ -95,26 +95,23 @@ runButton.addEventListener('click', () => {
 
   const requestJson = JSON.stringify(request);
   try {
-    const reportText = analyse_flat(
-      imageData.rgba,
-      imageData.width,
-      imageData.height,
-      requestJson,
-    );
-    const report = JSON.parse(reportText);
-    renderReport(report);
-    drawOriginal();
-
-    const heatmap = render_flat_heatmap(
+    const output = analyse_flat(
       imageData.rgba,
       imageData.width,
       imageData.height,
       requestJson,
     );
     try {
-      drawHeatmap(heatmap);
+      const report = JSON.parse(output.report_json);
+      renderReport(report);
+      drawOriginal();
+      drawHeatmap({
+        rgba: output.take_heatmap_rgba(),
+        width: output.width,
+        height: output.height,
+      });
     } finally {
-      heatmap.free?.();
+      output.free?.();
     }
   } catch (error) {
     clearResult();
