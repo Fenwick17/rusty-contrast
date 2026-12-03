@@ -29,7 +29,7 @@ crates/framecheck-cli/
   tests/common/manifest.rs   shared manifest loading and checking
 crates/framecheck-wasm/      wasm-bindgen wrapper around core
 crates/framecheck-xtask/     cargo web / cargo web-test helper
-web/                         browser page, static server, Playwright test
+web/                         browser page, static server, Node unit tests, Playwright tests
 ```
 
 ## Browser workflow (WASM and Playwright)
@@ -69,13 +69,30 @@ and print the install command when one is missing.
   `http://127.0.0.1:8080/`. Stop it with Ctrl-C.
 - `cargo web --release` does the same with a release-mode WASM build. The
   default is a dev build.
-- `cargo web-test` builds the WASM package, installs the web dev dependencies
-  if `web/node_modules` is missing, and runs the Playwright test. It writes
-  screenshots to `target/web-test/`.
+- `cargo web-test` builds the WASM package, runs the Node unit tests for the
+  area model, installs the web dev dependencies if `web/node_modules` is
+  missing, and runs the Playwright tests. It writes screenshots to
+  `target/web-test/`.
 
 Both aliases live in `.cargo/config.toml` and call `framecheck-xtask`.
 
-### What the browser test checks
+### Unit tests for the area model
+
+`web/state.js` is pure JavaScript with no DOM access. `node --test` runs
+`web/tests/unit/*.test.js`, and `cargo web-test` runs that command before
+Playwright. The tests import the module directly and cover:
+
+- clamping areas to the image and enforcing a minimum size of 1x1;
+- normalising a drag rectangle in either direction;
+- moving and resizing by each of the eight handles, including the image edges;
+- canvas-to-image and image-to-canvas mapping, including a 1080x1920 image
+  shown 360 px wide, where one CSS pixel is three image pixels;
+- hit-testing handles and the topmost area, and hex colour normalisation.
+
+Expected values are hand-computed from those scales, not taken from the
+implementation's output.
+
+### Playwright tests
 
 `web/tests/parity.spec.js` loads
 `tests/fixtures/generated/flat_parity_split_400x200.png` in the page, runs the
@@ -87,10 +104,32 @@ left and right areas, and asserts:
 - the report JSON equals the CLI report for the same image and options, field
   for field;
 - the heatmap pixels equal the CLI heatmap PNG pixels;
-- a box outside the image shows an error in the `role="alert"` element.
+- an invalid request (overlapping areas) shows an error in the `role="alert"`
+  element and keeps the last good report.
 
-The test writes `target/web-test/finished.png` after the successful run and a
-per-test screenshot in the same directory even when the test fails.
+`web/tests/interaction.spec.js` covers the interactive areas on the same
+fixture. The test pins `#stage` to 200 px, so the 400 px image is displayed at
+2 image pixels per CSS pixel, and all mouse expectations are hand-computed
+from that scale:
+
+- a mouse drag draws a box with exact image-pixel coordinates;
+- moving and resizing with the mouse and with the keyboard (arrows,
+  Shift+arrows, Alt+arrows) land on exact coordinates;
+- two areas (left half and right half) give PASS and FAIL with medians 11.50
+  and 2.01 within 0.05;
+- deleting an area removes its result;
+- an overlapping pair shows the alert and keeps the last good result;
+- the number inputs and the canvas stay in sync in both directions.
+
+`web/tests/accessibility.spec.js` runs `@axe-core/playwright` on three states:
+empty, an image with two areas and results, and an error state. Zero
+violations are required; no rules are disabled. If axe reports something, the
+page is fixed.
+
+Every Playwright test writes a screenshot to `target/web-test/` even when it
+passes. The axe states are saved as `axe-empty.png`, `axe-two-areas.png` and
+`axe-error.png`, and the parity test keeps `finished.png`. The `browser` GitHub
+Actions job uploads `target/web-test/*.png`.
 
 PNG parity is exact because both sides decode the same PNG to the same RGBA
 bytes. JPEG decoders differ between the browser and the Rust `image` crate, so

@@ -156,8 +156,22 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - Status handling matches the CLI: the report carries `status` (`pass`/`fail`/`unverified`) and `warnings`; the page shows them as-is. The CLI's exit-code rule (Fail or Unverified is "failed") is unchanged.
 - The page is plain HTML and ES modules; no framework and no bundler. `wasm-pack --target web` writes `web/pkg/` (gitignored). A small Node static server (`web/serve.mjs`) serves the page; `framecheck-xtask` orchestrates the build and the server.
 - The page decodes with `createImageBitmap` and `getImageData`, using `{ colorSpaceConversion: 'none' }` where supported. PNG parity with the CLI is exact. JPEG decoders differ between the browser and the Rust `image` crate, so exact parity is only guaranteed for PNG.
-- Slice 5a supports one area box. Interactive box drawing and multiple areas are Slice 5b; automatic detection and styling are Slice 5c.
+- Slice 5a supports one area box. Slice 5b.1 adds interactive multi-area editing; automatic detection and styling are Slice 5c.
 - The browser test writes screenshots to `target/web-test/` (gitignored via `target/`).
+
+## Interactive areas (Slice 5b.1)
+
+- The area model and geometry are pure functions in `web/state.js`; they do not touch the DOM and run unchanged under `node --test`. Coordinates are integers in image pixels. Every mutation clamps to the image and keeps a minimum size of 1x1: `clampArea`, `rectFromPoints`, `moveArea` and `resizeArea` (eight named handles).
+- The interactive canvas backing store is the image size in pixels. CSS scales the element to the available width, and pointer input is mapped through the displayed rectangle, using width and height independently. There is no device-pixel-ratio multiplication in the mapping. The unit tests pin a 1080x1920 image shown 360 px wide, where one CSS pixel is three image pixels.
+- Pointer input uses `pointerdown`/`pointermove`/`pointerup` with `setPointerCapture`, so mouse, pen and touch share one path. A drag must move at least 2 CSS pixels before it counts as drawing; otherwise it is a click. Clicking an area selects it; dragging an area moves it; dragging a handle resizes it. Pointer-down blurs a focused list input so the input cannot keep showing the pre-drag value.
+- Keyboard and non-pointer access are first-class: the areas list contains a real `<button>` per area, number inputs for x, y, width and height, a text hex input and a native colour picker. Arrow keys move the selected area by 1 image pixel, Shift makes that 10, Alt plus an arrow resizes the matching edge, and Delete removes the selected area. The canvas is exposed as an image; the controls carry the interaction.
+- Live updates use a 150 ms debounce and skip when the JSON request is unchanged. Analysis does not run during a drag; it runs on pointer release. This was measured on a 1080x1920 image with a full-image area over synthetic text: the dev WASM build took 1145.4 ms minimum, 1162.4 ms median and 1381.5 ms maximum per analysis; the release build took 320.8 ms minimum, 325.3 ms median and 412.8 ms maximum. Neither is smooth at a throttled drag rate, so there is no during-drag analysis.
+- An invalid request (overlap, out of bounds, no text pixels, bad settings) leaves the last good report and heatmap on screen, marks the overall and per-area results stale (85% opacity, dashed border, a visible note), and puts the message in the `role="alert"` element. The image is never cleared.
+- Settings: the large-text checkbox sets the threshold to 3.0, otherwise 4.5. After the first successful run, the advanced text tolerance, edge radius and max failing percentage inputs are filled from `report.settings`. `max_text_share` is not part of `FlatReportSettings` and is deliberately left blank and omitted from the request, which means the core default; this avoids duplicating the constant in JavaScript. Threshold 3.0/4.5 is duplicated because it is the UI's WCAG large-text choice, not a core default.
+- The heatmap is drawn over the image with a show/hide toggle and an opacity slider. A hidden `<canvas id="heatmap">` keeps the raw heatmap pixels for the CLI parity test. Area outlines use status colour plus a line style: solid for pass, dashed for fail, dotted for unverified, and a neutral dash for unknown. Box labels show the area number.
+- Accessibility is tested with `@axe-core/playwright` (pinned to 4.11.0, which supports the CI's Node 20) in three states: empty, two areas with results, and an error. Zero violations are required and no rules are disabled. Status badges always combine an icon and text, never colour alone.
+- `cargo web-test` now runs `node --test` over `web/tests/unit/*.test.js` before Playwright. Playwright writes screenshots of the tested states to `target/web-test/` even when the tests pass; CI uploads that directory.
+- No `framecheck-core` code changed in this slice.
 
 ## APCA (Slice 7, not yet)
 
@@ -175,6 +189,9 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - Flat-mode reliability tests: unit tests for `text_share`, the reliability rule (text share and background proximity) and all four pass/fail x ok/low status combinations; generated fixtures for a high-text-share unverified area and a reliable failing area; manifest keys `status` (top level) and `reliability`/`status` (per area)
 - Mutation testing: `cargo mutants -p framecheck-core` must report zero unexplained missed mutants (equivalent mutants are excluded in `.cargo/mutants.toml` with a comment)
 - Browser parity: the Playwright test compares the page's report JSON and heatmap pixels with the CLI for the same PNG and options; independent median values (11.50 and 2.01) are asserted separately
+- Browser unit tests: `web/tests/unit/*.test.js` run under `node --test` and are part of `cargo web-test`, before Playwright. They cover the pure area geometry and coordinate mapping
+- Browser interaction tests: `web/tests/interaction.spec.js` covers drawing, moving, resizing (mouse and keyboard), multi-area pass/fail, deletion, overlap errors and input/canvas sync on the parity fixture at a known 2:1 display scale
+- Browser accessibility: `web/tests/accessibility.spec.js` runs axe in the empty, two-area and error states and requires zero violations
 - Definition of done, run in order:
   1. `cargo fmt --all -- --check`
   2. `cargo clippy --workspace --all-targets -- -D warnings`

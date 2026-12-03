@@ -1,0 +1,102 @@
+import { expect } from '@playwright/test';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+export const repoRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '../..',
+);
+
+export const fixturePath = path.join(
+  repoRoot,
+  'tests/fixtures/generated/flat_parity_split_400x200.png',
+);
+
+export const screenshotDir = path.join(repoRoot, 'target/web-test');
+
+export async function loadFixture(page) {
+  await page.goto('/');
+  await page.setInputFiles('#file', fixturePath);
+  await expect(page.locator('#image-status')).toContainText('Loaded 400x200');
+  // The button only enables once both the image and the WASM module are ready.
+  await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
+}
+
+/**
+ * Pin the displayed image width so the image-to-CSS scale is a known integer.
+ * The 400 px fixture shown at 200 px is two image pixels per CSS pixel.
+ */
+export async function constrainStage(page, width = 200) {
+  await page.addStyleTag({
+    content: `#stage { width: ${width}px !important; max-width: ${width}px !important; }`,
+  });
+  await page.waitForFunction(
+    (expected) => {
+      const canvas = document.querySelector('#interactive');
+      return canvas && Math.abs(canvas.getBoundingClientRect().width - expected) < 0.5;
+    },
+    width,
+  );
+}
+
+export function areaItem(page, index = 0) {
+  return page.locator('#area-list li').nth(index);
+}
+
+export async function addArea(page) {
+  const before = await page.locator('#area-list li').count();
+  await page.getByRole('button', { name: 'Add area' }).click();
+  await expect(page.locator('#area-list li')).toHaveCount(before + 1);
+  return areaItem(page, before);
+}
+
+export async function setAreaFields(item, area) {
+  // Set the size before the position: a full-image default area has no room to
+  // move until its width has been reduced.
+  if (area.width !== undefined) {
+    await item.locator('[data-field="width"]').fill(String(area.width));
+  }
+  if (area.height !== undefined) {
+    await item.locator('[data-field="height"]').fill(String(area.height));
+  }
+  if (area.x !== undefined) {
+    await item.locator('[data-field="x"]').fill(String(area.x));
+  }
+  if (area.y !== undefined) {
+    await item.locator('[data-field="y"]').fill(String(area.y));
+  }
+  if (area.colour !== undefined) {
+    await item.locator('[data-field="colour"]').fill(area.colour);
+  }
+}
+
+export async function readReport(page) {
+  const text = await page.locator('#report-json').textContent();
+  return JSON.parse(text);
+}
+
+export async function canvasBox(page) {
+  const box = await page.locator('#interactive').boundingBox();
+  if (!box) {
+    throw new Error('the image canvas has no bounding box');
+  }
+  return box;
+}
+
+export async function canvasAreas(page) {
+  const value = await page.locator('#interactive').getAttribute('data-areas');
+  return JSON.parse(value ?? '[]');
+}
+
+export async function saveScreenshot(page, name) {
+  fs.mkdirSync(screenshotDir, { recursive: true });
+  await page.screenshot({
+    path: path.join(screenshotDir, `${name}.png`),
+    fullPage: true,
+  });
+}
+
+export function screenshotSlug(testInfo) {
+  return testInfo.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase();
+}

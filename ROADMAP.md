@@ -25,7 +25,8 @@ Phase 1: still images
 - [x] Slice 4c: flat-mode reliability and tolerance — lower default tolerance (12), text-share and background-proximity reliability signals, unverified status, warnings and JSON fields
 - [x] Slice 5a: WASM bindings and a minimal browser page (one flat-mode area, CLI parity)
 - [x] Slice 5a.1: WASM API tidy: one call for report plus heatmap, shared colour parsing and config validation, browser CI job, release build option
-- [ ] Slice 5b: interactive box drawing and multi-area UI
+- [x] Slice 5b.1: interactive areas — draw, select, move, resize, delete, per-area results and heatmap overlay
+- [ ] Slice 5b.2: eyedropper, dominant colour swatches and zoom
 - [ ] Slice 5c: automatic text detection and visual styling
 - [ ] Slice 6: GUI polish, docs, distribution (optional Tauri wrapper)
 - [ ] Slice 7: APCA toggle
@@ -99,6 +100,8 @@ Rules for `framecheck-core`:
 
 **Slice 5a.1:** WASM API tidy before 5b. `analyse_flat` returns one `FlatOutput` with the report JSON, the heatmap bytes, width and height, so the analysis runs once. Hex colour parsing (`Rgb8::from_hex`) and `FlatConfig::validate` live in core and are shared by the CLI and WASM. A GitHub Actions job runs the browser parity test and uploads the screenshots. `cargo web --release` builds the WASM in release mode; the default stays dev.
 
+**Slice 5b.1:** interactive areas in the browser. Draw a box on the image, add several areas, select, move, resize with eight handles or the keyboard, and delete. Each area has its own text colour and shows its own status, median and worst ratio, failing percentage, text share, reliability and warnings. Overall status is announced through a `role="status"` element. A debounced live re-run keeps results current; invalid requests keep the last good result visible and put the message in a `role="alert"` element. The heatmap is an overlay with an opacity slider and a show/hide toggle, and area outlines use solid/dashed/dotted lines as well as colour for status. The geometry model lives in `web/state.js` and is unit-tested with `node --test`; Playwright covers mouse and keyboard interaction, multi-area results, deletion, overlap errors, number-input sync and axe accessibility checks.
+
 ---
 
 ## Slice 3: Severity bands, regions, graded heatmap, JSON
@@ -138,8 +141,18 @@ Split into three slices so the pipeline is proven before UI work.
 
 ### Slice 5b: interactive box drawing and multi-area UI
 
+#### Slice 5b.1 (done)
+
 - Draw the area box directly on the image and support several areas
+- Select, move, resize and delete; pointer events and keyboard/non-pointer controls
+- Per-area results, live debounced updates, heatmap overlay and status outlines
 - Keep the same core API and report schema
+
+#### Slice 5b.2 (pending)
+
+- Eyedropper for picking a text colour from the image
+- Dominant-colour swatches for an area as text-colour candidates
+- Zoom controls for precise placement
 
 ### Slice 5c: automatic text detection and styling
 
