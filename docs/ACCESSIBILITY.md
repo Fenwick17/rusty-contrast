@@ -13,8 +13,8 @@ those disagree, `docs/DECISIONS.md` wins.
 `@axe-core/playwright` runs with the WCAG tags `wcag2a`, `wcag2aa`, `wcag21a`,
 `wcag21aa` and `wcag22aa`. No rule is disabled. Zero violations are required in:
 
-- the empty state, the loaded state with two areas and results, and the error
-  state;
+- the empty state, the loaded state with two areas and results, a focused area
+  box, and the error state;
 - the dark theme;
 - forced-colors emulation;
 - a 320 CSS px viewport and a 200% zoom emulation.
@@ -24,8 +24,16 @@ The Playwright suite in `web/tests/` also covers:
 - a keyboard-only run of the whole flow (focus the file input, add an area with
   the Add area button, edit the number inputs, wait for the debounced result and
   read it) with no mouse events (`accessible-interaction.spec.js`);
-- 24x24 CSS px minimum target size for every button, input, disclosure summary
-  and resize handle via `getBoundingClientRect` (`accessible-interaction.spec.js`);
+- the focusable area boxes (`area-box-keyboard.spec.js`): Tab from the areas
+  list reaches the selected box and shows a focus indicator; plain and Ctrl
+  arrows move by the step size (1, 10 or 50) and clamp to the image; Shift and
+  Shift+Alt arrows resize to hand-computed rectangles; arrow keys inside a
+  number input do not move or resize; a burst of moves announces once after the
+  debounce; and Delete, Backspace and the list Delete button remove the area and
+  focus the Add area button;
+- 24x24 CSS px minimum target size for every button, input, select, disclosure
+  summary and resize handle via `getBoundingClientRect`
+  (`accessible-interaction.spec.js`);
 - a visible focus indicator (computed outline or box-shadow) on every rendered
   interactive element (`accessible-interaction.spec.js`);
 - no horizontal page overflow at 320 CSS px (`accessible-interaction.spec.js`
@@ -51,21 +59,21 @@ checked by the implementation, **M** = left for the manual audit.
 | 1.4.4 Resize Text | AA | Text uses relative units and the system font; the 200% zoom test requires no loss and no horizontal overflow. | A, M |
 | 1.4.10 Reflow | AA | Single-column layout below 900 CSS px, wrapping controls and tables, and no horizontal page overflow at 320 CSS px. The image canvas is the only region allowed to scroll internally. | A |
 | 1.4.11 Non-text Contrast | AA | Box outlines, drag previews, handle buttons and focus rings use two tones (black and white) so at least one is 3:1 against any image or theme background. Inputs and buttons have visible borders. | D, M |
-| 2.1.1 Keyboard | A | Every action has a keyboard path: tab through real buttons and inputs; arrow keys move, Shift moves 10 px, Alt+arrow resizes, Delete removes. The Add area button creates an area without dragging. A focused handle can also be resized with the arrow keys. | A |
+| 2.1.1 Keyboard | A | Every action has a keyboard path: tab through real buttons and inputs; each area box is focusable with a roving tabindex; plain or Ctrl+arrow moves by the step size, Shift+arrow resizes from the top-left, Shift+Alt+arrow resizes from the bottom-right, and Delete/Backspace removes the area and returns focus to Add area. The Add area button creates an area without dragging. | A |
 | 2.1.2 No Keyboard Trap | A | The keyboard-only test tabs from the file input through the settings and area controls to the result; no control traps focus. | A |
 | 2.3.3 Animation from Interactions | AAA (targeted as good practice) | There are no non-essential animations; `prefers-reduced-motion: reduce` removes transitions and scroll animation. | D, M |
-| 2.4.3 Focus Order | A | Focus follows the source order described above. | A |
-| 2.4.7 Focus Visible | AA | Every interactive element gets a two-tone outline plus outer halo on `:focus`/`:focus-visible`. | A |
-| 2.4.11 Focus Not Obscured (Minimum) | AA | Focus rings use an offset and outer halo; no sticky overlay covers the focused control. | D, M |
-| 2.5.7 Dragging Movements | AA | Drawing, moving and resizing have non-drag alternatives: the Add area button, number inputs, arrow-key movement and Alt+arrow resizing. | A, M |
-| 2.5.8 Target Size (Minimum) | AA | All buttons and inputs, the disclosure summaries and the eight resize handles are at least 24x24 CSS px. Handles are real buttons with a 24x24 bounding box. | A |
+| 2.4.3 Focus Order | A | Focus follows the source order described above. The selected area's box on the canvas is the only box with `tabindex="0"`; the others are reached by selecting them in the areas list or by clicking them. After a delete, focus always returns to the Add area button. | A |
+| 2.4.7 Focus Visible | AA | Every interactive element, including the focusable area boxes, gets a two-tone outline plus outer halo on `:focus`/`:focus-visible`. | A |
+| 2.4.11 Focus Not Obscured (Minimum) | AA | Focus rings use an offset and outer halo; no sticky overlay covers the focused control. The area boxes sit above the canvas and their rings are not clipped by the stage. | D, M |
+| 2.5.7 Dragging Movements | AA | Drawing, moving and resizing have non-drag alternatives: the Add area button, number inputs, arrow-key movement and Shift/Shift+Alt arrow-key resizing. | A, M |
+| 2.5.8 Target Size (Minimum) | AA | All buttons, inputs and selects, the disclosure summaries and the eight resize handles are at least 24x24 CSS px. Handles are real buttons with a 24x24 bounding box. | A |
 | 3.1.1 Language of Page | A | `<html lang="en">`. | A |
 | 3.2.1 On Focus | A | Focusing a control does not change context or submit anything. | M |
 | 3.3.1 Error Identification | A | Failures are in a `role="alert"` element and name the area or setting. | A |
 | 3.3.2 Labels or Instructions | A | Every input has a visible label; related inputs are grouped with `fieldset`/`legend` or an ARIA group; help text is visible. | A |
 | 3.3.3 Error Suggestion | AA | Known core errors are mapped to actionable text, for example "Area 2 extends past the right edge of the image; reduce the width to 100 or less." Unit-tested. | A |
-| 4.1.2 Name, Role, Value | A | Canvas role and label; buttons, inputs, tables and lists have names and states; the selected area exposes `aria-pressed`. | A |
-| 4.1.3 Status Messages | AA | Results use `role="status"` with `aria-live="polite"`; errors use `role="alert"`. Identical text is not rewritten, so rapid renders do not repeat announcements and the debounced result is announced once. | A, M |
+| 4.1.2 Name, Role, Value | A | Canvas role and label; buttons, inputs, tables and lists have names and states; the selected area exposes `aria-pressed`; each focusable area box exposes a name with its current geometry, `role="group"` and `aria-roledescription="adjustable area"`. | A |
+| 4.1.3 Status Messages | AA | Results use `role="status"` with `aria-live="polite"`; errors use `role="alert"`. A dedicated polite live region announces keyboard moves and resizes once after a 400 ms debounce, and announces a delete with the remaining count. Identical text is not rewritten, so rapid renders do not repeat announcements and the debounced result is announced once. | A, M |
 
 ## Design notes
 
@@ -75,14 +83,27 @@ checked by the implementation, **M** = left for the manual audit.
   having to contrast with arbitrary image pixels.
 - **Two-tone focus** (`web/index.html`): a dark outline with a light outer
   box-shadow. In forced-colors mode both are replaced by the system `Highlight`
-  colour.
+  colour. The focusable area boxes use the same ring; they sit above the canvas
+  and are not clipped by the stage.
+- **Focusable area boxes** (`web/main.js`): one absolutely positioned element
+  per area, matching the drawn rectangle. Only the selected area's box has
+  `tabindex="0"`; the others are `-1` and are reached by selecting them in the
+  areas list or by clicking them. Focusing a box selects it. Each box has
+  `role="group"`, `aria-roledescription="adjustable area"`, an accessible name
+  that states the area number and current geometry, and `aria-describedby`
+  pointing at the visible keyboard help. `role="application"` is deliberately
+  not used; screen-reader browse modes may still swallow arrow keys, which is a
+  manual-audit item.
 - **Target size**: `.resize-handle` is a 24x24 button positioned with
   `clamp(12px, …%, calc(100% - 12px))`, which keeps it inside the stage and
   prevents narrow-viewport overflow. Pointer drags start from the real button;
-  the keyboard can use Alt+arrows or the number inputs instead.
+  the keyboard uses Shift or Shift+Alt plus the arrow keys on a focused area
+  box, or the number inputs. Handles stay out of the tab order.
 - **Status announcements** (`web/results.js`): `setBadge` and `setText` only
   write when the value changed, so the polite live region is not spammed by
-  rendering during a drag.
+  rendering during a drag. Keyboard moves and resizes use a separate polite
+  live region (`#area-announcements`) with a 400 ms debounce; a delete is
+  announced immediately with the remaining count.
 - **Failing regions table** (`web/results.js`): each area lists its report
   regions as text (region number, position and size in image pixels, worst
   ratio, severity). The heatmap is decorative.
@@ -101,14 +122,21 @@ before making any conformance statement.
   finished result.
 - Confirm the tab order is logical, there is no trap, and the two-tone focus ring
   is always visible and never hidden by the image or the areas panel.
-- Move and resize a selected area with the arrow keys, Alt+arrows, and the
-  number inputs. Delete with Delete.
+- Tab from the areas list to the selected area's box. Move with the arrow keys
+  and Ctrl+arrows, resize with Shift+arrows and Shift+Alt+arrows, change the
+  step size, and delete with Delete and Backspace. Confirm focus returns to the
+  Add area button after every delete and that the announcement fires once after
+  a burst of key presses.
 
 ### Screen reader (NVDA on Windows, Orca on Linux)
 
 - The canvas image role announces the image size, number of areas and overall
   result.
 - A result change announces once after the debounce, not once per drag frame.
+- Focus an area box and confirm the name states the area number and geometry,
+  the role description says "adjustable area", and the keyboard help is read.
+  Check whether NVDA browse mode passes the arrow keys to the box; if it does
+  not, switch to focus mode. This is the main screen-reader risk in the design.
 - An overlap or invalid value announces immediately through the alert role.
 - Navigate the areas list and the failing-regions table: captions, column
   headers, rows and the selected state must be understandable.

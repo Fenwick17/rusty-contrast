@@ -90,23 +90,27 @@ test('mouse and keyboard move and resize land on exact pixels', async ({ page })
   await expect(item.locator('[data-field="width"]')).toHaveValue('100');
   await expect(item.locator('[data-field="height"]')).toHaveValue('140');
 
-  // Keyboard: 1 px per arrow, 10 px with Shift, resize with Alt.
-  await item.locator('.area-select').click();
+  // Keyboard: focus the selected area's box. The default step is 1 px.
+  // Plain arrows move; Shift resizes from the top-left; Shift+Alt resizes
+  // from the bottom-right.
+  await page.locator('#area-boxes .area-box').first().focus();
   await page.keyboard.press('ArrowRight');
   await expect(item.locator('[data-field="x"]')).toHaveValue('171');
+  await page.keyboard.press('ArrowDown');
+  await expect(item.locator('[data-field="y"]')).toHaveValue('41');
   await page.keyboard.press('Shift+ArrowRight');
-  await expect(item.locator('[data-field="x"]')).toHaveValue('181');
-  await page.keyboard.press('Shift+ArrowDown');
-  await expect(item.locator('[data-field="y"]')).toHaveValue('50');
-  await page.keyboard.press('Alt+ArrowRight');
   await expect(item.locator('[data-field="width"]')).toHaveValue('101');
-  await page.keyboard.press('Alt+Shift+ArrowRight');
-  await expect(item.locator('[data-field="width"]')).toHaveValue('111');
-  await page.keyboard.press('Alt+ArrowDown');
+  await page.keyboard.press('Shift+ArrowDown');
   await expect(item.locator('[data-field="height"]')).toHaveValue('141');
+  await page.keyboard.press('Shift+Alt+ArrowRight');
+  await expect(item.locator('[data-field="x"]')).toHaveValue('172');
+  await expect(item.locator('[data-field="width"]')).toHaveValue('100');
+  await page.keyboard.press('Shift+Alt+ArrowDown');
+  await expect(item.locator('[data-field="y"]')).toHaveValue('42');
+  await expect(item.locator('[data-field="height"]')).toHaveValue('140');
 
   const areas = await canvasAreas(page);
-  expect(areas[0]).toMatchObject({ x: 181, y: 50, width: 111, height: 141 });
+  expect(areas[0]).toMatchObject({ x: 172, y: 42, width: 100, height: 140 });
 });
 
 test('two areas give PASS and FAIL with known medians', async ({ page }) => {

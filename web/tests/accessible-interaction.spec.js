@@ -80,7 +80,7 @@ test('handles and controls are at least 24x24 CSS px', async ({ page }) => {
 
   const targets = await page.evaluate(() =>
     Array.from(
-      document.querySelectorAll('button, input, summary, .resize-handle'),
+      document.querySelectorAll('button, input, select, summary, .resize-handle'),
     )
       .filter((element) => element.getClientRects().length > 0)
       .map((element) => {

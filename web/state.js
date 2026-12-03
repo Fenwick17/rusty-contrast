@@ -160,6 +160,69 @@ export function resizeArea(area, handle, dx, dy, imageWidth, imageHeight) {
   };
 }
 
+/**
+ * Map a key press to an area adjustment.
+ *
+ * Returns `{ kind: 'move', dx, dy }` or `{ kind: 'resize', handle, dx, dy }`
+ * for the four arrow keys, or `null` for any other key. `step` is in image
+ * pixels. Meta (Command on macOS) is never handled, so system shortcuts keep
+ * working. Ctrl is accepted for moving because some operating systems reserve
+ * Ctrl+arrow; plain arrows move too.
+ */
+export function keyToAdjustment(key, modifiers, step) {
+  const { shift = false, alt = false, meta = false } = modifiers ?? {};
+  if (meta) {
+    return null;
+  }
+  const directions = {
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+  };
+  const direction = directions[key];
+  if (!direction) {
+    return null;
+  }
+  const dx = direction[0] * step;
+  const dy = direction[1] * step;
+  if (shift && alt) {
+    // Anchored at the bottom-right corner: move the west or north edge.
+    return { kind: 'resize', handle: direction[0] !== 0 ? 'w' : 'n', dx, dy };
+  }
+  if (shift) {
+    // Anchored at the top-left corner: move the east or south edge.
+    return { kind: 'resize', handle: direction[0] !== 0 ? 'e' : 's', dx, dy };
+  }
+  return { kind: 'move', dx, dy };
+}
+
+/**
+ * Apply a key press to an area, returning the new area and what changed.
+ *
+ * Returns `{ area, kind }` or `null` when the key is not an adjustment. The
+ * result is clamped to the image and keeps a minimum size of 1x1 through
+ * `moveArea` and `resizeArea`.
+ */
+export function adjustAreaForKey(area, key, modifiers, step, imageWidth, imageHeight) {
+  const adjustment = keyToAdjustment(key, modifiers, step);
+  if (!adjustment) {
+    return null;
+  }
+  const next =
+    adjustment.kind === 'move'
+      ? moveArea(area, adjustment.dx, adjustment.dy, imageWidth, imageHeight)
+      : resizeArea(
+          area,
+          adjustment.handle,
+          adjustment.dx,
+          adjustment.dy,
+          imageWidth,
+          imageHeight,
+        );
+  return { area: next, kind: adjustment.kind };
+}
+
 /** True when an image point is inside an area (edges inclusive). */
 export function areaContainsPoint(area, point) {
   return (

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   DEFAULT_COLOUR,
+  adjustAreaForKey,
   areaAtPoint,
   areaContainsPoint,
   areaName,
@@ -12,6 +13,7 @@ import {
   handlePositions,
   hitHandle,
   imagePointToCanvas,
+  keyToAdjustment,
   moveArea,
   nextAreaId,
   normaliseColour,
@@ -277,6 +279,126 @@ test('normaliseColour accepts three and six hex digits', () => {
   assert.equal(normaliseColour(null), null);
   assert.equal(colourForPicker('abc'), '#aabbcc');
   assert.equal(colourForPicker('nope'), DEFAULT_COLOUR);
+});
+
+test('keyToAdjustment maps arrows to moves and resizes', () => {
+  const none = { shift: false, alt: false, ctrl: false, meta: false };
+
+  // Plain and Ctrl arrows move by the step.
+  assert.deepEqual(keyToAdjustment('ArrowRight', none, 1), {
+    kind: 'move',
+    dx: 1,
+    dy: 0,
+  });
+  assert.deepEqual(keyToAdjustment('ArrowLeft', none, 10), {
+    kind: 'move',
+    dx: -10,
+    dy: 0,
+  });
+  assert.deepEqual(keyToAdjustment('ArrowDown', none, 50), {
+    kind: 'move',
+    dx: 0,
+    dy: 50,
+  });
+  assert.deepEqual(keyToAdjustment('ArrowUp', { ...none, ctrl: true }, 10), {
+    kind: 'move',
+    dx: 0,
+    dy: -10,
+  });
+
+  // Shift is anchored at the top-left corner: the east and south edges move.
+  assert.deepEqual(keyToAdjustment('ArrowRight', { ...none, shift: true }, 10), {
+    kind: 'resize',
+    handle: 'e',
+    dx: 10,
+    dy: 0,
+  });
+  assert.deepEqual(keyToAdjustment('ArrowLeft', { ...none, shift: true }, 10), {
+    kind: 'resize',
+    handle: 'e',
+    dx: -10,
+    dy: 0,
+  });
+  assert.deepEqual(keyToAdjustment('ArrowDown', { ...none, shift: true }, 50), {
+    kind: 'resize',
+    handle: 's',
+    dx: 0,
+    dy: 50,
+  });
+  assert.deepEqual(keyToAdjustment('ArrowUp', { ...none, shift: true }, 50), {
+    kind: 'resize',
+    handle: 's',
+    dx: 0,
+    dy: -50,
+  });
+
+  // Shift+Alt is anchored at the bottom-right corner: the west and north edges move.
+  assert.deepEqual(
+    keyToAdjustment('ArrowRight', { ...none, shift: true, alt: true }, 10),
+    { kind: 'resize', handle: 'w', dx: 10, dy: 0 },
+  );
+  assert.deepEqual(
+    keyToAdjustment('ArrowLeft', { ...none, shift: true, alt: true }, 10),
+    { kind: 'resize', handle: 'w', dx: -10, dy: 0 },
+  );
+  assert.deepEqual(
+    keyToAdjustment('ArrowDown', { ...none, shift: true, alt: true }, 10),
+    { kind: 'resize', handle: 'n', dx: 0, dy: 10 },
+  );
+  assert.deepEqual(
+    keyToAdjustment('ArrowUp', { ...none, shift: true, alt: true }, 10),
+    { kind: 'resize', handle: 'n', dx: 0, dy: -10 },
+  );
+
+  // Meta and non-arrow keys are not handled.
+  assert.equal(keyToAdjustment('ArrowRight', { ...none, meta: true }, 10), null);
+  assert.equal(keyToAdjustment('Delete', none, 10), null);
+  assert.equal(keyToAdjustment('a', none, 10), null);
+});
+
+test('adjustAreaForKey applies the key to the area geometry', () => {
+  const area = { x: 100, y: 50, width: 100, height: 50 };
+  const none = { shift: false, alt: false, ctrl: false, meta: false };
+
+  assert.deepEqual(adjustAreaForKey(area, 'ArrowRight', none, 10, 400, 200), {
+    area: { x: 110, y: 50, width: 100, height: 50 },
+    kind: 'move',
+  });
+  assert.deepEqual(
+    adjustAreaForKey(area, 'ArrowDown', { ...none, ctrl: true }, 50, 400, 200),
+    { area: { x: 100, y: 100, width: 100, height: 50 }, kind: 'move' },
+  );
+  assert.deepEqual(
+    adjustAreaForKey(area, 'ArrowRight', { ...none, shift: true }, 10, 400, 200),
+    { area: { x: 100, y: 50, width: 110, height: 50 }, kind: 'resize' },
+  );
+  assert.deepEqual(
+    adjustAreaForKey(area, 'ArrowDown', { ...none, shift: true }, 10, 400, 200),
+    { area: { x: 100, y: 50, width: 100, height: 60 }, kind: 'resize' },
+  );
+  assert.deepEqual(
+    adjustAreaForKey(
+      area,
+      'ArrowRight',
+      { ...none, shift: true, alt: true },
+      10,
+      400,
+      200,
+    ),
+    { area: { x: 110, y: 50, width: 90, height: 50 }, kind: 'resize' },
+  );
+  assert.deepEqual(
+    adjustAreaForKey(
+      area,
+      'ArrowDown',
+      { ...none, shift: true, alt: true },
+      10,
+      400,
+      200,
+    ),
+    { area: { x: 100, y: 60, width: 100, height: 40 }, kind: 'resize' },
+  );
+  assert.equal(adjustAreaForKey(area, 'Delete', none, 10, 400, 200), null);
 });
 
 test('ids and names are stable', () => {

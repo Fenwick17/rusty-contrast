@@ -2,13 +2,12 @@ import init, { analyse_flat } from './pkg/framecheck_wasm.js';
 import {
   DEFAULT_COLOUR,
   HANDLES,
+  adjustAreaForKey,
   clampArea,
   colourForPicker,
   handlePositions,
-  moveArea,
   nextAreaId,
   normaliseColour,
-  resizeArea,
 } from './state.js';
 import { createCanvasController, renderScene } from './canvas.js';
 import { friendlyError } from './errors.js';
@@ -19,11 +18,13 @@ import {
 } from './results.js';
 
 const ANALYSIS_DEBOUNCE_MS = 150;
+const ANNOUNCE_DEBOUNCE_MS = 400;
 
 const fileInput = document.getElementById('file');
 const imageStatus = document.getElementById('image-status');
 const largeTextInput = document.getElementById('large-text');
 const addAreaButton = document.getElementById('add-area');
+const stepSizeInput = document.getElementById('step-size');
 const textToleranceInput = document.getElementById('text-tolerance');
 const edgeRadiusInput = document.getElementById('edge-radius');
 const maxFailingInput = document.getElementById('max-failing-pct');
@@ -31,6 +32,7 @@ const maxTextShareInput = document.getElementById('max-text-share');
 
 const previewFigure = document.getElementById('preview-figure');
 const interactiveCanvas = document.getElementById('interactive');
+const areaBoxes = document.getElementById('area-boxes');
 const resizeHandles = document.getElementById('resize-handles');
 const heatmapCanvas = document.getElementById('heatmap');
 const showHeatmapInput = document.getElementById('show-heatmap');
@@ -47,6 +49,7 @@ const errorBox = document.getElementById('error');
 const staleNote = document.getElementById('stale-note');
 const warningsList = document.getElementById('warnings');
 const reportJson = document.getElementById('report-json');
+const announcementRegion = document.getElementById('area-announcements');
 
 const state = {
   image: null,
@@ -65,6 +68,8 @@ const state = {
 };
 
 let analysisTimer = null;
+let announceTimer = null;
+let pendingAnnouncement = null;
 let handlesAreaId = null;
 
 const HANDLE_NAMES = {
@@ -152,10 +157,162 @@ function updateCanvasLabel() {
   );
 }
 
+function selectArea(id) {
+  if (state.selectedId === id) {
+    return;
+  }
+  state.selectedId = id;
+  render();
+}
+
+/** The step size in image pixels from the labelled select (1, 10 or 50). */
+function currentStep() {
+  const value = Number(stepSizeInput.value);
+  return value === 10 || value === 50 ? value : 1;
+}
+
+/**
+ * Announce a short message through the polite live region.
+ *
+ * Moves and resizes are debounced so holding a key announces the final
+ * position once. A delete passes `immediate` so the result is not delayed.
+ */
+function announce(message, { immediate = false } = {}) {
+  pendingAnnouncement = message;
+  if (announceTimer !== null) {
+    clearTimeout(announceTimer);
+    announceTimer = null;
+  }
+  if (immediate) {
+    const text = pendingAnnouncement;
+    pendingAnnouncement = null;
+    if (announcementRegion.textContent !== text) {
+      announcementRegion.textContent = text;
+    }
+    return;
+  }
+  announceTimer = setTimeout(() => {
+    announceTimer = null;
+    const text = pendingAnnouncement;
+    pendingAnnouncement = null;
+    if (text && announcementRegion.textContent !== text) {
+      announcementRegion.textContent = text;
+    }
+  }, ANNOUNCE_DEBOUNCE_MS);
+}
+
+function announceAreaChange(area, kind) {
+  const index = state.areas.findIndex((current) => current.id === area.id);
+  if (index < 0) {
+    return;
+  }
+  const name = `Area ${index + 1}`;
+  if (kind === 'move') {
+    announce(`${name} moved to x ${area.x}, y ${area.y}`);
+  } else {
+    announce(`${name} resized to ${area.width} by ${area.height}`);
+  }
+}
+
+/** Create one focusable box over the canvas for an area. */
+function createBox(area) {
+  const box = document.createElement('div');
+  box.className = 'area-box';
+  box.dataset.areaId = String(area.id);
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-roledescription', 'adjustable area');
+  box.setAttribute('aria-describedby', 'area-keyboard-help');
+  box.addEventListener('focus', () => selectArea(area.id));
+  box.addEventListener('keydown', (event) => handleBoxKeydown(event, area.id));
+  return box;
+}
+
+/**
+ * Keep one absolutely positioned box per area, matching the drawn rectangle.
+ *
+ * Only the selected area's box is in the tab order; the others are reached by
+ * selecting them in the areas list or by clicking them on the canvas.
+ */
+function renderBoxes() {
+  const image = state.image;
+  if (!image || state.areas.length === 0) {
+    areaBoxes.replaceChildren();
+    areaBoxes.hidden = true;
+    return;
+  }
+  areaBoxes.hidden = false;
+
+  const existing = new Map(
+    Array.from(areaBoxes.children).map((box) => [Number(box.dataset.areaId), box]),
+  );
+  state.areas.forEach((area, index) => {
+    let box = existing.get(area.id);
+    if (!box) {
+      box = createBox(area);
+      areaBoxes.append(box);
+    }
+    existing.delete(area.id);
+    box.style.left = `${(area.x / image.width) * 100}%`;
+    box.style.top = `${(area.y / image.height) * 100}%`;
+    box.style.width = `${(area.width / image.width) * 100}%`;
+    box.style.height = `${(area.height / image.height) * 100}%`;
+    box.tabIndex = area.id === state.selectedId ? 0 : -1;
+    box.setAttribute(
+      'aria-label',
+      `Area ${index + 1}, x ${area.x}, y ${area.y}, ${area.width} by ${area.height}`,
+    );
+  });
+  for (const box of existing.values()) {
+    box.remove();
+  }
+}
+
+/** Handle the keys that adjust or delete the focused area box. */
+function handleBoxKeydown(event, id) {
+  if (event.defaultPrevented || event.metaKey) {
+    return;
+  }
+  const target = event.target;
+  if (target.closest?.('input, select, textarea, summary, [contenteditable="true"]')) {
+    return;
+  }
+  const area = areaById(id);
+  if (!area || !state.image) {
+    return;
+  }
+  if (event.key === 'Delete' || event.key === 'Backspace') {
+    event.preventDefault();
+    deleteArea(id);
+    return;
+  }
+  const adjustment = adjustAreaForKey(
+    area,
+    event.key,
+    {
+      shift: event.shiftKey,
+      alt: event.altKey,
+      ctrl: event.ctrlKey,
+      meta: event.metaKey,
+    },
+    currentStep(),
+    state.image.width,
+    state.image.height,
+  );
+  if (!adjustment) {
+    return;
+  }
+  event.preventDefault();
+  updateArea(adjustment.area);
+  render();
+  scheduleAnalysis();
+  announceAreaChange(adjustment.area, adjustment.kind);
+}
+
 /**
  * Place one 24x24 CSS px button over each resize handle of the selected area.
- * The buttons are the pointer targets; the keyboard can also resize with Alt
- * plus arrow keys or with the number inputs.
+ * The buttons are the pointer targets; the keyboard resizes with Shift or
+ * Shift+Alt plus the arrow keys on a focused area box, or with the number
+ * inputs. Handles stay out of the tab order.
  */
 function renderHandles() {
   const selected = state.areas.find((area) => area.id === state.selectedId);
@@ -182,9 +339,6 @@ function renderHandles() {
       );
       button.addEventListener('pointerdown', (event) => {
         controller.beginResize(event, handle);
-      });
-      button.addEventListener('keydown', (event) => {
-        handleHandleKeydown(event, handle);
       });
       resizeHandles.append(button);
     }
@@ -213,6 +367,7 @@ function render({ skipInput } = {}) {
     showHeatmap: showHeatmapInput.checked,
     opacity: heatmapOpacityInput.valueAsNumber,
   });
+  renderBoxes();
   renderHandles();
   updateCanvasLabel();
 
@@ -384,6 +539,11 @@ function addArea(rect) {
 }
 
 function deleteArea(id) {
+  const index = state.areas.findIndex((area) => area.id === id);
+  if (index < 0) {
+    return;
+  }
+  const name = `Area ${index + 1}`;
   state.areas = state.areas.filter((area) => area.id !== id);
   if (state.selectedId === id) {
     state.selectedId = state.areas[0]?.id ?? null;
@@ -391,6 +551,15 @@ function deleteArea(id) {
   rebuildList();
   render();
   scheduleAnalysis();
+  const remaining = state.areas.length;
+  announce(
+    `${name} deleted. ${remaining} area${remaining === 1 ? '' : 's'} remaining.`,
+    { immediate: true },
+  );
+  // A fixed rule: focus always returns to Add area, whether or not other areas
+  // remain. Moving focus to another box would make the next action depend on
+  // which area happened to be left.
+  addAreaButton.focus();
 }
 
 function updateArea(nextArea) {
@@ -530,97 +699,6 @@ function runAnalysis() {
   render();
 }
 
-/** Resize the selected area from a focused handle with the arrow keys. */
-function handleHandleKeydown(event, handle) {
-  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) {
-    return;
-  }
-  const area = areaById(state.selectedId);
-  if (!area || !state.image) {
-    return;
-  }
-  const step = event.shiftKey ? 10 : 1;
-  const delta = {
-    ArrowLeft: [-step, 0],
-    ArrowRight: [step, 0],
-    ArrowUp: [0, -step],
-    ArrowDown: [0, step],
-  }[event.key];
-  if (!delta) {
-    return;
-  }
-  event.preventDefault();
-  updateArea(
-    resizeArea(area, handle, delta[0], delta[1], state.image.width, state.image.height),
-  );
-  render();
-  scheduleAnalysis();
-}
-
-function handleKeydown(event) {
-  if (state.selectedId === null || !state.image) {
-    return;
-  }
-  if (event.defaultPrevented || event.ctrlKey || event.metaKey) {
-    return;
-  }
-
-  const target = event.target;
-  const editing = target.closest?.(
-    'input, textarea, select, summary, [contenteditable="true"]',
-  );
-  if (editing) {
-    return;
-  }
-  const button = target.closest?.('button');
-  if (button && !button.classList.contains('area-select')) {
-    return;
-  }
-
-  const area = areaById(state.selectedId);
-  if (!area) {
-    return;
-  }
-  const step = event.shiftKey ? 10 : 1;
-  const moves = {
-    ArrowLeft: [-step, 0],
-    ArrowRight: [step, 0],
-    ArrowUp: [0, -step],
-    ArrowDown: [0, step],
-  };
-  const resizeHandles = {
-    ArrowLeft: 'w',
-    ArrowRight: 'e',
-    ArrowUp: 'n',
-    ArrowDown: 's',
-  };
-
-  if (event.key === 'Delete') {
-    event.preventDefault();
-    deleteArea(area.id);
-    return;
-  }
-
-  const move = moves[event.key];
-  if (!move) {
-    return;
-  }
-  event.preventDefault();
-  const next = event.altKey
-    ? resizeArea(
-        area,
-        resizeHandles[event.key],
-        move[0],
-        move[1],
-        state.image.width,
-        state.image.height,
-      )
-    : moveArea(area, move[0], move[1], state.image.width, state.image.height);
-  updateArea(next);
-  render();
-  scheduleAnalysis();
-}
-
 function handleAreaInput(event, commit) {
   const target = event.target;
   const field = target.dataset?.field;
@@ -738,8 +816,7 @@ areaList.addEventListener('click', (event) => {
   }
   const id = Number(item.dataset.areaId);
   if (button.dataset.action === 'select') {
-    state.selectedId = id;
-    render();
+    selectArea(id);
   } else if (button.dataset.action === 'delete') {
     deleteArea(id);
   }
@@ -765,8 +842,6 @@ heatmapOpacityInput.addEventListener('input', () => {
   render();
 });
 heatmapOpacityValue.textContent = `${Math.round(heatmapOpacityInput.valueAsNumber * 100)}%`;
-
-document.addEventListener('keydown', handleKeydown);
 
 async function main() {
   try {

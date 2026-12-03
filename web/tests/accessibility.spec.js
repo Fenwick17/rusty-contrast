@@ -69,6 +69,15 @@ test('two areas have no accessibility violations', async ({ page }) => {
   await saveScreenshot(page, 'axe-two-areas');
 });
 
+test('a focused area box has no accessibility violations', async ({ page }) => {
+  await loadTwoAreaState(page);
+  const box = page.locator('#area-boxes .area-box').first();
+  await box.focus();
+  await expect(box).toBeFocused();
+  await expectNoViolations(page, 'area box focused');
+  await saveScreenshot(page, 'axe-area-box-focused');
+});
+
 test('an error state has no accessibility violations', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.setViewportSize({ width: 1000, height: 900 });
