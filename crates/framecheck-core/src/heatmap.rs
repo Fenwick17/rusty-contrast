@@ -5,6 +5,10 @@
 //! Passing and non-text pixels are left byte-identical to the composited frame,
 //! so the heatmap is also useful for confirming a pass visually.
 //!
+//! [`render_flat_heatmap`] does the same for a flattened image: the image itself
+//! is the starting point and failing background pixels are tinted. Both paths
+//! share the same tint functions and band-map byte contract.
+//!
 //! This module performs no IO and does not depend on the `image` crate. The CLI
 //! encodes the returned RGBA buffer to PNG.
 
@@ -93,20 +97,56 @@ pub fn render_heatmap(
     debug_assert!(background_remainder.is_empty());
     debug_assert!(text_remainder.is_empty());
 
-    let mut output = Vec::with_capacity(pixel_count * 4);
-    for (index, (bg, tx)) in background_pixels.iter().zip(text_pixels.iter()).enumerate() {
-        let background_pixel = Rgb8::new(bg[0], bg[1], bg[2]);
-        let overlay_pixel = Rgba8::new(tx[0], tx[1], tx[2], tx[3]);
-        let composited = composite_over(overlay_pixel, background_pixel);
-        let (r, g, b) = match band_map[index] {
-            BAND_FAIL => tint_fail(composited),
-            BAND_SEVERE => tint_severe(composited),
-            _ => (composited.r, composited.g, composited.b),
+    let composited = background_pixels
+        .iter()
+        .zip(text_pixels.iter())
+        .map(|(bg, tx)| {
+            composite_over(
+                Rgba8::new(tx[0], tx[1], tx[2], tx[3]),
+                Rgb8::new(bg[0], bg[1], bg[2]),
+            )
+        });
+    Ok(tint_pixels(composited, band_map))
+}
+
+/// Render a heatmap for a flattened image, tinting failing background pixels.
+///
+/// The image is treated as opaque RGB (its alpha channel is ignored), matching
+/// [`crate::flat::analyse_flat`]. Fail-band and severe-band pixels are tinted
+/// exactly as in [`render_heatmap`]; every other pixel is byte-identical to the
+/// input image.
+///
+/// # Errors
+///
+/// Returns [`HeatmapError::BandMapLengthMismatch`] if the band map length does
+/// not equal `width * height`.
+pub fn render_flat_heatmap(image: &Frame, band_map: &[u8]) -> Result<Vec<u8>, HeatmapError> {
+    let pixel_count = (image.width() as usize) * (image.height() as usize);
+    if band_map.len() != pixel_count {
+        return Err(HeatmapError::BandMapLengthMismatch {
+            expected: pixel_count,
+            actual: band_map.len(),
+        });
+    }
+
+    let (pixels, remainder) = image.rgba().as_chunks::<4>();
+    debug_assert!(remainder.is_empty());
+    let colours = pixels.iter().map(|px| Rgb8::new(px[0], px[1], px[2]));
+    Ok(tint_pixels(colours, band_map))
+}
+
+/// Apply the band tints to one colour per pixel.
+fn tint_pixels(colours: impl Iterator<Item = Rgb8>, band_map: &[u8]) -> Vec<u8> {
+    let mut output = Vec::with_capacity(band_map.len() * 4);
+    for (colour, &band) in colours.zip(band_map.iter()) {
+        let (r, g, b) = match band {
+            BAND_FAIL => tint_fail(colour),
+            BAND_SEVERE => tint_severe(colour),
+            _ => (colour.r, colour.g, colour.b),
         };
         output.extend_from_slice(&[r, g, b, 255]);
     }
-
-    Ok(output)
+    output
 }
 
 /// Blend a colour toward a target at the given strength.
@@ -284,5 +324,63 @@ mod tests {
                 actual: 1
             }
         );
+    }
+
+    #[test]
+    fn flat_heatmap_tints_failing_background_pixels() {
+        // 2x1 image: #777777 then white on the same image, no compositing.
+        let image_buffer = buffer(&[opaque(Rgb8::new(0x77, 0x77, 0x77)), opaque(Rgb8::WHITE)]);
+        let image = Frame::new(2, 1, &image_buffer, 0.0).unwrap();
+        let band_map = [BAND_FAIL, BAND_PASS];
+
+        let output = render_flat_heatmap(&image, &band_map).unwrap();
+        // #777777 (119) tinted toward red at 0.65: r = 0.35*119 + 0.65*255 =
+        // 207.4 -> 207, g = b = 0.35*119 = 41.65 -> 42.
+        assert_eq!(output, vec![207, 42, 42, 255, 255, 255, 255, 255]);
+    }
+
+    #[test]
+    fn flat_heatmap_ignores_alpha_and_leaves_non_failing_pixels_untouched() {
+        // The red channel is 200 but alpha is 0; the flat mode treats the image
+        // as opaque RGB, so the pixel is used as-is rather than as transparent.
+        let image_buffer = buffer(&[Rgba8::new(200, 100, 50, 0)]);
+        let image = Frame::new(1, 1, &image_buffer, 0.0).unwrap();
+
+        let output = render_flat_heatmap(&image, &[BAND_NON_TEXT]).unwrap();
+        assert_eq!(output, vec![200, 100, 50, 255]);
+    }
+
+    #[test]
+    fn flat_heatmap_severe_uses_the_stronger_tint() {
+        let image_buffer = buffer(&[opaque(Rgb8::new(0x77, 0x77, 0x77))]);
+        let image = Frame::new(1, 1, &image_buffer, 0.0).unwrap();
+        let output = render_flat_heatmap(&image, &[BAND_SEVERE]).unwrap();
+        // 0.1*119 + 0.9*255 = 241.4 -> 241; g = b = 0.1*119 = 11.9 -> 12.
+        assert_eq!(output, vec![241, 12, 12, 255]);
+    }
+
+    #[test]
+    fn flat_heatmap_band_map_length_mismatch_is_an_error() {
+        let image_buffer = buffer(&[opaque(Rgb8::WHITE); 2]);
+        let image = Frame::new(2, 1, &image_buffer, 0.0).unwrap();
+        let error = render_flat_heatmap(&image, &[BAND_FAIL]).unwrap_err();
+        assert_eq!(
+            error,
+            HeatmapError::BandMapLengthMismatch {
+                expected: 2,
+                actual: 1
+            }
+        );
+    }
+
+    #[test]
+    fn flat_heatmap_expects_width_times_height_pixels() {
+        // A square image separates width * height (4) from width / height (1).
+        let image_buffer = buffer(&[opaque(Rgb8::WHITE); 4]);
+        let image = Frame::new(2, 2, &image_buffer, 0.0).unwrap();
+        let band_map = [BAND_PASS; 4];
+
+        let output = render_flat_heatmap(&image, &band_map).expect("valid band map");
+        assert_eq!(output.len(), 16);
     }
 }

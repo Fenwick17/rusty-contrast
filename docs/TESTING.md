@@ -9,13 +9,18 @@ The project has two layers of tests:
 
 This document covers the data-driven suite and the visual check.
 
+## Supported input formats
+
+Inputs may be PNG or JPEG. JPEG has no alpha channel, so a decoded JPEG is
+treated as opaque RGB. Heatmap output is always PNG, whatever the input format.
+
 ## Layout
 
 ```
 tests/
   cases.toml                 manifest: one [[case]] per scenario
   fixtures/
-    generated/               small PNGs written by the generator
+    generated/               small PNGs and one JPEG written by the generator
     real/                    real-world images you add by hand
 crates/framecheck-cli/
   examples/gen_fixtures.rs   deterministic fixture generator
@@ -31,30 +36,48 @@ case through `env!("CARGO_BIN_EXE_framecheck")`, and checks every expectation
 present in the case.
 
 - Exit 0/1 cases are checked through `--format json`, which the runner adds. The
-  text summary is never parsed.
+  text summary is never parsed. This works for both the text-layer and flat
+  modes; a case with `--image` is checked against the flat report shape.
 - Exit 2 cases are checked for the exit code, a stderr substring, that no output
   files were created, and that the input files are byte-identical afterwards.
 - Heatmap probes are checked against the written heatmap and the composited
-  frame.
+  frame (text-layer mode) or the original image (flat mode).
 - A failure names the case, the field, the expected value and the actual value.
 
 The runner also has two guard tests:
 
 - `generated_fixtures_match_generator` regenerates every fixture in memory and
-  compares the decoded pixels (or raw bytes for the corrupt PNG) with the
-  committed files, so the fixtures cannot drift from the generator.
+  compares the decoded pixels (or raw bytes for the corrupt PNG and the JPEG)
+  with the committed files, so the fixtures cannot drift from the generator.
 - `every_case_has_provenance_and_expectation` requires a provenance and at least
-  one expectation beyond the exit code for every case.
+  one expectation beyond the exit code for every case. A text-layer case needs
+  `expect.result`; a flat case needs `expect.areas`.
 
 Cases that reference `real/` files which are not present are skipped with a
 notice locally, but fail when the `CI` environment variable is set.
+
+## Adding a real image
+
+1. Copy the image into `tests/fixtures/real/`. Keep it small enough to commit
+   comfortably (a few hundred kilobytes at most); crop or downscale if needed.
+2. Add a `[[case]]` whose `args` use a path starting with `real/`, for example
+   `real/colour-contrast-test.jpg`.
+3. Add coarse, hand-verified expectations. Look at the image and write down
+   what you can defend by eye (which areas fail, roughly how much of an area is
+   measured, which band dominates). Use ranges, not exact values, and do not
+   copy numbers from the tool's own output. If a case fails on its first run,
+   stop and check the arithmetic or the visual judgement; do not change the
+   expectation to match the tool.
+
+Real images are committed to the repository. If the repository is public, the
+images are public too, so only add images you have the right to publish.
 
 ## Adding a case in three steps
 
 1. **Add the images.** Either run `cargo fixtures` to regenerate the generated
    set, or put real images in `tests/fixtures/real/`. Generated fixtures are
    produced by `examples/gen_fixtures.rs`; add a new fixture there and run
-   `cargo fixtures` so the committed PNGs match the generator.
+   `cargo fixtures` so the committed images match the generator.
 
 2. **Add a manifest entry.** Add a `[[case]]` to `tests/cases.toml` with a
    `name`, `description`, `provenance`, `args`, and `expect`. The provenance
@@ -108,21 +131,72 @@ Each `[[case]]` has:
 
 - `name`, `description`, `provenance` (required).
 - `args`: CLI arguments. Fixture paths are relative to `tests/fixtures/`.
+- `sweep_tolerances`: optional list of per-channel text tolerances for the
+  visual check to compare side by side (see "Tolerance sweep"). The runner
+  ignores it.
 - `expect.exit_code`: 0, 1 or 2.
 - `expect.stderr_contains`: required for most exit 2 cases.
 - `expect.no_output_files`: true for error cases.
-- For exit 0/1 cases:
+- `expect.mode`: optional `"text-layer"` or `"flat"` assertion on the report.
+- `expect.status`: optional overall `"pass"`, `"fail"` or `"unverified"`
+  assertion on a flat report.
+- For exit 0/1 text-layer cases:
   - `expect.result`: `pass`, `worst_ratio`, `median_ratio`, `failing_pct`,
     `solid_opacity`, `text_pixels`.
   - `expect.bands`: `pass`, `fail`, `severe` pixel counts or ranges.
   - `expect.regions_total`: a count or range.
   - `expect.regions`: optional list of bounding boxes and severities.
-  - `expect.heatmap_probes`: optional list of pixel probes. Use
-    `unchanged = true` for a pixel that must equal the composited frame, or
-    `rgba = [r, g, b, a]` with an optional `tolerance`.
+- For exit 0/1 flat-mode cases (args use `--image` and `--area`):
+  - `expect.areas`: a list, one entry per `--area`, in the same order. Each
+    entry has `x`, `y`, `width`, `height` and `colour` (the box and colour as
+    reported), required `text_pixels`, `background_pixels` and `failing_pct`,
+    optional `pass`, `reliability` (`"ok"` or `"low"`), `status` (`"pass"`,
+    `"fail"` or `"unverified"`), `worst_ratio`, `p05_ratio`, `median_ratio`,
+    `bands`, `band_share`, `regions_total` and `regions`.
+  - `band_share` asserts each band's percentage of the measured pixels without
+    knowing the measured count. It is additive and useful for real images with
+    coarse, hand-verified expectations:
+
+    ```toml
+    [case.expect.areas.band_share]
+    severe = { min = 90.0, max = 100.0 }
+    ```
+- `expect.heatmap_probes`: optional list of pixel probes. Use
+  `unchanged = true` for a pixel that must equal the composited frame (or the
+  original image in flat mode), or `rgba = [r, g, b, a]` with an optional
+  `tolerance`.
 
 Counts accept either `{ value = N }` or `{ min = A, max = B }`. Ratios accept
 `{ value = X, tolerance = T }`. Percentages accept `{ min = A, max = B }`.
+
+A flat case looks like this:
+
+```toml
+[[case]]
+name = "flat_example"
+provenance = "Hand-computed: ..."
+args = ["--image", "generated/flat_example.png", "--area", "0,0,400,200,#ffffff"]
+
+[case.expect]
+exit_code = 1
+mode = "flat"
+
+[[case.expect.areas]]
+x = 0
+y = 0
+width = 400
+height = 200
+colour = "#ffffff"
+pass = false
+text_pixels = { value = 5000 }
+background_pixels = { value = 74384 }
+failing_pct = { min = 100.0, max = 100.0 }
+
+[case.expect.areas.bands]
+pass = { value = 0 }
+fail = { value = 74384 }
+severe = { value = 0 }
+```
 
 ## Visual check
 
@@ -132,27 +206,122 @@ core library (not the CLI binary), and writes:
 ```
 target/visual-check/
   index.html
-  <case>/bg.png
-  <case>/text.png
+  <case>/bg.png            (text-layer mode)
+  <case>/text.png          (text-layer mode)
+  <case>/image.png         (flat mode: the untouched original)
+  <case>/areas.svg         (flat mode: the original with area boxes as an SVG overlay)
   <case>/heatmap.png
+  <case>/area-N-original.png  (flat mode: 2x crop of the original)
+  <case>/area-N-heatmap.png   (flat mode: 2x crop of the heatmap)
+  <case>/area-N-classes.png   (flat mode: 2x classification map)
+  <case>/area-N-tol-T-classes.png  (flat mode with a sweep: map at tolerance T)
   <case>/report.json
 ```
 
-`index.html` has one section per case with the description, provenance,
-background, text layer, heatmap, result, band counts, top regions, and whether
-the case met its expectations. It is plain semantic HTML with alt text on every
-image, no external resources, and a light/dark colour scheme. The command prints
-the path and tries `xdg-open`; failure to open a browser is ignored.
+`index.html` starts with a tolerance-sweep table (see "Tolerance sweep"), then
+has one section per case with the description, provenance, background, text
+layer, heatmap, result, band counts, top regions, and whether the case met its
+expectations. Flat cases show the untouched original with the area boxes drawn
+as an inline SVG overlay (the photo and the boxes share one `viewBox`, tall
+images are capped at about 70vh, and clicking opens the full-size SVG), the
+heatmap beside it, and a block per area with its box, text colour, counts,
+result, bands and regions. Each flat area block shows reliability and status
+badges, the text share of the box, and a warning when the separation is
+unreliable; the section also lists the report's warnings at the top. Each area block also has a 2x
+nearest-neighbour crop of the original and the heatmap side by side, and a 2x
+classification map that distinguishes text pixels, excluded edge pixels and
+measured background pixels. The classification map uses a colour-blind-safe
+palette and a text legend with counts, so meaning never relies on colour alone.
+If text pixels exceed 40% of an area's box, the block shows a visible note that
+the background may be misclassified as text. Each area also lists the three
+most common colours in the box (each channel quantised to steps of 8) as
+swatches with the hex as text, to help choose the text colour; this listing is
+display-only and never feeds the measurement.
+
+It is plain semantic HTML with alt text on every image, no external resources,
+and a light/dark colour scheme. The command prints the path and tries
+`xdg-open`; failure to open a browser is ignored.
 
 Generated output lives under `target/` and is not committed.
+
+## Ad hoc visual mode
+
+To inspect one image without adding a manifest entry:
+
+```sh
+cargo visual -- --image PATH --area "x,y,w,h,#hex" [--area ...] [existing flags]
+```
+
+This reuses the CLI's argument parsing and flat-mode analysis, and writes
+`target/visual-check/adhoc/index.html` for that one run. It accepts the same
+flags as `framecheck contrast --image`, including `--large-text`,
+`--region-gap`, `--max-regions`, `--text-tolerance` (alias `--tolerance`),
+`--max-text-share`, `--edge-radius`, `--threshold` and `--max-failing-pct`.
+The page has the same overlay, heatmap,
+crops, classification maps and per-area stats as a manifest flat case, but no
+expectations are checked.
+
+## Tolerance sweep
+
+Text/background separation depends on `--text-tolerance`, and the right value
+is often a judgement call. A sweep runs the same flat analysis once per
+tolerance and shows the results side by side so you can pick one.
+
+The top of the manifest page has a fixed sweep table over the generated JPEG
+fixtures at qualities 75, 85 and 95 and the real image. For each fixture and
+tolerance it shows the share of true text pixels recovered as text and the
+share of true background pixels beyond the edge radius measured as background.
+The default tolerance (12) is highlighted. The table is the evidence behind the
+default recorded in `docs/DECISIONS.md`; the real-image rows use the known flat
+background colours and white text as an approximation of the true sets.
+
+- In the manifest, add `sweep_tolerances = [4, 8, 16, 32]` to a flat case.
+- In ad hoc mode, pass `--sweep` for the default `4,8,16,32`, or a comma list
+  such as `--sweep 4,8,12`.
+
+For each area, the page shows one row per tolerance with the tolerance value,
+a small classification map (1x or 2x depending on the box size, same palette
+and legend as the single map), the text share of the box, the measured
+background pixel count, the result, the reliability, the band counts, and a
+note when the separation is unreliable. If a tolerance finds no text pixels in
+an area, that row shows the error the CLI would print instead of a map; rows
+are never skipped silently. The sweep reuses `analyse_flat`; it adds no new
+measurement logic.
+
+To use it, run one command and open the page it prints:
+
+```sh
+cargo visual
+# or, for one image without a manifest entry:
+cargo visual -- --image PATH --area "x,y,w,h,#hex" --sweep 4,8,16,32
+```
+
+The command writes `target/visual-check/index.html` (or
+`target/visual-check/adhoc/index.html`) and tries to open it with `xdg-open`.
+If no browser opens, open the printed path yourself.
 
 ## Fixture generator
 
 `cargo fixtures` runs `examples/gen_fixtures.rs`. The generator is
 deterministic: fixed sizes, fixed colours, no randomness and no clock input. It
-writes the PNGs in `tests/fixtures/generated/`. The total size is kept well
+writes the images in `tests/fixtures/generated/`. The total size is kept well
 under 1 MB.
 
 The gradient fixture is 16-bit grayscale. Its 8-bit value is
 `(v + 128) / 257`, matching the `image` crate's conversion. The manifest's
 gradient case documents the hand calculation for the probe positions.
+
+The flat-mode fixtures are ordinary RGBA images with solid colours. Their
+noise fixture uses a fixed arithmetic pattern (no RNG and no clock), so the
+committed PNG can be regenerated and compared byte-for-byte in decoded pixels.
+
+The JPEG fixture is encoded by the `image` crate at a fixed quality (90). The
+encoder is deterministic, so the drift test compares the committed bytes with
+a freshly encoded copy. JPEG is lossy, so the manifest case for it uses ranges
+rather than exact counts.
+
+The tolerance-sweep fixtures are flat text on flat backgrounds at qualities 75,
+85 and 95: white on black, black on white, white on #1E3A5F, white on #B0B7C7,
+white on #D0D0D0 and black on #404040. The text rectangle is (40, 50) 160x60 in
+a 240x160 image. The reliability fixtures are a high-text-share white-on-#E8E8E8
+panel over black (unverified) and white on #808080 (reliable fail).

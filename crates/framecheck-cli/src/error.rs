@@ -2,7 +2,7 @@
 
 use std::process::ExitCode;
 
-use framecheck_core::{ContrastError, FrameError, HeatmapError};
+use framecheck_core::{ContrastError, FlatError, FrameError, HeatmapError};
 
 /// Exit codes used by every `framecheck` command.
 pub mod exit {
@@ -43,6 +43,8 @@ pub enum CliError {
     Frame(#[from] FrameError),
     #[error("{0}")]
     Contrast(#[from] ContrastError),
+    #[error("{0}")]
+    Flat(#[from] FlatError),
     #[error("{0}")]
     Heatmap(#[from] HeatmapError),
     #[error("could not serialise JSON report: {0}")]

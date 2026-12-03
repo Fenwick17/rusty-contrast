@@ -21,7 +21,7 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 
 - Raw RGBA buffers in; findings, reports and buffers out
 - No filesystem, no `std::process`, no threads, no `Instant`/`SystemTime`
-- No `image` crate and no ffmpeg; PNG decoding/encoding lives in the CLI (and the browser later)
+- No `image` crate and no ffmpeg; PNG/JPEG decoding and PNG encoding live in the CLI (and the browser later)
 - `std::time::Duration` is fine; `Instant` and `SystemTime` are not
 - `serde` derives on report structs are allowed in core (WASM-safe); `serde_json` is CLI-only
 - Enforced with `clippy.toml` (disallowed types and methods), denied in core and allowed in the CLI
@@ -46,7 +46,7 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - The "background underneath" is a proxy for the surrounding background the viewer compares against
 - Reported stats: worst ratio, 5th-percentile ratio, median, % failing, text pixel count, solid opacity
 - Percentile and median use `total_cmp` (or `select_nth_unstable_by`); luminance maths cannot produce NaN, asserted in a test
-- Loading: grayscale and RGB PNG inputs are converted correctly in the CLI
+- Loading: grayscale and RGB PNG inputs are converted correctly in the CLI; JPEG inputs are decoded as opaque RGB (no alpha channel)
 
 ## Pass/fail and exit codes
 
@@ -79,16 +79,67 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - Region findings: failing text pixels grouped with a grid-bucket method (cell size = `--region-gap`, default 12 px, 8-neighbour connection of non-empty cells); the bounding box comes from the actual pixels
 - Each region reports bounding box, failing pixel count, worst ratio, median ratio and severity; sorted worst first (ties break on bounding box, then pixel count)
 - Core returns all regions; `--max-regions` (default 10) is a CLI truncation only, not a core setting
-- JSON output (`--format json`) is versioned (`schema_version: 1`) and includes the contrast model (`"model": "wcag2"`)
-- JSON shape: `schema_version`, `model`, `settings` (threshold, alpha_cutoff, max_failing_pct, region_gap, max_regions), `result` (failed, worst_ratio, p05_ratio, median_ratio, failing_pct, text_pixel_count, width, height), `solid_opacity`, `bands` (pass/fail/severe with pixels and percent), `regions` (truncated to `--max-regions`), `regions_total`, `regions_omitted`
+- JSON output (`--format json`) is versioned (`schema_version: 1`) and includes the contrast model (`"model": "wcag2"`) and the mode (`"mode": "text-layer"`)
+- JSON shape: `schema_version`, `model`, `mode`, `settings` (threshold, alpha_cutoff, max_failing_pct, region_gap, max_regions), `result` (failed, worst_ratio, p05_ratio, median_ratio, failing_pct, text_pixel_count, width, height), `solid_opacity`, `bands` (pass/fail/severe with pixels and percent), `regions` (truncated to `--max-regions`), `regions_total`, `regions_omitted`
 - In JSON mode stdout contains only the JSON object; human-readable text goes to stderr or is omitted
 - Pass/fail rule and exit codes are unchanged by bands and regions
 
 ## Flattened-image mode (Slice 4)
 
-- Input is a flat image plus a region (x,y,w,h) and a text colour; contrast is the text colour against every pixel in the region
-- Same bands, regions, heatmap and JSON as the text-layer mode
+- Use this mode when only the finished image exists. The user supplies one or more areas and the solid colour of the text inside each: `framecheck contrast --image banner.png --area "x,y,w,h,#ffffff" [--area ...]`
+- `--area` is repeatable. `x,y,w,h` are pixels; the colour is 3 or 6 hex digits with or without a leading `#`. Width and height must be positive, the area must lie fully inside the image, and the hex must be valid, otherwise exit 2
+- `--image` conflicts with `--bg` and `--text` (exit 2). `--area` requires `--image`; `--image` requires at least one `--area`
+- Text pixels are pixels within `--text-tolerance` (per-channel maximum, 0-255, default 32) of the area's text colour
+- Edge pixels are non-text pixels within `--edge-radius` (Chebyshev distance, default 2) of a text pixel. They are blended glyph edges and are excluded from measurement, so a soft outline does not cause false failures. With radius 0 the soft edge is measured and reports false failures
+- Only background pixels are measured: everything in the area that is neither text nor edge. Each is scored with the same WCAG contrast function as the text-layer mode, against the user-supplied text colour. There is no compositing and no alpha handling
+- Solid opaque text only: the image is treated as opaque RGB and its alpha channel is ignored (no compositing onto white). Outlines, shadows and gradient text are out of scope
+- Bands are the same, relative to the active threshold. The band map covers the whole frame; pixels outside an area, text pixels and excluded edges are band 0 (not measured)
+- Failing regions are groups of failing **background** pixels (the background fights the text), grouped with the same grid-bucket method and `--region-gap`. The word "area" is reserved for the user-supplied input boxes
+- Areas must not overlap; overlapping areas are exit 2 because the band map would be ambiguous
+- Per area, fail if the percentage of measured background pixels below the threshold is strictly greater than `--max-failing-pct`. Overall, exit 1 if any area fails, 0 if all pass
+- Exit 2, never a silent pass: no pixel in an area matches the text colour (the message suggests checking the colour or raising `--text-tolerance`), no background pixels remain after exclusions, an area is out of bounds or zero-sized, bad colour syntax, overlapping areas, or conflicting flags
+- Heatmap: the original image with the fail and severe tints on failing background pixels; the same safety rules apply (PNG only, never overwrite an input, no partial file on error). Text output states that tinted pixels are background pixels that fight the text colour
+- JSON is additive: every report gains `"mode"` (`"text-layer"` or `"flat"`), so the text-layer shape is unchanged apart from that field. In flat mode the report has `schema_version`, `model`, `mode`, `settings` (threshold, max_failing_pct, region_gap, max_regions, text_tolerance, edge_radius), `width`, `height`, `failed`, and an `areas` array. Each area has its box, `colour`, text and background pixel counts, worst/p05/median ratio, failing percentage, result, bands, and regions (truncated to `--max-regions`) with `regions_total` and `regions_omitted`
+- In JSON mode stdout contains only the JSON object
+- JPEG input is supported in the CLI and treated as opaque RGB; heatmap output stays PNG only
+- Known limitation (addressed by Slice 4c): text/background separation is colour-based, so a background close to the text colour is misclassified as text and never measured. The verdict can still be correct while the measured numbers understate the problem
 - Automatic text detection (OCR) is out of scope for now
+
+## Flat-mode reliability and tolerance (Slice 4c)
+
+- The default per-channel text tolerance is **12**, down from 32. `--text-tolerance` (alias `--tolerance`) still overrides it
+- Evidence: generated JPEG fixtures with flat text on flat backgrounds at qualities 75, 85 and 95. Well-separated pairs are white on black, black on white and white on #1E3A5F; close pairs are white on #B0B7C7, white on #D0D0D0 and black on #404040. The text rectangle is (40, 50) 160x60 in a 240x160 image, so the true text set is 9600 pixels and the true background set is 28800 pixels. For each tolerance the table records the worst well-separated fixture's share of true text pixels recovered as text and share of true background pixels beyond the edge radius measured as background
+
+| Tolerance | Text recovered | Background measured | Both >= 98% |
+| --- | --- | --- | --- |
+| 2 | 86.67% | 100.00% | no |
+| 4 | 93.33% | 100.00% | no |
+| 6 | 96.67% | 100.00% | no |
+| 8 | 96.67% | 100.00% | no |
+| 10 | 96.67% | 100.00% | no |
+| 12 | 100.00% | 100.00% | yes |
+| 16 | 100.00% | 100.00% | yes |
+| 32 | 100.00% | 100.00% | yes |
+
+- The limiting fixture below 12 is white on #1E3A5F at quality 85: 86.67% at tolerance 2, 93.33% at 4, 96.67% at 6-10 and 100% at 12. The full per-fixture table is on the `cargo visual` page
+- The real image `tests/fixtures/real/colour-contrast-test.jpg` is also in the sweep. Its true text set is approximated by white-ish pixels (all channels >= 200) and its true background by the known flat colour within 8, so the text-recovery figures are a lower bound. At tolerance 12 the six half-line areas recover 97.61%, 95.00%, 98.08%, 94.65%, 98.33% and 95.75% of the approximate text set, and 100% of the background in every area
+- The real-image regression cases now exist in two forms. The default-tolerance cases are the primary ones: they do not pin `--text-tolerance`, so they assert the behaviour users actually get at the default 12. The pinned `--text-tolerance 32` cases test the old wide-tolerance behaviour and keep their hand-derived ranges unchanged; at the new default 12 the `colour_right` text count is 7975, just below the pinned case's 8000 minimum. In both forms the `text_pixels` and `background_pixels` ranges are empirical regression bounds (measured ±5%), not independent arithmetic, while the median ratios (11.50 and 2.01) and the pass/fail results are independently derived
+
+### Reliability signals
+
+- `text_share` per area = text pixels / box pixels, as a fraction
+- `--max-text-share` (default 0.40) is the share above which the separation is unreliable
+- `reliability` per area is `ok` or `low`. It is `low` when `text_share > max-text-share`, or when the dominant measured background colour is within `NEAR_TEXT_TOLERANCE` (32) of the text colour. The proximity reference is deliberately independent of `--text-tolerance`: a background pixel within the active tolerance is classified as text and never measured, so the reliability check needs a wider reference to catch backgrounds that are close enough to be confused with the text
+- `status` per area is `pass`, `fail` or `unverified`. `unverified` means reliability is low and the measured result would otherwise pass. A failing area stays `fail` regardless of reliability
+- Overall status: `fail` if any area fails; else `unverified` if any area is unverified; else `pass`
+- Exit codes: 0 pass, 1 fail. Unverified also exits 1 and prints a clear message saying the result could not be verified and why
+- The CLI prints one warning line per low-reliability area, naming the area and the reason, and never prints PASS for an unverified area
+
+### JSON report (schema_version stays 1, additive only)
+
+- Per area: `text_share` (fraction), `reliability` (`ok` or `low`) and `status` (`pass`, `fail` or `unverified`)
+- Top level: `status` and `warnings` (an array of strings, one per low-reliability area)
+- Existing fields keep their names and meanings. `failed` still means an area's measured result failed; an unverified area has `failed: false` and `status: "unverified"`
 
 ## APCA (Slice 7, not yet)
 
@@ -102,13 +153,15 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - Expected values are hardcoded from published references (black on white = 21:1, `#777` on white about 4.48, `#767676` about 4.54, `#949494` about 3.03, `#999999` about 2.85), never computed by the code under test
 - Fixtures are generated in code where practical; the CLI tests do not depend on ImageMagick
 - CLI integration tests cover exit codes 0, 1 and 2, error side effects (no output file, inputs unchanged), heatmap pixels and input formats
-- Property tests: ratio in [1, 21]; swapping foreground and background gives the same ratio; results stable across `--alpha-cutoff` on anti-aliased input
+- Property tests: ratio in [1, 21]; swapping foreground and background gives the same ratio; results stable across `--alpha-cutoff` on anti-aliased input; in flat mode every area pixel is exactly one of text, edge or background, failing regions only contain background pixels from inside their own area, `text_share` is in [0, 1], and a failing area is always `fail`
+- Flat-mode reliability tests: unit tests for `text_share`, the reliability rule (text share and background proximity) and all four pass/fail x ok/low status combinations; generated fixtures for a high-text-share unverified area and a reliable failing area; manifest keys `status` (top level) and `reliability`/`status` (per area)
 - Mutation testing: `cargo mutants -p framecheck-core` must report zero unexplained missed mutants (equivalent mutants are excluded in `.cargo/mutants.toml` with a comment)
 - Definition of done, run in order:
   1. `cargo fmt --all -- --check`
   2. `cargo clippy --workspace --all-targets -- -D warnings`
   3. `cargo test --workspace`
   4. `cargo build -p framecheck-core --target wasm32-unknown-unknown`
+  5. `cargo mutants -p framecheck-core`
 - Work one roadmap slice at a time and stop at the end of each for review
 
 ## Deferred to Phase 2 (video and flash)

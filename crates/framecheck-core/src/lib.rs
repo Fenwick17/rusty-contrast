@@ -11,6 +11,7 @@ pub mod analyser;
 pub mod bands;
 pub mod color;
 pub mod contrast;
+pub mod flat;
 pub mod frame;
 pub mod heatmap;
 pub mod regions;
@@ -23,9 +24,16 @@ pub use contrast::{
     ContrastAnalyser, ContrastConfig, ContrastError, ContrastFinding, ContrastResult,
     analyse_contrast,
 };
+pub use flat::{
+    CLASS_BACKGROUND, CLASS_EDGE, CLASS_OUTSIDE, CLASS_TEXT, DEFAULT_MAX_TEXT_SHARE,
+    DEFAULT_TEXT_TOLERANCE, FlatArea, FlatAreaFinding, FlatAreaResult, FlatConfig, FlatError,
+    FlatResult, NEAR_TEXT_TOLERANCE, Reliability, Status, analyse_flat, area_status, hex_colour,
+    overall_status, reliability, text_share,
+};
 pub use frame::{Frame, FrameError};
-pub use heatmap::{HEATMAP_STRENGTH, HeatmapError, render_heatmap};
+pub use heatmap::{HEATMAP_STRENGTH, HeatmapError, render_flat_heatmap, render_heatmap};
 pub use regions::{FailingPixel, Region, group_regions};
 pub use report::{
-    BandCount, BandCounts, MODEL_WCAG2, Report, ReportResult, ReportSettings, SCHEMA_VERSION,
+    AreaBox, BandCount, BandCounts, FlatAreaReport, FlatReport, FlatReportSettings, MODE_FLAT,
+    MODE_TEXT_LAYER, MODEL_WCAG2, Report, ReportResult, ReportSettings, SCHEMA_VERSION,
 };

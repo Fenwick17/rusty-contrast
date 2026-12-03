@@ -19,6 +19,10 @@ fn main() {
         let path = dir.join(fixture.name);
         match fixture.content {
             fixtures::FixtureContent::Image(image) => image.save(&path).expect("write fixture png"),
+            fixtures::FixtureContent::Jpeg { image, quality } => {
+                let bytes = fixtures::encode_jpeg(&image, quality);
+                std::fs::write(&path, bytes).expect("write fixture jpeg");
+            }
             fixtures::FixtureContent::Raw(bytes) => {
                 std::fs::write(&path, bytes).expect("write raw fixture");
             }

@@ -21,7 +21,8 @@ Phase 1: still images
 - [x] Slice 2: heatmap output
 - [x] Test hardening: CLI integration tests, property tests, mutation testing (0 missed), pinned toolchain
 - [x] Slice 3: severity bands, region findings, graded heatmap, JSON output
-- [ ] Slice 4: flattened-image mode (region plus text colour)
+- [x] Slice 4: flattened-image mode (area plus text colour) — done
+- [x] Slice 4c: flat-mode reliability and tolerance — lower default tolerance (12), text-share and background-proximity reliability signals, unverified status, warnings and JSON fields
 - [ ] Slice 5: WASM crate and browser UI (MVP)
 - [ ] Slice 6: GUI polish, docs, distribution (optional Tauri wrapper)
 - [ ] Slice 7: APCA toggle
@@ -50,6 +51,7 @@ framecheck/
         color.rs            sRGB -> linear, relative luminance, contrast ratio, compositing
         frame.rs            Frame<'a> (borrowed RGBA, width, height, timestamp)
         contrast.rs         analysis, thresholds, text mask, solid opacity
+        flat.rs             flattened-image mode: areas, text/edge/background masks (Slice 4)
         bands.rs            severity bands (Slice 3)
         regions.rs          failing-region grouping (Slice 3)
         heatmap.rs          pure buffer-to-buffer heatmap rendering
@@ -85,6 +87,10 @@ Rules for `framecheck-core`:
 
 **Slice 3:** severity bands (pass/fail/severe relative to the active threshold), region findings (grid-bucket grouping, `--region-gap`, `--max-regions`), graded heatmap (fail and severe tints), and `--format json` with a versioned report. Core stays WASM-safe; `serde` derives live in core and `serde_json` in the CLI.
 
+**Slice 4:** flattened-image mode. `framecheck contrast --image banner.png --area "x,y,w,h,#ffffff" [--area ...]` finds text pixels by colour tolerance, excludes blended edges within `--edge-radius`, and measures only the remaining background pixels against the supplied solid text colour. Same bands, regions, heatmap and JSON as the text-layer mode, with a new `"mode"` field; flat reports carry a per-area array. Overlapping areas are rejected. Solid opaque text only; alpha is ignored. JPEG input is supported (treated as opaque RGB); heatmap output stays PNG.
+
+**Slice 4c:** flat-mode reliability. The default text tolerance is 12, chosen from a JPEG tolerance sweep recorded in `docs/DECISIONS.md`. Each area reports its text share and a reliability signal (`ok` or `low`); a low-reliability area whose measured result would pass is `unverified` instead of `pass`, and the check exits 1 with a warning. The JSON report gains `text_share`, `reliability` and `status` per area plus a top-level `status` and `warnings`; the schema version stays 1. The visual page shows the sweep table and reliability/status badges.
+
 ---
 
 ## Slice 3: Severity bands, regions, graded heatmap, JSON
@@ -103,10 +109,12 @@ Answers "where and how badly".
 
 Most people only have the flattened image, not a separate text layer.
 
-- `framecheck contrast --image banner.png --region x,y,w,h --text-colour "#ffffff"` measures that colour against every pixel under the region
-- Same bands, regions, heatmap and JSON as Slice 3
-- Several regions allowed, each with its own text colour
-- Automatic text detection (OCR) stays a later experiment
+- `framecheck contrast --image banner.png --area "x,y,w,h,#ffffff" [--area ...]` measures the text colour against the background pixels in each area
+- Text pixels are found within `--text-tolerance`; blended edges within `--edge-radius` are excluded; only background pixels are measured
+- Same bands, regions, heatmap and JSON as Slice 3, with `"mode": "flat"` and a per-area report
+- Several areas allowed; areas must not overlap
+- Solid opaque text only; alpha is ignored. Automatic text detection (OCR) stays a later experiment
+- Known limitation: text/background separation is colour-based, so a background close to the text colour is misclassified as text and never measured. The verdict can still be correct while the measured numbers understate the problem. A fix is planned as Slice 4c, before merging
 
 ## Slice 5: WASM crate and browser UI
 
