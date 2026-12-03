@@ -11,6 +11,7 @@
 - Expected test values come from independent arithmetic (published WCAG references, hand calculations), never from the tool's own output.
 - Never loosen a test tolerance to make a test pass. Report the mismatch instead.
 - The toolchain is pinned in `rust-toolchain.toml`; do not float it. Upgrades are a separate, deliberate commit.
+- The web UI targets WCAG 2.2 AA. Never weaken an accessibility test, disable an axe rule or hide a violation; fix the page or report it. The checklist and the manual audit live in `docs/ACCESSIBILITY.md`.
 
 ## Definition of done
 

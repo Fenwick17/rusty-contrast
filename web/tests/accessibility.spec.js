@@ -8,21 +8,39 @@ import {
   setAreaFields,
 } from './helpers.js';
 
+const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
 async function expectNoViolations(page, state) {
-  const results = await new AxeBuilder({ page }).analyze();
+  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
   expect(
     results.violations,
     `${state} accessibility violations:\n${JSON.stringify(results.violations, null, 2)}`,
   ).toEqual([]);
 }
 
-test('empty page has no accessibility violations', async ({ page }) => {
-  await page.goto('/');
-  await expectNoViolations(page, 'empty');
-  await saveScreenshot(page, 'axe-empty');
-});
+async function expectNoHorizontalOverflow(page) {
+  const overflow = await page.evaluate(() => {
+    const root = document.documentElement;
+    return root.scrollWidth - root.clientWidth;
+  });
+  if (overflow > 0) {
+    const offenders = await page.evaluate(() => {
+      const limit = document.documentElement.clientWidth;
+      return Array.from(document.querySelectorAll('*'))
+        .filter((element) => element.getBoundingClientRect().right > limit + 0.5)
+        .map((element) => {
+          const rect = element.getBoundingClientRect();
+          return `${element.tagName.toLowerCase()} ${element.id || element.className} right=${rect.right.toFixed(1)} width=${rect.width.toFixed(1)}`;
+        });
+    });
+    console.log(`overflow offenders:\n${offenders.join('\n')}`);
+  }
+  expect(overflow, 'the page must not scroll horizontally').toBeLessThanOrEqual(0);
+}
 
-test('two areas have no accessibility violations', async ({ page }) => {
+/** Load the fixture and create a passing left area plus a failing right area. */
+async function loadTwoAreaState(page, colorScheme = 'light') {
+  await page.emulateMedia({ colorScheme });
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadFixture(page);
 
@@ -36,12 +54,23 @@ test('two areas have no accessibility violations', async ({ page }) => {
     .toBe(2);
   await expect(areaItem(page, 0).locator('.badge')).toContainText('PASS');
   await expect(areaItem(page, 1).locator('.badge')).toContainText('FAIL');
+}
 
+test('empty page has no accessibility violations', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  await expectNoViolations(page, 'empty');
+  await saveScreenshot(page, 'axe-empty');
+});
+
+test('two areas have no accessibility violations', async ({ page }) => {
+  await loadTwoAreaState(page);
   await expectNoViolations(page, 'two areas');
   await saveScreenshot(page, 'axe-two-areas');
 });
 
 test('an error state has no accessibility violations', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadFixture(page);
 
@@ -56,3 +85,45 @@ test('an error state has no accessibility violations', async ({ page }) => {
   await expectNoViolations(page, 'error');
   await saveScreenshot(page, 'axe-error');
 });
+
+test('the dark theme has no accessibility violations', async ({ page }) => {
+  await loadTwoAreaState(page, 'dark');
+  await expectNoViolations(page, 'dark theme');
+  await saveScreenshot(page, 'axe-dark');
+});
+
+test('forced-colors mode has no accessibility violations', async ({ page }) => {
+  await loadTwoAreaState(page);
+  await page.emulateMedia({ forcedColors: 'active' });
+  await expectNoViolations(page, 'forced colors');
+  await saveScreenshot(page, 'axe-forced-colors');
+});
+
+test('a 320 CSS px viewport has no violations and no horizontal overflow', async ({
+  page,
+}) => {
+  await loadTwoAreaState(page);
+  await page.setViewportSize({ width: 320, height: 800 });
+  await expectNoVerticalOrHorizontalReflow(page);
+  await expectNoViolations(page, '320px viewport');
+  await saveScreenshot(page, 'axe-320px');
+});
+
+test('200% zoom has no violations and no horizontal overflow', async ({ page }) => {
+  await loadTwoAreaState(page);
+  await page.evaluate(() => {
+    document.documentElement.style.zoom = '2';
+  });
+  await expectNoVerticalOrHorizontalReflow(page);
+  await expectNoViolations(page, '200% zoom');
+  await saveScreenshot(page, 'axe-zoom-200');
+});
+
+async function expectNoVerticalOrHorizontalReflow(page) {
+  await expectNoHorizontalOverflow(page);
+  const contentVisible = await page.evaluate(() => {
+    const body = document.body;
+    return body.scrollWidth > 0 && body.scrollHeight > 0;
+  });
+  expect(contentVisible, 'content must still be rendered').toBe(true);
+}

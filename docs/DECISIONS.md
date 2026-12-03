@@ -173,6 +173,16 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - `cargo web-test` now runs `node --test` over `web/tests/unit/*.test.js` before Playwright. Playwright writes screenshots of the tested states to `target/web-test/` even when the tests pass; CI uploads that directory.
 - No `framecheck-core` code changed in this slice.
 
+## Accessibility (WCAG 2.2 AA)
+
+- The web UI targets WCAG 2.2 AA in light, dark and forced-colors modes. The success-criterion checklist, the automated coverage split and the pending manual audit live in `docs/ACCESSIBILITY.md`. That document states "targets WCAG 2.2 AA, manual audit pending"; no conformance is claimed.
+- Accessibility is a standing requirement, not a retrofit: new UI work must keep every drag action (draw, move, resize) available without dragging (the Add area button, number inputs, arrow keys and Alt+arrows), keep targets at least 24x24 CSS px, and keep the two-tone outlines and focus rings.
+- Box outlines, the drag preview, resize handles and focus rings are two-tone (dark and light). A single status colour cannot be guaranteed to reach 3:1 against arbitrary image pixels; at least one of the two tones does. Status is also carried by an icon, text and a line style, never colour alone.
+- Resize handles are real 24x24 CSS px buttons positioned over the canvas. Pointer drags start from those buttons; the keyboard can also resize with Alt+arrows, with the arrow keys on a focused handle, or with the number inputs.
+- The interactive canvas has `role="img"` with a label that states the image size, the number of areas and the overall result. The heatmap is decorative to assistive technology; each area renders a "Failing regions" table from the report regions (region number, position and size in image pixels, worst ratio, severity).
+- Results use `role="status"` and errors use `role="alert"`. Live-region text is only rewritten when it changes, so the debounced final result is announced once instead of on every render. Core errors are mapped to plain-language, actionable messages in `web/errors.js`.
+- Automated accessibility coverage: axe-core with the tags `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa` in empty, loaded, error, dark, forced-colors, 320 px and 200% zoom states, with zero violations and no disabled rules; a keyboard-only full-flow test; 24x24 target-size assertions; focus-indicator assertions; no-horizontal-overflow assertions; and a dogfood test that measures UI text/background pairs with our own CLI at 4.5:1 or better. Criteria only covered by the manual audit are listed in `docs/ACCESSIBILITY.md`.
+
 ## APCA (Slice 7, not yet)
 
 - Added as a toggle only after WCAG is verified on real images and the GUI exists
@@ -191,7 +201,7 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - Browser parity: the Playwright test compares the page's report JSON and heatmap pixels with the CLI for the same PNG and options; independent median values (11.50 and 2.01) are asserted separately
 - Browser unit tests: `web/tests/unit/*.test.js` run under `node --test` and are part of `cargo web-test`, before Playwright. They cover the pure area geometry and coordinate mapping
 - Browser interaction tests: `web/tests/interaction.spec.js` covers drawing, moving, resizing (mouse and keyboard), multi-area pass/fail, deletion, overlap errors and input/canvas sync on the parity fixture at a known 2:1 display scale
-- Browser accessibility: `web/tests/accessibility.spec.js` runs axe in the empty, two-area and error states and requires zero violations
+- Browser accessibility: `web/tests/accessibility.spec.js` runs axe with the WCAG 2.2 AA tag set in the empty, two-area, error, dark, forced-colors, 320 px and 200% zoom states and requires zero violations with no disabled rules. `web/tests/accessible-interaction.spec.js` covers the keyboard-only flow, target sizes, focus indicators and 320 px overflow. `web/tests/dogfood.spec.js` checks UI text/background pairs with our own CLI. The coverage split and manual audit live in `docs/ACCESSIBILITY.md`
 - Definition of done, run in order:
   1. `cargo fmt --all -- --check`
   2. `cargo clippy --workspace --all-targets -- -D warnings`

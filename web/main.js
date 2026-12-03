@@ -1,14 +1,17 @@
 import init, { analyse_flat } from './pkg/framecheck_wasm.js';
 import {
   DEFAULT_COLOUR,
+  HANDLES,
   clampArea,
   colourForPicker,
+  handlePositions,
   moveArea,
   nextAreaId,
   normaliseColour,
   resizeArea,
 } from './state.js';
 import { createCanvasController, renderScene } from './canvas.js';
+import { friendlyError } from './errors.js';
 import {
   renderAreaResult,
   renderOverall,
@@ -28,6 +31,7 @@ const maxTextShareInput = document.getElementById('max-text-share');
 
 const previewFigure = document.getElementById('preview-figure');
 const interactiveCanvas = document.getElementById('interactive');
+const resizeHandles = document.getElementById('resize-handles');
 const heatmapCanvas = document.getElementById('heatmap');
 const showHeatmapInput = document.getElementById('show-heatmap');
 const heatmapOpacityInput = document.getElementById('heatmap-opacity');
@@ -61,6 +65,18 @@ const state = {
 };
 
 let analysisTimer = null;
+let handlesAreaId = null;
+
+const HANDLE_NAMES = {
+  nw: 'top left',
+  n: 'top',
+  ne: 'top right',
+  e: 'right',
+  se: 'bottom right',
+  s: 'bottom',
+  sw: 'bottom left',
+  w: 'left',
+};
 
 const controller = createCanvasController({
   canvas: interactiveCanvas,
@@ -115,6 +131,77 @@ function statusForArea(_area, index) {
   return areaReport?.status ?? 'unknown';
 }
 
+/**
+ * Describe the current image, area count and overall result for assistive
+ * technology. The heatmap itself is decorative; the failing-regions tables
+ * carry its information as text.
+ */
+function updateCanvasLabel() {
+  if (!state.image) {
+    interactiveCanvas.setAttribute('aria-label', 'No image loaded.');
+    return;
+  }
+  const count = state.areas.length;
+  const areas = `${count} area${count === 1 ? '' : 's'}`;
+  const overall = state.report
+    ? ` Overall result: ${state.report.status}.`
+    : ' Results have not run yet.';
+  interactiveCanvas.setAttribute(
+    'aria-label',
+    `Image ${state.image.width} by ${state.image.height} pixels with ${areas}.${overall}`,
+  );
+}
+
+/**
+ * Place one 24x24 CSS px button over each resize handle of the selected area.
+ * The buttons are the pointer targets; the keyboard can also resize with Alt
+ * plus arrow keys or with the number inputs.
+ */
+function renderHandles() {
+  const selected = state.areas.find((area) => area.id === state.selectedId);
+  if (!state.image || !selected) {
+    handlesAreaId = null;
+    resizeHandles.replaceChildren();
+    resizeHandles.hidden = true;
+    return;
+  }
+  resizeHandles.hidden = false;
+
+  if (handlesAreaId !== selected.id || resizeHandles.childElementCount !== HANDLES.length) {
+    const index = state.areas.indexOf(selected);
+    resizeHandles.replaceChildren();
+    for (const handle of HANDLES) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'resize-handle';
+      button.dataset.handle = handle;
+      button.tabIndex = -1;
+      button.setAttribute(
+        'aria-label',
+        `Resize Area ${index + 1} from the ${HANDLE_NAMES[handle]} handle`,
+      );
+      button.addEventListener('pointerdown', (event) => {
+        controller.beginResize(event, handle);
+      });
+      button.addEventListener('keydown', (event) => {
+        handleHandleKeydown(event, handle);
+      });
+      resizeHandles.append(button);
+    }
+    handlesAreaId = selected.id;
+  }
+
+  const positions = handlePositions(selected);
+  for (const button of resizeHandles.children) {
+    const position = positions[button.dataset.handle];
+    // Keep the 24 px button fully inside the stage. Without this clamp a handle
+    // on the image edge would stick out and cause horizontal page overflow at
+    // narrow viewports.
+    button.style.left = `clamp(12px, ${(position.x / state.image.width) * 100}%, calc(100% - 12px))`;
+    button.style.top = `clamp(12px, ${(position.y / state.image.height) * 100}%, calc(100% - 12px))`;
+  }
+}
+
 function render({ skipInput } = {}) {
   renderScene(interactiveCanvas, {
     image: state.image,
@@ -126,6 +213,8 @@ function render({ skipInput } = {}) {
     showHeatmap: showHeatmapInput.checked,
     opacity: heatmapOpacityInput.valueAsNumber,
   });
+  renderHandles();
+  updateCanvasLabel();
 
   const active = document.activeElement;
   const defaultSkip = areaList.contains(active) ? active : null;
@@ -139,13 +228,11 @@ function render({ skipInput } = {}) {
 
   resultsPanel.classList.toggle('stale', state.stale);
   staleNote.hidden = !state.stale;
-  if (state.error) {
-    errorBox.textContent = state.error;
-    errorBox.hidden = false;
-  } else {
-    errorBox.textContent = '';
-    errorBox.hidden = true;
+  const error = state.error ?? '';
+  if (errorBox.textContent !== error) {
+    errorBox.textContent = error;
   }
+  errorBox.hidden = error === '';
 }
 
 function rebuildList() {
@@ -242,7 +329,12 @@ function syncList(skipInput) {
     item.classList.toggle('selected', area.id === state.selectedId);
     const select = item.querySelector('.area-select');
     if (select) {
-      select.setAttribute('aria-pressed', String(area.id === state.selectedId));
+      const selected = area.id === state.selectedId;
+      const label = `Area ${index + 1}${selected ? ' (selected)' : ''}`;
+      if (select.textContent !== label) {
+        select.textContent = label;
+      }
+      select.setAttribute('aria-pressed', String(selected));
     }
 
     for (const field of ['x', 'y', 'width', 'height']) {
@@ -432,10 +524,37 @@ function runAnalysis() {
       output.free?.();
     }
   } catch (error) {
-    state.error = messageOf(error);
+    state.error = friendlyError(messageOf(error));
     state.stale = state.report !== null;
   }
   render();
+}
+
+/** Resize the selected area from a focused handle with the arrow keys. */
+function handleHandleKeydown(event, handle) {
+  if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) {
+    return;
+  }
+  const area = areaById(state.selectedId);
+  if (!area || !state.image) {
+    return;
+  }
+  const step = event.shiftKey ? 10 : 1;
+  const delta = {
+    ArrowLeft: [-step, 0],
+    ArrowRight: [step, 0],
+    ArrowUp: [0, -step],
+    ArrowDown: [0, step],
+  }[event.key];
+  if (!delta) {
+    return;
+  }
+  event.preventDefault();
+  updateArea(
+    resizeArea(area, handle, delta[0], delta[1], state.image.width, state.image.height),
+  );
+  render();
+  scheduleAnalysis();
 }
 
 function handleKeydown(event) {
@@ -593,7 +712,7 @@ fileInput.addEventListener('change', async () => {
     imageStatus.textContent = state.image
       ? `Loaded ${state.image.width}x${state.image.height}`
       : 'No image loaded.';
-    state.error = `Could not decode the image: ${messageOf(error)}`;
+    state.error = friendlyError(`Could not decode the image: ${messageOf(error)}`);
     state.stale = state.report !== null;
     render();
   }

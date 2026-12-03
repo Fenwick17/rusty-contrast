@@ -13,6 +13,8 @@
         --muted: #4a4a4a;
         --surface: #ffffff;
         --surface-alt: #f4f4f4;
+        --selected-bg: #e5edff;
+        --selected-text: #0b2d6b;
         --pass-bg: #d7f5dd;
         --pass-border: #1b6b2f;
         --pass-text: #0b3d1a;
@@ -25,6 +27,31 @@
         --none-bg: #eeeeee;
         --none-border: #555555;
         --none-text: #1a1a1a;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --border: #9a9a9a;
+          --focus: #8ab4ff;
+          --text: #f2f2f2;
+          --muted: #c2c2c2;
+          --surface: #121417;
+          --surface-alt: #24272b;
+          --selected-bg: #1b3358;
+          --selected-text: #e6efff;
+          --pass-bg: #0d2b19;
+          --pass-border: #69c98a;
+          --pass-text: #c6f7d5;
+          --fail-bg: #3a1010;
+          --fail-border: #ff9a9a;
+          --fail-text: #ffd9d9;
+          --unverified-bg: #332a05;
+          --unverified-border: #e3bd4f;
+          --unverified-text: #ffedb8;
+          --none-bg: #262a2e;
+          --none-border: #9a9a9a;
+          --none-text: #f2f2f2;
+        }
       }
 
       * {
@@ -43,7 +70,8 @@
 
       h1,
       h2,
-      h3 {
+      h3,
+      h4 {
         line-height: 1.2;
       }
 
@@ -59,10 +87,11 @@
       }
 
       .field {
-        display: inline-flex;
+        display: flex;
         flex-direction: column;
         gap: 0.25rem;
         margin: 0 1rem 0.75rem 0;
+        max-width: 100%;
         vertical-align: top;
       }
 
@@ -72,23 +101,41 @@
         gap: 0.5rem;
       }
 
+      input,
+      button,
+      summary {
+        min-height: 1.5rem;
+      }
+
       .field input {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        color: var(--text);
         font: inherit;
+        max-width: 100%;
         padding: 0.35rem 0.5rem;
         width: 8rem;
       }
 
       .field input[type="file"] {
-        width: auto;
+        width: 100%;
       }
 
-      .field input[type="checkbox"],
-      .field input[type="range"] {
-        width: auto;
+      .field input[type="checkbox"] {
+        accent-color: var(--focus);
+        height: 1.5rem;
+        margin: 0;
+        width: 1.5rem;
       }
 
       .field input[type="range"] {
+        accent-color: var(--focus);
+        background: transparent;
+        border: 0;
+        height: 1.5rem;
         min-width: 10rem;
+        padding: 0;
+        width: auto;
       }
 
       button {
@@ -98,6 +145,7 @@
         color: var(--text);
         cursor: pointer;
         font: inherit;
+        min-width: 1.5rem;
         padding: 0.4rem 0.8rem;
       }
 
@@ -106,9 +154,14 @@
         opacity: 0.6;
       }
 
-      :focus-visible {
-        outline: 3px solid var(--focus);
+      /* A two-tone focus ring: a dark inner ring and a light outer halo. At
+         least one tone always contrasts with the background, whatever the
+         theme or the image behind the control. */
+      :focus-visible,
+      :focus {
+        outline: 3px solid #000000;
         outline-offset: 2px;
+        box-shadow: 0 0 0 6px #ffffff;
       }
 
       .badge {
@@ -187,7 +240,7 @@
       dl {
         display: grid;
         gap: 0.15rem 0.75rem;
-        grid-template-columns: max-content 1fr;
+        grid-template-columns: max-content minmax(0, 1fr);
         margin: 0.35rem 0;
       }
 
@@ -208,7 +261,7 @@
 
       @media (max-width: 900px) {
         .workspace {
-          grid-template-columns: 1fr;
+          grid-template-columns: minmax(0, 1fr);
         }
       }
 
@@ -231,6 +284,7 @@
 
       #stage {
         max-width: 100%;
+        position: relative;
         width: 100%;
       }
 
@@ -242,6 +296,31 @@
         height: auto;
         touch-action: none;
         width: 100%;
+      }
+
+      /* Pointer targets for the eight resize handles. Each is 24x24 CSS px,
+         the minimum from WCAG 2.5.8, and uses a light fill with a dark border
+         so it stays visible on light and dark images. */
+      .resize-handles {
+        inset: 0;
+        pointer-events: none;
+        position: absolute;
+      }
+
+      .resize-handle {
+        background: #ffffff;
+        border: 2px solid #000000;
+        border-radius: 3px;
+        box-shadow: 0 0 0 1px #ffffff;
+        height: 24px;
+        margin: 0;
+        min-height: 24px;
+        min-width: 24px;
+        padding: 0;
+        pointer-events: auto;
+        position: absolute;
+        transform: translate(-50%, -50%);
+        width: 24px;
       }
 
       figcaption {
@@ -270,7 +349,8 @@
 
       .area-item.selected {
         border-left-color: var(--focus);
-        box-shadow: 0 0 0 2px var(--focus);
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
       }
 
       .area-header {
@@ -283,8 +363,9 @@
       }
 
       .area-select[aria-pressed="true"] {
-        background: #e5edff;
+        background: var(--selected-bg);
         border-color: var(--focus);
+        color: var(--selected-text);
         font-weight: 700;
       }
 
@@ -301,6 +382,9 @@
       }
 
       .mini-field input {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        color: var(--text);
         font: inherit;
         padding: 0.25rem;
         width: 4.5rem;
@@ -318,12 +402,17 @@
       }
 
       .colour-field input[type="text"] {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        color: var(--text);
         font: inherit;
         padding: 0.25rem;
         width: 7.5rem;
       }
 
       .colour-field input[type="color"] {
+        background: var(--surface);
+        border: 1px solid var(--border);
         height: 2.25rem;
         padding: 0.1rem;
         width: 2.5rem;
@@ -353,16 +442,126 @@
         padding-left: 1.2rem;
       }
 
+      .regions {
+        border-collapse: collapse;
+        font-size: 0.9rem;
+        margin-top: 0.6rem;
+        width: 100%;
+      }
+
+      .regions caption {
+        color: var(--muted);
+        margin-bottom: 0.25rem;
+        text-align: left;
+      }
+
+      .regions th,
+      .regions td {
+        border-bottom: 1px solid var(--border);
+        overflow-wrap: anywhere;
+        padding: 0.25rem 0.35rem;
+        text-align: left;
+        vertical-align: top;
+      }
+
+      .regions th {
+        font-weight: 600;
+      }
+
+      .regions-omitted {
+        color: var(--muted);
+        font-size: 0.9rem;
+        margin: 0.35rem 0 0;
+      }
+
       .help {
         color: var(--muted);
         font-size: 0.9rem;
         margin: 0.75rem 0 0;
       }
 
+      .help ul {
+        margin: 0.25rem 0 0;
+        padding-left: 1.2rem;
+      }
+
       pre {
         max-height: 20rem;
         overflow: auto;
         white-space: pre-wrap;
+      }
+
+      .visually-hidden {
+        border: 0;
+        clip: rect(0 0 0 0);
+        clip-path: inset(50%);
+        height: 1px;
+        margin: -1px;
+        overflow: hidden;
+        padding: 0;
+        position: absolute;
+        white-space: nowrap;
+        width: 1px;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
+          scroll-behavior: auto !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
+
+      @media (forced-colors: active) {
+        :focus-visible,
+        :focus {
+          box-shadow: none;
+          outline: 2px solid Highlight;
+        }
+
+        .badge,
+        button,
+        fieldset,
+        .areas-panel,
+        .area-item,
+        #error,
+        #interactive {
+          border: 1px solid CanvasText;
+        }
+
+        .badge {
+          background: Canvas;
+          color: CanvasText;
+        }
+
+        .area-item.selected,
+        .area-select[aria-pressed="true"] {
+          border-color: Highlight;
+          outline: 2px solid Highlight;
+        }
+
+        .area-select[aria-pressed="true"] {
+          background: Highlight;
+          color: HighlightText;
+        }
+
+        .help,
+        figcaption,
+        #stale-note,
+        .area-warnings,
+        .regions caption,
+        .regions-omitted {
+          color: CanvasText;
+        }
+
+        .resize-handle {
+          background: Canvas;
+          border: 2px solid CanvasText;
+          box-shadow: none;
+        }
       }
     </style>
   </head>
@@ -392,63 +591,66 @@
           </div>
           <p id="image-status" aria-live="polite">No image loaded.</p>
           <details>
-            <summary>Advanced</summary>
-            <div class="field">
-              <label for="text-tolerance">Text tolerance (per channel)</label>
-              <input
-                id="text-tolerance"
-                type="number"
-                min="0"
-                max="255"
-                step="1"
-                placeholder="Core default"
-              />
-            </div>
-            <div class="field">
-              <label for="edge-radius">Edge radius (px)</label>
-              <input
-                id="edge-radius"
-                type="number"
-                min="0"
-                step="1"
-                placeholder="Core default"
-              />
-            </div>
-            <div class="field">
-              <label for="max-failing-pct">Max failing (%)</label>
-              <input
-                id="max-failing-pct"
-                type="number"
-                min="0"
-                max="100"
-                step="0.1"
-                placeholder="Core default"
-              />
-            </div>
-            <div class="field">
-              <label for="max-text-share">Max text share (0–1)</label>
-              <input
-                id="max-text-share"
-                type="number"
-                min="0"
-                max="1"
-                step="0.01"
-                placeholder="Core default"
-              />
-            </div>
-            <p class="help">
-              Leave a field blank to use the core default. The first run fills
-              in the values the core reported; the max text share is not part of
-              the report, so it stays blank until you set it.
-            </p>
+            <summary>Advanced settings</summary>
+            <fieldset>
+              <legend>Detection and grouping</legend>
+              <div class="field">
+                <label for="text-tolerance">Text tolerance (per channel)</label>
+                <input
+                  id="text-tolerance"
+                  type="number"
+                  min="0"
+                  max="255"
+                  step="1"
+                  placeholder="Core default"
+                />
+              </div>
+              <div class="field">
+                <label for="edge-radius">Edge radius (px)</label>
+                <input
+                  id="edge-radius"
+                  type="number"
+                  min="0"
+                  step="1"
+                  placeholder="Core default"
+                />
+              </div>
+              <div class="field">
+                <label for="max-failing-pct">Max failing (%)</label>
+                <input
+                  id="max-failing-pct"
+                  type="number"
+                  min="0"
+                  max="100"
+                  step="0.1"
+                  placeholder="Core default"
+                />
+              </div>
+              <div class="field">
+                <label for="max-text-share">Max text share (0–1)</label>
+                <input
+                  id="max-text-share"
+                  type="number"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  placeholder="Core default"
+                />
+              </div>
+              <p class="help">
+                Leave a field blank to use the core default. The first run fills
+                in the values the core reported; the max text share is not part
+                of the report, so it stays blank until you set it.
+              </p>
+            </fieldset>
           </details>
         </fieldset>
       </section>
 
       <section id="results-panel" aria-labelledby="result-heading">
         <h2 id="result-heading">Result</h2>
-        <div id="error" role="alert"></div>
-        <div id="status" role="status" aria-live="polite">
+        <div id="error" role="alert" aria-atomic="true"></div>
+        <div id="status" role="status" aria-live="polite" aria-atomic="true">
           <span id="status-badge" class="badge none">
             <span class="badge-icon" aria-hidden="true">—</span>
             <span>NOT RUN</span>
@@ -468,7 +670,11 @@
         <h2 id="workspace-heading">Areas and preview</h2>
         <div class="workspace">
           <div class="image-panel">
-            <div class="overlay-controls">
+            <div
+              class="overlay-controls"
+              role="group"
+              aria-label="Heatmap overlay controls"
+            >
               <div class="field checkbox">
                 <input id="show-heatmap" type="checkbox" checked />
                 <label for="show-heatmap">Show heatmap</label>
@@ -493,16 +699,22 @@
                   role="img"
                   width="1"
                   height="1"
-                  aria-label="Image with area boxes. Edit the boxes with the areas list."
+                  aria-label="No image loaded."
                 ></canvas>
+                <div id="resize-handles" class="resize-handles" hidden></div>
               </div>
               <figcaption>
-                Drag on the image to draw an area. Select an area in the list,
-                then use the arrow keys to move it (Shift moves 10 px) and
-                Alt plus an arrow key to resize it.
+                <span class="visually-hidden">How to edit the boxes:</span>
+                <ul class="help">
+                  <li>Drag on the image to draw an area, or use the Add area button.</li>
+                  <li>Select an area in the list, then use the arrow keys to move it (Shift moves 10 px).</li>
+                  <li>Alt plus an arrow key resizes the selected area, and Delete removes it.</li>
+                  <li>The number inputs edit the same position and size without dragging.</li>
+                  <li>The heatmap is decorative; the failing regions table lists its information as text.</li>
+                </ul>
               </figcaption>
             </figure>
-            <canvas id="heatmap" hidden></canvas>
+            <canvas id="heatmap" hidden aria-hidden="true"></canvas>
           </div>
 
           <div class="areas-panel" role="group" aria-labelledby="areas-heading">

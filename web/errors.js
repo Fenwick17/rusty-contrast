@@ -1,0 +1,114 @@
+// Turn core and browser errors into messages that say what is wrong and how to
+// fix it (WCAG 3.3.1 and 3.3.3). The core messages keep their CLI flag names,
+// which are not useful in the page, so the page maps the known shapes here.
+//
+// This module has no DOM dependencies and is covered by `node --test`.
+
+/**
+ * Build an actionable message for a known error, or return the original text.
+ *
+ * The mapping is deliberately narrow: only errors the page can actually show
+ * are rewritten, and anything unexpected is passed through unchanged.
+ */
+export function friendlyError(message) {
+  const text = String(message);
+
+  const overlap = /areas (\d+) and (\d+) overlap/i.exec(text);
+  if (overlap) {
+    const [, first, second] = overlap;
+    return (
+      `Areas ${first} and ${second} overlap. Move or resize one of them ` +
+      'so their boxes do not share any pixels.'
+    );
+  }
+
+  const outOfBounds =
+    /area (\d+) at \((\d+), (\d+)\) (\d+)x(\d+) is outside the (\d+)x(\d+) image/i.exec(
+      text,
+    );
+  if (outOfBounds) {
+    const [, index, x, y, width, height, frameWidth, frameHeight] = outOfBounds;
+    const right = Number(x) + Number(width);
+    const bottom = Number(y) + Number(height);
+    const fixes = [];
+    if (right > Number(frameWidth)) {
+      fixes.push(
+        `reduce the width to ${Math.max(0, Number(frameWidth) - Number(x))} or less`,
+      );
+    }
+    if (bottom > Number(frameHeight)) {
+      fixes.push(
+        `reduce the height to ${Math.max(0, Number(frameHeight) - Number(y))} or less`,
+      );
+    }
+    const what = [];
+    if (right > Number(frameWidth)) {
+      what.push('the right edge');
+    }
+    if (bottom > Number(frameHeight)) {
+      what.push('the bottom edge');
+    }
+    const edges = what.join(' and ');
+    const advice = fixes.length > 0 ? fixes.join(', and ') : 'move it inside the image';
+    return `Area ${index} extends past ${edges} of the image; ${advice}.`;
+  }
+
+  const noText =
+    /no pixels in area (\d+) match text colour (#[0-9a-f]{3,8}) within tolerance (\d+)/i.exec(
+      text,
+    );
+  if (noText) {
+    const [, index, colour, tolerance] = noText;
+    return (
+      `Area ${index} has no pixels matching text colour ${colour} within ` +
+      `tolerance ${tolerance}. Check the colour, or raise the text tolerance ` +
+      'in Advanced settings.'
+    );
+  }
+
+  const noBackground = /no background pixels remain in area (\d+)/i.exec(text);
+  if (noBackground) {
+    return (
+      `Area ${noBackground[1]} has no background pixels left after excluding ` +
+      'text and edges. Make the area larger, or reduce the edge radius in ' +
+      'Advanced settings.'
+    );
+  }
+
+  const emptyArea = /area (\d+) has zero width or height/i.exec(text);
+  if (emptyArea) {
+    return `Area ${emptyArea[1]} has zero width or height; use at least 1 pixel for each.`;
+  }
+
+  const threshold = /--threshold must be between 1 and 21, got (.+)/i.exec(text);
+  if (threshold) {
+    return `The contrast threshold must be between 1 and 21; got ${threshold[1]}.`;
+  }
+
+  const maxFailing = /--max-failing-pct must be between 0 and 100, got (.+)/i.exec(text);
+  if (maxFailing) {
+    return `Max failing (%) must be between 0 and 100; got ${maxFailing[1]}.`;
+  }
+
+  const maxShare = /--max-text-share must be between 0 and 1, got (.+)/i.exec(text);
+  if (maxShare) {
+    return `Max text share must be between 0 and 1; got ${maxShare[1]}.`;
+  }
+
+  if (/--region-gap must be a positive integer/i.test(text)) {
+    return 'Region gap must be a positive whole number.';
+  }
+
+  if (/could not decode the image/i.test(text)) {
+    return 'Could not decode the image. Choose a PNG or JPEG file and try again.';
+  }
+
+  if (/could not load the wasm module/i.test(text)) {
+    return (
+      'The analysis module could not load. Reload the page; if it keeps ' +
+      'failing, check that the WASM build is being served.'
+    );
+  }
+
+  return text;
+}

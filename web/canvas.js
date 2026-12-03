@@ -7,8 +7,6 @@
 import {
   areaAtPoint,
   canvasPointToImage,
-  handlePositions,
-  hitHandle,
   moveArea,
   rectFromPoints,
   resizeArea,
@@ -21,7 +19,11 @@ const STATUS_STYLE = {
   unknown: { colour: '#555555', dash: [5, 5] },
 };
 
-const SELECTED_COLOUR = '#0b5fff';
+// Two-tone outlines stay visible on any image: the dark stroke contrasts with
+// light pixels and the light stroke with dark pixels, so at least one of the
+// two is always at or above 3:1 (WCAG 1.4.11).
+const OUTLINE_DARK = '#000000';
+const OUTLINE_LIGHT = '#ffffff';
 const LABEL_TEXT = '#ffffff';
 
 function styleFor(status) {
@@ -30,6 +32,32 @@ function styleFor(status) {
 
 function clamp(value, min, max) {
   return Math.min(Math.max(value, min), max);
+}
+
+/**
+ * Stroke a box twice, dark then light, so its outline has two tones.
+ *
+ * Both strokes share the same outer edge; the wider dark stroke acts as a
+ * halo around the light one.
+ */
+function strokeTwoTone(context, box, dash, lineWidth) {
+  const stroke = (width) => {
+    context.strokeRect(
+      box.x + width / 2,
+      box.y + width / 2,
+      Math.max(0, box.width - width),
+      Math.max(0, box.height - width),
+    );
+  };
+  context.save();
+  context.setLineDash(dash);
+  context.strokeStyle = OUTLINE_DARK;
+  context.lineWidth = lineWidth + 2;
+  stroke(lineWidth + 2);
+  context.strokeStyle = OUTLINE_LIGHT;
+  context.lineWidth = lineWidth;
+  stroke(lineWidth);
+  context.restore();
 }
 
 /** Draw the image, optional heatmap, area boxes, handles and labels. */
@@ -83,17 +111,7 @@ export function renderScene(canvas, options) {
     const selected = area.id === selectedId;
     const lineWidth = selected ? baseLine * 2 : baseLine;
 
-    context.save();
-    context.setLineDash(style.dash);
-    context.strokeStyle = style.colour;
-    context.lineWidth = lineWidth;
-    context.strokeRect(
-      area.x + lineWidth / 2,
-      area.y + lineWidth / 2,
-      Math.max(0, area.width - lineWidth),
-      Math.max(0, area.height - lineWidth),
-    );
-    context.restore();
+    strokeTwoTone(context, area, style.dash, lineWidth);
 
     const label = String(index + 1);
     const textWidth = context.measureText(label).width;
@@ -103,39 +121,15 @@ export function renderScene(canvas, options) {
     const labelHeight = fontSize + paddingY * 2;
     const labelX = clamp(area.x + baseLine, 0, Math.max(0, image.width - labelWidth));
     const labelY = clamp(area.y + baseLine, 0, Math.max(0, image.height - labelHeight));
-    context.fillStyle = selected ? SELECTED_COLOUR : style.colour;
+    context.fillStyle = style.colour;
     context.fillRect(labelX, labelY, labelWidth, labelHeight);
     context.fillStyle = LABEL_TEXT;
     context.fillText(label, labelX + paddingX, labelY + paddingY);
   });
 
-  const selectedArea = areas.find((area) => area.id === selectedId);
-  if (selectedArea) {
-    const handleSize = Math.max(4, Math.round(8 / Math.max(scale, 0.01)));
-    context.fillStyle = '#ffffff';
-    context.strokeStyle = SELECTED_COLOUR;
-    context.lineWidth = Math.max(1, Math.round(1 / Math.max(scale, 0.01)));
-    for (const position of Object.values(handlePositions(selectedArea))) {
-      const x = position.x - handleSize / 2;
-      const y = position.y - handleSize / 2;
-      context.fillRect(x, y, handleSize, handleSize);
-      context.strokeRect(x, y, handleSize, handleSize);
-    }
-  }
-
   if (preview) {
     const lineWidth = Math.max(1, Math.round(2 / Math.max(scale, 0.01)));
-    context.save();
-    context.setLineDash([6, 4]);
-    context.strokeStyle = SELECTED_COLOUR;
-    context.lineWidth = lineWidth;
-    context.strokeRect(
-      preview.x + lineWidth / 2,
-      preview.y + lineWidth / 2,
-      Math.max(0, preview.width - lineWidth),
-      Math.max(0, preview.height - lineWidth),
-    );
-    context.restore();
+    strokeTwoTone(context, preview, [6, 4], lineWidth);
   }
 
   canvas.dataset.areas = JSON.stringify(
@@ -188,13 +182,6 @@ export function createCanvasController(options) {
     );
   }
 
-  function handleTolerance() {
-    const image = getImage();
-    const rect = canvas.getBoundingClientRect();
-    const scale = image && rect.width > 0 ? rect.width / image.width : 1;
-    return Math.max(4, 8 / Math.max(scale, 0.01));
-  }
-
   function onPointerDown(event) {
     if (drag || event.button !== 0 || !getImage()) {
       return;
@@ -212,46 +199,33 @@ export function createCanvasController(options) {
     canvas.setPointerCapture?.(event.pointerId);
 
     const areas = getAreas();
-    const selected = areas.find((area) => area.id === getSelectedId());
-    const handle = selected ? hitHandle(selected, point, handleTolerance()) : null;
     const startClient = { x: event.clientX, y: event.clientY };
-
-    if (handle) {
+    const hit = areaAtPoint(areas, point);
+    if (hit) {
+      onSelect(hit.id);
       drag = {
-        mode: 'resize',
+        mode: 'move',
         pointerId: event.pointerId,
         start: point,
         startClient,
-        original: { ...selected },
-        handle,
+        original: { ...hit },
+        handle: null,
+        captureTarget: canvas,
         moved: false,
       };
     } else {
-      const hit = areaAtPoint(areas, point);
-      if (hit) {
-        onSelect(hit.id);
-        drag = {
-          mode: 'move',
-          pointerId: event.pointerId,
-          start: point,
-          startClient,
-          original: { ...hit },
-          handle: null,
-          moved: false,
-        };
-      } else {
-        drag = {
-          mode: 'draw',
-          pointerId: event.pointerId,
-          start: point,
-          startClient,
-          original: null,
-          handle: null,
-          moved: false,
-          rect: rectFromPoints(point, point, getImage().width, getImage().height),
-        };
-        onPreview(drag.rect);
-      }
+      drag = {
+        mode: 'draw',
+        pointerId: event.pointerId,
+        start: point,
+        startClient,
+        original: null,
+        handle: null,
+        captureTarget: canvas,
+        moved: false,
+        rect: rectFromPoints(point, point, getImage().width, getImage().height),
+      };
+      onPreview(drag.rect);
     }
     onInteractionChange(true);
     requestRender();
@@ -316,22 +290,53 @@ export function createCanvasController(options) {
         onAddArea(finished.rect);
       }
     }
-    if (canvas.hasPointerCapture?.(finished.pointerId)) {
-      canvas.releasePointerCapture(finished.pointerId);
+    const target = finished.captureTarget ?? canvas;
+    if (target.hasPointerCapture?.(finished.pointerId)) {
+      target.releasePointerCapture(finished.pointerId);
     }
     onInteractionChange(false);
     onCommit();
     requestRender();
   }
 
+  /** Start resizing the selected area from a DOM handle button. */
+  function beginResize(event, handle) {
+    if (drag || !getImage()) {
+      return;
+    }
+    const selected = getAreas().find((area) => area.id === getSelectedId());
+    const point = imagePoint(event);
+    if (!selected || !point) {
+      return;
+    }
+    event.preventDefault();
+    const target = event.currentTarget;
+    target?.setPointerCapture?.(event.pointerId);
+    drag = {
+      mode: 'resize',
+      pointerId: event.pointerId,
+      start: point,
+      startClient: { x: event.clientX, y: event.clientY },
+      original: { ...selected },
+      handle,
+      captureTarget: target ?? canvas,
+      moved: false,
+    };
+    onInteractionChange(true);
+    requestRender();
+  }
+
   canvas.addEventListener('pointerdown', onPointerDown);
-  canvas.addEventListener('pointermove', onPointerMove);
-  canvas.addEventListener('pointerup', (event) => finish(event, false));
-  canvas.addEventListener('pointercancel', (event) => finish(event, true));
+  // Listen on the window so a drag that starts on a handle button keeps
+  // receiving moves after the button is repositioned by the render.
+  window.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('pointerup', (event) => finish(event, false));
+  window.addEventListener('pointercancel', (event) => finish(event, true));
 
   return {
     isDragging() {
       return drag !== null;
     },
+    beginResize,
   };
 }
