@@ -23,7 +23,9 @@ Phase 1: still images
 - [x] Slice 3: severity bands, region findings, graded heatmap, JSON output
 - [x] Slice 4: flattened-image mode (area plus text colour) — done
 - [x] Slice 4c: flat-mode reliability and tolerance — lower default tolerance (12), text-share and background-proximity reliability signals, unverified status, warnings and JSON fields
-- [ ] Slice 5: WASM crate and browser UI (MVP)
+- [x] Slice 5a: WASM bindings and a minimal browser page (one flat-mode area, CLI parity)
+- [ ] Slice 5b: interactive box drawing and multi-area UI
+- [ ] Slice 5c: automatic text detection and visual styling
 - [ ] Slice 6: GUI polish, docs, distribution (optional Tauri wrapper)
 - [ ] Slice 7: APCA toggle
 
@@ -59,6 +61,7 @@ framecheck/
         apca.rs             (Slice 7)
     framecheck-cli/         native binary: clap, PNG/file IO, JSON output, exit codes
     framecheck-wasm/        (Slice 5) wasm-bindgen wrapper around core
+    framecheck-xtask/       cargo web / cargo web-test helper
   web/                      (Slice 5) browser UI, real DOM for accessibility
   docs/DECISIONS.md
 ```
@@ -91,6 +94,8 @@ Rules for `framecheck-core`:
 
 **Slice 4c:** flat-mode reliability. The default text tolerance is 12, chosen from a JPEG tolerance sweep recorded in `docs/DECISIONS.md`. Each area reports its text share and a reliability signal (`ok` or `low`); a low-reliability area whose measured result would pass is `unverified` instead of `pass`, and the check exits 1 with a warning. The JSON report gains `text_share`, `reliability` and `status` per area plus a top-level `status` and `warnings`; the schema version stays 1. The visual page shows the sweep table and reliability/status badges.
 
+**Slice 5a:** WASM bindings and a minimal browser page. The `FlatResult` to `FlatReport` builder moved into `framecheck-core` so the CLI and WASM share one schema. `framecheck-wasm` exposes `analyse_flat` and `render_flat_heatmap` to JavaScript. `web/` is plain HTML and ES modules: load a PNG or JPEG, enter one area box and a text colour, press Run, and see the status badge, key numbers, warnings, the box on the image and the heatmap. `cargo web` builds and serves the page; `cargo web-test` runs a Playwright parity test against the CLI. PNG parity is exact; JPEG decoders differ, so exact parity is only guaranteed for PNG.
+
 ---
 
 ## Slice 3: Severity bands, regions, graded heatmap, JSON
@@ -118,10 +123,25 @@ Most people only have the flattened image, not a separate text layer.
 
 ## Slice 5: WASM crate and browser UI
 
-- `framecheck-wasm` exposes core to JS with a small, typed API
-- UI: drop in an image; load a text layer or draw a region and pick a text colour (colour picker); see the graded heatmap; a list of failing regions you can click to jump to
-- Build with real HTML/DOM so it works with screen readers, keyboard navigation and zoom
-- The browser decodes images (canvas) and passes RGBA buffers to core
+Split into three slices so the pipeline is proven before UI work.
+
+### Slice 5a: pipeline and parity (done)
+
+- `framecheck-wasm` exposes `analyse_flat(rgba, width, height, request_json)` and `render_flat_heatmap(...)` to JS
+- The `FlatResult` to `FlatReport` builder lives in core and is shared by the CLI and WASM
+- `web/` is plain HTML and ES modules: file picker, text colour, one area box, Run, status badge, key numbers, warnings, box overlay and heatmap
+- `cargo web` builds and serves; `cargo web-test` runs the Playwright parity test
+- PNG parity with the CLI is exact; JPEG decoders differ, so exact parity is only guaranteed for PNG
+
+### Slice 5b: interactive box drawing and multi-area UI
+
+- Draw the area box directly on the image and support several areas
+- Keep the same core API and report schema
+
+### Slice 5c: automatic text detection and styling
+
+- Automatic text detection (OCR or colour clustering) and visual styling
+- Keep accessibility: real DOM, labels, keyboard navigation, zoom
 
 ## Slice 6: Polish and distribution
 

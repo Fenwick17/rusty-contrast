@@ -1,0 +1,9 @@
+[package]
+name = "framecheck-xtask"
+version.workspace = true
+edition.workspace = true
+description = "Workspace automation for Frame Check"
+
+[[bin]]
+name = "xtask"
+path = "src/main.rs"

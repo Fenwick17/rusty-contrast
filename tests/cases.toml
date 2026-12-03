@@ -2142,3 +2142,54 @@ args = ["--image", "generated/flat_white_text_on_777_400x200.png", "--area", "0,
 exit_code = 2
 stderr_contains = "overlap"
 no_output_files = true
+
+[[case]]
+name = "flat_parity_split"
+description = "White text rectangles cross a navy/pale split: the left area passes at 11.50:1, the right fails severe at 2.01:1."
+provenance = "Hand-computed WCAG: white on #1E3A5F is 11.50:1 and white on #B0B7C7 is 2.01:1. Each area is 200x200; three 30x20 white rectangles lie in each area, and the 2 px edge radius excludes 168 non-text pixels per rectangle, leaving 37,696 measured background pixels."
+args = ["--image", "generated/flat_parity_split_400x200.png", "--area", "0,0,200,200,#ffffff", "--area", "200,0,200,200,#ffffff"]
+
+[case.expect]
+exit_code = 1
+mode = "flat"
+status = "fail"
+
+[[case.expect.areas]]
+x = 0
+y = 0
+width = 200
+height = 200
+colour = "#ffffff"
+pass = true
+reliability = "ok"
+status = "pass"
+text_pixels = { value = 1800 }
+background_pixels = { value = 37696 }
+failing_pct = { min = 0.0, max = 0.0 }
+median_ratio = { value = 11.50, tolerance = 0.05 }
+regions_total = { value = 0 }
+
+[case.expect.areas.bands]
+pass = { value = 37696 }
+fail = { value = 0 }
+severe = { value = 0 }
+
+[[case.expect.areas]]
+x = 200
+y = 0
+width = 200
+height = 200
+colour = "#ffffff"
+pass = false
+reliability = "ok"
+status = "fail"
+text_pixels = { value = 1800 }
+background_pixels = { value = 37696 }
+failing_pct = { min = 100.0, max = 100.0 }
+median_ratio = { value = 2.01, tolerance = 0.05 }
+regions_total = { value = 1 }
+
+[case.expect.areas.bands]
+pass = { value = 0 }
+fail = { value = 0 }
+severe = { value = 37696 }

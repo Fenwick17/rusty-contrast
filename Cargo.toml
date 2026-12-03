@@ -1,6 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["crates/framecheck-core", "crates/framecheck-cli"]
+members = [
+    "crates/framecheck-core",
+    "crates/framecheck-cli",
+    "crates/framecheck-wasm",
+    "crates/framecheck-xtask",
+]
 
 [workspace.package]
 version = "0.1.0"

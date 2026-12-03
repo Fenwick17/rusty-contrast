@@ -36,4 +36,5 @@ pub use regions::{FailingPixel, Region, group_regions};
 pub use report::{
     AreaBox, BandCount, BandCounts, FlatAreaReport, FlatReport, FlatReportSettings, MODE_FLAT,
     MODE_TEXT_LAYER, MODEL_WCAG2, Report, ReportResult, ReportSettings, SCHEMA_VERSION,
+    build_flat_report,
 };

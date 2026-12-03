@@ -27,7 +27,92 @@ crates/framecheck-cli/
   examples/visual_check.rs   HTML contact sheet
   tests/manifest.rs          the runner
   tests/common/manifest.rs   shared manifest loading and checking
+crates/framecheck-wasm/      wasm-bindgen wrapper around core
+crates/framecheck-xtask/     cargo web / cargo web-test helper
+web/                         browser page, static server, Playwright test
 ```
+
+## Browser workflow (WASM and Playwright)
+
+The browser page runs the same core analysis as the CLI. It is plain HTML and
+ES modules; there is no framework and no bundler. `wasm-pack --target web`
+writes the JavaScript glue and the `.wasm` file into `web/pkg/`, which is
+gitignored.
+
+### Prerequisites
+
+- The Rust toolchain from `rust-toolchain.toml`, which includes the
+  `wasm32-unknown-unknown` target.
+- `wasm-pack` 0.15 or newer:
+
+  ```sh
+  cargo install wasm-pack --locked
+  ```
+
+- Node.js 20 or newer, which provides `node`, `npm` and `npx`:
+  <https://nodejs.org/>
+- Playwright's Chromium browser for the end-to-end test:
+
+  ```sh
+  cd web
+  npm install
+  npx playwright install chromium
+  ```
+
+`cargo web` and `cargo web-test` check for `wasm-pack`, `node`, `npm` and `npx`
+and print the install command when one is missing.
+
+### Commands
+
+- `cargo web` builds `crates/framecheck-wasm` with wasm-pack and serves `web/`
+  on localhost. The server prints the URL, normally
+  `http://127.0.0.1:8080/`. Stop it with Ctrl-C.
+- `cargo web-test` builds the WASM package, installs the web dev dependencies
+  if `web/node_modules` is missing, and runs the Playwright test. It writes
+  screenshots to `target/web-test/`.
+
+Both aliases live in `.cargo/config.toml` and call `framecheck-xtask`.
+
+### What the browser test checks
+
+`web/tests/parity.spec.js` loads
+`tests/fixtures/generated/flat_parity_split_400x200.png` in the page, runs the
+left and right areas, and asserts:
+
+- the status badge text (`PASS` then `FAIL`);
+- the median ratios against the independent values (11.50 and 2.01, tolerance
+  0.05);
+- the report JSON equals the CLI report for the same image and options, field
+  for field;
+- the heatmap pixels equal the CLI heatmap PNG pixels;
+- a box outside the image shows an error in the `role="alert"` element.
+
+The test writes `target/web-test/finished.png` after the successful run and a
+per-test screenshot in the same directory even when the test fails.
+
+PNG parity is exact because both sides decode the same PNG to the same RGBA
+bytes. JPEG decoders differ between the browser and the Rust `image` crate, so
+exact parity is only guaranteed for PNG.
+
+### Request JSON
+
+`analyse_flat` and `render_flat_heatmap` take the same request object:
+
+```json
+{
+  "areas": [{ "x": 0, "y": 0, "width": 200, "height": 200, "colour": "#ffffff" }],
+  "text_tolerance": 12,
+  "edge_radius": 2,
+  "threshold": 4.5,
+  "max_failing_pct": 5.0,
+  "max_text_share": 0.4,
+  "region_gap": 12,
+  "max_regions": 10
+}
+```
+
+Only `areas` is required; every other field defaults to the CLI value. The
+report JSON uses the same `schema_version: 1` schema as the CLI.
 
 ## How it works
 

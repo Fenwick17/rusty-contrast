@@ -7,7 +7,7 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - Core use case: text over images. Show whether contrast passes, and where and how badly it fails
 - Order: still images first (CLI, then browser UI via WASM), then APCA as a toggle, then video/animation/flash as Phase 2
 - WCAG 2.x contrast comes first and must be solid before APCA is added
-- Cargo workspace: `framecheck-core` (pure library) and `framecheck-cli` (native binary); `framecheck-wasm` and `web/` later
+- Cargo workspace: `framecheck-core` (pure library), `framecheck-cli` (native binary), `framecheck-wasm` (WASM wrapper) and `framecheck-xtask` (workspace automation); `web/` is the browser UI
 - Colour space: sRGB only. HDR and wide-gamut are out of scope
 
 ## Toolchain and CI
@@ -27,6 +27,7 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - Enforced with `clippy.toml` (disallowed types and methods), denied in core and allowed in the CLI
 - CI builds core for `wasm32-unknown-unknown`
 - Region grouping, severity bands, heatmap rendering and report structures live in core so the browser can reuse them
+- The flat report builder (`report::build_flat_report`) lives in core and is the only builder; the CLI and WASM both call it so the JSON schema cannot drift
 - Parallelism (rayon, threads) lives in the CLI driver only
 - The contrast calculation lives in one place, so another contrast model can be added later without touching callers
 
@@ -141,6 +142,21 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - Top level: `status` and `warnings` (an array of strings, one per low-reliability area)
 - Existing fields keep their names and meanings. `failed` still means an area's measured result failed; an unverified area has `failed: false` and `status: "unverified"`
 
+## WASM and browser (Slice 5a)
+
+- The `FlatResult` to `FlatReport` conversion lives in `framecheck_core::report::build_flat_report` and is the only report builder. The CLI and the WASM wrapper both call it, so the JSON schema cannot drift.
+- `FlatConfig` stays `#[non_exhaustive]`. The WASM crate starts from `FlatConfig::default()` and assigns fields on a mutable value; no new constructor was added to core.
+- `framecheck-wasm` is a thin wrapper: request parsing, buffer validation, and calls into core. No analysis logic lives there.
+- `wasm-bindgen` is pinned to `=0.2.130`; `serde` and `serde_json` are pinned to `=1.0.229` and `=1.0.154`. New dependencies use exact versions.
+- Public WASM API: `analyse_flat(rgba, width, height, request_json) -> Result<String, JsError>` returns the report JSON; `render_flat_heatmap(rgba, width, height, request_json) -> Result<Heatmap, JsError>` returns RGBA bytes plus width and height. The heatmap function re-runs the analysis; this is simpler than caching and keeps the API small.
+- Request JSON uses the CLI option names and defaults: `areas`, `text_tolerance`, `edge_radius`, `threshold`, `max_failing_pct`, `max_text_share`, `region_gap`, `max_regions`. Only `areas` is required. Unknown fields are rejected.
+- Errors from request parsing, buffer validation and core analysis are returned as `JsError` with the core message; the page shows them in a `role="alert"` element. No panics.
+- Status handling matches the CLI: the report carries `status` (`pass`/`fail`/`unverified`) and `warnings`; the page shows them as-is. The CLI's exit-code rule (Fail or Unverified is "failed") is unchanged.
+- The page is plain HTML and ES modules; no framework and no bundler. `wasm-pack --target web` writes `web/pkg/` (gitignored). A small Node static server (`web/serve.mjs`) serves the page; `framecheck-xtask` orchestrates the build and the server.
+- The page decodes with `createImageBitmap` and `getImageData`, using `{ colorSpaceConversion: 'none' }` where supported. PNG parity with the CLI is exact. JPEG decoders differ between the browser and the Rust `image` crate, so exact parity is only guaranteed for PNG.
+- Slice 5a supports one area box. Interactive box drawing and multiple areas are Slice 5b; automatic detection and styling are Slice 5c.
+- The browser test writes screenshots to `target/web-test/` (gitignored via `target/`).
+
 ## APCA (Slice 7, not yet)
 
 - Added as a toggle only after WCAG is verified on real images and the GUI exists
@@ -156,12 +172,15 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - Property tests: ratio in [1, 21]; swapping foreground and background gives the same ratio; results stable across `--alpha-cutoff` on anti-aliased input; in flat mode every area pixel is exactly one of text, edge or background, failing regions only contain background pixels from inside their own area, `text_share` is in [0, 1], and a failing area is always `fail`
 - Flat-mode reliability tests: unit tests for `text_share`, the reliability rule (text share and background proximity) and all four pass/fail x ok/low status combinations; generated fixtures for a high-text-share unverified area and a reliable failing area; manifest keys `status` (top level) and `reliability`/`status` (per area)
 - Mutation testing: `cargo mutants -p framecheck-core` must report zero unexplained missed mutants (equivalent mutants are excluded in `.cargo/mutants.toml` with a comment)
+- Browser parity: the Playwright test compares the page's report JSON and heatmap pixels with the CLI for the same PNG and options; independent median values (11.50 and 2.01) are asserted separately
 - Definition of done, run in order:
   1. `cargo fmt --all -- --check`
   2. `cargo clippy --workspace --all-targets -- -D warnings`
   3. `cargo test --workspace`
   4. `cargo build -p framecheck-core --target wasm32-unknown-unknown`
-  5. `cargo mutants -p framecheck-core`
+  5. `cargo build -p framecheck-wasm --target wasm32-unknown-unknown`
+  6. `cargo web-test`
+  7. `cargo mutants -p framecheck-core`
 - Work one roadmap slice at a time and stop at the end of each for review
 
 ## Deferred to Phase 2 (video and flash)
