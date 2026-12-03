@@ -1,0 +1,1167 @@
+//! Contrast analysis of a flattened image.
+//!
+//! In this mode the user has only the finished image (no separate text layer)
+//! and supplies one or more areas plus the solid colour of the text in each
+//! area. The text pixels are identified by colour proximity, the blended
+//! anti-aliased pixels around them are excluded, and the remaining background
+//! pixels are scored against the text colour.
+//!
+//! The method, per area:
+//!
+//! 1. **Text pixels** are pixels within [`FlatConfig::text_tolerance`] (a
+//!    per-channel maximum) of the area's text colour.
+//! 2. **Edge pixels** are non-text pixels within [`FlatConfig::edge_radius`]
+//!    (Chebyshev distance) of a text pixel. They are blended glyph edges and
+//!    are excluded from measurement, so a soft outline does not cause false
+//!    failures.
+//! 3. **Background pixels** are everything else in the area. Each is scored
+//!    with the same WCAG contrast function as the text-layer mode.
+//!
+//! This mode assumes opaque, solid-colour text. There is no compositing and no
+//! alpha handling: the image is treated as opaque RGB and its alpha channel is
+//! ignored. Outlines, shadows and gradient text are out of scope.
+//!
+//! Failing background pixels are grouped into regions with the same grid-bucket
+//! method as the text-layer mode. Areas must not overlap, so every pixel has
+//! at most one text colour and the band map stays unambiguous.
+
+use crate::bands::{BAND_NON_TEXT, Severity, classify};
+use crate::color::{Rgb8, Rgba8, contrast_ratio};
+use crate::contrast::percentile;
+use crate::frame::Frame;
+use crate::regions::{FailingPixel, Region, group_regions};
+use crate::report::BandCounts;
+
+/// Classification-map byte for a pixel outside every area.
+pub const CLASS_OUTSIDE: u8 = 0;
+/// Classification-map byte for a pixel that matches the area's text colour.
+pub const CLASS_TEXT: u8 = 1;
+/// Classification-map byte for a non-text pixel excluded as a blended edge.
+pub const CLASS_EDGE: u8 = 2;
+/// Classification-map byte for a measured background pixel.
+pub const CLASS_BACKGROUND: u8 = 3;
+
+/// A user-supplied area and the solid colour of the text inside it.
+///
+/// Coordinates are in pixels, top-left origin. `width` and `height` must be
+/// positive and the area must lie fully inside the image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FlatArea {
+    /// Left edge.
+    pub x: u32,
+    /// Top edge.
+    pub y: u32,
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// The solid colour of the text in this area.
+    pub colour: Rgb8,
+}
+
+impl FlatArea {
+    /// Build an area. Bounds are checked by [`analyse_flat`].
+    pub const fn new(x: u32, y: u32, width: u32, height: u32, colour: Rgb8) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+            colour,
+        }
+    }
+}
+
+/// Tuning for a flattened-image contrast check.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct FlatConfig {
+    /// Minimum acceptable contrast ratio.
+    pub threshold: f64,
+    /// Fail when more than this percentage of measured background pixels are
+    /// below `threshold`.
+    pub max_failing_pct: f64,
+    /// Grid cell size, in pixels, used to group failing background pixels.
+    pub region_gap: u32,
+    /// Maximum per-channel difference for a pixel to count as text colour.
+    pub text_tolerance: u8,
+    /// Chebyshev radius around text pixels where non-text pixels are treated as
+    /// blended edges and excluded from measurement.
+    pub edge_radius: u32,
+}
+
+impl Default for FlatConfig {
+    fn default() -> Self {
+        Self {
+            threshold: 4.5,
+            max_failing_pct: 5.0,
+            region_gap: 12,
+            text_tolerance: 32,
+            edge_radius: 2,
+        }
+    }
+}
+
+impl FlatConfig {
+    /// The WCAG large-text threshold (3:1) with the default other settings.
+    pub fn large_text() -> Self {
+        Self {
+            threshold: 3.0,
+            ..Self::default()
+        }
+    }
+}
+
+/// Summary statistics for one area.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct FlatAreaFinding {
+    /// The area this finding describes.
+    pub area: FlatArea,
+    /// Lowest ratio across measured background pixels.
+    pub worst_ratio: f64,
+    /// 5th-percentile ratio.
+    pub p05_ratio: f64,
+    /// Median ratio.
+    pub median_ratio: f64,
+    /// Percentage of measured background pixels below the threshold.
+    pub failing_pct: f64,
+    /// Number of pixels matching the text colour.
+    pub text_pixel_count: usize,
+    /// Number of measured background pixels (text and edges excluded).
+    pub background_pixel_count: usize,
+    /// Whether this area failed (`failing_pct > max_failing_pct`).
+    pub failed: bool,
+}
+
+/// One area's finding plus its regions and band counts.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct FlatAreaResult {
+    pub finding: FlatAreaFinding,
+    /// Failing background pixels grouped into regions, worst first.
+    pub regions: Vec<Region>,
+    /// Band counts over the measured background pixels of this area.
+    pub bands: BandCounts,
+}
+
+/// The result of a flattened-image check across every area.
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub struct FlatResult {
+    pub width: u32,
+    pub height: u32,
+    /// One byte per pixel: `0` not measured, `1` pass, `2` fail, `3` severe.
+    pub band_map: Vec<u8>,
+    /// One byte per pixel: `0` outside areas, `1` text, `2` excluded edge,
+    /// `3` measured background. This is an additive view of the same masks
+    /// used for the band map; it does not affect any measurement.
+    pub classification_map: Vec<u8>,
+    pub areas: Vec<FlatAreaResult>,
+    /// Whether any area failed.
+    pub failed: bool,
+}
+
+/// Why a flattened-image check could not run.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[non_exhaustive]
+pub enum FlatError {
+    /// An area has a zero width or height.
+    #[error("area {index} has zero width or height; width and height must be positive")]
+    EmptyArea { index: usize },
+    /// An area is not fully inside the image.
+    #[error(
+        "area {index} at ({x}, {y}) {width}x{height} is outside the {frame_width}x{frame_height} image"
+    )]
+    AreaOutOfBounds {
+        index: usize,
+        x: u32,
+        y: u32,
+        width: u32,
+        height: u32,
+        frame_width: u32,
+        frame_height: u32,
+    },
+    /// Two areas overlap, which would make the band map ambiguous.
+    #[error("areas {first} and {second} overlap; areas must not overlap")]
+    OverlappingAreas { first: usize, second: usize },
+    /// No pixel in an area matches the text colour.
+    #[error(
+        "no pixels in area {index} match text colour {colour} within tolerance {tolerance}; check the colour or raise --text-tolerance"
+    )]
+    NoTextPixels {
+        index: usize,
+        colour: String,
+        tolerance: u8,
+    },
+    /// No pixel is left to measure after excluding text and edge pixels.
+    #[error(
+        "no background pixels remain in area {index} after excluding text and edges; the area may be too small or --edge-radius too large"
+    )]
+    NoBackgroundPixels { index: usize },
+}
+
+/// Analyse a flattened image against one or more areas.
+///
+/// # Errors
+///
+/// Returns [`FlatError`] if an area is empty, out of bounds or overlaps another
+/// area, if no pixel in an area matches the text colour, or if no background
+/// pixel remains to measure in an area.
+///
+/// # Panics
+///
+/// In debug builds, panics if the frame has no pixels. [`Frame::new`] rejects
+/// empty frames, so this cannot happen through the public API.
+pub fn analyse_flat(
+    frame: &Frame,
+    areas: &[FlatArea],
+    config: &FlatConfig,
+) -> Result<FlatResult, FlatError> {
+    validate_areas(frame, areas)?;
+
+    let frame_width = frame.width() as usize;
+    let pixel_count = frame_width * frame.height() as usize;
+    let mut band_map = vec![BAND_NON_TEXT; pixel_count];
+    let mut classification_map = vec![CLASS_OUTSIDE; pixel_count];
+    let mut area_results = Vec::with_capacity(areas.len());
+    let mut any_failed = false;
+
+    for (index, area) in areas.iter().enumerate() {
+        let masks = classify_area(frame, area, config.text_tolerance, config.edge_radius);
+        let text_pixel_count = masks.text.iter().filter(|&&is_text| is_text).count();
+        if text_pixel_count == 0 {
+            return Err(FlatError::NoTextPixels {
+                index: index + 1,
+                colour: hex_colour(area.colour),
+                tolerance: config.text_tolerance,
+            });
+        }
+
+        let mut ratios = Vec::new();
+        let mut failing_pixels = Vec::new();
+        let mut failing = 0usize;
+        let mut pass = 0usize;
+        let mut fail = 0usize;
+        let mut severe = 0usize;
+
+        let width = area.width as usize;
+        for local_y in 0..area.height as usize {
+            for local_x in 0..width {
+                let local = local_y * width + local_x;
+                let x = area.x + local_x as u32;
+                let y = area.y + local_y as u32;
+                let class = if masks.text[local] {
+                    CLASS_TEXT
+                } else if masks.edge[local] {
+                    CLASS_EDGE
+                } else {
+                    CLASS_BACKGROUND
+                };
+                classification_map[y as usize * frame_width + x as usize] = class;
+                if masks.text[local] || masks.edge[local] {
+                    continue;
+                }
+                let pixel = frame
+                    .pixel(x, y)
+                    .expect("area pixels were validated to be inside the frame");
+                let background = Rgb8::new(pixel.r, pixel.g, pixel.b);
+                let ratio = contrast_ratio(area.colour, background);
+                ratios.push(ratio);
+                let severity = classify(ratio, config.threshold);
+                match severity {
+                    Severity::Pass => pass += 1,
+                    Severity::Fail => {
+                        fail += 1;
+                        failing += 1;
+                        failing_pixels.push(FailingPixel { x, y, ratio });
+                    }
+                    Severity::Severe => {
+                        severe += 1;
+                        failing += 1;
+                        failing_pixels.push(FailingPixel { x, y, ratio });
+                    }
+                }
+                band_map[y as usize * frame_width + x as usize] = severity.band();
+            }
+        }
+
+        if ratios.is_empty() {
+            return Err(FlatError::NoBackgroundPixels { index: index + 1 });
+        }
+
+        ratios.sort_by(f64::total_cmp);
+        let background_pixel_count = ratios.len();
+        let failing_pct = 100.0 * failing as f64 / background_pixel_count as f64;
+        let failed = failing_pct > config.max_failing_pct;
+        any_failed |= failed;
+
+        let regions = group_regions(&failing_pixels, config.region_gap, config.threshold);
+        let bands = BandCounts::from_counts(pass, fail, severe, background_pixel_count);
+
+        area_results.push(FlatAreaResult {
+            finding: FlatAreaFinding {
+                area: *area,
+                worst_ratio: ratios[0],
+                p05_ratio: percentile(&ratios, 0.05),
+                median_ratio: percentile(&ratios, 0.5),
+                failing_pct,
+                text_pixel_count,
+                background_pixel_count,
+                failed,
+            },
+            regions,
+            bands,
+        });
+    }
+
+    Ok(FlatResult {
+        width: frame.width(),
+        height: frame.height(),
+        band_map,
+        classification_map,
+        areas: area_results,
+        failed: any_failed,
+    })
+}
+
+/// Format an 8-bit colour as `#rrggbb`.
+#[must_use]
+pub fn hex_colour(colour: Rgb8) -> String {
+    format!("#{:02x}{:02x}{:02x}", colour.r, colour.g, colour.b)
+}
+
+fn validate_areas(frame: &Frame, areas: &[FlatArea]) -> Result<(), FlatError> {
+    for (index, area) in areas.iter().enumerate() {
+        let index = index + 1;
+        if area.width == 0 || area.height == 0 {
+            return Err(FlatError::EmptyArea { index });
+        }
+        let right = u64::from(area.x) + u64::from(area.width);
+        let bottom = u64::from(area.y) + u64::from(area.height);
+        if right > u64::from(frame.width()) || bottom > u64::from(frame.height()) {
+            return Err(FlatError::AreaOutOfBounds {
+                index,
+                x: area.x,
+                y: area.y,
+                width: area.width,
+                height: area.height,
+                frame_width: frame.width(),
+                frame_height: frame.height(),
+            });
+        }
+    }
+    for first in 0..areas.len() {
+        for second in first + 1..areas.len() {
+            if areas_overlap(&areas[first], &areas[second]) {
+                return Err(FlatError::OverlappingAreas {
+                    first: first + 1,
+                    second: second + 1,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+fn areas_overlap(a: &FlatArea, b: &FlatArea) -> bool {
+    let a_right = u64::from(a.x) + u64::from(a.width);
+    let a_bottom = u64::from(a.y) + u64::from(a.height);
+    let b_right = u64::from(b.x) + u64::from(b.width);
+    let b_bottom = u64::from(b.y) + u64::from(b.height);
+    u64::from(a.x) < b_right
+        && u64::from(b.x) < a_right
+        && u64::from(a.y) < b_bottom
+        && u64::from(b.y) < a_bottom
+}
+
+/// Which pixels of an area are text and which are blended edges.
+///
+/// Both masks are area-local, row-major, `width * height` long. Text and edge
+/// pixels are disjoint; every other pixel in the area is background.
+struct AreaMasks {
+    text: Vec<bool>,
+    edge: Vec<bool>,
+}
+
+fn classify_area(frame: &Frame, area: &FlatArea, tolerance: u8, edge_radius: u32) -> AreaMasks {
+    let width = area.width as usize;
+    let height = area.height as usize;
+    let mut text = vec![false; width * height];
+
+    for local_y in 0..height {
+        for local_x in 0..width {
+            let x = area.x + local_x as u32;
+            let y = area.y + local_y as u32;
+            let pixel = frame
+                .pixel(x, y)
+                .expect("area pixels were validated to be inside the frame");
+            if close_to(pixel, area.colour, tolerance) {
+                text[local_y * width + local_x] = true;
+            }
+        }
+    }
+
+    let mut edge = vec![false; width * height];
+    // Beyond the larger dimension every non-text pixel is an edge, so clamping
+    // keeps the loop bounded for very large radii.
+    let radius = i64::from(edge_radius.min(area.width.max(area.height)));
+    for local_y in 0..height {
+        for local_x in 0..width {
+            if !text[local_y * width + local_x] {
+                continue;
+            }
+            let min_y = (local_y as i64 - radius).max(0);
+            let max_y = (local_y as i64 + radius).min(height as i64 - 1);
+            let min_x = (local_x as i64 - radius).max(0);
+            let max_x = (local_x as i64 + radius).min(width as i64 - 1);
+            for ny in min_y..=max_y {
+                for nx in min_x..=max_x {
+                    let index = ny as usize * width + nx as usize;
+                    if !text[index] {
+                        edge[index] = true;
+                    }
+                }
+            }
+        }
+    }
+
+    AreaMasks { text, edge }
+}
+
+fn close_to(pixel: Rgba8, colour: Rgb8, tolerance: u8) -> bool {
+    pixel.r.abs_diff(colour.r) <= tolerance
+        && pixel.g.abs_diff(colour.g) <= tolerance
+        && pixel.b.abs_diff(colour.b) <= tolerance
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bands::BAND_PASS;
+    use proptest::prelude::*;
+
+    fn buffer(width: u32, height: u32, pixels: &[Rgba8]) -> Vec<u8> {
+        assert_eq!(pixels.len(), (width * height) as usize);
+        pixels.iter().flat_map(|p| [p.r, p.g, p.b, p.a]).collect()
+    }
+
+    fn frame<'a>(width: u32, height: u32, bytes: &'a [u8]) -> Frame<'a> {
+        Frame::new(width, height, bytes, 0.0).expect("valid frame")
+    }
+
+    fn approx_eq(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-9
+    }
+
+    #[test]
+    fn white_text_on_777_background_fails() {
+        // 4x4 of #777777 with the left half replaced by white text; every
+        // remaining #777777 pixel is 4.48:1 against white.
+        let mut pixels = vec![Rgba8::new(0x77, 0x77, 0x77, 255); 16];
+        for y in 0..4 {
+            for x in 0..2 {
+                pixels[y * 4 + x] = Rgba8::new(255, 255, 255, 255);
+            }
+        }
+        let bytes = buffer(4, 4, &pixels);
+        let image = frame(4, 4, &bytes);
+        let area = FlatArea::new(0, 0, 4, 4, Rgb8::WHITE);
+        let config = FlatConfig {
+            edge_radius: 0,
+            ..FlatConfig::default()
+        };
+
+        let result = analyse_flat(&image, &[area], &config).expect("analysis");
+        let finding = result.areas[0].finding;
+        assert_eq!(finding.text_pixel_count, 8);
+        assert_eq!(finding.background_pixel_count, 8);
+        assert!(approx_eq(finding.failing_pct, 100.0));
+        assert!((finding.worst_ratio - 4.48).abs() < 0.01);
+        assert!(approx_eq(finding.failing_pct, 100.0));
+        assert!(finding.failed);
+        assert!(result.failed);
+    }
+
+    #[test]
+    fn white_text_on_black_passes_at_21() {
+        let mut pixels = vec![Rgba8::new(0, 0, 0, 255); 16];
+        for y in 0..4 {
+            for x in 0..2 {
+                pixels[y * 4 + x] = Rgba8::new(255, 255, 255, 255);
+            }
+        }
+        let bytes = buffer(4, 4, &pixels);
+        let image = frame(4, 4, &bytes);
+        let area = FlatArea::new(0, 0, 4, 4, Rgb8::WHITE);
+        let config = FlatConfig {
+            edge_radius: 0,
+            ..FlatConfig::default()
+        };
+
+        let result = analyse_flat(&image, &[area], &config).expect("analysis");
+        assert!((result.areas[0].finding.worst_ratio - 21.0).abs() < 1e-9);
+        assert!(!result.failed);
+    }
+
+    #[test]
+    fn band_map_covers_the_whole_frame_and_marks_only_background() {
+        // 4x2 frame; area covers only the right half.
+        let mut pixels = vec![Rgba8::new(255, 255, 255, 255); 8];
+        // text pixel at (2,0), black elsewhere in the area's left column.
+        pixels[2] = Rgba8::new(0, 0, 0, 255);
+        let bytes = buffer(4, 2, &pixels);
+        let image = frame(4, 2, &bytes);
+        let area = FlatArea::new(2, 0, 2, 2, Rgb8::new(0, 0, 0));
+        let config = FlatConfig {
+            edge_radius: 0,
+            ..FlatConfig::default()
+        };
+
+        let result = analyse_flat(&image, &[area], &config).expect("analysis");
+        assert_eq!(result.band_map.len(), 8);
+        // Outside the area stays non-text.
+        assert_eq!(result.band_map[0], BAND_NON_TEXT);
+        assert_eq!(result.band_map[1], BAND_NON_TEXT);
+        assert_eq!(result.band_map[4], BAND_NON_TEXT);
+        assert_eq!(result.band_map[5], BAND_NON_TEXT);
+        // The text pixel itself stays non-text.
+        assert_eq!(result.band_map[2], BAND_NON_TEXT);
+        // Background pixels in the area are measured.
+        assert_eq!(result.band_map[3], BAND_PASS);
+        assert_eq!(result.band_map[6], BAND_PASS);
+        assert_eq!(result.band_map[7], BAND_PASS);
+    }
+
+    #[test]
+    fn classification_map_marks_text_edge_and_background() {
+        // 5x1: text at x=0, a blended edge at x=1, background from x=2.
+        let pixels = [
+            Rgba8::new(255, 255, 255, 255),
+            Rgba8::new(128, 128, 128, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(0, 0, 0, 255),
+        ];
+        let bytes = buffer(5, 1, &pixels);
+        let image = frame(5, 1, &bytes);
+        let area = FlatArea::new(0, 0, 5, 1, Rgb8::WHITE);
+        let result = analyse_flat(
+            &image,
+            &[area],
+            &FlatConfig {
+                edge_radius: 1,
+                ..FlatConfig::default()
+            },
+        )
+        .expect("analysis");
+
+        assert_eq!(result.classification_map.len(), 5);
+        assert_eq!(result.classification_map[0], CLASS_TEXT);
+        assert_eq!(result.classification_map[1], CLASS_EDGE);
+        assert_eq!(result.classification_map[2], CLASS_BACKGROUND);
+        assert_eq!(result.classification_map[3], CLASS_BACKGROUND);
+        assert_eq!(result.classification_map[4], CLASS_BACKGROUND);
+    }
+
+    #[test]
+    fn classification_map_marks_pixels_outside_areas_as_outside() {
+        // 4x2 frame; the area covers only the right half. Each row has a white
+        // text pixel at x=2 and a black background pixel at x=3.
+        let pixels = [
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(255, 255, 255, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(255, 255, 255, 255),
+            Rgba8::new(0, 0, 0, 255),
+        ];
+        let bytes = buffer(4, 2, &pixels);
+        let image = frame(4, 2, &bytes);
+        let area = FlatArea::new(2, 0, 2, 2, Rgb8::WHITE);
+        let result = analyse_flat(
+            &image,
+            &[area],
+            &FlatConfig {
+                edge_radius: 0,
+                ..FlatConfig::default()
+            },
+        )
+        .expect("analysis");
+
+        assert_eq!(result.classification_map.len(), 8);
+        for index in [0, 1, 4, 5] {
+            assert_eq!(
+                result.classification_map[index], CLASS_OUTSIDE,
+                "index {index}"
+            );
+        }
+        for index in [2, 6] {
+            assert_eq!(
+                result.classification_map[index], CLASS_TEXT,
+                "index {index}"
+            );
+        }
+        for index in [3, 7] {
+            assert_eq!(
+                result.classification_map[index], CLASS_BACKGROUND,
+                "index {index}"
+            );
+        }
+    }
+
+    #[test]
+    fn classification_map_agrees_with_the_band_map() {
+        // 7x1: a white text pixel, then two black, two #777777 and two #999999
+        // background pixels. Every measured background pixel has a non-zero
+        // band; every text, edge and outside pixel has band 0.
+        let pixels = [
+            Rgba8::new(255, 255, 255, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(0x77, 0x77, 0x77, 255),
+            Rgba8::new(0x77, 0x77, 0x77, 255),
+            Rgba8::new(0x99, 0x99, 0x99, 255),
+            Rgba8::new(0x99, 0x99, 0x99, 255),
+        ];
+        let bytes = buffer(7, 1, &pixels);
+        let image = frame(7, 1, &bytes);
+        let area = FlatArea::new(0, 0, 7, 1, Rgb8::WHITE);
+        let result = analyse_flat(
+            &image,
+            &[area],
+            &FlatConfig {
+                edge_radius: 0,
+                text_tolerance: 0,
+                ..FlatConfig::default()
+            },
+        )
+        .expect("analysis");
+
+        for (index, (&class, &band)) in result
+            .classification_map
+            .iter()
+            .zip(result.band_map.iter())
+            .enumerate()
+        {
+            assert_eq!(
+                class == CLASS_BACKGROUND,
+                band != BAND_NON_TEXT,
+                "index {index}: class {class}, band {band}"
+            );
+        }
+    }
+
+    #[test]
+    fn classification_map_handles_multiple_areas() {
+        // 4x1: white text at x=0 over black, white text at x=2 over black.
+        let pixels = [
+            Rgba8::new(255, 255, 255, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(255, 255, 255, 255),
+            Rgba8::new(0, 0, 0, 255),
+        ];
+        let bytes = buffer(4, 1, &pixels);
+        let image = frame(4, 1, &bytes);
+        let areas = [
+            FlatArea::new(0, 0, 2, 1, Rgb8::WHITE),
+            FlatArea::new(2, 0, 2, 1, Rgb8::WHITE),
+        ];
+        let result = analyse_flat(
+            &image,
+            &areas,
+            &FlatConfig {
+                edge_radius: 0,
+                ..FlatConfig::default()
+            },
+        )
+        .expect("analysis");
+
+        assert_eq!(
+            result.classification_map,
+            vec![CLASS_TEXT, CLASS_BACKGROUND, CLASS_TEXT, CLASS_BACKGROUND]
+        );
+    }
+
+    #[test]
+    fn a_soft_edge_inside_the_radius_is_excluded() {
+        // 5x1: text at x=0, a blended edge at x=1, background from x=2.
+        let pixels = [
+            Rgba8::new(255, 255, 255, 255),
+            Rgba8::new(128, 128, 128, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(0, 0, 0, 255),
+        ];
+        let bytes = buffer(5, 1, &pixels);
+        let image = frame(5, 1, &bytes);
+        let area = FlatArea::new(0, 0, 5, 1, Rgb8::WHITE);
+
+        let with_radius = analyse_flat(
+            &image,
+            &[area],
+            &FlatConfig {
+                edge_radius: 1,
+                ..FlatConfig::default()
+            },
+        )
+        .expect("analysis");
+        assert_eq!(with_radius.areas[0].finding.text_pixel_count, 1);
+        assert_eq!(with_radius.areas[0].finding.background_pixel_count, 3);
+
+        let without_radius = analyse_flat(
+            &image,
+            &[area],
+            &FlatConfig {
+                edge_radius: 0,
+                ..FlatConfig::default()
+            },
+        )
+        .expect("analysis");
+        assert_eq!(without_radius.areas[0].finding.background_pixel_count, 4);
+    }
+
+    #[test]
+    fn text_tolerance_admits_nearby_colours() {
+        // Actual text is #fefefe; with tolerance 2 it is text for #ffffff.
+        let pixels = [
+            Rgba8::new(0xfe, 0xfe, 0xfe, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(0, 0, 0, 255),
+        ];
+        let bytes = buffer(3, 1, &pixels);
+        let image = frame(3, 1, &bytes);
+        let area = FlatArea::new(0, 0, 3, 1, Rgb8::WHITE);
+
+        let result = analyse_flat(
+            &image,
+            &[area],
+            &FlatConfig {
+                text_tolerance: 2,
+                edge_radius: 0,
+                ..FlatConfig::default()
+            },
+        )
+        .expect("analysis");
+        assert_eq!(result.areas[0].finding.text_pixel_count, 1);
+
+        let error = analyse_flat(
+            &image,
+            &[area],
+            &FlatConfig {
+                text_tolerance: 0,
+                edge_radius: 0,
+                ..FlatConfig::default()
+            },
+        )
+        .expect_err("no text pixels");
+        assert!(matches!(error, FlatError::NoTextPixels { index: 1, .. }));
+    }
+
+    #[test]
+    fn empty_area_is_an_error() {
+        let pixels = [Rgba8::new(255, 255, 255, 255)];
+        let bytes = buffer(1, 1, &pixels);
+        let image = frame(1, 1, &bytes);
+        let area = FlatArea::new(0, 0, 0, 1, Rgb8::WHITE);
+        let error = analyse_flat(&image, &[area], &FlatConfig::default()).unwrap_err();
+        assert_eq!(error, FlatError::EmptyArea { index: 1 });
+    }
+
+    #[test]
+    fn out_of_bounds_area_is_an_error() {
+        let pixels = vec![Rgba8::new(255, 255, 255, 255); 8];
+        let bytes = buffer(4, 2, &pixels);
+        let image = frame(4, 2, &bytes);
+        let area = FlatArea::new(3, 0, 2, 1, Rgb8::WHITE);
+        let error = analyse_flat(&image, &[area], &FlatConfig::default()).unwrap_err();
+        assert!(matches!(
+            error,
+            FlatError::AreaOutOfBounds {
+                index: 1,
+                frame_width: 4,
+                frame_height: 2,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn overlapping_areas_are_an_error() {
+        let pixels = vec![Rgba8::new(255, 255, 255, 255); 16];
+        let bytes = buffer(4, 4, &pixels);
+        let image = frame(4, 4, &bytes);
+        let areas = [
+            FlatArea::new(0, 0, 2, 2, Rgb8::WHITE),
+            FlatArea::new(1, 1, 2, 2, Rgb8::WHITE),
+        ];
+        let error = analyse_flat(&image, &areas, &FlatConfig::default()).unwrap_err();
+        assert_eq!(
+            error,
+            FlatError::OverlappingAreas {
+                first: 1,
+                second: 2
+            }
+        );
+    }
+
+    #[test]
+    fn areas_that_only_touch_do_not_overlap() {
+        // 4x1: white text at x=0 over black, then white text at x=2 over black.
+        let pixels = [
+            Rgba8::new(255, 255, 255, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(255, 255, 255, 255),
+            Rgba8::new(0, 0, 0, 255),
+        ];
+        let bytes = buffer(4, 1, &pixels);
+        let image = frame(4, 1, &bytes);
+        let areas = [
+            FlatArea::new(0, 0, 2, 1, Rgb8::WHITE),
+            FlatArea::new(2, 0, 2, 1, Rgb8::WHITE),
+        ];
+        let result = analyse_flat(
+            &image,
+            &areas,
+            &FlatConfig {
+                edge_radius: 0,
+                ..FlatConfig::default()
+            },
+        );
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[test]
+    fn no_background_pixels_is_an_error() {
+        // Every pixel is text: after exclusion nothing is measured.
+        let pixels = vec![Rgba8::new(255, 255, 255, 255); 4];
+        let bytes = buffer(2, 2, &pixels);
+        let image = frame(2, 2, &bytes);
+        let area = FlatArea::new(0, 0, 2, 2, Rgb8::WHITE);
+        let error = analyse_flat(&image, &[area], &FlatConfig::default()).unwrap_err();
+        assert_eq!(error, FlatError::NoBackgroundPixels { index: 1 });
+    }
+
+    #[test]
+    fn no_text_colour_in_area_is_an_error() {
+        let pixels = vec![Rgba8::new(0, 0, 0, 255); 4];
+        let bytes = buffer(2, 2, &pixels);
+        let image = frame(2, 2, &bytes);
+        let area = FlatArea::new(0, 0, 2, 2, Rgb8::WHITE);
+        let error = analyse_flat(&image, &[area], &FlatConfig::default()).unwrap_err();
+        assert!(matches!(error, FlatError::NoTextPixels { index: 1, .. }));
+        assert!(error.to_string().contains("#ffffff"));
+    }
+
+    #[test]
+    fn areas_are_independent() {
+        // 4x1: white text at x=0 over #777 (fails), white text at x=3 over
+        // black (passes), with the two areas adjacent.
+        let pixels = [
+            Rgba8::new(255, 255, 255, 255),
+            Rgba8::new(0x77, 0x77, 0x77, 255),
+            Rgba8::new(255, 255, 255, 255),
+            Rgba8::new(0, 0, 0, 255),
+        ];
+        let bytes = buffer(4, 1, &pixels);
+        let image = frame(4, 1, &bytes);
+        let areas = [
+            FlatArea::new(0, 0, 2, 1, Rgb8::WHITE),
+            FlatArea::new(2, 0, 2, 1, Rgb8::WHITE),
+        ];
+        let config = FlatConfig {
+            edge_radius: 0,
+            ..FlatConfig::default()
+        };
+        let result = analyse_flat(&image, &areas, &config).expect("analysis");
+        assert!(result.areas[0].finding.failed);
+        assert!(!result.areas[1].finding.failed);
+        assert!(result.failed);
+    }
+
+    #[test]
+    fn colour_is_formatted_as_hex() {
+        assert_eq!(hex_colour(Rgb8::WHITE), "#ffffff");
+        assert_eq!(hex_colour(Rgb8::new(0x12, 0xab, 0x00)), "#12ab00");
+    }
+
+    #[test]
+    fn large_text_config_uses_the_three_to_one_threshold() {
+        let config = FlatConfig::large_text();
+        assert!((config.threshold - 3.0).abs() < 1e-12);
+        assert!((config.max_failing_pct - 5.0).abs() < 1e-12);
+        assert_eq!(config.region_gap, 12);
+        assert_eq!(config.text_tolerance, 32);
+        assert_eq!(config.edge_radius, 2);
+    }
+
+    #[test]
+    fn band_counts_cover_all_three_bands() {
+        // 7x1: a white text pixel, then two black, two #777777 and two #999999
+        // background pixels. Against white: black is 21:1 (pass), #777777 is
+        // 4.48:1 (fail) and #999999 is 2.85:1 (severe).
+        let pixels = [
+            Rgba8::new(255, 255, 255, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(0x77, 0x77, 0x77, 255),
+            Rgba8::new(0x77, 0x77, 0x77, 255),
+            Rgba8::new(0x99, 0x99, 0x99, 255),
+            Rgba8::new(0x99, 0x99, 0x99, 255),
+        ];
+        let bytes = buffer(7, 1, &pixels);
+        let image = frame(7, 1, &bytes);
+        let area = FlatArea::new(0, 0, 7, 1, Rgb8::WHITE);
+        let config = FlatConfig {
+            edge_radius: 0,
+            text_tolerance: 0,
+            ..FlatConfig::default()
+        };
+
+        let result = analyse_flat(&image, &[area], &config).expect("analysis");
+        let finding = result.areas[0].finding;
+        assert_eq!(finding.text_pixel_count, 1);
+        assert_eq!(finding.background_pixel_count, 6);
+        assert!((finding.failing_pct - 400.0 / 6.0).abs() < 1e-12);
+        assert!(finding.failed);
+
+        let bands = result.areas[0].bands;
+        assert_eq!(bands.pass.pixels, 2);
+        assert_eq!(bands.fail.pixels, 2);
+        assert_eq!(bands.severe.pixels, 2);
+        assert!((bands.pass.percent - 100.0 / 3.0).abs() < 1e-12);
+        assert!((bands.fail.percent - 100.0 / 3.0).abs() < 1e-12);
+        assert!((bands.severe.percent - 100.0 / 3.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn failing_pct_exactly_at_the_limit_passes() {
+        // 21x1: one white text pixel, one failing #777777 background pixel and
+        // 19 black background pixels. 1/20 = 5%, which is not more than 5%.
+        let mut pixels = vec![Rgba8::new(0, 0, 0, 255); 21];
+        pixels[0] = Rgba8::new(255, 255, 255, 255);
+        pixels[1] = Rgba8::new(0x77, 0x77, 0x77, 255);
+        let bytes = buffer(21, 1, &pixels);
+        let image = frame(21, 1, &bytes);
+        let area = FlatArea::new(0, 0, 21, 1, Rgb8::WHITE);
+        let config = FlatConfig {
+            edge_radius: 0,
+            text_tolerance: 0,
+            max_failing_pct: 5.0,
+            ..FlatConfig::default()
+        };
+
+        let result = analyse_flat(&image, &[area], &config).expect("analysis");
+        let finding = result.areas[0].finding;
+        assert!((finding.failing_pct - 5.0).abs() < 1e-12);
+        assert!(!finding.failed);
+        assert!(!result.failed);
+    }
+
+    #[test]
+    fn area_fitting_exactly_to_the_edge_is_valid() {
+        // 5x5 with a white pixel at (2,2) and black elsewhere. The area
+        // (2,2) 3x3 ends exactly at the right and bottom edges. Using x*w or
+        // y*h instead of x+w or y+h would put it out of bounds.
+        let mut pixels = vec![Rgba8::new(0, 0, 0, 255); 25];
+        pixels[2 * 5 + 2] = Rgba8::new(255, 255, 255, 255);
+        let bytes = buffer(5, 5, &pixels);
+        let image = frame(5, 5, &bytes);
+        let area = FlatArea::new(2, 2, 3, 3, Rgb8::WHITE);
+        let config = FlatConfig {
+            edge_radius: 0,
+            ..FlatConfig::default()
+        };
+
+        let result = analyse_flat(&image, &[area], &config).expect("area fits exactly");
+        assert_eq!(result.areas[0].finding.text_pixel_count, 1);
+        assert_eq!(result.areas[0].finding.background_pixel_count, 8);
+    }
+
+    #[test]
+    fn touching_areas_do_not_overlap_in_any_direction() {
+        // Pairs that share an edge but no pixel. Each pair catches a different
+        // off-by-one or arithmetic error in the overlap test.
+        let pairs = [
+            // b touches a's left edge.
+            (
+                FlatArea::new(2, 0, 3, 4, Rgb8::WHITE),
+                FlatArea::new(0, 0, 2, 4, Rgb8::WHITE),
+            ),
+            // b touches a's right edge.
+            (
+                FlatArea::new(2, 0, 3, 4, Rgb8::WHITE),
+                FlatArea::new(5, 0, 2, 4, Rgb8::WHITE),
+            ),
+            // b touches a's top edge.
+            (
+                FlatArea::new(0, 2, 4, 3, Rgb8::WHITE),
+                FlatArea::new(0, 0, 4, 2, Rgb8::WHITE),
+            ),
+            // b touches a's bottom edge.
+            (
+                FlatArea::new(0, 0, 4, 2, Rgb8::WHITE),
+                FlatArea::new(0, 2, 4, 3, Rgb8::WHITE),
+            ),
+            // b sits above a with a non-zero offset: a.y == b.y + b.height.
+            // This separates y + height from y * height when y > 1.
+            (
+                FlatArea::new(0, 5, 4, 2, Rgb8::WHITE),
+                FlatArea::new(0, 2, 4, 3, Rgb8::WHITE),
+            ),
+        ];
+        for (a, b) in pairs {
+            assert!(!areas_overlap(&a, &b), "{a:?} and {b:?} only touch");
+            assert!(!areas_overlap(&b, &a), "{b:?} and {a:?} only touch");
+        }
+        let a = FlatArea::new(2, 2, 3, 3, Rgb8::WHITE);
+        let b = FlatArea::new(4, 4, 2, 2, Rgb8::WHITE);
+        assert!(areas_overlap(&a, &b));
+        assert!(areas_overlap(&b, &a));
+    }
+
+    #[test]
+    fn every_channel_must_be_within_tolerance() {
+        // Both pixels are close to white on two channels but far on the third,
+        // so at tolerance 10 neither is text.
+        let first = Rgba8::new(255, 200, 255, 255);
+        let second = Rgba8::new(255, 255, 200, 255);
+        let pixels = [first, second, Rgba8::new(0, 0, 0, 255)];
+        let bytes = buffer(3, 1, &pixels);
+        let image = frame(3, 1, &bytes);
+        let area = FlatArea::new(0, 0, 3, 1, Rgb8::WHITE);
+        let config = FlatConfig {
+            text_tolerance: 10,
+            edge_radius: 0,
+            ..FlatConfig::default()
+        };
+
+        let error = analyse_flat(&image, &[area], &config).expect_err("no text pixels");
+        assert!(matches!(error, FlatError::NoTextPixels { index: 1, .. }));
+    }
+
+    #[test]
+    fn edge_marks_only_non_text_pixels_inside_the_area() {
+        // 5x3 all white with a text pixel in the centre of the area.
+        let mut pixels = vec![Rgba8::new(255, 255, 255, 255); 15];
+        pixels[7] = Rgba8::new(0, 0, 0, 255);
+        let bytes = buffer(5, 3, &pixels);
+        let image = frame(5, 3, &bytes);
+        let area = FlatArea::new(0, 0, 5, 3, Rgb8::new(0, 0, 0));
+        let masks = classify_area(&image, &area, 0, 1);
+        // The text pixel at (2,1) is index 7.
+        assert!(masks.text[7]);
+        assert!(!masks.edge[7]);
+        // Its 8 neighbours are edges; all other pixels are background.
+        let neighbours = [1, 2, 3, 6, 8, 11, 12, 13];
+        for index in neighbours {
+            assert!(masks.edge[index], "index {index}");
+        }
+        assert!(!masks.edge[0] && !masks.edge[4] && !masks.edge[10] && !masks.edge[14]);
+    }
+
+    proptest! {
+        #[test]
+        fn every_area_pixel_is_text_edge_or_background(
+            width in 1u32..8,
+            height in 1u32..8,
+            tolerance in 0u8..=64,
+            edge_radius in 0u32..6,
+            pixels in prop::collection::vec(
+                (any::<u8>(), any::<u8>(), any::<u8>()),
+                1..64,
+            ),
+        ) {
+            let count = (width * height) as usize;
+            let pixels: Vec<Rgba8> = pixels
+                .into_iter()
+                .cycle()
+                .take(count)
+                .map(|(r, g, b)| Rgba8::new(r, g, b, 255))
+                .collect();
+            let bytes = buffer(width, height, &pixels);
+            let image = frame(width, height, &bytes);
+            let area = FlatArea::new(0, 0, width, height, Rgb8::new(10, 20, 30));
+            let masks = classify_area(&image, &area, tolerance, edge_radius);
+
+            for index in 0..count {
+                let is_text = masks.text[index];
+                let is_edge = masks.edge[index];
+                prop_assert!(!(is_text && is_edge), "pixel {index} is both text and edge");
+            }
+
+            let measured = masks
+                .text
+                .iter()
+                .zip(masks.edge.iter())
+                .filter(|(text, edge)| !**text && !**edge)
+                .count();
+            if measured > 0 && masks.text.iter().any(|&text| text) {
+                let result = analyse_flat(
+                    &image,
+                    &[area],
+                    &FlatConfig {
+                        text_tolerance: tolerance,
+                        edge_radius,
+                        ..FlatConfig::default()
+                    },
+                ).expect("analysis");
+                prop_assert_eq!(result.areas[0].finding.background_pixel_count, measured);
+            }
+        }
+
+        #[test]
+        fn regions_only_contain_background_pixels_of_their_area(
+            width in 2u32..10,
+            height in 2u32..10,
+            pixels in prop::collection::vec(
+                (any::<u8>(), any::<u8>(), any::<u8>()),
+                1..100,
+            ),
+        ) {
+            let count = (width * height) as usize;
+            let pixels: Vec<Rgba8> = pixels
+                .into_iter()
+                .cycle()
+                .take(count)
+                .map(|(r, g, b)| Rgba8::new(r, g, b, 255))
+                .collect();
+            // Force at least one white text pixel so the area is analysable.
+            let mut pixels = pixels;
+            pixels[0] = Rgba8::new(255, 255, 255, 255);
+            let bytes = buffer(width, height, &pixels);
+            let image = frame(width, height, &bytes);
+            let area = FlatArea::new(0, 0, width, height, Rgb8::WHITE);
+            let config = FlatConfig {
+                edge_radius: 0,
+                text_tolerance: 0,
+                region_gap: 1,
+                ..FlatConfig::default()
+            };
+            let Ok(result) = analyse_flat(&image, &[area], &config) else {
+                return Ok(());
+            };
+            let masks = classify_area(&image, &area, config.text_tolerance, config.edge_radius);
+
+            for region in &result.areas[0].regions {
+                for y in region.y..region.y + region.height {
+                    for x in region.x..region.x + region.width {
+                        let in_area = x < area.x + area.width && y < area.y + area.height;
+                        prop_assert!(in_area, "region pixel ({x}, {y}) is outside its area");
+                        let local = (y as usize) * width as usize + x as usize;
+                        let band = result.band_map[y as usize * width as usize + x as usize];
+                        // Every failing pixel inside a region's bounding box is
+                        // a measured background pixel of this area: never text
+                        // and never an excluded edge.
+                        if band != 0 {
+                            prop_assert!(!masks.text[local], "region contains text pixel ({x}, {y})");
+                            prop_assert!(!masks.edge[local], "region contains edge pixel ({x}, {y})");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

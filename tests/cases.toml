@@ -481,7 +481,7 @@ exit_code = 1
 [case.expect.result]
 pass = false
 worst_ratio = { value = 1.29, tolerance = 0.01 }
-median_ratio = { value = 5.25, tolerance = 0.05 }
+median_ratio = { value = 5.28, tolerance = 0.01 }
 failing_pct = { min = 38.66, max = 38.67 }
 solid_opacity = { value = 1.0, tolerance = 0.01 }
 text_pixels = { value = 12000 }
@@ -842,7 +842,716 @@ y = 10
 unchanged = true
 
 # ---------------------------------------------------------------------------
-# 14. Errors: exit 2, message substring, no output files, inputs unchanged.
+# 14. Flattened-image mode: a finished image, areas and solid text colours.
+# ---------------------------------------------------------------------------
+
+[[case]]
+name = "flat_white_text_on_777_fails"
+description = "White text on a #777777 background is a 4.48:1 background failure."
+provenance = "WCAG reference: #777777 on white is 4.48:1. Arithmetic: the 400x200 image has 80000 px; the 100x50 white text block is 5000 text px; the 2 px edge ring is 104x54 - 5000 = 616 px, so 80000 - 5616 = 74384 background px. All are #777777, so all 74384 fail (100%) and the single failing region spans the whole frame, (0,0) 400x200."
+args = ["--image", "generated/flat_white_text_on_777_400x200.png", "--area", "0,0,400,200,#ffffff"]
+
+[case.expect]
+exit_code = 1
+mode = "flat"
+
+[[case.expect.areas]]
+x = 0
+y = 0
+width = 400
+height = 200
+colour = "#ffffff"
+pass = false
+text_pixels = { value = 5000 }
+background_pixels = { value = 74384 }
+failing_pct = { min = 100.0, max = 100.0 }
+worst_ratio = { value = 4.48, tolerance = 0.01 }
+regions_total = { value = 1 }
+
+[case.expect.areas.bands]
+pass = { value = 0 }
+fail = { value = 74384 }
+severe = { value = 0 }
+
+[[case.expect.areas.regions]]
+x = 0
+y = 0
+width = 400
+height = 200
+severity = "fail"
+
+[[case.expect.heatmap_probes]]
+x = 0
+y = 0
+rgba = [207, 42, 42, 255]
+tolerance = 0
+
+[[case.expect.heatmap_probes]]
+x = 49
+y = 80
+unchanged = true
+
+[[case.expect.heatmap_probes]]
+x = 100
+y = 100
+unchanged = true
+
+[[case.expect.heatmap_probes]]
+x = 399
+y = 199
+rgba = [207, 42, 42, 255]
+tolerance = 0
+
+[[case]]
+name = "flat_white_text_on_black_passes"
+description = "White text on black gives the same counts but a 21:1 background."
+provenance = "WCAG reference: white on black is 21:1. Arithmetic: the text block is 5000 px, the 2 px edge ring is 104x54 - 5000 = 616 px, so 80000 - 5616 = 74384 background px; all are black and pass."
+args = ["--image", "generated/flat_white_text_on_black_400x200.png", "--area", "0,0,400,200,#ffffff"]
+
+[case.expect]
+exit_code = 0
+mode = "flat"
+
+[[case.expect.areas]]
+x = 0
+y = 0
+width = 400
+height = 200
+colour = "#ffffff"
+pass = true
+text_pixels = { value = 5000 }
+background_pixels = { value = 74384 }
+failing_pct = { min = 0.0, max = 0.0 }
+worst_ratio = { value = 21.0, tolerance = 0.01 }
+regions_total = { value = 0 }
+
+[case.expect.areas.bands]
+pass = { value = 74384 }
+fail = { value = 0 }
+severe = { value = 0 }
+
+[[case]]
+name = "flat_split_background_light_half_fails"
+description = "A light left half and a dark right half: only the light background fails."
+provenance = "Hand-computed: 400x250 = 100000 px; the left half x<200 is #777777 (200x250 = 50000 px) and the right half is black. The 50x50 white text block at (250,100) is 2500 text px; its 2 px ring is 54x54 - 2500 = 416 px, all in the black half, so background = 100000 - 2916 = 97084 px (50000 fail, 47084 pass). Failing pct = 50000/97084 = 51.5018%. The failing region is the left half, (0,0) 200x250."
+args = ["--image", "generated/flat_split_bg_400x250.png", "--area", "0,0,400,250,#ffffff"]
+
+[case.expect]
+exit_code = 1
+mode = "flat"
+
+[[case.expect.areas]]
+x = 0
+y = 0
+width = 400
+height = 250
+colour = "#ffffff"
+pass = false
+text_pixels = { value = 2500 }
+background_pixels = { value = 97084 }
+failing_pct = { min = 51.50, max = 51.51 }
+worst_ratio = { value = 4.48, tolerance = 0.01 }
+regions_total = { value = 1 }
+
+[case.expect.areas.bands]
+pass = { value = 47084 }
+fail = { value = 50000 }
+severe = { value = 0 }
+
+[[case.expect.areas.regions]]
+x = 0
+y = 0
+width = 200
+height = 250
+severity = "fail"
+
+[[case.expect.heatmap_probes]]
+x = 10
+y = 10
+rgba = [207, 42, 42, 255]
+tolerance = 0
+
+[[case.expect.heatmap_probes]]
+x = 300
+y = 10
+unchanged = true
+
+[[case.expect.heatmap_probes]]
+x = 275
+y = 125
+unchanged = true
+
+[[case]]
+name = "flat_area_at_offset_on_non_square_image"
+description = "A non-zero offset area on a 400x250 image reports regions in full-image coordinates."
+provenance = "Hand-computed: the area is (100,50) 200x100 = 20000 px. Inside it the #777777 part is x 100..199 (100 cols) by y 50..149 (100 rows) = 10000 px, all failing. The white 50x50 text block at (250,100) is 2500 text px; its 2 px ring, clipped to the area, is 52x52 - 2500 = 204 px, so black background = 10000 - 2500 - 204 = 7296 px. Background = 17296 px; failing pct = 10000/17296 = 57.8168%. The failing region is (100,50) 100x100."
+args = ["--image", "generated/flat_split_bg_400x250.png", "--area", "100,50,200,100,#ffffff"]
+
+[case.expect]
+exit_code = 1
+mode = "flat"
+
+[[case.expect.areas]]
+x = 100
+y = 50
+width = 200
+height = 100
+colour = "#ffffff"
+pass = false
+text_pixels = { value = 2500 }
+background_pixels = { value = 17296 }
+failing_pct = { min = 57.81, max = 57.82 }
+worst_ratio = { value = 4.48, tolerance = 0.01 }
+regions_total = { value = 1 }
+
+[case.expect.areas.bands]
+pass = { value = 7296 }
+fail = { value = 10000 }
+severe = { value = 0 }
+
+[[case.expect.areas.regions]]
+x = 100
+y = 50
+width = 100
+height = 100
+severity = "fail"
+
+[[case]]
+name = "flat_antialiased_edges_excluded"
+description = "A soft #777777 edge ring around white text is excluded at the default edge radius."
+provenance = "Hand-computed: the 80x80 image is 6400 px. The 50x50 white text block is 2500 text px; the two-pixel #777777 ring is 54x54 - 2500 = 416 px and is excluded as an edge, leaving 6400 - 2916 = 3484 black background px, all passing at 21:1."
+args = ["--image", "generated/flat_antialiased_text_80x80.png", "--area", "0,0,80,80,#ffffff"]
+
+[case.expect]
+exit_code = 0
+mode = "flat"
+
+[[case.expect.areas]]
+x = 0
+y = 0
+width = 80
+height = 80
+colour = "#ffffff"
+pass = true
+text_pixels = { value = 2500 }
+background_pixels = { value = 3484 }
+failing_pct = { min = 0.0, max = 0.0 }
+worst_ratio = { value = 21.0, tolerance = 0.01 }
+regions_total = { value = 0 }
+
+[case.expect.areas.bands]
+pass = { value = 3484 }
+fail = { value = 0 }
+severe = { value = 0 }
+
+[[case.expect.heatmap_probes]]
+x = 14
+y = 15
+unchanged = true
+
+[[case.expect.heatmap_probes]]
+x = 40
+y = 40
+unchanged = true
+
+[[case]]
+name = "flat_antialiased_edges_radius_zero_fails"
+description = "The same anti-aliased fixture reports false failures without edge exclusion."
+provenance = "Hand-computed: with --edge-radius 0 the 416 ring px are background; background = 6400 - 2500 = 3900 px, of which 416 are #777777 at 4.48:1 (fail) and 3484 are black at 21:1 (pass). Failing pct = 416/3900 = 10.6667%, above the 5% limit. The one failing region is the ring, (13,13) 54x54."
+args = ["--image", "generated/flat_antialiased_text_80x80.png", "--area", "0,0,80,80,#ffffff", "--edge-radius", "0"]
+
+[case.expect]
+exit_code = 1
+mode = "flat"
+
+[[case.expect.areas]]
+x = 0
+y = 0
+width = 80
+height = 80
+colour = "#ffffff"
+pass = false
+text_pixels = { value = 2500 }
+background_pixels = { value = 3900 }
+failing_pct = { min = 10.66, max = 10.67 }
+worst_ratio = { value = 4.48, tolerance = 0.01 }
+regions_total = { value = 1 }
+
+[case.expect.areas.bands]
+pass = { value = 3484 }
+fail = { value = 416 }
+severe = { value = 0 }
+
+[[case.expect.areas.regions]]
+x = 13
+y = 13
+width = 54
+height = 54
+severity = "fail"
+
+[[case.expect.heatmap_probes]]
+x = 13
+y = 14
+rgba = [207, 42, 42, 255]
+tolerance = 0
+
+[[case]]
+name = "flat_noise_default_tolerance"
+description = "A deterministic +/-3 noise pattern still separates text from background at the default tolerance."
+provenance = "Hand-computed: the 100x50 text block (5000 px) is white +/-3 (252..255), within the default tolerance 32 of #ffffff; the background is #555555 +/-3 (82..88), far from white, so it is never text. The 2 px ring is 104x54 - 5000 = 616 px, leaving 80000 - 5616 = 74384 background px. Every noisy grey is at least about 7:1 against white, so all pass."
+args = ["--image", "generated/flat_noisy_white_on_555_400x200.png", "--area", "0,0,400,200,#ffffff"]
+
+[case.expect]
+exit_code = 0
+mode = "flat"
+
+[[case.expect.areas]]
+x = 0
+y = 0
+width = 400
+height = 200
+colour = "#ffffff"
+pass = true
+text_pixels = { value = 5000 }
+background_pixels = { value = 74384 }
+failing_pct = { min = 0.0, max = 0.0 }
+regions_total = { value = 0 }
+
+[case.expect.areas.bands]
+pass = { value = 74384 }
+fail = { value = 0 }
+severe = { value = 0 }
+
+[[case]]
+name = "flat_multiple_areas_independent"
+description = "Two areas are analysed independently: one passes, one fails, and the check exits 1."
+provenance = "Hand-computed: each area is 200x200 = 40000 px. Each 60x50 white text block is 3000 px; its 2 px ring is 64x54 - 3000 = 456 px, leaving 40000 - 3456 = 36544 background px. The left area's background is black (21:1, pass); the right area's background is #777777 (4.48:1, fail, 100%), with the single failing region (200,0) 200x200."
+args = ["--image", "generated/flat_two_areas_400x200.png", "--area", "0,0,200,200,#ffffff", "--area", "200,0,200,200,#ffffff"]
+
+[case.expect]
+exit_code = 1
+mode = "flat"
+
+[[case.expect.areas]]
+x = 0
+y = 0
+width = 200
+height = 200
+colour = "#ffffff"
+pass = true
+text_pixels = { value = 3000 }
+background_pixels = { value = 36544 }
+failing_pct = { min = 0.0, max = 0.0 }
+worst_ratio = { value = 21.0, tolerance = 0.01 }
+regions_total = { value = 0 }
+
+[case.expect.areas.bands]
+pass = { value = 36544 }
+fail = { value = 0 }
+severe = { value = 0 }
+
+[[case.expect.areas]]
+x = 200
+y = 0
+width = 200
+height = 200
+colour = "#ffffff"
+pass = false
+text_pixels = { value = 3000 }
+background_pixels = { value = 36544 }
+failing_pct = { min = 100.0, max = 100.0 }
+worst_ratio = { value = 4.48, tolerance = 0.01 }
+regions_total = { value = 1 }
+
+[case.expect.areas.bands]
+pass = { value = 0 }
+fail = { value = 36544 }
+severe = { value = 0 }
+
+[[case.expect.areas.regions]]
+x = 200
+y = 0
+width = 200
+height = 200
+severity = "fail"
+
+[[case]]
+name = "flat_text_colour_within_tolerance"
+description = "A text colour one step away from the actual colour is accepted within the default tolerance."
+provenance = "Hand-computed: the text block is #fefefe, which differs from the given #ffffff by 1 per channel, inside the default tolerance 32. The 5000 text px and 616 px ring are the same as the white-on-black case, leaving 74384 black background px at 21:1."
+args = ["--image", "generated/flat_near_white_text_400x200.png", "--area", "0,0,400,200,#ffffff"]
+
+[case.expect]
+exit_code = 0
+mode = "flat"
+
+[[case.expect.areas]]
+x = 0
+y = 0
+width = 400
+height = 200
+colour = "#ffffff"
+pass = true
+text_pixels = { value = 5000 }
+background_pixels = { value = 74384 }
+failing_pct = { min = 0.0, max = 0.0 }
+worst_ratio = { value = 21.0, tolerance = 0.01 }
+regions_total = { value = 0 }
+
+[case.expect.areas.bands]
+pass = { value = 74384 }
+fail = { value = 0 }
+severe = { value = 0 }
+
+[[case]]
+name = "flat_jpeg_white_text_on_dark"
+description = "A JPEG fixture: white text on a dark background. JPEG is lossy, so the expectations are ranges rather than exact counts."
+provenance = "Hand-derived from the fixture geometry: 240x160 = 38400 px; the 160x60 white text block is 9600 px; with --edge-radius 4 the excluded ring is 168x68 - 9600 = 1824 px, leaving about 26976 background px. JPEG compression perturbs the exact counts, so the ranges are widened. The background is #1a1a1a, about 18:1 against white, so it passes."
+args = ["--image", "generated/flat_white_text_on_dark_240x160.jpg", "--area", "0,0,240,160,#ffffff", "--edge-radius", "4"]
+
+[case.expect]
+exit_code = 0
+mode = "flat"
+
+[[case.expect.areas]]
+x = 0
+y = 0
+width = 240
+height = 160
+colour = "#ffffff"
+pass = true
+text_pixels = { min = 9000, max = 10500 }
+background_pixels = { min = 25500, max = 27500 }
+failing_pct = { min = 0.0, max = 1.0 }
+
+[case.expect.areas.bands]
+pass = { min = 25000, max = 27500 }
+fail = { min = 0, max = 500 }
+severe = { min = 0, max = 200 }
+
+# ---------------------------------------------------------------------------
+# 15. Synthetic real-image fixture: flat navy/pale-blue halves, white text.
+#
+# colour-contrast-test.jpg is 1080x1920. The left half (x 0..539) is flat
+# #1E3A5F = rgb(30,58,95); the right half (x 540..1079) is flat #B0B7C7 =
+# rgb(176,183,199). Three lines of flat white (#FFFFFF) text ("Testing",
+# "Colour", "Contrast") each cross the split at x=540.
+#
+# Independent arithmetic (sRGB linearisation, L_white = 1.0):
+#   channel c: c/255 <= 0.04045 ? c/255/12.92 : ((c/255 + 0.055)/1.055)^2.4
+#   L = 0.2126 R + 0.7152 G + 0.0722 B
+#   ratio = (L_white + 0.05) / (L_bg + 0.05)
+#
+#   #1E3A5F: R=30 -> 0.012983, G=58 -> 0.042311, B=95 -> 0.114435
+#            L = 0.2126*0.012983 + 0.7152*0.042311 + 0.0722*0.114435
+#              = 0.041284
+#            ratio = 1.05 / (0.041284 + 0.05) = 11.5026
+#   #B0B7C7: R=176 -> 0.434154, G=183 -> 0.473531, B=199 -> 0.571125
+#            L = 0.2126*0.434154 + 0.7152*0.473531 + 0.0722*0.571125
+#              = 0.472206
+#            ratio = 1.05 / (0.472206 + 0.05) = 2.0107
+#
+# The flat background dominates each half, so the arithmetic ratio is asserted
+# as median_ratio with tolerance 0.05. JPEG ringing just beyond the default
+# 2 px edge radius leaves a few fringe pixels, so worst_ratio is slightly lower
+# (about 11.18-11.23 on the left, 1.965-1.977 on the right); that is expected
+# and is not asserted. Boxes are left, top, right, bottom inclusive; --area
+# takes x,y,w,h, so width = right - left + 1 and height = bottom - top + 1.
+# ---------------------------------------------------------------------------
+
+[[case]]
+name = "testing_left"
+description = "The left half of the word Testing: white on flat navy, which passes at about 11.50:1."
+provenance = "Independent sRGB arithmetic: #1E3A5F has relative luminance 0.041284, so white is 1.05/0.091284 = 11.5026:1. The box is x 130..539, y 642..841 inclusive (410x200). Pixel counts are ranges around the committed JPEG's measured counts, widened for JPEG fringe."
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "130,642,410,200,#ffffff"]
+
+[case.expect]
+exit_code = 0
+mode = "flat"
+
+[[case.expect.areas]]
+x = 130
+y = 642
+width = 410
+height = 200
+colour = "#ffffff"
+pass = true
+text_pixels = { min = 19000, max = 20500 }
+background_pixels = { min = 56000, max = 58500 }
+failing_pct = { min = 0.0, max = 0.0 }
+median_ratio = { value = 11.50, tolerance = 0.05 }
+regions_total = { value = 0 }
+
+[case.expect.areas.band_share]
+pass = { min = 100.0, max = 100.0 }
+
+[[case]]
+name = "testing_right"
+description = "The right half of the word Testing: white on flat pale blue, which fails severely at about 2.01:1."
+provenance = "Independent sRGB arithmetic: #B0B7C7 has relative luminance 0.472206, so white is 1.05/0.522206 = 2.0107:1. The box is x 540..797, y 642..841 inclusive (258x200). Pixel counts are ranges around the committed JPEG's measured counts, widened for JPEG fringe."
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "540,642,258,200,#ffffff"]
+
+[case.expect]
+exit_code = 1
+mode = "flat"
+
+[[case.expect.areas]]
+x = 540
+y = 642
+width = 258
+height = 200
+colour = "#ffffff"
+pass = false
+text_pixels = { min = 13500, max = 14500 }
+background_pixels = { min = 33500, max = 35000 }
+failing_pct = { min = 100.0, max = 100.0 }
+median_ratio = { value = 2.01, tolerance = 0.05 }
+
+[case.expect.areas.band_share]
+severe = { min = 100.0, max = 100.0 }
+
+[[case]]
+name = "colour_left"
+description = "The left half of the word Colour: white on flat navy, which passes at about 11.50:1."
+provenance = "Independent sRGB arithmetic: #1E3A5F has relative luminance 0.041284, so white is 11.5026:1. The box is x 133..539, y 888..1037 inclusive (407x150). Pixel counts are ranges around the committed JPEG's measured counts, widened for JPEG fringe."
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "133,888,407,150,#ffffff"]
+
+[case.expect]
+exit_code = 0
+mode = "flat"
+
+[[case.expect.areas]]
+x = 133
+y = 888
+width = 407
+height = 150
+colour = "#ffffff"
+pass = true
+text_pixels = { min = 18800, max = 20300 }
+background_pixels = { min = 36000, max = 37500 }
+failing_pct = { min = 0.0, max = 0.0 }
+median_ratio = { value = 11.50, tolerance = 0.05 }
+regions_total = { value = 0 }
+
+[case.expect.areas.band_share]
+pass = { min = 100.0, max = 100.0 }
+
+[[case]]
+name = "colour_right"
+description = "The right half of the word Colour: white on flat pale blue, which fails severely at about 2.01:1."
+provenance = "Independent sRGB arithmetic: #B0B7C7 has relative luminance 0.472206, so white is 2.0107:1. The box is x 540..751, y 888..1037 inclusive (212x150). Pixel counts are ranges around the committed JPEG's measured counts, widened for JPEG fringe."
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "540,888,212,150,#ffffff"]
+
+[case.expect]
+exit_code = 1
+mode = "flat"
+
+[[case.expect.areas]]
+x = 540
+y = 888
+width = 212
+height = 150
+colour = "#ffffff"
+pass = false
+text_pixels = { min = 8000, max = 8700 }
+background_pixels = { min = 20800, max = 22000 }
+failing_pct = { min = 100.0, max = 100.0 }
+median_ratio = { value = 2.01, tolerance = 0.05 }
+
+[case.expect.areas.band_share]
+severe = { min = 100.0, max = 100.0 }
+
+[[case]]
+name = "contrast_left"
+description = "The left half of the word Contrast: white on flat navy, which passes at about 11.50:1."
+provenance = "Independent sRGB arithmetic: #1E3A5F has relative luminance 0.041284, so white is 11.5026:1. The box is x 133..539, y 1135..1277 inclusive (407x143). Pixel counts are ranges around the committed JPEG's measured counts, widened for JPEG fringe."
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "133,1135,407,143,#ffffff"]
+
+[case.expect]
+exit_code = 0
+mode = "flat"
+
+[[case.expect.areas]]
+x = 133
+y = 1135
+width = 407
+height = 143
+colour = "#ffffff"
+pass = true
+text_pixels = { min = 17500, max = 18900 }
+background_pixels = { min = 34800, max = 36400 }
+failing_pct = { min = 0.0, max = 0.0 }
+median_ratio = { value = 11.50, tolerance = 0.05 }
+regions_total = { value = 0 }
+
+[case.expect.areas.band_share]
+pass = { min = 100.0, max = 100.0 }
+
+[[case]]
+name = "contrast_right"
+description = "The right half of the word Contrast: white on flat pale blue, which fails severely at about 2.01:1."
+provenance = "Independent sRGB arithmetic: #B0B7C7 has relative luminance 0.472206, so white is 2.0107:1. The box is x 540..947, y 1135..1277 inclusive (408x143). Pixel counts are ranges around the committed JPEG's measured counts, widened for JPEG fringe."
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "540,1135,408,143,#ffffff"]
+
+[case.expect]
+exit_code = 1
+mode = "flat"
+
+[[case.expect.areas]]
+x = 540
+y = 1135
+width = 408
+height = 143
+colour = "#ffffff"
+pass = false
+text_pixels = { min = 18200, max = 19700 }
+background_pixels = { min = 34000, max = 35500 }
+failing_pct = { min = 100.0, max = 100.0 }
+median_ratio = { value = 2.01, tolerance = 0.05 }
+
+[case.expect.areas.band_share]
+severe = { min = 100.0, max = 100.0 }
+
+[[case]]
+name = "colour_contrast_whole_image"
+description = "All six half-line areas at once: the three left areas pass and the three right areas fail severely, so the whole image fails."
+provenance = "The six area cases above, combined. Independent sRGB arithmetic gives 11.5026:1 for #1E3A5F and 2.0107:1 for #B0B7C7; the right areas fail, so the overall verdict is FAIL. Pixel counts are ranges around the committed JPEG's measured counts, widened for JPEG fringe."
+args = ["--image", "real/colour-contrast-test.jpg", "--area", "130,642,410,200,#ffffff", "--area", "540,642,258,200,#ffffff", "--area", "133,888,407,150,#ffffff", "--area", "540,888,212,150,#ffffff", "--area", "133,1135,407,143,#ffffff", "--area", "540,1135,408,143,#ffffff"]
+
+[case.expect]
+exit_code = 1
+mode = "flat"
+
+[[case.expect.areas]]
+x = 130
+y = 642
+width = 410
+height = 200
+colour = "#ffffff"
+pass = true
+text_pixels = { min = 19000, max = 20500 }
+background_pixels = { min = 56000, max = 58500 }
+failing_pct = { min = 0.0, max = 0.0 }
+median_ratio = { value = 11.50, tolerance = 0.05 }
+regions_total = { value = 0 }
+
+[case.expect.areas.band_share]
+pass = { min = 100.0, max = 100.0 }
+
+[[case.expect.areas]]
+x = 540
+y = 642
+width = 258
+height = 200
+colour = "#ffffff"
+pass = false
+text_pixels = { min = 13500, max = 14500 }
+background_pixels = { min = 33500, max = 35000 }
+failing_pct = { min = 100.0, max = 100.0 }
+median_ratio = { value = 2.01, tolerance = 0.05 }
+
+[case.expect.areas.band_share]
+severe = { min = 100.0, max = 100.0 }
+
+[[case.expect.areas]]
+x = 133
+y = 888
+width = 407
+height = 150
+colour = "#ffffff"
+pass = true
+text_pixels = { min = 18800, max = 20300 }
+background_pixels = { min = 36000, max = 37500 }
+failing_pct = { min = 0.0, max = 0.0 }
+median_ratio = { value = 11.50, tolerance = 0.05 }
+regions_total = { value = 0 }
+
+[case.expect.areas.band_share]
+pass = { min = 100.0, max = 100.0 }
+
+[[case.expect.areas]]
+x = 540
+y = 888
+width = 212
+height = 150
+colour = "#ffffff"
+pass = false
+text_pixels = { min = 8000, max = 8700 }
+background_pixels = { min = 20800, max = 22000 }
+failing_pct = { min = 100.0, max = 100.0 }
+median_ratio = { value = 2.01, tolerance = 0.05 }
+
+[case.expect.areas.band_share]
+severe = { min = 100.0, max = 100.0 }
+
+[[case.expect.areas]]
+x = 133
+y = 1135
+width = 407
+height = 143
+colour = "#ffffff"
+pass = true
+text_pixels = { min = 17500, max = 18900 }
+background_pixels = { min = 34800, max = 36400 }
+failing_pct = { min = 0.0, max = 0.0 }
+median_ratio = { value = 11.50, tolerance = 0.05 }
+regions_total = { value = 0 }
+
+[case.expect.areas.band_share]
+pass = { min = 100.0, max = 100.0 }
+
+[[case.expect.areas]]
+x = 540
+y = 1135
+width = 408
+height = 143
+colour = "#ffffff"
+pass = false
+text_pixels = { min = 18200, max = 19700 }
+background_pixels = { min = 34000, max = 35500 }
+failing_pct = { min = 100.0, max = 100.0 }
+median_ratio = { value = 2.01, tolerance = 0.05 }
+
+[case.expect.areas.band_share]
+severe = { min = 100.0, max = 100.0 }
+
+[[case]]
+name = "flat_text_colour_outside_tolerance"
+description = "A colour outside the tolerance is an error, not a silent pass."
+provenance = "Hand-computed: the actual text colour is #fefefe and the given colour #ffffff differs by 1, so --text-tolerance 0 finds no text pixels and the CLI must exit 2 with a message that suggests checking the colour or raising the tolerance."
+args = ["--image", "generated/flat_near_white_text_400x200.png", "--area", "0,0,400,200,#ffffff", "--text-tolerance", "0", "--heatmap", "generated/flat_error_heatmap.png"]
+
+[case.expect]
+exit_code = 2
+stderr_contains = "check the colour or raise --text-tolerance"
+no_output_files = true
+
+[[case]]
+name = "text_layer_mode_in_json"
+description = "The text-layer report keeps its shape and gains mode = text-layer."
+provenance = "WCAG reference: black on white is exactly 21:1. The existing solid_black_on_white case, with the new mode field asserted."
+args = ["--bg", "generated/solid_white_400x200.png", "--text", "generated/rect_black_400x200.png"]
+
+[case.expect]
+exit_code = 0
+mode = "text-layer"
+
+[case.expect.result]
+pass = true
+worst_ratio = { value = 21.0, tolerance = 0.01 }
+failing_pct = { min = 0.0, max = 0.0 }
+solid_opacity = { value = 1.0, tolerance = 0.01 }
+text_pixels = { value = 5000 }
+
+[case.expect.bands]
+pass = { value = 5000 }
+fail = { value = 0 }
+severe = { value = 0 }
+
+regions_total = { value = 0 }
+
+# ---------------------------------------------------------------------------
+# 15. Errors: exit 2, message substring, no output files, inputs unchanged.
 # ---------------------------------------------------------------------------
 
 [[case]]
@@ -986,4 +1695,81 @@ args = ["--bg", "generated/solid_white_400x200.png", "--text", "generated/rect_b
 [case.expect]
 exit_code = 2
 stderr_contains = "invalid value"
+no_output_files = true
+
+[[case]]
+name = "error_flat_text_colour_absent"
+description = "A text colour that appears nowhere in the area is a usage error."
+provenance = "Hand-computed: the area (0,0) 50x50 contains only #777777, which differs from #ff0000 by more than the default tolerance 32, so no text pixel is found."
+args = ["--image", "generated/flat_white_text_on_777_400x200.png", "--area", "0,0,50,50,#ff0000", "--heatmap", "generated/flat_error_heatmap.png"]
+
+[case.expect]
+exit_code = 2
+stderr_contains = "no pixels in area 1 match text colour #ff0000"
+no_output_files = true
+
+[[case]]
+name = "error_flat_area_out_of_bounds"
+description = "An area that extends past the image edge is a usage error."
+provenance = "Hand-computed: the image is 400x200 and the area starts at x=380 with width 40, reaching x=420."
+args = ["--image", "generated/flat_white_text_on_777_400x200.png", "--area", "380,0,40,40,#ffffff", "--heatmap", "generated/flat_error_heatmap.png"]
+
+[case.expect]
+exit_code = 2
+stderr_contains = "outside the 400x200 image"
+no_output_files = true
+
+[[case]]
+name = "error_flat_zero_width"
+description = "An area with zero width is a usage error."
+provenance = "Hand-computed: w must be positive, so w=0 is rejected while parsing."
+args = ["--image", "generated/flat_white_text_on_777_400x200.png", "--area", "10,10,0,10,#fff", "--heatmap", "generated/flat_error_heatmap.png"]
+
+[case.expect]
+exit_code = 2
+stderr_contains = "must be positive"
+no_output_files = true
+
+[[case]]
+name = "error_flat_bad_hex"
+description = "An invalid hex text colour is a usage error."
+provenance = "Hand-computed: #ggg is not valid hex, so the area argument is rejected while parsing."
+args = ["--image", "generated/flat_white_text_on_777_400x200.png", "--area", "10,10,10,10,#ggg", "--heatmap", "generated/flat_error_heatmap.png"]
+
+[case.expect]
+exit_code = 2
+stderr_contains = "hex digits"
+no_output_files = true
+
+[[case]]
+name = "error_flat_image_with_text_layer"
+description = "--image conflicts with --bg and --text."
+provenance = "Hand-computed: the CLI declares --image as conflicting with the text-layer flags."
+args = ["--image", "generated/flat_white_text_on_777_400x200.png", "--bg", "generated/solid_white_400x200.png", "--text", "generated/rect_black_400x200.png", "--area", "0,0,10,10,#fff", "--heatmap", "generated/flat_error_heatmap.png"]
+
+[case.expect]
+exit_code = 2
+stderr_contains = "cannot be used with"
+no_output_files = true
+
+[[case]]
+name = "error_flat_no_background"
+description = "An area where every pixel is text leaves nothing to measure."
+provenance = "Hand-computed: a 10x10 all-white image with text colour #ffffff and edge radius 2 marks all 100 px as text, so no background pixel remains."
+args = ["--image", "generated/flat_all_white_10x10.png", "--area", "0,0,10,10,#ffffff", "--heatmap", "generated/flat_error_heatmap.png"]
+
+[case.expect]
+exit_code = 2
+stderr_contains = "no background pixels remain"
+no_output_files = true
+
+[[case]]
+name = "error_flat_overlapping_areas"
+description = "Overlapping areas make the band map ambiguous and are rejected."
+provenance = "Hand-computed: the areas (0,0) 100x100 and (50,50) 100x100 share the 50x50 square at (50,50)."
+args = ["--image", "generated/flat_white_text_on_777_400x200.png", "--area", "0,0,100,100,#ffffff", "--area", "50,50,100,100,#ffffff", "--heatmap", "generated/flat_error_heatmap.png"]
+
+[case.expect]
+exit_code = 2
+stderr_contains = "overlap"
 no_output_files = true

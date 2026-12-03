@@ -83,8 +83,10 @@ fn run_case(case: &Case, fixtures: &Path) -> Result<(), String> {
 
     let bg_path = arg_value(&case.args, "--bg").map(|value| resolve_fixture(fixtures, value));
     let text_path = arg_value(&case.args, "--text").map(|value| resolve_fixture(fixtures, value));
+    let image_path = arg_value(&case.args, "--image").map(|value| resolve_fixture(fixtures, value));
     let bg_hash = bg_path.as_deref().and_then(hash_if_exists);
     let text_hash = text_path.as_deref().and_then(hash_if_exists);
+    let image_hash = image_path.as_deref().and_then(hash_if_exists);
 
     let output = Command::new(env!("CARGO_BIN_EXE_framecheck"))
         .args(&args)
@@ -137,6 +139,15 @@ fn run_case(case: &Case, fixtures: &Path) -> Result<(), String> {
                 return Err(format!("{}: --text changed", case.name));
             }
         }
+        if let Some(expected) = image_hash {
+            let actual = image_path
+                .as_deref()
+                .and_then(hash_if_exists)
+                .ok_or_else(|| format!("{}: --image disappeared", case.name))?;
+            if actual != expected {
+                return Err(format!("{}: --image changed", case.name));
+            }
+        }
         return Ok(());
     }
 
@@ -153,13 +164,25 @@ fn run_case(case: &Case, fixtures: &Path) -> Result<(), String> {
         let heatmap = image::open(&heatmap_path)
             .map_err(|error| format!("{}: could not open heatmap: {error}", case.name))?
             .to_rgba8();
-        let bg = image::open(bg_path.as_deref().unwrap())
-            .map_err(|error| format!("{}: could not open bg: {error}", case.name))?
-            .to_rgba8();
-        let text = image::open(text_path.as_deref().unwrap())
-            .map_err(|error| format!("{}: could not open text: {error}", case.name))?
-            .to_rgba8();
-        let composited = composite_frame(&bg, &text);
+        let composited =
+            if let (Some(bg_path), Some(text_path)) = (bg_path.as_deref(), text_path.as_deref()) {
+                let bg = image::open(bg_path)
+                    .map_err(|error| format!("{}: could not open bg: {error}", case.name))?
+                    .to_rgba8();
+                let text = image::open(text_path)
+                    .map_err(|error| format!("{}: could not open text: {error}", case.name))?
+                    .to_rgba8();
+                composite_frame(&bg, &text)
+            } else if let Some(image_path) = image_path.as_deref() {
+                image::open(image_path)
+                    .map_err(|error| format!("{}: could not open image: {error}", case.name))?
+                    .to_rgba8()
+            } else {
+                return Err(format!(
+                    "{}: heatmap probes need --bg/--text or --image",
+                    case.name
+                ));
+            };
         let failures = check_heatmap_probes(case, &heatmap, &composited);
         if !failures.is_empty() {
             return Err(failures.join("\n"));
@@ -195,7 +218,9 @@ fn check_no_output_files(
 }
 
 fn is_input_path(args: &[String], path: &str) -> bool {
-    arg_value(args, "--bg") == Some(path) || arg_value(args, "--text") == Some(path)
+    arg_value(args, "--bg") == Some(path)
+        || arg_value(args, "--text") == Some(path)
+        || arg_value(args, "--image") == Some(path)
 }
 
 fn hash_if_exists(path: &Path) -> Option<u64> {
@@ -234,6 +259,12 @@ fn generated_fixtures_match_generator() {
                     "pixels differ for {}",
                     fixture.name
                 );
+            }
+            fixtures::FixtureContent::Jpeg { image, quality } => {
+                let committed = std::fs::read(&path)
+                    .unwrap_or_else(|error| panic!("could not read {}: {error}", path.display()));
+                let generated = fixtures::encode_jpeg(image, *quality);
+                assert_eq!(committed, generated, "bytes differ for {}", fixture.name);
             }
             fixtures::FixtureContent::Raw(bytes) => {
                 let committed = std::fs::read(&path)
@@ -276,8 +307,8 @@ fn every_case_has_provenance_and_expectation() {
             );
         } else {
             assert!(
-                case.expect.result.is_some(),
-                "case {} (exit {}) has no result expectation",
+                case.expect.result.is_some() || case.expect.areas.is_some(),
+                "case {} (exit {}) has no result or area expectation",
                 case.name,
                 case.expect.exit_code
             );

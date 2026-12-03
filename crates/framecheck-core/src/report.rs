@@ -16,6 +16,12 @@ pub const SCHEMA_VERSION: u32 = 1;
 /// Identifier of the contrast model used for the report.
 pub const MODEL_WCAG2: &str = "wcag2";
 
+/// Mode identifier for the separate-text-layer check.
+pub const MODE_TEXT_LAYER: &str = "text-layer";
+
+/// Mode identifier for the flattened-image check.
+pub const MODE_FLAT: &str = "flat";
+
 /// Pixel counts and percentages for one severity band.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct BandCount {
@@ -51,11 +57,20 @@ impl BandCounts {
                 _ => {}
             }
         }
+        Self::from_counts(pass, fail, severe, text_pixel_count)
+    }
+
+    /// Build band counts from pixel counts.
+    ///
+    /// `measured` is the denominator for the percentages: text pixels in the
+    /// text-layer mode, measured background pixels in the flat mode.
+    #[must_use]
+    pub fn from_counts(pass: usize, fail: usize, severe: usize, measured: usize) -> Self {
         let percent = |count: usize| -> f64 {
-            if text_pixel_count == 0 {
+            if measured == 0 {
                 0.0
             } else {
-                100.0 * count as f64 / text_pixel_count as f64
+                100.0 * count as f64 / measured as f64
             }
         };
         Self {
@@ -98,11 +113,12 @@ pub struct ReportResult {
     pub height: u32,
 }
 
-/// A versioned JSON report for one contrast check.
+/// A versioned JSON report for one text-layer contrast check.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Report {
     pub schema_version: u32,
     pub model: &'static str,
+    pub mode: &'static str,
     pub settings: ReportSettings,
     pub result: ReportResult,
     pub solid_opacity: f64,
@@ -110,6 +126,57 @@ pub struct Report {
     pub regions: Vec<Region>,
     pub regions_total: usize,
     pub regions_omitted: usize,
+}
+
+/// The pixel box of one flat-mode area, in full-image coordinates.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct AreaBox {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Settings used for a flattened-image check.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct FlatReportSettings {
+    pub threshold: f64,
+    pub max_failing_pct: f64,
+    pub region_gap: u32,
+    pub max_regions: usize,
+    pub text_tolerance: u8,
+    pub edge_radius: u32,
+}
+
+/// Per-area result in a flattened-image report.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FlatAreaReport {
+    pub area: AreaBox,
+    pub colour: String,
+    pub text_pixel_count: usize,
+    pub background_pixel_count: usize,
+    pub worst_ratio: f64,
+    pub p05_ratio: f64,
+    pub median_ratio: f64,
+    pub failing_pct: f64,
+    pub failed: bool,
+    pub bands: BandCounts,
+    pub regions: Vec<Region>,
+    pub regions_total: usize,
+    pub regions_omitted: usize,
+}
+
+/// A versioned JSON report for one flattened-image check.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FlatReport {
+    pub schema_version: u32,
+    pub model: &'static str,
+    pub mode: &'static str,
+    pub settings: FlatReportSettings,
+    pub width: u32,
+    pub height: u32,
+    pub failed: bool,
+    pub areas: Vec<FlatAreaReport>,
 }
 
 #[cfg(test)]
@@ -137,6 +204,17 @@ mod tests {
         assert_eq!(counts.severe.pixels, 0);
         assert!(counts.pass.percent.abs() < 1e-12);
         assert!(counts.fail.percent.abs() < 1e-12);
+        assert!(counts.severe.percent.abs() < 1e-12);
+    }
+
+    #[test]
+    fn band_counts_from_counts_use_the_measured_denominator() {
+        let counts = BandCounts::from_counts(3, 1, 0, 8);
+        assert_eq!(counts.pass.pixels, 3);
+        assert_eq!(counts.fail.pixels, 1);
+        assert_eq!(counts.severe.pixels, 0);
+        assert!((counts.pass.percent - 37.5).abs() < 1e-12);
+        assert!((counts.fail.percent - 12.5).abs() < 1e-12);
         assert!(counts.severe.percent.abs() < 1e-12);
     }
 }

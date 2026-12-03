@@ -8,19 +8,26 @@ description = "Command-line interface for Frame Check"
 name = "framecheck"
 path = "src/main.rs"
 
+# The visual check carries unit tests for the HTML it generates, so `cargo
+# test` runs them alongside the rest of the suite.
+[[example]]
+name = "visual_check"
+path = "examples/visual_check.rs"
+test = true
+
 [dependencies]
 framecheck-core.workspace = true
 clap = { version = "4", features = ["derive"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 
 [dev-dependencies]
 tempfile = "3"
 # Fixtures are generated in code by the integration tests, so the tests need
-# the same PNG codec the binary uses.
-image = { version = "0.25", default-features = false, features = ["png"] }
-serde = { version = "1", features = ["derive"] }
+# the same PNG and JPEG codecs the binary uses.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 serde_json = "1"
 toml = "0.8"
 

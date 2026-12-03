@@ -2,7 +2,11 @@
 
 use std::path::Path;
 
-use framecheck_core::{BandCounts, ContrastConfig, ContrastFinding, Region, Report};
+use framecheck_core::{
+    BandCounts, ContrastConfig, ContrastFinding, FlatAreaResult, FlatConfig, FlatResult, Region,
+    hex_colour,
+};
+use serde::Serialize;
 
 use crate::error::CliError;
 
@@ -71,8 +75,107 @@ pub fn print_summary(
     }
 }
 
-/// Print the versioned JSON report as one object on stdout.
-pub fn print_json(report: &Report) -> Result<(), CliError> {
+/// Print the human-readable summary for a flattened-image check.
+///
+/// One block per user-supplied area, each with its own verdict, then an overall
+/// result line. The note about tinted pixels is always printed: in this mode
+/// only background pixels are measured, so a tint marks a background pixel that
+/// fights the text colour.
+pub fn print_flat_summary(
+    result: &FlatResult,
+    config: &FlatConfig,
+    max_regions: usize,
+    heatmap: Option<&Path>,
+) {
+    let verdict = if result.failed { "FAIL" } else { "PASS" };
+    println!("Flat contrast check: {verdict}");
+    println!(
+        "  {} area(s); text pixels are found by colour and only background pixels are measured",
+        result.areas.len()
+    );
+    if let Some(path) = heatmap {
+        println!("  heatmap:      {}", path.display());
+    }
+
+    for (index, area_result) in result.areas.iter().enumerate() {
+        print_area_summary(index + 1, area_result, config, max_regions);
+    }
+
+    let failed = result
+        .areas
+        .iter()
+        .filter(|area| area.finding.failed)
+        .count();
+    println!(
+        "Overall: {verdict} ({failed} of {} areas failed)",
+        result.areas.len()
+    );
+    println!("Tinted pixels are background pixels that fight the text colour.");
+}
+
+fn print_area_summary(
+    number: usize,
+    area_result: &FlatAreaResult,
+    config: &FlatConfig,
+    max_regions: usize,
+) {
+    let finding = &area_result.finding;
+    let area = finding.area;
+    let verdict = if finding.failed { "FAIL" } else { "PASS" };
+    println!(
+        "  area {number}: box ({}, {}) {}x{}, text colour {}",
+        area.x,
+        area.y,
+        area.width,
+        area.height,
+        hex_colour(area.colour)
+    );
+    println!("    text pixels:       {}", finding.text_pixel_count);
+    println!("    background pixels: {}", finding.background_pixel_count);
+    println!("    worst ratio:  {:.2}:1", finding.worst_ratio);
+    println!("    p05 ratio:    {:.2}:1", finding.p05_ratio);
+    println!("    median:       {:.2}:1", finding.median_ratio);
+    println!(
+        "    failing:      {:.2}% (threshold {:.2}:1, max {:.2}%)",
+        finding.failing_pct, config.threshold, config.max_failing_pct
+    );
+    println!(
+        "    bands:        pass {} ({:.2}%), fail {} ({:.2}%), severe {} ({:.2}%)",
+        area_result.bands.pass.pixels,
+        area_result.bands.pass.percent,
+        area_result.bands.fail.pixels,
+        area_result.bands.fail.percent,
+        area_result.bands.severe.pixels,
+        area_result.bands.severe.percent,
+    );
+    let regions_total = area_result.regions.len();
+    let shown = regions_total.min(max_regions);
+    println!("    regions:      {shown} of {regions_total} shown");
+    for (index, region) in area_result.regions[..shown].iter().enumerate() {
+        println!(
+            "      #{} bbox ({}, {}) {}x{}, worst {:.2}:1, {}, {} pixels",
+            index + 1,
+            region.x,
+            region.y,
+            region.width,
+            region.height,
+            region.worst_ratio,
+            region.severity.label(),
+            region.failing_pixels,
+        );
+    }
+    if regions_total > shown {
+        println!("    ... {} more regions omitted", regions_total - shown);
+    }
+    println!("    result:       {verdict}");
+}
+
+/// Print a versioned JSON report as one object on stdout.
+///
+/// # Errors
+///
+/// Returns [`CliError::Json`] if the report cannot be serialised.
+pub fn print_json<T: Serialize>(report: &T) -> Result<(), CliError> {
     let json = serde_json::to_string(report).map_err(CliError::Json)?;
     println!("{json}");
     Ok(())

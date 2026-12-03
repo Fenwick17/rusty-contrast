@@ -9,10 +9,11 @@ use image::{
     RgbaImage,
 };
 
-/// One generated fixture: either a decoded image or raw bytes (for the corrupt
-/// PNG case).
+/// One generated fixture: a decoded image, an RGB image encoded as JPEG at a
+/// fixed quality, or raw bytes (for the corrupt PNG case).
 pub enum FixtureContent {
     Image(DynamicImage),
+    Jpeg { image: RgbImage, quality: u8 },
     Raw(Vec<u8>),
 }
 
@@ -120,6 +121,49 @@ pub fn generate() -> Vec<Fixture> {
             "transparent_400x200.png",
             solid_rgba(400, 200, [0, 0, 0, 0]),
         ),
+        // Flattened-mode fixtures: a finished image plus a known text colour.
+        image_fixture(
+            "flat_white_text_on_777_400x200.png",
+            flat_with_text(
+                400,
+                200,
+                [0x77, 0x77, 0x77],
+                &[(50, 75, 100, 50, [255, 255, 255])],
+            ),
+        ),
+        image_fixture(
+            "flat_white_text_on_black_400x200.png",
+            flat_with_text(400, 200, [0, 0, 0], &[(50, 75, 100, 50, [255, 255, 255])]),
+        ),
+        image_fixture("flat_split_bg_400x250.png", flat_split_background()),
+        image_fixture("flat_antialiased_text_80x80.png", flat_anti_aliased_text()),
+        image_fixture("flat_noisy_white_on_555_400x200.png", flat_noisy_text()),
+        image_fixture("flat_two_areas_400x200.png", flat_two_areas()),
+        image_fixture(
+            "flat_near_white_text_400x200.png",
+            flat_with_text(
+                400,
+                200,
+                [0, 0, 0],
+                &[(50, 75, 100, 50, [0xfe, 0xfe, 0xfe])],
+            ),
+        ),
+        image_fixture(
+            "flat_all_white_10x10.png",
+            solid_rgba(10, 10, [255, 255, 255, 255]),
+        ),
+        // A JPEG fixture: white text on a dark background. JPEG is lossy, so
+        // the manifest case uses ranges rather than exact counts.
+        jpeg_fixture(
+            "flat_white_text_on_dark_240x160.jpg",
+            flat_with_text_rgb(
+                240,
+                160,
+                [0x1a, 0x1a, 0x1a],
+                &[(40, 50, 160, 60, [255, 255, 255])],
+            ),
+            90,
+        ),
         Fixture {
             name: "corrupt.png",
             content: FixtureContent::Raw(b"this is not a png".to_vec()),
@@ -132,6 +176,26 @@ fn image_fixture(name: &'static str, image: impl Into<DynamicImage>) -> Fixture 
         name,
         content: FixtureContent::Image(image.into()),
     }
+}
+
+fn jpeg_fixture(name: &'static str, image: RgbImage, quality: u8) -> Fixture {
+    Fixture {
+        name,
+        content: FixtureContent::Jpeg { image, quality },
+    }
+}
+
+/// Encode an RGB image as a JPEG at a fixed quality.
+///
+/// The `image` crate's JPEG encoder is deterministic, so the committed bytes
+/// can be regenerated and compared exactly by the drift test.
+#[must_use]
+pub fn encode_jpeg(image: &RgbImage, quality: u8) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut cursor = std::io::Cursor::new(&mut bytes);
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut cursor, quality);
+    encoder.encode_image(image).expect("encode jpeg fixture");
+    bytes
 }
 
 fn solid_rgba(width: u32, height: u32, rgba: [u8; 4]) -> RgbaImage {
@@ -254,5 +318,120 @@ fn gray_alpha_text(
             image.put_pixel(x, y, LumaA([grey, 255]));
         }
     }
+    image
+}
+
+/// A solid RGB background with solid text rectangles, for JPEG fixtures.
+fn flat_with_text_rgb(
+    width: u32,
+    height: u32,
+    background: [u8; 3],
+    rects: &[(u32, u32, u32, u32, [u8; 3])],
+) -> RgbImage {
+    let mut image = RgbImage::from_pixel(width, height, Rgb(background));
+    for &(x, y, w, h, rgb) in rects {
+        for py in y..y + h {
+            for px in x..x + w {
+                image.put_pixel(px, py, Rgb(rgb));
+            }
+        }
+    }
+    image
+}
+
+/// A solid background with solid text rectangles, as a flattened image.
+fn flat_with_text(
+    width: u32,
+    height: u32,
+    background: [u8; 3],
+    rects: &[(u32, u32, u32, u32, [u8; 3])],
+) -> RgbaImage {
+    let mut image = solid_rgba(
+        width,
+        height,
+        [background[0], background[1], background[2], 255],
+    );
+    for &(x, y, w, h, rgb) in rects {
+        fill_rect(
+            &mut image,
+            (x, y, w, h),
+            Rgba([rgb[0], rgb[1], rgb[2], 255]),
+        );
+    }
+    image
+}
+
+/// 400x250 with a #777777 left half, a black right half, and white text in the
+/// right half.
+fn flat_split_background() -> RgbaImage {
+    let mut image = RgbaImage::from_pixel(400, 250, Rgba([0, 0, 0, 255]));
+    for y in 0..250 {
+        for x in 0..200 {
+            image.put_pixel(x, y, Rgba([0x77, 0x77, 0x77, 255]));
+        }
+    }
+    fill_rect(&mut image, (250, 100, 50, 50), Rgba([255, 255, 255, 255]));
+    image
+}
+
+/// 80x80 with white text, a two-pixel #777777 anti-aliased ring, and black
+/// elsewhere.
+fn flat_anti_aliased_text() -> RgbaImage {
+    let (rx, ry, rw, rh) = (15, 15, 50, 50);
+    let mut image = RgbaImage::from_pixel(80, 80, Rgba([0, 0, 0, 255]));
+    for y in 0..80 {
+        for x in 0..80 {
+            let dx = if x < rx {
+                rx - x
+            } else if x >= rx + rw {
+                x - (rx + rw - 1)
+            } else {
+                0
+            };
+            let dy = if y < ry {
+                ry - y
+            } else if y >= ry + rh {
+                y - (ry + rh - 1)
+            } else {
+                0
+            };
+            let pixel = match dx.max(dy) {
+                0 => Rgba([255, 255, 255, 255]),
+                1 | 2 => Rgba([0x77, 0x77, 0x77, 255]),
+                _ => Rgba([0, 0, 0, 255]),
+            };
+            image.put_pixel(x, y, pixel);
+        }
+    }
+    image
+}
+
+/// 400x200 #555555 with white text, both perturbed by a deterministic +/-3
+/// per-pixel noise pattern.
+fn flat_noisy_text() -> RgbaImage {
+    let mut image = RgbaImage::new(400, 200);
+    for y in 0..200u32 {
+        for x in 0..400u32 {
+            let inside = (50..150).contains(&x) && (75..125).contains(&y);
+            let base = if inside { 255i32 } else { 0x55i32 };
+            let delta = ((x * 37 + y * 17) % 7) as i32 - 3;
+            let value = u8::try_from((base + delta).clamp(0, 255)).expect("channel in range");
+            image.put_pixel(x, y, Rgba([value, value, value, 255]));
+        }
+    }
+    image
+}
+
+/// 400x200: black left half with white text, #777777 right half with white
+/// text.
+fn flat_two_areas() -> RgbaImage {
+    let mut image = RgbaImage::from_pixel(400, 200, Rgba([0, 0, 0, 255]));
+    fill_rect(
+        &mut image,
+        (200, 0, 200, 200),
+        Rgba([0x77, 0x77, 0x77, 255]),
+    );
+    fill_rect(&mut image, (20, 75, 60, 50), Rgba([255, 255, 255, 255]));
+    fill_rect(&mut image, (270, 75, 60, 50), Rgba([255, 255, 255, 255]));
     image
 }

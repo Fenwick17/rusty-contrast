@@ -21,7 +21,7 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 
 - Raw RGBA buffers in; findings, reports and buffers out
 - No filesystem, no `std::process`, no threads, no `Instant`/`SystemTime`
-- No `image` crate and no ffmpeg; PNG decoding/encoding lives in the CLI (and the browser later)
+- No `image` crate and no ffmpeg; PNG/JPEG decoding and PNG encoding live in the CLI (and the browser later)
 - `std::time::Duration` is fine; `Instant` and `SystemTime` are not
 - `serde` derives on report structs are allowed in core (WASM-safe); `serde_json` is CLI-only
 - Enforced with `clippy.toml` (disallowed types and methods), denied in core and allowed in the CLI
@@ -46,7 +46,7 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - The "background underneath" is a proxy for the surrounding background the viewer compares against
 - Reported stats: worst ratio, 5th-percentile ratio, median, % failing, text pixel count, solid opacity
 - Percentile and median use `total_cmp` (or `select_nth_unstable_by`); luminance maths cannot produce NaN, asserted in a test
-- Loading: grayscale and RGB PNG inputs are converted correctly in the CLI
+- Loading: grayscale and RGB PNG inputs are converted correctly in the CLI; JPEG inputs are decoded as opaque RGB (no alpha channel)
 
 ## Pass/fail and exit codes
 
@@ -79,15 +79,30 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - Region findings: failing text pixels grouped with a grid-bucket method (cell size = `--region-gap`, default 12 px, 8-neighbour connection of non-empty cells); the bounding box comes from the actual pixels
 - Each region reports bounding box, failing pixel count, worst ratio, median ratio and severity; sorted worst first (ties break on bounding box, then pixel count)
 - Core returns all regions; `--max-regions` (default 10) is a CLI truncation only, not a core setting
-- JSON output (`--format json`) is versioned (`schema_version: 1`) and includes the contrast model (`"model": "wcag2"`)
-- JSON shape: `schema_version`, `model`, `settings` (threshold, alpha_cutoff, max_failing_pct, region_gap, max_regions), `result` (failed, worst_ratio, p05_ratio, median_ratio, failing_pct, text_pixel_count, width, height), `solid_opacity`, `bands` (pass/fail/severe with pixels and percent), `regions` (truncated to `--max-regions`), `regions_total`, `regions_omitted`
+- JSON output (`--format json`) is versioned (`schema_version: 1`) and includes the contrast model (`"model": "wcag2"`) and the mode (`"mode": "text-layer"`)
+- JSON shape: `schema_version`, `model`, `mode`, `settings` (threshold, alpha_cutoff, max_failing_pct, region_gap, max_regions), `result` (failed, worst_ratio, p05_ratio, median_ratio, failing_pct, text_pixel_count, width, height), `solid_opacity`, `bands` (pass/fail/severe with pixels and percent), `regions` (truncated to `--max-regions`), `regions_total`, `regions_omitted`
 - In JSON mode stdout contains only the JSON object; human-readable text goes to stderr or is omitted
 - Pass/fail rule and exit codes are unchanged by bands and regions
 
 ## Flattened-image mode (Slice 4)
 
-- Input is a flat image plus a region (x,y,w,h) and a text colour; contrast is the text colour against every pixel in the region
-- Same bands, regions, heatmap and JSON as the text-layer mode
+- Use this mode when only the finished image exists. The user supplies one or more areas and the solid colour of the text inside each: `framecheck contrast --image banner.png --area "x,y,w,h,#ffffff" [--area ...]`
+- `--area` is repeatable. `x,y,w,h` are pixels; the colour is 3 or 6 hex digits with or without a leading `#`. Width and height must be positive, the area must lie fully inside the image, and the hex must be valid, otherwise exit 2
+- `--image` conflicts with `--bg` and `--text` (exit 2). `--area` requires `--image`; `--image` requires at least one `--area`
+- Text pixels are pixels within `--text-tolerance` (per-channel maximum, 0-255, default 32) of the area's text colour
+- Edge pixels are non-text pixels within `--edge-radius` (Chebyshev distance, default 2) of a text pixel. They are blended glyph edges and are excluded from measurement, so a soft outline does not cause false failures. With radius 0 the soft edge is measured and reports false failures
+- Only background pixels are measured: everything in the area that is neither text nor edge. Each is scored with the same WCAG contrast function as the text-layer mode, against the user-supplied text colour. There is no compositing and no alpha handling
+- Solid opaque text only: the image is treated as opaque RGB and its alpha channel is ignored (no compositing onto white). Outlines, shadows and gradient text are out of scope
+- Bands are the same, relative to the active threshold. The band map covers the whole frame; pixels outside an area, text pixels and excluded edges are band 0 (not measured)
+- Failing regions are groups of failing **background** pixels (the background fights the text), grouped with the same grid-bucket method and `--region-gap`. The word "area" is reserved for the user-supplied input boxes
+- Areas must not overlap; overlapping areas are exit 2 because the band map would be ambiguous
+- Per area, fail if the percentage of measured background pixels below the threshold is strictly greater than `--max-failing-pct`. Overall, exit 1 if any area fails, 0 if all pass
+- Exit 2, never a silent pass: no pixel in an area matches the text colour (the message suggests checking the colour or raising `--text-tolerance`), no background pixels remain after exclusions, an area is out of bounds or zero-sized, bad colour syntax, overlapping areas, or conflicting flags
+- Heatmap: the original image with the fail and severe tints on failing background pixels; the same safety rules apply (PNG only, never overwrite an input, no partial file on error). Text output states that tinted pixels are background pixels that fight the text colour
+- JSON is additive: every report gains `"mode"` (`"text-layer"` or `"flat"`), so the text-layer shape is unchanged apart from that field. In flat mode the report has `schema_version`, `model`, `mode`, `settings` (threshold, max_failing_pct, region_gap, max_regions, text_tolerance, edge_radius), `width`, `height`, `failed`, and an `areas` array. Each area has its box, `colour`, text and background pixel counts, worst/p05/median ratio, failing percentage, result, bands, and regions (truncated to `--max-regions`) with `regions_total` and `regions_omitted`
+- In JSON mode stdout contains only the JSON object
+- JPEG input is supported in the CLI and treated as opaque RGB; heatmap output stays PNG only
+- Known limitation: text/background separation is colour-based, so a background close to the text colour is misclassified as text and never measured. The verdict can still be correct while the measured numbers understate the problem. A fix is planned as Slice 4c, before merging
 - Automatic text detection (OCR) is out of scope for now
 
 ## APCA (Slice 7, not yet)
@@ -102,7 +117,7 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - Expected values are hardcoded from published references (black on white = 21:1, `#777` on white about 4.48, `#767676` about 4.54, `#949494` about 3.03, `#999999` about 2.85), never computed by the code under test
 - Fixtures are generated in code where practical; the CLI tests do not depend on ImageMagick
 - CLI integration tests cover exit codes 0, 1 and 2, error side effects (no output file, inputs unchanged), heatmap pixels and input formats
-- Property tests: ratio in [1, 21]; swapping foreground and background gives the same ratio; results stable across `--alpha-cutoff` on anti-aliased input
+- Property tests: ratio in [1, 21]; swapping foreground and background gives the same ratio; results stable across `--alpha-cutoff` on anti-aliased input; in flat mode every area pixel is exactly one of text, edge or background, and failing regions only contain background pixels from inside their own area
 - Mutation testing: `cargo mutants -p framecheck-core` must report zero unexplained missed mutants (equivalent mutants are excluded in `.cargo/mutants.toml` with a comment)
 - Definition of done, run in order:
   1. `cargo fmt --all -- --check`

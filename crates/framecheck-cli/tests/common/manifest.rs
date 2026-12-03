@@ -25,6 +25,10 @@ pub struct Case {
     pub description: String,
     pub provenance: String,
     pub args: Vec<String>,
+    /// Optional per-channel text tolerances to compare in the visual check.
+    /// The runner ignores this; it is display-only.
+    #[serde(default)]
+    pub sweep_tolerances: Option<Vec<u8>>,
     pub expect: Expect,
 }
 
@@ -37,6 +41,8 @@ pub struct Expect {
     #[serde(default)]
     pub no_output_files: bool,
     #[serde(default)]
+    pub mode: Option<String>,
+    #[serde(default)]
     pub result: Option<ResultExpect>,
     #[serde(default)]
     pub bands: Option<BandsExpect>,
@@ -45,7 +51,38 @@ pub struct Expect {
     #[serde(default)]
     pub regions: Option<Vec<RegionExpect>>,
     #[serde(default)]
+    pub areas: Option<Vec<AreaExpect>>,
+    #[serde(default)]
     pub heatmap_probes: Option<Vec<HeatmapProbe>>,
+}
+
+/// Expectations for one flat-mode area.
+#[derive(Debug, Deserialize)]
+pub struct AreaExpect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    pub colour: String,
+    #[serde(default)]
+    pub pass: Option<bool>,
+    pub text_pixels: CountExpect,
+    pub background_pixels: CountExpect,
+    pub failing_pct: RangeExpect,
+    #[serde(default)]
+    pub worst_ratio: Option<RatioExpect>,
+    #[serde(default)]
+    pub p05_ratio: Option<RatioExpect>,
+    #[serde(default)]
+    pub median_ratio: Option<RatioExpect>,
+    #[serde(default)]
+    pub bands: Option<BandsExpect>,
+    #[serde(default)]
+    pub band_share: Option<BandShareExpect>,
+    #[serde(default)]
+    pub regions_total: Option<CountExpect>,
+    #[serde(default)]
+    pub regions: Option<Vec<RegionExpect>>,
 }
 
 /// Expectations for the overall result.
@@ -106,6 +143,21 @@ pub struct BandsExpect {
     pub pass: CountExpect,
     pub fail: CountExpect,
     pub severe: CountExpect,
+}
+
+/// Expectations for each band's share of the measured pixels, as a percentage.
+///
+/// This is additive: cases that assert exact band counts keep using
+/// [`BandsExpect`], while cases with coarse, hand-verified expectations can
+/// assert a share without knowing the measured pixel count.
+#[derive(Debug, Deserialize)]
+pub struct BandShareExpect {
+    #[serde(default)]
+    pub pass: Option<RangeExpect>,
+    #[serde(default)]
+    pub fail: Option<RangeExpect>,
+    #[serde(default)]
+    pub severe: Option<RangeExpect>,
 }
 
 /// Expectations for one region.
@@ -190,10 +242,48 @@ pub fn build_config(args: &[String]) -> framecheck_core::ContrastConfig {
     config
 }
 
+/// Build a `FlatConfig` from the CLI-style args in the manifest.
+#[must_use]
+pub fn build_flat_config(args: &[String]) -> framecheck_core::FlatConfig {
+    let mut config = if args.iter().any(|arg| arg == "--large-text") {
+        framecheck_core::FlatConfig::large_text()
+    } else {
+        framecheck_core::FlatConfig::default()
+    };
+    if let Some(value) = arg_value(args, "--max-failing-pct") {
+        config.max_failing_pct = value.parse().expect("max failing pct");
+    }
+    if let Some(value) = arg_value(args, "--threshold") {
+        config.threshold = value.parse().expect("threshold");
+    }
+    if let Some(value) = arg_value(args, "--region-gap") {
+        config.region_gap = value.parse().expect("region gap");
+    }
+    if let Some(value) = arg_value(args, "--text-tolerance") {
+        config.text_tolerance = value.parse().expect("text tolerance");
+    }
+    if let Some(value) = arg_value(args, "--edge-radius") {
+        config.edge_radius = value.parse().expect("edge radius");
+    }
+    config
+}
+
+/// All values supplied for a repeatable flag.
+#[must_use]
+pub fn arg_values<'a>(args: &'a [String], flag: &str) -> Vec<&'a str> {
+    args.windows(2)
+        .filter(|window| window[0] == flag)
+        .map(|window| window[1].as_str())
+        .collect()
+}
+
 /// Check every report expectation present in the case.
 #[must_use]
 pub fn check_report(case: &Case, report: &serde_json::Value) -> Vec<String> {
     let mut failures = Vec::new();
+    if let Some(mode) = &case.expect.mode {
+        check_str(&mut failures, case, "mode", mode, report["mode"].as_str());
+    }
     if let Some(result) = &case.expect.result {
         check_bool(
             &mut failures,
@@ -273,59 +363,284 @@ pub fn check_report(case: &Case, report: &serde_json::Value) -> Vec<String> {
         );
     }
     if let Some(regions) = &case.expect.regions {
-        let actual = report["regions"]
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
-        if actual.len() != regions.len() {
+        check_regions(&mut failures, case, "regions", regions, &report["regions"]);
+    }
+    if let Some(areas) = &case.expect.areas {
+        let actual = report["areas"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+        if actual.len() != areas.len() {
             failures.push(format!(
-                "{}: regions length expected {}, got {}",
+                "{}: areas length expected {}, got {}",
                 case.name,
-                regions.len(),
+                areas.len(),
                 actual.len()
             ));
         } else {
-            for (index, expected) in regions.iter().enumerate() {
-                let actual = &actual[index];
-                check_u32(
-                    &mut failures,
-                    case,
-                    &format!("regions[{index}].x"),
-                    expected.x,
-                    actual["x"].as_u64(),
-                );
-                check_u32(
-                    &mut failures,
-                    case,
-                    &format!("regions[{index}].y"),
-                    expected.y,
-                    actual["y"].as_u64(),
-                );
-                check_u32(
-                    &mut failures,
-                    case,
-                    &format!("regions[{index}].width"),
-                    expected.width,
-                    actual["width"].as_u64(),
-                );
-                check_u32(
-                    &mut failures,
-                    case,
-                    &format!("regions[{index}].height"),
-                    expected.height,
-                    actual["height"].as_u64(),
-                );
-                check_str(
-                    &mut failures,
-                    case,
-                    &format!("regions[{index}].severity"),
-                    &expected.severity,
-                    actual["severity"].as_str(),
-                );
+            for (index, expected) in areas.iter().enumerate() {
+                check_area(&mut failures, case, index, expected, &actual[index]);
             }
         }
     }
     failures
+}
+
+fn check_area(
+    failures: &mut Vec<String>,
+    case: &Case,
+    index: usize,
+    expected: &AreaExpect,
+    actual: &serde_json::Value,
+) {
+    check_u32(
+        failures,
+        case,
+        &format!("areas[{index}].area.x"),
+        expected.x,
+        actual["area"]["x"].as_u64(),
+    );
+    check_u32(
+        failures,
+        case,
+        &format!("areas[{index}].area.y"),
+        expected.y,
+        actual["area"]["y"].as_u64(),
+    );
+    check_u32(
+        failures,
+        case,
+        &format!("areas[{index}].area.width"),
+        expected.width,
+        actual["area"]["width"].as_u64(),
+    );
+    check_u32(
+        failures,
+        case,
+        &format!("areas[{index}].area.height"),
+        expected.height,
+        actual["area"]["height"].as_u64(),
+    );
+    check_str(
+        failures,
+        case,
+        &format!("areas[{index}].colour"),
+        &expected.colour,
+        actual["colour"].as_str(),
+    );
+    if let Some(pass) = expected.pass {
+        check_bool(
+            failures,
+            case,
+            &format!("areas[{index}].failed"),
+            !pass,
+            actual["failed"].as_bool(),
+        );
+    }
+    check_count(
+        failures,
+        case,
+        &format!("areas[{index}].text_pixel_count"),
+        expected.text_pixels,
+        actual["text_pixel_count"].as_u64(),
+    );
+    check_count(
+        failures,
+        case,
+        &format!("areas[{index}].background_pixel_count"),
+        expected.background_pixels,
+        actual["background_pixel_count"].as_u64(),
+    );
+    check_range(
+        failures,
+        case,
+        &format!("areas[{index}].failing_pct"),
+        &expected.failing_pct,
+        actual["failing_pct"].as_f64(),
+    );
+    if let Some(ratio) = &expected.worst_ratio {
+        check_ratio(
+            failures,
+            case,
+            &format!("areas[{index}].worst_ratio"),
+            ratio,
+            actual["worst_ratio"].as_f64(),
+        );
+    }
+    if let Some(ratio) = &expected.p05_ratio {
+        check_ratio(
+            failures,
+            case,
+            &format!("areas[{index}].p05_ratio"),
+            ratio,
+            actual["p05_ratio"].as_f64(),
+        );
+    }
+    if let Some(ratio) = &expected.median_ratio {
+        check_ratio(
+            failures,
+            case,
+            &format!("areas[{index}].median_ratio"),
+            ratio,
+            actual["median_ratio"].as_f64(),
+        );
+    }
+    if let Some(bands) = &expected.bands {
+        check_bands(
+            failures,
+            case,
+            &format!("areas[{index}].bands"),
+            bands,
+            &actual["bands"],
+        );
+    }
+    if let Some(shares) = &expected.band_share {
+        check_band_share(
+            failures,
+            case,
+            &format!("areas[{index}].bands"),
+            shares,
+            &actual["bands"],
+        );
+    }
+    if let Some(total) = expected.regions_total {
+        check_count(
+            failures,
+            case,
+            &format!("areas[{index}].regions_total"),
+            total,
+            actual["regions_total"].as_u64(),
+        );
+    }
+    if let Some(regions) = &expected.regions {
+        check_regions(
+            failures,
+            case,
+            &format!("areas[{index}].regions"),
+            regions,
+            &actual["regions"],
+        );
+    }
+}
+
+fn check_bands(
+    failures: &mut Vec<String>,
+    case: &Case,
+    prefix: &str,
+    bands: &BandsExpect,
+    actual: &serde_json::Value,
+) {
+    check_count(
+        failures,
+        case,
+        &format!("{prefix}.pass.pixels"),
+        bands.pass,
+        actual["pass"]["pixels"].as_u64(),
+    );
+    check_count(
+        failures,
+        case,
+        &format!("{prefix}.fail.pixels"),
+        bands.fail,
+        actual["fail"]["pixels"].as_u64(),
+    );
+    check_count(
+        failures,
+        case,
+        &format!("{prefix}.severe.pixels"),
+        bands.severe,
+        actual["severe"]["pixels"].as_u64(),
+    );
+}
+
+fn check_band_share(
+    failures: &mut Vec<String>,
+    case: &Case,
+    prefix: &str,
+    shares: &BandShareExpect,
+    actual: &serde_json::Value,
+) {
+    if let Some(range) = &shares.pass {
+        check_range(
+            failures,
+            case,
+            &format!("{prefix}.pass.percent"),
+            range,
+            actual["pass"]["percent"].as_f64(),
+        );
+    }
+    if let Some(range) = &shares.fail {
+        check_range(
+            failures,
+            case,
+            &format!("{prefix}.fail.percent"),
+            range,
+            actual["fail"]["percent"].as_f64(),
+        );
+    }
+    if let Some(range) = &shares.severe {
+        check_range(
+            failures,
+            case,
+            &format!("{prefix}.severe.percent"),
+            range,
+            actual["severe"]["percent"].as_f64(),
+        );
+    }
+}
+
+fn check_regions(
+    failures: &mut Vec<String>,
+    case: &Case,
+    prefix: &str,
+    regions: &[RegionExpect],
+    actual_value: &serde_json::Value,
+) {
+    let actual = actual_value.as_array().map(Vec::as_slice).unwrap_or(&[]);
+    if actual.len() != regions.len() {
+        failures.push(format!(
+            "{}: {prefix} length expected {}, got {}",
+            case.name,
+            regions.len(),
+            actual.len()
+        ));
+        return;
+    }
+    for (index, expected) in regions.iter().enumerate() {
+        let actual = &actual[index];
+        check_u32(
+            failures,
+            case,
+            &format!("{prefix}[{index}].x"),
+            expected.x,
+            actual["x"].as_u64(),
+        );
+        check_u32(
+            failures,
+            case,
+            &format!("{prefix}[{index}].y"),
+            expected.y,
+            actual["y"].as_u64(),
+        );
+        check_u32(
+            failures,
+            case,
+            &format!("{prefix}[{index}].width"),
+            expected.width,
+            actual["width"].as_u64(),
+        );
+        check_u32(
+            failures,
+            case,
+            &format!("{prefix}[{index}].height"),
+            expected.height,
+            actual["height"].as_u64(),
+        );
+        check_str(
+            failures,
+            case,
+            &format!("{prefix}[{index}].severity"),
+            &expected.severity,
+            actual["severity"].as_str(),
+        );
+    }
 }
 
 /// Check every heatmap probe present in the case.

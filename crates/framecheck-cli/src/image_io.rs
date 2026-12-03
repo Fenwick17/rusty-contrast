@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 
 use crate::error::CliError;
 
-/// Load an image into a raw RGBA8 buffer with its dimensions.
+/// Load a PNG or JPEG image into a raw RGBA8 buffer with its dimensions.
+///
+/// JPEG has no alpha channel, so a decoded JPEG is treated as opaque RGB
+/// (`to_rgba8` fills alpha with 255).
 pub fn load_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>), CliError> {
     let image = image::open(path)?;
     let rgba = image.to_rgba8();
@@ -13,22 +16,22 @@ pub fn load_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>), CliError> {
 }
 
 /// Validate the heatmap output path before any work is done.
-pub fn validate_heatmap_path(heatmap: &Path, bg: &Path, text: &Path) -> Result<(), CliError> {
+///
+/// `inputs` pairs each input path with the flag that supplied it, so the error
+/// names the conflicting option.
+pub fn validate_heatmap_path(heatmap: &Path, inputs: &[(&str, &Path)]) -> Result<(), CliError> {
     if !is_png_path(heatmap) {
         return Err(CliError::InvalidArgument(format!(
             "heatmap output must be a .png file, got {}",
             heatmap.display()
         )));
     }
-    if paths_refer_to_same_file(heatmap, bg) {
-        return Err(CliError::InvalidArgument(
-            "heatmap path must not be the same file as --bg".into(),
-        ));
-    }
-    if paths_refer_to_same_file(heatmap, text) {
-        return Err(CliError::InvalidArgument(
-            "heatmap path must not be the same file as --text".into(),
-        ));
+    for (flag, input) in inputs {
+        if paths_refer_to_same_file(heatmap, input) {
+            return Err(CliError::InvalidArgument(format!(
+                "heatmap path must not be the same file as {flag}"
+            )));
+        }
     }
     Ok(())
 }
