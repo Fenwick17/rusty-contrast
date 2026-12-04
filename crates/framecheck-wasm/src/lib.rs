@@ -25,9 +25,10 @@
 
 use framecheck_core::{
     FlatArea, FlatConfig, Frame, Rgb8, analyse_flat as core_analyse_flat, build_flat_report,
+    dominant_colours as core_dominant_colours, hex_colour,
     render_flat_heatmap as core_render_flat_heatmap,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 /// Default maximum number of regions per area, matching the CLI.
@@ -162,6 +163,68 @@ fn make_frame(rgba: &[u8], width: u32, height: u32) -> Result<Frame<'_>, String>
         ));
     }
     Frame::new(width, height, rgba, 0.0).map_err(|error| error.to_string())
+}
+
+/// One colour in the palette JSON.
+#[derive(Debug, Serialize)]
+struct PaletteColourJson {
+    colour: String,
+    pixel_count: u64,
+    share: f64,
+}
+
+/// The palette JSON returned by [`dominant_colours`].
+#[derive(Debug, Serialize)]
+struct PaletteJson {
+    colours: Vec<PaletteColourJson>,
+    top_share: f64,
+    flat_graphic: bool,
+}
+
+/// Find the dominant colours of an image and return them as JSON.
+///
+/// `rgba` must be exactly `width * height * 4` bytes. Alpha is ignored and every
+/// pixel is treated as opaque RGB. The JSON shape is
+/// `{ colours: [{ colour: "#rrggbb", pixel_count, share }], top_share,
+/// flat_graphic }`. Errors are returned as a [`JsError`] with a readable
+/// message; this function never panics on bad input.
+///
+/// # Errors
+///
+/// Returns an error if the pixel buffer length does not match the dimensions.
+#[wasm_bindgen]
+pub fn dominant_colours(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    max_colours: usize,
+) -> Result<String, JsError> {
+    dominant_colours_impl(rgba, width, height, max_colours)
+        .map_err(|message| JsError::new(&message))
+}
+
+fn dominant_colours_impl(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    max_colours: usize,
+) -> Result<String, String> {
+    let frame = make_frame(rgba, width, height)?;
+    let palette = core_dominant_colours(&frame, max_colours);
+    let json = PaletteJson {
+        colours: palette
+            .colours
+            .iter()
+            .map(|colour| PaletteColourJson {
+                colour: hex_colour(colour.colour),
+                pixel_count: colour.pixel_count,
+                share: colour.share,
+            })
+            .collect(),
+        top_share: palette.top_share,
+        flat_graphic: palette.flat_graphic,
+    };
+    serde_json::to_string(&json).map_err(|error| format!("could not serialise palette: {error}"))
 }
 
 fn parse_request(json: &str) -> Result<ParsedRequest, String> {
@@ -437,5 +500,50 @@ mod tests {
 
         assert_eq!(output.take_heatmap_rgba().len(), 10 * 10 * 4);
         assert!(output.take_heatmap_rgba().is_empty());
+    }
+
+    #[test]
+    fn palette_json_reports_hand_computed_shares() {
+        // 10x10: a 7x10 white block and a 3x10 black block.
+        let rgba = image(10, 10, [0, 0, 0], (0, 0, 7, 10), [255, 255, 255]);
+        let json = dominant_colours_impl(&rgba, 10, 10, 8).expect("palette succeeds");
+        let palette: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+
+        assert_eq!(
+            palette["colours"].as_array().expect("colours array").len(),
+            2
+        );
+        assert_eq!(palette["colours"][0]["colour"], "#ffffff");
+        assert_eq!(palette["colours"][0]["pixel_count"], 70);
+        assert!((palette["colours"][0]["share"].as_f64().expect("share") - 0.7).abs() < 1e-12);
+        assert_eq!(palette["colours"][1]["colour"], "#000000");
+        assert_eq!(palette["colours"][1]["pixel_count"], 30);
+        assert!((palette["colours"][1]["share"].as_f64().expect("share") - 0.3).abs() < 1e-12);
+        assert!((palette["top_share"].as_f64().expect("top_share") - 1.0).abs() < 1e-12);
+        assert_eq!(palette["flat_graphic"], true);
+    }
+
+    #[test]
+    fn palette_respects_max_colours() {
+        let rgba = image(10, 10, [0, 0, 0], (0, 0, 7, 10), [255, 255, 255]);
+        let json = dominant_colours_impl(&rgba, 10, 10, 1).expect("palette succeeds");
+        let palette: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+        assert_eq!(
+            palette["colours"].as_array().expect("colours array").len(),
+            1
+        );
+    }
+
+    #[test]
+    fn palette_rejects_a_length_mismatch() {
+        let error = dominant_colours_impl(&[0; 3], 1, 1, 8).unwrap_err();
+        assert!(error.contains("rgba length 3"), "{error}");
+        assert!(error.contains("width*height*4 = 4"), "{error}");
+    }
+
+    #[test]
+    fn palette_rejects_zero_dimensions() {
+        let error = dominant_colours_impl(&[], 0, 1, 8).unwrap_err();
+        assert!(error.contains("non-zero"), "{error}");
     }
 }
