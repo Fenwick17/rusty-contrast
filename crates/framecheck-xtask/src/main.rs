@@ -2,11 +2,13 @@
 //!
 //! Run through the cargo aliases:
 //!
-//! - `cargo web` builds the WASM package and serves `web/` on localhost.
-//! - `cargo web --release` builds the WASM package in release mode before
-//!   serving it. The default is a dev build.
-//! - `cargo web-test` builds the WASM package, runs the Node unit tests, and
-//!   then runs the Playwright tests.
+//! - `cargo web` builds the WASM package in release mode and serves `web/` on
+//!   localhost.
+//! - `cargo web --dev` builds the WASM package in debug mode before serving it.
+//!   Debug builds compile faster but analyse full-size images far more slowly.
+//! - `cargo web-test` builds the WASM package in debug mode, runs the Node unit
+//!   tests, and then runs the Playwright tests. `--release` opts into a release
+//!   build.
 //!
 //! The aliases live in `.cargo/config.toml`; this binary only orchestrates the
 //! external tools.
@@ -28,10 +30,9 @@ fn run() -> Result<(), String> {
     let root = workspace_root()?;
     let mut args = std::env::args().skip(1);
     let command = args.next();
-    let release = args.any(|arg| arg == "--release");
     match command.as_deref() {
-        Some("web") => web(&root, release),
-        Some("web-test") => web_test(&root, release),
+        Some("web") => web(&root, parse_profile(Profile::Release, args)?),
+        Some("web-test") => web_test(&root, parse_profile(Profile::Dev, args)?),
         Some(other) => Err(format!(
             "unknown xtask command {other:?}; expected `web` or `web-test`"
         )),
@@ -39,17 +40,63 @@ fn run() -> Result<(), String> {
     }
 }
 
-fn web(root: &Path, release: bool) -> Result<(), String> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Profile {
+    Release,
+    Dev,
+}
+
+impl Profile {
+    fn wasm_pack_flag(self) -> &'static str {
+        match self {
+            Profile::Release => "--release",
+            Profile::Dev => "--dev",
+        }
+    }
+
+    fn built_message(self) -> &'static str {
+        match self {
+            Profile::Release => "Built WASM (release)",
+            Profile::Dev => "Built WASM (dev: analysis will be slow on large images)",
+        }
+    }
+}
+
+fn parse_profile(
+    default: Profile,
+    args: impl IntoIterator<Item = String>,
+) -> Result<Profile, String> {
+    let mut profile = None;
+    for arg in args {
+        let requested = match arg.as_str() {
+            "--release" => Profile::Release,
+            "--dev" => Profile::Dev,
+            other => {
+                return Err(format!(
+                    "unknown argument {other:?}; expected `--release` or `--dev`"
+                ));
+            }
+        };
+        if profile.is_some_and(|previous| previous != requested) {
+            return Err("`--release` and `--dev` cannot be used together".to_string());
+        }
+        profile = Some(requested);
+    }
+    Ok(profile.unwrap_or(default))
+}
+
+fn web(root: &Path, profile: Profile) -> Result<(), String> {
     require_tool("wasm-pack", "cargo install wasm-pack --locked")?;
     require_tool(
         "node",
         "install Node.js 20 or newer from https://nodejs.org/",
     )?;
-    build_wasm(root, release)?;
+    build_wasm(root, profile)?;
+    println!("{}", profile.built_message());
     run_in("node", &["web/serve.mjs"], root)
 }
 
-fn web_test(root: &Path, release: bool) -> Result<(), String> {
+fn web_test(root: &Path, profile: Profile) -> Result<(), String> {
     require_tool("wasm-pack", "cargo install wasm-pack --locked")?;
     require_tool(
         "node",
@@ -63,7 +110,7 @@ fn web_test(root: &Path, release: bool) -> Result<(), String> {
         "npx",
         "install Node.js 20 or newer from https://nodejs.org/",
     )?;
-    build_wasm(root, release)?;
+    build_wasm(root, profile)?;
 
     let web_dir = root.join("web");
     run_unit_tests(&web_dir)?;
@@ -111,15 +158,14 @@ fn run_unit_tests(web_dir: &Path) -> Result<(), String> {
     }
 }
 
-fn build_wasm(root: &Path, release: bool) -> Result<(), String> {
+fn build_wasm(root: &Path, profile: Profile) -> Result<(), String> {
     let crate_dir = root.join("crates/framecheck-wasm");
-    let mode = if release { "--release" } else { "--dev" };
     run_in(
         "wasm-pack",
         &[
             "build",
             ".",
-            mode,
+            profile.wasm_pack_flag(),
             "--target",
             "web",
             "--out-dir",
@@ -164,4 +210,43 @@ fn workspace_root() -> Result<PathBuf, String> {
         .join("../..")
         .canonicalize()
         .map_err(|error| format!("could not find the workspace root: {error}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Profile, parse_profile};
+
+    fn parse(default: Profile, args: &[&str]) -> Result<Profile, String> {
+        parse_profile(default, args.iter().map(|arg| (*arg).to_string()))
+    }
+
+    #[test]
+    fn web_defaults_to_release() {
+        assert_eq!(parse(Profile::Release, &[]), Ok(Profile::Release));
+    }
+
+    #[test]
+    fn web_test_defaults_to_dev() {
+        assert_eq!(parse(Profile::Dev, &[]), Ok(Profile::Dev));
+    }
+
+    #[test]
+    fn dev_flag_selects_dev() {
+        assert_eq!(parse(Profile::Release, &["--dev"]), Ok(Profile::Dev));
+    }
+
+    #[test]
+    fn release_flag_selects_release() {
+        assert_eq!(parse(Profile::Dev, &["--release"]), Ok(Profile::Release));
+    }
+
+    #[test]
+    fn conflicting_flags_are_rejected() {
+        assert!(parse(Profile::Release, &["--release", "--dev"]).is_err());
+    }
+
+    #[test]
+    fn unknown_flags_are_rejected() {
+        assert!(parse(Profile::Release, &["--fast"]).is_err());
+    }
 }

@@ -64,15 +64,18 @@ and print the install command when one is missing.
 
 ### Commands
 
-- `cargo web` builds `crates/framecheck-wasm` with wasm-pack and serves `web/`
-  on localhost. The server prints the URL, normally
-  `http://127.0.0.1:8080/`. Stop it with Ctrl-C.
-- `cargo web --release` does the same with a release-mode WASM build. The
-  default is a dev build.
-- `cargo web-test` builds the WASM package, runs the Node unit tests for the
-  area model, installs the web dev dependencies if `web/node_modules` is
-  missing, and runs the Playwright tests. It writes screenshots to
-  `target/web-test/`.
+- `cargo web` builds `crates/framecheck-wasm` with wasm-pack in release mode and
+  serves `web/` on localhost. The server prints the URL, normally
+  `http://127.0.0.1:8080/`. Stop it with Ctrl-C. It prints the profile it built,
+  for example `Built WASM (release)`.
+- `cargo web --dev` does the same with a debug WASM build. It compiles faster,
+  but the analysis is far slower on full-size images, so release is the default
+  for serving.
+- `cargo web-test` builds the WASM package in debug mode (the default), runs the
+  Node unit tests for the area model, installs the web dev dependencies if
+  `web/node_modules` is missing, and runs the Playwright tests. It writes
+  screenshots to `target/web-test/`. Pass `--release` to build the WASM in
+  release mode instead.
 
 Both aliases live in `.cargo/config.toml` and call `framecheck-xtask`.
 
@@ -87,7 +90,9 @@ Playwright. The tests import the module directly and cover:
 - moving and resizing by each of the eight handles, including the image edges;
 - canvas-to-image and image-to-canvas mapping, including a 1080x1920 image
   shown 360 px wide, where one CSS pixel is three image pixels;
-- hit-testing handles and the topmost area, and hex colour normalisation.
+- hit-testing handles and the topmost area, and hex colour normalisation;
+- mapping arrow keys with Shift and Shift+Alt to moves and resizes, and applying
+  them to the area geometry with hand-computed values.
 
 `web/tests/unit/errors.test.js` checks the plain-language mapping for overlap,
 out-of-bounds, missing text/background pixels and invalid settings. Expected
@@ -118,20 +123,40 @@ from that scale:
 
 - a mouse drag draws a box with exact image-pixel coordinates;
 - moving and resizing with the mouse and with the keyboard (arrows,
-  Shift+arrows, Alt+arrows) land on exact coordinates;
+  Shift+arrows, Shift+Alt+arrows) land on exact coordinates;
 - two areas (left half and right half) give PASS and FAIL with medians 11.50
   and 2.01 within 0.05;
 - deleting an area removes its result;
 - an overlapping pair shows the alert and keeps the last good result;
 - the number inputs and the canvas stay in sync in both directions.
 
+`web/tests/area-box-keyboard.spec.js` covers the focusable area boxes on the
+same fixture and scale:
+
+- Tab from the areas list reaches the selected area's box and the box shows a
+  visible focus indicator;
+- focusing a box selects it and keeps the list and the roving tabindex in sync;
+- plain and Ctrl+arrows move by the step size (1, 10 and 50) and clamp to the
+  image edges;
+- Shift and Shift+Alt arrows resize to hand-computed rectangles, and resizing
+  stops at 1x1;
+- arrow keys inside a number input keep normal text editing and do not move or
+  resize the area;
+- a burst of moves announces once after the debounce with the standard "Area X
+  changed. Width W, height H, position x X0, y Y0." message, a Shift resize
+  and a Shift+Alt resize use the same format, the live region exists before any
+  area and is polite, atomic and visually hidden, and a delete announces the
+  remaining count with correct singular and plural;
+- Delete, Backspace and the list Delete button remove the area and focus the Add
+  area button, both when other areas remain and when it was the last one.
+
 `web/tests/accessibility.spec.js` runs `@axe-core/playwright` with the tags
 `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa` on: the empty state,
-two areas with results, the error state, the dark theme, forced-colors
-emulation, a 320 CSS px viewport and a 200% zoom emulation. Zero violations are
-required; no rules are disabled. If axe reports something, the page is fixed.
-The 320 px and zoom states also assert that the page does not scroll
-horizontally.
+two areas with results, a focused area box, the error state, the dark theme,
+forced-colors emulation, a 320 CSS px viewport and a 200% zoom emulation. Zero
+violations are required; no rules are disabled. If axe reports something, the
+page is fixed. The 320 px and zoom states also assert that the page does not
+scroll horizontally.
 
 `web/tests/accessible-interaction.spec.js` adds the checks axe cannot express:
 
@@ -140,8 +165,8 @@ horizontally.
   the debounced result and read it;
 - every button, input, disclosure summary and resize handle is at least 24x24
   CSS px via `getBoundingClientRect`;
-- every rendered interactive element has a visible focus indicator (computed
-  outline or box-shadow);
+- every rendered interactive element, including the selected area's box, has a
+  visible focus indicator (computed outline or box-shadow);
 - a 320 CSS px viewport has no horizontal overflow.
 
 `web/tests/dogfood.spec.js` screenshots key UI elements in light and dark
@@ -157,9 +182,10 @@ there: the target is WCAG 2.2 AA with the manual audit pending.
 
 Every Playwright test writes a screenshot to `target/web-test/` even when it
 passes. The axe states are saved as `axe-empty.png`, `axe-two-areas.png`,
-`axe-error.png`, `axe-dark.png`, `axe-forced-colors.png`, `axe-320px.png` and
-`axe-zoom-200.png`, and the parity test keeps `finished.png`. The `browser`
-GitHub Actions job uploads `target/web-test/*.png`.
+`axe-area-box-focused.png`, `axe-error.png`, `axe-dark.png`,
+`axe-forced-colors.png`, `axe-320px.png` and `axe-zoom-200.png`, and the parity
+test keeps `finished.png`. The `browser` GitHub Actions job uploads
+`target/web-test/*.png`.
 
 PNG parity is exact because both sides decode the same PNG to the same RGBA
 bytes. JPEG decoders differ between the browser and the Rust `image` crate, so

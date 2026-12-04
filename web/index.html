@@ -103,11 +103,13 @@
 
       input,
       button,
+      select,
       summary {
         min-height: 1.5rem;
       }
 
-      .field input {
+      .field input,
+      .field select {
         background: var(--surface);
         border: 1px solid var(--border);
         color: var(--text);
@@ -296,6 +298,20 @@
         height: auto;
         touch-action: none;
         width: 100%;
+      }
+
+      /* Focusable boxes over the canvas. They are pointer-transparent so the
+         canvas keeps handling drawing, moving and resizing; the global
+         two-tone focus ring is drawn around the box. */
+      .area-boxes {
+        inset: 0;
+        pointer-events: none;
+        position: absolute;
+      }
+
+      .area-box {
+        pointer-events: none;
+        position: absolute;
       }
 
       /* Pointer targets for the eight resize handles. Each is 24x24 CSS px,
@@ -589,6 +605,14 @@
           <div>
             <button id="add-area" type="button" disabled>Add area</button>
           </div>
+          <div class="field">
+            <label for="step-size">Step size (image px)</label>
+            <select id="step-size">
+              <option value="1" selected>1</option>
+              <option value="10">10</option>
+              <option value="50">50</option>
+            </select>
+          </div>
           <p id="image-status" aria-live="polite">No image loaded.</p>
           <details>
             <summary>Advanced settings</summary>
@@ -701,17 +725,22 @@
                   height="1"
                   aria-label="No image loaded."
                 ></canvas>
+                <div id="area-boxes" class="area-boxes" hidden></div>
                 <div id="resize-handles" class="resize-handles" hidden></div>
               </div>
               <figcaption>
                 <span class="visually-hidden">How to edit the boxes:</span>
-                <ul class="help">
+                <ul class="help" id="area-keyboard-help">
                   <li>Drag on the image to draw an area, or use the Add area button.</li>
-                  <li>Select an area in the list, then use the arrow keys to move it (Shift moves 10 px).</li>
-                  <li>Alt plus an arrow key resizes the selected area, and Delete removes it.</li>
+                  <li>Select an area in the list or focus its box on the image. The arrow keys or Ctrl plus an arrow key move it by the step size.</li>
+                  <li>Shift plus an arrow key resizes from the top-left corner: Right and Down grow the width and height, Left and Up shrink them.</li>
+                  <li>Shift+Alt plus an arrow key resizes from the bottom-right corner.</li>
+                  <li>Delete or Backspace removes the focused area and moves focus to the Add area button.</li>
                   <li>The number inputs edit the same position and size without dragging.</li>
-                  <li>The heatmap is decorative; the failing regions table lists its information as text.</li>
                 </ul>
+                <p class="help">
+                  The heatmap is decorative; the failing regions table lists its information as text.
+                </p>
               </figcaption>
             </figure>
             <canvas id="heatmap" hidden aria-hidden="true"></canvas>
@@ -728,6 +757,14 @@
         </div>
       </section>
     </main>
+
+    <div
+      id="area-announcements"
+      class="visually-hidden"
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+    ></div>
 
     <script type="module" src="./main.js"></script>
   </body>
