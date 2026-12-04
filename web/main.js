@@ -70,6 +70,7 @@ const state = {
 let analysisTimer = null;
 let announceTimer = null;
 let pendingAnnouncement = null;
+let pendingAnnounce = null;
 let handlesAreaId = null;
 
 const HANDLE_NAMES = {
@@ -177,41 +178,125 @@ function currentStep() {
  * Moves and resizes are debounced so holding a key announces the final
  * position once. A delete passes `immediate` so the result is not delayed.
  */
-function announce(message, { immediate = false } = {}) {
+function announce(message, { immediate = false, onAnnounce = null } = {}) {
   pendingAnnouncement = message;
+  pendingAnnounce = onAnnounce;
   if (announceTimer !== null) {
     clearTimeout(announceTimer);
     announceTimer = null;
   }
   if (immediate) {
     const text = pendingAnnouncement;
+    const after = pendingAnnounce;
     pendingAnnouncement = null;
+    pendingAnnounce = null;
     if (announcementRegion.textContent !== text) {
       announcementRegion.textContent = text;
     }
+    after?.();
     return;
   }
   announceTimer = setTimeout(() => {
     announceTimer = null;
     const text = pendingAnnouncement;
+    const after = pendingAnnounce;
     pendingAnnouncement = null;
+    pendingAnnounce = null;
     if (text && announcementRegion.textContent !== text) {
       announcementRegion.textContent = text;
     }
+    after?.();
   }, ANNOUNCE_DEBOUNCE_MS);
 }
 
-function announceAreaChange(area, kind) {
+/** The accessible name for an area box, stating its current geometry. */
+function boxLabel(area, index) {
+  return `Area ${index + 1}, x ${area.x}, y ${area.y}, ${area.width} by ${area.height}`;
+}
+
+/** Write the current geometry into a box's accessible name. */
+function updateBoxLabel(id) {
+  const area = areaById(id);
+  const index = state.areas.findIndex((current) => current.id === id);
+  if (!area || index < 0) {
+    return;
+  }
+  const box = areaBoxes.querySelector(`[data-area-id="${id}"]`);
+  if (box) {
+    box.setAttribute('aria-label', boxLabel(area, index));
+  }
+}
+
+/**
+ * Explain why an adjustment did not change the area, or return an empty string.
+ *
+ * A move that does not change the area is blocked by the image edge in the
+ * direction of travel. A resize that does not change the area is blocked by
+ * the image edge or the 1x1 minimum, depending on which edge the handle moves.
+ */
+function edgeMessage(previous, next, key, modifiers) {
+  if (
+    previous.x !== next.x ||
+    previous.y !== next.y ||
+    previous.width !== next.width ||
+    previous.height !== next.height
+  ) {
+    return '';
+  }
+  const { shift = false, alt = false } = modifiers ?? {};
+  if (!shift) {
+    switch (key) {
+      case 'ArrowLeft':
+        return 'At the left edge.';
+      case 'ArrowRight':
+        return 'At the right edge.';
+      case 'ArrowUp':
+        return 'At the top edge.';
+      case 'ArrowDown':
+        return 'At the bottom edge.';
+      default:
+        return '';
+    }
+  }
+  if (alt) {
+    switch (key) {
+      case 'ArrowLeft':
+        return 'At the left edge.';
+      case 'ArrowRight':
+        return 'At minimum size.';
+      case 'ArrowUp':
+        return 'At the top edge.';
+      case 'ArrowDown':
+        return 'At minimum size.';
+      default:
+        return '';
+    }
+  }
+  switch (key) {
+    case 'ArrowLeft':
+      return 'At minimum size.';
+    case 'ArrowRight':
+      return 'At the right edge.';
+    case 'ArrowUp':
+      return 'At minimum size.';
+    case 'ArrowDown':
+      return 'At the bottom edge.';
+    default:
+      return '';
+  }
+}
+
+function announceAreaChange(area, edge = '') {
   const index = state.areas.findIndex((current) => current.id === area.id);
   if (index < 0) {
     return;
   }
   const name = `Area ${index + 1}`;
-  if (kind === 'move') {
-    announce(`${name} moved to x ${area.x}, y ${area.y}`);
-  } else {
-    announce(`${name} resized to ${area.width} by ${area.height}`);
-  }
+  const suffix = edge ? ` ${edge}` : '';
+  announce(
+    `${name} changed. Width ${area.width}, height ${area.height}, position x ${area.x}, y ${area.y}.${suffix}`,
+    { onAnnounce: () => updateBoxLabel(area.id) },
+  );
 }
 
 /** Create one focusable box over the canvas for an area. */
@@ -222,7 +307,10 @@ function createBox(area) {
   box.setAttribute('role', 'group');
   box.setAttribute('aria-roledescription', 'adjustable area');
   box.setAttribute('aria-describedby', 'area-keyboard-help');
-  box.addEventListener('focus', () => selectArea(area.id));
+  box.addEventListener('focus', () => {
+    selectArea(area.id);
+    updateBoxLabel(area.id);
+  });
   box.addEventListener('keydown', (event) => handleBoxKeydown(event, area.id));
   return box;
 }
@@ -233,7 +321,7 @@ function createBox(area) {
  * Only the selected area's box is in the tab order; the others are reached by
  * selecting them in the areas list or by clicking them on the canvas.
  */
-function renderBoxes() {
+function renderBoxes({ skipLabels = false } = {}) {
   const image = state.image;
   if (!image || state.areas.length === 0) {
     areaBoxes.replaceChildren();
@@ -247,7 +335,8 @@ function renderBoxes() {
   );
   state.areas.forEach((area, index) => {
     let box = existing.get(area.id);
-    if (!box) {
+    const isNew = !box;
+    if (isNew) {
       box = createBox(area);
       areaBoxes.append(box);
     }
@@ -257,10 +346,9 @@ function renderBoxes() {
     box.style.width = `${(area.width / image.width) * 100}%`;
     box.style.height = `${(area.height / image.height) * 100}%`;
     box.tabIndex = area.id === state.selectedId ? 0 : -1;
-    box.setAttribute(
-      'aria-label',
-      `Area ${index + 1}, x ${area.x}, y ${area.y}, ${area.width} by ${area.height}`,
-    );
+    if (isNew || !skipLabels) {
+      box.setAttribute('aria-label', boxLabel(area, index));
+    }
   });
   for (const box of existing.values()) {
     box.remove();
@@ -303,9 +391,15 @@ function handleBoxKeydown(event, id) {
   }
   event.preventDefault();
   updateArea(adjustment.area);
-  render();
+  render({ skipBoxLabels: true });
   scheduleAnalysis();
-  announceAreaChange(adjustment.area, adjustment.kind);
+  announceAreaChange(
+    adjustment.area,
+    edgeMessage(area, adjustment.area, event.key, {
+      shift: event.shiftKey,
+      alt: event.altKey,
+    }),
+  );
 }
 
 /**
@@ -356,7 +450,7 @@ function renderHandles() {
   }
 }
 
-function render({ skipInput } = {}) {
+function render({ skipInput, skipBoxLabels = false } = {}) {
   renderScene(interactiveCanvas, {
     image: state.image,
     areas: state.areas,
@@ -367,7 +461,7 @@ function render({ skipInput } = {}) {
     showHeatmap: showHeatmapInput.checked,
     opacity: heatmapOpacityInput.valueAsNumber,
   });
-  renderBoxes();
+  renderBoxes({ skipLabels: skipBoxLabels });
   renderHandles();
   updateCanvasLabel();
 

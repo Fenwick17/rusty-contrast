@@ -64,15 +64,18 @@ and print the install command when one is missing.
 
 ### Commands
 
-- `cargo web` builds `crates/framecheck-wasm` with wasm-pack and serves `web/`
-  on localhost. The server prints the URL, normally
-  `http://127.0.0.1:8080/`. Stop it with Ctrl-C.
-- `cargo web --release` does the same with a release-mode WASM build. The
-  default is a dev build.
-- `cargo web-test` builds the WASM package, runs the Node unit tests for the
-  area model, installs the web dev dependencies if `web/node_modules` is
-  missing, and runs the Playwright tests. It writes screenshots to
-  `target/web-test/`.
+- `cargo web` builds `crates/framecheck-wasm` with wasm-pack in release mode and
+  serves `web/` on localhost. The server prints the URL, normally
+  `http://127.0.0.1:8080/`. Stop it with Ctrl-C. It prints the profile it built,
+  for example `Built WASM (release)`.
+- `cargo web --dev` does the same with a debug WASM build. It compiles faster,
+  but the analysis is far slower on full-size images, so release is the default
+  for serving.
+- `cargo web-test` builds the WASM package in debug mode (the default), runs the
+  Node unit tests for the area model, installs the web dev dependencies if
+  `web/node_modules` is missing, and runs the Playwright tests. It writes
+  screenshots to `target/web-test/`. Pass `--release` to build the WASM in
+  release mode instead.
 
 Both aliases live in `.cargo/config.toml` and call `framecheck-xtask`.
 
@@ -139,8 +142,11 @@ same fixture and scale:
   stops at 1x1;
 - arrow keys inside a number input keep normal text editing and do not move or
   resize the area;
-- a burst of moves announces once after the debounce, a resize announces the new
-  size, and a delete announces the remaining count;
+- a burst of moves announces once after the debounce with the standard "Area X
+  changed. Width W, height H, position x X0, y Y0." message, a Shift resize
+  and a Shift+Alt resize use the same format, the live region exists before any
+  area and is polite, atomic and visually hidden, and a delete announces the
+  remaining count with correct singular and plural;
 - Delete, Backspace and the list Delete button remove the area and focus the Add
   area button, both when other areas remain and when it was the last one.
 

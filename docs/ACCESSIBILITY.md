@@ -29,8 +29,10 @@ The Playwright suite in `web/tests/` also covers:
   arrows move by the step size (1, 10 or 50) and clamp to the image; Shift and
   Shift+Alt arrows resize to hand-computed rectangles; arrow keys inside a
   number input do not move or resize; a burst of moves announces once after the
-  debounce; and Delete, Backspace and the list Delete button remove the area and
-  focus the Add area button;
+  debounce with the standard "Area X changed. Width W, height H, position x X0,
+  y Y0." message; the live region exists before any area and is polite, atomic
+  and visually hidden; and Delete, Backspace and the list Delete button remove
+  the area and focus the Add area button;
 - 24x24 CSS px minimum target size for every button, input, select, disclosure
   summary and resize handle via `getBoundingClientRect`
   (`accessible-interaction.spec.js`);
@@ -73,7 +75,7 @@ checked by the implementation, **M** = left for the manual audit.
 | 3.3.2 Labels or Instructions | A | Every input has a visible label; related inputs are grouped with `fieldset`/`legend` or an ARIA group; help text is visible. | A |
 | 3.3.3 Error Suggestion | AA | Known core errors are mapped to actionable text, for example "Area 2 extends past the right edge of the image; reduce the width to 100 or less." Unit-tested. | A |
 | 4.1.2 Name, Role, Value | A | Canvas role and label; buttons, inputs, tables and lists have names and states; the selected area exposes `aria-pressed`; each focusable area box exposes a name with its current geometry, `role="group"` and `aria-roledescription="adjustable area"`. | A |
-| 4.1.3 Status Messages | AA | Results use `role="status"` with `aria-live="polite"`; errors use `role="alert"`. A dedicated polite live region announces keyboard moves and resizes once after a 400 ms debounce, and announces a delete with the remaining count. Identical text is not rewritten, so rapid renders do not repeat announcements and the debounced result is announced once. | A, M |
+| 4.1.3 Status Messages | AA | Results use `role="status"` with `aria-live="polite"`; errors use `role="alert"`. A dedicated polite live region (`#area-announcements`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`, rendered in the initial HTML and visually hidden with the clip technique) announces every keyboard move and resize once after a 400 ms debounce as "Area X changed. Width W, height H, position x X0, y Y0.", and announces a delete with the remaining count. The focused box's `aria-label` is updated on the same debounce, so it does not double-announce, and it states the current geometry whenever the box receives focus. Identical text is not rewritten, so rapid renders do not repeat announcements and the debounced result is announced once. | A, M |
 
 ## Design notes
 
@@ -102,8 +104,10 @@ checked by the implementation, **M** = left for the manual audit.
 - **Status announcements** (`web/results.js`): `setBadge` and `setText` only
   write when the value changed, so the polite live region is not spammed by
   rendering during a drag. Keyboard moves and resizes use a separate polite
-  live region (`#area-announcements`) with a 400 ms debounce; a delete is
-  announced immediately with the remaining count.
+  live region (`#area-announcements`) with a 400 ms debounce and one message
+  format, "Area X changed. Width W, height H, position x X0, y Y0."; the focused
+  box's `aria-label` is updated on the same debounce, and a delete is announced
+  immediately with the remaining count.
 - **Failing regions table** (`web/results.js`): each area lists its report
   regions as text (region number, position and size in image pixels, worst
   ratio, severity). The heatmap is decorative.

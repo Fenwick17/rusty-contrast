@@ -46,6 +46,39 @@ function firstBox(page) {
   return page.locator('#area-boxes .area-box').first();
 }
 
+test('the announcement live region exists before any area and is polite and atomic', async ({
+  page,
+}) => {
+  await page.goto('/');
+
+  const region = page.locator('#area-announcements');
+  await expect(region).toHaveCount(1);
+  await expect(region).toHaveAttribute('role', 'status');
+  await expect(region).toHaveAttribute('aria-live', 'polite');
+  await expect(region).toHaveAttribute('aria-atomic', 'true');
+
+  const style = await region.evaluate((element) => {
+    const computed = getComputedStyle(element);
+    return {
+      display: computed.display,
+      visibility: computed.visibility,
+      width: computed.width,
+      height: computed.height,
+      overflow: computed.overflow,
+      ariaHidden: element.getAttribute('aria-hidden'),
+      hidden: element.hidden,
+    };
+  });
+  expect(style.display).not.toBe('none');
+  expect(style.visibility).not.toBe('hidden');
+  expect(style.ariaHidden).toBeNull();
+  expect(style.hidden).toBe(false);
+  // The standard clip technique hides it visually without display:none.
+  expect(style.width).toBe('1px');
+  expect(style.height).toBe('1px');
+  expect(style.overflow).toBe('hidden');
+});
+
 test('Tab from the areas list reaches the selected area box with a visible focus indicator', async ({
   page,
 }) => {
@@ -296,7 +329,7 @@ test('arrow keys in a number input keep normal text editing', async ({ page }) =
   expect(areas[0]).toMatchObject({ x: 100, y: 40, width: 80, height: 60 });
 });
 
-test('a burst of moves announces once and a delete announces the remaining count', async ({
+test('keyboard adjustments announce one standard message after the debounce', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1000, height: 900 });
@@ -321,21 +354,32 @@ test('a burst of moves announces once and a delete announces the remaining count
     observer.observe(region, { childList: true, characterData: true, subtree: true });
   });
 
+  // A burst of three moves: 100 + 10 + 10 + 10 = 130.
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
 
   await expect(page.locator('#area-announcements')).toHaveText(
-    'Area 1 moved to x 130, y 40',
+    'Area 1 changed. Width 80, height 60, position x 130, y 40.',
     { timeout: 2000 },
   );
   const announcements = await page.evaluate(() => window.__announcements);
-  expect(announcements).toEqual(['Area 1 moved to x 130, y 40']);
+  expect(announcements).toEqual([
+    'Area 1 changed. Width 80, height 60, position x 130, y 40.',
+  ]);
 
-  // A resize is announced with the new size.
+  // A Shift resize grows the width from 80 to 90.
   await page.keyboard.press('Shift+ArrowRight');
   await expect(page.locator('#area-announcements')).toHaveText(
-    'Area 1 resized to 90 by 60',
+    'Area 1 changed. Width 90, height 60, position x 130, y 40.',
+    { timeout: 2000 },
+  );
+
+  // A Shift+Alt resize moves the left edge right: 130 + 10 = 140, so the
+  // width shrinks from 90 to 80.
+  await page.keyboard.press('Shift+Alt+ArrowRight');
+  await expect(page.locator('#area-announcements')).toHaveText(
+    'Area 1 changed. Width 80, height 60, position x 140, y 40.',
     { timeout: 2000 },
   );
 
@@ -345,6 +389,100 @@ test('a burst of moves announces once and a delete announces the remaining count
     'Area 1 deleted. 0 areas remaining.',
   );
   await expect(page.getByRole('button', { name: 'Add area' })).toBeFocused();
+});
+
+test('the box aria-label updates on the debounce, not on every key press', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await loadFixture(page);
+  await constrainStage(page, 200);
+
+  const item = await addArea(page);
+  await setAreaFields(item, { x: 100, y: 40, width: 80, height: 60 });
+  await waitForReportAreas(page, 1);
+
+  const box = firstBox(page);
+  await box.focus();
+  await page.locator('#step-size').selectOption('10');
+  await box.focus();
+  await expect(box).toHaveAttribute('aria-label', 'Area 1, x 100, y 40, 80 by 60');
+
+  await page.keyboard.press('ArrowRight');
+  // The label still states the previous geometry until the debounce fires.
+  expect(await box.getAttribute('aria-label')).toBe('Area 1, x 100, y 40, 80 by 60');
+  // After the debounce it states the new geometry.
+  await expect(box).toHaveAttribute('aria-label', 'Area 1, x 110, y 40, 80 by 60', {
+    timeout: 2000,
+  });
+});
+
+test('an adjustment blocked by the image edge or minimum size says why', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await loadFixture(page);
+  await constrainStage(page, 200);
+
+  const item = await addArea(page);
+  await setAreaFields(item, { x: 100, y: 40, width: 80, height: 60 });
+  await waitForReportAreas(page, 1);
+
+  const box = firstBox(page);
+  await box.focus();
+  await page.locator('#step-size').selectOption('10');
+  await box.focus();
+
+  // Move to the left edge with the number input, then a further left move is
+  // blocked.
+  await setAreaFields(item, { x: 0 });
+  await box.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('#area-announcements')).toHaveText(
+    'Area 1 changed. Width 80, height 60, position x 0, y 40. At the left edge.',
+    { timeout: 2000 },
+  );
+
+  // Shrink to 1x1 with the number inputs, then a Shift+ArrowLeft cannot shrink
+  // the width any further.
+  await setAreaFields(item, { width: 1, height: 1 });
+  await box.focus();
+  await page.keyboard.press('Shift+ArrowLeft');
+  await expect(page.locator('#area-announcements')).toHaveText(
+    'Area 1 changed. Width 1, height 1, position x 0, y 40. At minimum size.',
+    { timeout: 2000 },
+  );
+});
+
+test('a delete announces the correct singular and plural remaining count', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await loadFixture(page);
+  await constrainStage(page, 200);
+
+  // Three areas: deleting one leaves two (plural).
+  for (let index = 0; index < 3; index += 1) {
+    const item = await addArea(page);
+    await setAreaFields(item, { x: index * 50, y: 0, width: 40, height: 40 });
+  }
+  await expect(page.locator('#area-list li')).toHaveCount(3);
+
+  await page.locator('#area-boxes .area-box').first().focus();
+  await page.keyboard.press('Delete');
+  await expect(page.locator('#area-announcements')).toHaveText(
+    'Area 1 deleted. 2 areas remaining.',
+  );
+
+  // Two areas: deleting one leaves one (singular).
+  await page.locator('#area-boxes .area-box').first().focus();
+  await page.keyboard.press('Delete');
+  await expect(page.locator('#area-announcements')).toHaveText(
+    'Area 1 deleted. 1 area remaining.',
+  );
+
+  // One area: deleting it leaves zero.
+  await page.locator('#area-boxes .area-box').first().focus();
+  await page.keyboard.press('Delete');
+  await expect(page.locator('#area-announcements')).toHaveText(
+    'Area 1 deleted. 0 areas remaining.',
+  );
 });
 
 test('Delete, Backspace and the list Delete button remove an area and focus Add area', async ({
