@@ -14,6 +14,7 @@ pub mod contrast;
 pub mod flat;
 pub mod frame;
 pub mod heatmap;
+pub mod palette;
 pub mod regions;
 pub mod report;
 
@@ -32,6 +33,10 @@ pub use flat::{
 };
 pub use frame::{Frame, FrameError};
 pub use heatmap::{HEATMAP_STRENGTH, HeatmapError, render_flat_heatmap, render_heatmap};
+pub use palette::{
+    BUCKET_BITS, BUCKET_COUNT, BUCKETS_PER_CHANNEL, DominantColour, FLAT_COVERAGE_THRESHOLD,
+    FLAT_TOP_COLOURS, MIN_SHARE, Palette, dominant_colours,
+};
 pub use regions::{FailingPixel, Region, group_regions};
 pub use report::{
     AreaBox, BandCount, BandCounts, FlatAreaReport, FlatReport, FlatReportSettings, MODE_FLAT,

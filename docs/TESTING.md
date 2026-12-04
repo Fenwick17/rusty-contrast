@@ -150,13 +150,34 @@ same fixture and scale:
 - Delete, Backspace and the list Delete button remove the area and focus the Add
   area button, both when other areas remain and when it was the last one.
 
+`web/tests/palette.spec.js` covers the dominant-colour swatches on the parity
+fixture, the real image and a gradient:
+
+- the parity fixture lists `#1e3a5f`, `#b0b7c7` and `#ffffff` with shares
+  derived by arithmetic (each half is 38,200 of 80,000 pixels, 47.75 percent;
+  the three white rectangles are 3,600 pixels, 4.5 percent), tolerance 0.5
+  percentage points, and `flat_graphic` is true;
+- the swatches are disabled with the hint "Select an area to use a colour"
+  until an area is selected, then enabled;
+- clicking the white swatch sets the selected area's colour field, re-runs the
+  analysis and announces "Area 1 colour set to #ffffff", keeping focus on the
+  swatch;
+- on `tests/fixtures/real/colour-contrast-test.jpg` the top colours are within
+  12 per channel of `#1e3a5f`, `#b0b7c7` and white, the navy and pale shares are
+  each between 40 and 50 percent, and `flat_graphic` is true;
+- on `palette_gradient_400x200.png` `flat_graphic` is false, the photographic
+  note is shown and the swatches stay visible;
+- each swatch's accessible name and visible text carry the hex value and the
+  share.
+
 `web/tests/accessibility.spec.js` runs `@axe-core/playwright` with the tags
 `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa` on: the empty state,
 two areas with results, a focused area box, the error state, the dark theme,
-forced-colors emulation, a 320 CSS px viewport and a 200% zoom emulation. Zero
-violations are required; no rules are disabled. If axe reports something, the
-page is fixed. The 320 px and zoom states also assert that the page does not
-scroll horizontally.
+forced-colors emulation, a 320 CSS px viewport and a 200% zoom emulation. It
+also covers the palette states: swatches disabled with the hint, swatches
+enabled, and the photographic note. Zero violations are required; no rules are
+disabled. If axe reports something, the page is fixed. The 320 px and zoom
+states also assert that the page does not scroll horizontally.
 
 `web/tests/accessible-interaction.spec.js` adds the checks axe cannot express:
 
@@ -183,9 +204,10 @@ there: the target is WCAG 2.2 AA with the manual audit pending.
 Every Playwright test writes a screenshot to `target/web-test/` even when it
 passes. The axe states are saved as `axe-empty.png`, `axe-two-areas.png`,
 `axe-area-box-focused.png`, `axe-error.png`, `axe-dark.png`,
-`axe-forced-colors.png`, `axe-320px.png` and `axe-zoom-200.png`, and the parity
-test keeps `finished.png`. The `browser` GitHub Actions job uploads
-`target/web-test/*.png`.
+`axe-forced-colors.png`, `axe-320px.png`, `axe-zoom-200.png`,
+`axe-swatches-disabled.png`, `axe-swatches-enabled.png` and
+`axe-photographic-note.png`, and the parity test keeps `finished.png`. The
+`browser` GitHub Actions job uploads `target/web-test/*.png`.
 
 PNG parity is exact because both sides decode the same PNG to the same RGBA
 bytes. JPEG decoders differ between the browser and the Rust `image` crate, so
@@ -517,3 +539,10 @@ The tolerance-sweep fixtures are flat text on flat backgrounds at qualities 75,
 white on #D0D0D0 and black on #404040. The text rectangle is (40, 50) 160x60 in
 a 240x160 image. The reliability fixtures are a high-text-share white-on-#E8E8E8
 panel over black (unverified) and white on #808080 (reliable fail).
+
+The palette fixtures are a flat graphic (the parity content) as PNG and as JPEG
+at qualities 75, 85 and 95, a smooth two-dimensional RGB gradient, and a
+photo-like image made of layered gradients plus deterministic per-pixel noise.
+The noise is a fixed arithmetic hash of the pixel coordinates, so the fixture is
+reproducible. `docs/DECISIONS.md` records each fixture's top-16 merged-colour
+coverage and the 70 percent flat-graphic threshold chosen from it.

@@ -140,6 +140,15 @@ pub fn generate() -> Vec<Fixture> {
         image_fixture("flat_noisy_white_on_555_400x200.png", flat_noisy_text()),
         image_fixture("flat_two_areas_400x200.png", flat_two_areas()),
         image_fixture("flat_parity_split_400x200.png", flat_parity_split()),
+        // Palette fixtures: a flat graphic as PNG and JPEG at three qualities, a
+        // smooth gradient and a photo-like image. The flat graphic is the same
+        // navy/pale/white content as the parity fixture.
+        image_fixture("palette_flat_400x200.png", flat_parity_split()),
+        jpeg_fixture("palette_flat_q75_400x200.jpg", palette_flat_rgb(), 75),
+        jpeg_fixture("palette_flat_q85_400x200.jpg", palette_flat_rgb(), 85),
+        jpeg_fixture("palette_flat_q95_400x200.jpg", palette_flat_rgb(), 95),
+        image_fixture("palette_gradient_400x200.png", palette_gradient()),
+        image_fixture("palette_photo_400x200.png", palette_photo()),
         image_fixture(
             "flat_near_white_text_400x200.png",
             flat_with_text(
@@ -647,6 +656,68 @@ fn flat_parity_split() -> RgbaImage {
         fill_rect(&mut image, (170, y, 60, 20), Rgba([255, 255, 255, 255]));
     }
     image
+}
+
+/// The same flat graphic as [`flat_parity_split`], without an alpha channel, for
+/// JPEG encoding.
+fn palette_flat_rgb() -> RgbImage {
+    let mut image = RgbImage::from_pixel(400, 200, Rgb([0x1e, 0x3a, 0x5f]));
+    for y in 0..200 {
+        for x in 200..400 {
+            image.put_pixel(x, y, Rgb([0xb0, 0xb7, 0xc7]));
+        }
+    }
+    for y in [40, 90, 140] {
+        for py in y..y + 20 {
+            for px in 170..230 {
+                image.put_pixel(px, py, Rgb([255, 255, 255]));
+            }
+        }
+    }
+    image
+}
+
+/// 400x200 smooth two-dimensional RGB gradient: red across, green down and
+/// blue along the diagonal.
+fn palette_gradient() -> RgbaImage {
+    let mut image = RgbaImage::new(400, 200);
+    for y in 0..200u32 {
+        for x in 0..400u32 {
+            let r = (x * 255 / 399) as u8;
+            let g = (y * 255 / 199) as u8;
+            let b = ((x + y) * 255 / 599) as u8;
+            image.put_pixel(x, y, Rgba([r, g, b, 255]));
+        }
+    }
+    image
+}
+
+/// 400x200 photo-like image: layered gradients plus deterministic per-pixel
+/// noise. There is no RNG and no clock input, so the fixture is reproducible.
+fn palette_photo() -> RgbaImage {
+    let mut image = RgbaImage::new(400, 200);
+    for y in 0..200u32 {
+        for x in 0..400u32 {
+            let base_r = (x * 255 / 399) as i32;
+            let base_g = (y * 255 / 199) as i32;
+            let base_b = ((x * 7 + y * 13) % 256) as i32;
+            let r = (base_r + palette_noise(x, y, 1)).clamp(0, 255) as u8;
+            let g = (base_g + palette_noise(x, y, 2)).clamp(0, 255) as u8;
+            let b = (base_b + palette_noise(x, y, 3)).clamp(0, 255) as u8;
+            image.put_pixel(x, y, Rgba([r, g, b, 255]));
+        }
+    }
+    image
+}
+
+/// Deterministic noise in `-32..=31`, derived from the pixel coordinates.
+fn palette_noise(x: u32, y: u32, salt: u32) -> i32 {
+    let mut hash =
+        x.wrapping_mul(0x9e37_79b1) ^ y.wrapping_mul(0x85eb_ca77) ^ salt.wrapping_mul(0xc2b2_ae3d);
+    hash ^= hash >> 15;
+    hash = hash.wrapping_mul(0x2c1b_3c6d);
+    hash ^= hash >> 12;
+    ((hash >> 24) & 0x3f) as i32 - 32
 }
 
 /// 400x200: black left half with white text, #777777 right half with white

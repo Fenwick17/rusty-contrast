@@ -501,6 +501,44 @@
         padding-left: 1.2rem;
       }
 
+      .palette-swatches {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+
+      .swatch {
+        align-items: center;
+        display: inline-flex;
+        gap: 0.5rem;
+        min-height: 2.5rem;
+        padding: 0.35rem 0.6rem;
+        text-align: left;
+      }
+
+      .swatch-chip {
+        border: 1px solid var(--border);
+        border-radius: 0.2rem;
+        flex: none;
+        height: 1.5rem;
+        width: 1.5rem;
+      }
+
+      .swatch-text {
+        display: flex;
+        flex-direction: column;
+        line-height: 1.2;
+      }
+
+      .swatch-hex {
+        font-family: ui-monospace, monospace;
+      }
+
+      .swatch-share {
+        color: var(--muted);
+        font-size: 0.85rem;
+      }
+
       pre {
         max-height: 20rem;
         overflow: auto;
@@ -569,8 +607,13 @@
         #stale-note,
         .area-warnings,
         .regions caption,
-        .regions-omitted {
+        .regions-omitted,
+        .swatch-share {
           color: CanvasText;
+        }
+
+        .swatch-chip {
+          border: 2px solid CanvasText;
         }
 
         .resize-handle {
@@ -755,6 +798,25 @@
             </p>
           </div>
         </div>
+      </section>
+
+      <section aria-labelledby="palette-heading">
+        <h2 id="palette-heading">Colours in this image</h2>
+        <p id="palette-empty">Load an image to see its colours.</p>
+        <p id="palette-hint" class="help" hidden>
+          Select an area to use a colour.
+        </p>
+        <p id="palette-photo-note" class="help" hidden>
+          This image looks photographic. Colour suggestions work best on flat
+          graphics with solid-colour text.
+        </p>
+        <div
+          id="palette-swatches"
+          class="palette-swatches"
+          role="group"
+          aria-labelledby="palette-heading"
+          hidden
+        ></div>
       </section>
     </main>
 

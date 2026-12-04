@@ -5,6 +5,14 @@
 # different order. Union-find connectivity is order-independent, so the regions
 # are identical. Catching this would require asserting on the internal union
 # order, which is not part of the contract.
+#
+# `dominant_colours` visits bucket neighbours with `dr`, `dg` and `db` in
+# -1..=1 and computes `r + dr` (and likewise for green and blue). Replacing `+`
+# with `-` visits the same symmetric set of neighbours in a different order.
+# The merge absorbs every unabsorbed neighbour, so the result is identical.
+# Catching this would require asserting on the internal visit order, which is
+# not part of the contract.
 exclude_re = [
     "replace \\+ with - in group_indices",
+    "replace \\+ with - in dominant_colours",
 ]

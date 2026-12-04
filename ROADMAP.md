@@ -27,10 +27,15 @@ Phase 1: still images
 - [x] Slice 5a.1: WASM API tidy: one call for report plus heatmap, shared colour parsing and config validation, browser CI job, release build option
 - [x] Slice 5b.1: interactive areas — draw, select, move, resize, delete, per-area results and heatmap overlay
 - [x] Slice 5b.1 accessibility addendum: targets WCAG 2.2 AA in light, dark and forced-colors themes; automated checks pass, manual audit pending (see `docs/ACCESSIBILITY.md`)
-- [ ] Slice 5b.2: eyedropper, dominant colour swatches and zoom
-- [ ] Slice 5c: automatic text detection and visual styling
+- [x] Slice 5b.2: dominant-colour palette and swatches
+- [ ] Slice 5c.1: flat-graphic text proposals (next)
+- [ ] Slice 5c.2: automatic text detection and visual styling
 - [ ] Slice 6: GUI polish, docs, distribution (optional Tauri wrapper)
 - [ ] Slice 7: APCA toggle
+
+Optional later (not scheduled)
+- [ ] Eyedropper for picking a text colour from the image
+- [ ] Zoom controls for precise placement
 
 Phase 2: later
 - [ ] Video input via ffmpeg, timeline report
@@ -57,6 +62,7 @@ framecheck/
         frame.rs            Frame<'a> (borrowed RGBA, width, height, timestamp)
         contrast.rs         analysis, thresholds, text mask, solid opacity
         flat.rs             flattened-image mode: areas, text/edge/background masks (Slice 4)
+        palette.rs          dominant-colour palette and flat-graphic check (Slice 5b.2)
         bands.rs            severity bands (Slice 3)
         regions.rs          failing-region grouping (Slice 3)
         heatmap.rs          pure buffer-to-buffer heatmap rendering
@@ -105,6 +111,8 @@ Rules for `framecheck-core`:
 
 **Slice 5b.1 accessibility addendum:** the web UI targets WCAG 2.2 AA in light, dark and forced-colors themes. Dragging has non-drag alternatives (Add area, number inputs, keyboard resizing); resize handles and controls are at least 24x24 CSS px; box outlines, handles and focus rings are two-tone; the canvas role and label state the image size, area count and overall result; each area renders a failing-regions table as the text alternative to the heatmap; results use `role="status"` and errors `role="alert"` with actionable messages; reflow is checked at 320 px and 200% zoom. axe runs the WCAG 2.2 AA tag set with zero violations and no disabled rules, plus keyboard-only, target-size, focus-indicator, overflow and dogfood contrast tests. The checklist and the **pending manual audit** are in `docs/ACCESSIBILITY.md`; no conformance is claimed.
 
+**Slice 5b.2:** dominant-colour palette and swatches. `framecheck_core::palette::dominant_colours` quantises pixels to 4 bits per channel (4096 buckets), picks each bucket's most common exact colour, merges Chebyshev-neighbour buckets into the heavier one and returns up to `max_colours` colours with shares of at least 0.1 percent, sorted deterministically. It also reports `top_share` and a `flat_graphic` flag based on the top 16 merged colours covering at least 70 percent of the image; the threshold comes from a fixture table in `docs/DECISIONS.md`. The WASM wrapper exports `dominant_colours` as JSON. The page computes the palette once when an image loads from the stored RGBA buffer and shows a "Colours in this image" group of swatch buttons, each with a chip, the hex value and the share. Clicking a swatch sets the selected area's colour, re-runs the analysis and announces the change; swatches are disabled until an area is selected, and a photographic note appears when `flat_graphic` is false. Eyedropper and zoom moved to the optional-later list.
+
 ---
 
 ## Slice 3: Severity bands, regions, graded heatmap, JSON
@@ -151,13 +159,20 @@ Split into three slices so the pipeline is proven before UI work.
 - Per-area results, live debounced updates, heatmap overlay and status outlines
 - Keep the same core API and report schema
 
-#### Slice 5b.2 (pending)
+#### Slice 5b.2 (done)
 
-- Eyedropper for picking a text colour from the image
-- Dominant-colour swatches for an area as text-colour candidates
-- Zoom controls for precise placement
+- Dominant-colour palette in core: 4-bit buckets, neighbour merging, deterministic ordering, a 0.1 percent cut-off and a flat-graphic check
+- "Colours in this image" swatches: chip, hex and share; click to set the selected area's colour; disabled until an area is selected; photographic note
+- Eyedropper and zoom are optional later work (see below)
 
 ### Slice 5c: automatic text detection and styling
+
+#### Slice 5c.1: flat-graphic text proposals (next)
+
+- Use the dominant-colour palette to propose text colours and regions on flat graphics
+- Keep accessibility: real DOM, labels, keyboard navigation
+
+#### Slice 5c.2: automatic text detection and styling
 
 - Automatic text detection (OCR or colour clustering) and visual styling
 - Keep accessibility: real DOM, labels, keyboard navigation, zoom
@@ -177,6 +192,13 @@ Only after WCAG is verified on real images and the GUI exists.
 - APCA thresholds and severity bands are defined separately from the WCAG ones
 - Check the APCA licence terms before shipping; keep it in its own module with attribution
 - Reference values come from the published APCA test cases, not from our own code
+
+## Optional later
+
+Not scheduled. Revisit after Slice 5c.
+
+- Eyedropper for picking a text colour from the image
+- Zoom controls for precise placement
 
 ---
 
@@ -215,6 +237,7 @@ Notes kept from earlier planning, to reuse when this phase starts.
 - Fixtures generated in code (anti-aliased glyph, translucent layer, grayscale and RGB inputs)
 - CLI integration tests for exit codes 0, 1, 2; error cases leave no output files and leave inputs untouched
 - Property tests: ratio always in [1, 21]; swapping foreground and background gives the same ratio; results stable across `--alpha-cutoff` on anti-aliased input
+- Palette property tests: shares in [0, 1], shares sum to at most 1, pixel counts sum to at most width x height, output length at most `max_colours`, and the order is non-increasing
 - Mutation testing: `cargo mutants -p framecheck-core` must report zero unexplained missed mutants
 - Real-world golden fixture checked by hand against WebAIM
 

@@ -1,4 +1,4 @@
-import init, { analyse_flat } from './pkg/framecheck_wasm.js';
+import init, { analyse_flat, dominant_colours } from './pkg/framecheck_wasm.js';
 import {
   DEFAULT_COLOUR,
   HANDLES,
@@ -19,6 +19,7 @@ import {
 
 const ANALYSIS_DEBOUNCE_MS = 150;
 const ANNOUNCE_DEBOUNCE_MS = 400;
+const MAX_SWATCHES = 8;
 
 const fileInput = document.getElementById('file');
 const imageStatus = document.getElementById('image-status');
@@ -41,6 +42,11 @@ const heatmapOpacityValue = document.getElementById('heatmap-opacity-value');
 
 const areaList = document.getElementById('area-list');
 const areasEmpty = document.getElementById('areas-empty');
+
+const paletteEmpty = document.getElementById('palette-empty');
+const paletteHint = document.getElementById('palette-hint');
+const palettePhotoNote = document.getElementById('palette-photo-note');
+const paletteSwatches = document.getElementById('palette-swatches');
 
 const resultsPanel = document.getElementById('results-panel');
 const statusBadge = document.getElementById('status-badge');
@@ -65,6 +71,8 @@ const state = {
   lastRequestJson: null,
   settingsInitialised: false,
   wasmReady: false,
+  palette: null,
+  paletteError: null,
 };
 
 let analysisTimer = null;
@@ -450,6 +458,118 @@ function renderHandles() {
   }
 }
 
+/**
+ * Compute the dominant colours once, from the RGBA buffer already stored for
+ * the analysis. The image is never decoded a second time.
+ */
+function computePalette() {
+  if (!state.wasmReady || !state.image) {
+    return;
+  }
+  try {
+    const json = dominant_colours(
+      state.image.rgba,
+      state.image.width,
+      state.image.height,
+      MAX_SWATCHES,
+    );
+    state.palette = JSON.parse(json);
+    state.paletteError = null;
+  } catch (error) {
+    state.palette = null;
+    state.paletteError = friendlyError(messageOf(error));
+  }
+  renderPalette();
+}
+
+/** Build the swatch buttons for the current palette. */
+function renderPalette() {
+  paletteSwatches.replaceChildren();
+  const hasImage = state.image !== null;
+  if (!hasImage) {
+    paletteEmpty.hidden = false;
+    paletteEmpty.textContent = 'Load an image to see its colours.';
+    paletteSwatches.hidden = true;
+    paletteHint.hidden = true;
+    palettePhotoNote.hidden = true;
+    return;
+  }
+
+  const palette = state.palette;
+  if (!palette) {
+    paletteEmpty.hidden = false;
+    paletteEmpty.textContent =
+      state.paletteError ?? 'Colours are not available for this image.';
+    paletteSwatches.hidden = true;
+    paletteHint.hidden = true;
+    palettePhotoNote.hidden = true;
+    return;
+  }
+
+  paletteEmpty.hidden = true;
+  paletteSwatches.hidden = false;
+  paletteSwatches.dataset.flatGraphic = String(palette.flat_graphic);
+  paletteSwatches.dataset.topShare = String(palette.top_share);
+  for (const colour of palette.colours) {
+    const percent = (colour.share * 100).toFixed(1);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'swatch';
+    button.dataset.colour = colour.colour;
+    button.dataset.share = String(colour.share);
+    button.setAttribute(
+      'aria-label',
+      `Use colour ${colour.colour}, ${percent} percent of the image`,
+    );
+
+    const chip = document.createElement('span');
+    chip.className = 'swatch-chip';
+    chip.style.backgroundColor = colour.colour;
+    chip.setAttribute('aria-hidden', 'true');
+
+    const text = document.createElement('span');
+    text.className = 'swatch-text';
+    const hex = document.createElement('span');
+    hex.className = 'swatch-hex';
+    hex.textContent = colour.colour;
+    const share = document.createElement('span');
+    share.className = 'swatch-share';
+    share.textContent = `${percent}%`;
+    text.append(hex, share);
+
+    button.append(chip, text);
+    button.addEventListener('click', () => applySwatch(colour.colour));
+    paletteSwatches.append(button);
+  }
+  updatePaletteState();
+}
+
+/** Update the swatches' disabled state and the visible hints without rebuilding. */
+function updatePaletteState() {
+  const hasSelection =
+    state.selectedId !== null &&
+    state.areas.some((area) => area.id === state.selectedId);
+  for (const button of paletteSwatches.querySelectorAll('button.swatch')) {
+    button.disabled = !hasSelection;
+  }
+  paletteHint.hidden = !state.image || !state.palette || hasSelection;
+  palettePhotoNote.hidden =
+    !state.image || !state.palette || state.palette.flat_graphic !== false;
+}
+
+/** Apply a swatch colour to the selected area and announce the change. */
+function applySwatch(colour) {
+  const area = areaById(state.selectedId);
+  if (!area) {
+    return;
+  }
+  const index = state.areas.findIndex((current) => current.id === area.id);
+  updateArea({ ...area, colour });
+  render();
+  scheduleAnalysis();
+  announce(`Area ${index + 1} colour set to ${colour}`, { immediate: true });
+}
+
 function render({ skipInput, skipBoxLabels = false } = {}) {
   renderScene(interactiveCanvas, {
     image: state.image,
@@ -464,6 +584,7 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
   renderBoxes({ skipLabels: skipBoxLabels });
   renderHandles();
   updateCanvasLabel();
+  updatePaletteState();
 
   const active = document.activeElement;
   const defaultSkip = areaList.contains(active) ? active : null;
@@ -873,6 +994,8 @@ fileInput.addEventListener('change', async () => {
     state.stale = false;
     state.error = null;
     state.lastRequestJson = null;
+    state.palette = null;
+    state.paletteError = null;
     clearHeatmap();
     previewFigure.hidden = false;
     rebuildList();
@@ -880,6 +1003,7 @@ fileInput.addEventListener('change', async () => {
     addAreaButton.disabled = !state.wasmReady;
     imageStatus.textContent = `Loaded ${bitmap.width}x${bitmap.height} (${file.name})`;
     bitmap.close?.();
+    computePalette();
   } catch (error) {
     imageStatus.textContent = state.image
       ? `Loaded ${state.image.width}x${state.image.height}`
@@ -942,6 +1066,7 @@ async function main() {
     await init();
     state.wasmReady = true;
     addAreaButton.disabled = !state.image;
+    computePalette();
   } catch (error) {
     state.error = `Could not load the WASM module: ${messageOf(error)}`;
     render();

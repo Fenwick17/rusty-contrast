@@ -3,9 +3,11 @@ import { AxeBuilder } from '@axe-core/playwright';
 import {
   addArea,
   areaItem,
+  gradientFixturePath,
   loadFixture,
   saveScreenshot,
   setAreaFields,
+  waitForPalette,
 } from './helpers.js';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -76,6 +78,38 @@ test('a focused area box has no accessibility violations', async ({ page }) => {
   await expect(box).toBeFocused();
   await expectNoViolations(page, 'area box focused');
   await saveScreenshot(page, 'axe-area-box-focused');
+});
+
+test('disabled swatches have no accessibility violations', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await loadFixture(page);
+  await waitForPalette(page);
+  await expect(page.locator('#palette-hint')).toBeVisible();
+  await expectNoViolations(page, 'swatches disabled');
+  await saveScreenshot(page, 'axe-swatches-disabled');
+});
+
+test('enabled swatches have no accessibility violations', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await loadFixture(page);
+  await waitForPalette(page);
+  await addArea(page);
+  await expect(page.locator('#palette-swatches .swatch').first()).toBeEnabled();
+  await expectNoViolations(page, 'swatches enabled');
+  await saveScreenshot(page, 'axe-swatches-enabled');
+});
+
+test('the photographic note has no accessibility violations', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await page.goto('/');
+  await page.setInputFiles('#file', gradientFixturePath);
+  await expect(page.locator('#image-status')).toContainText('Loaded 400x200');
+  await expect(page.locator('#palette-photo-note')).toBeVisible();
+  await expectNoViolations(page, 'photographic note');
+  await saveScreenshot(page, 'axe-photographic-note');
 });
 
 test('an error state has no accessibility violations', async ({ page }) => {

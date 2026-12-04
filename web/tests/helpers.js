@@ -13,6 +13,16 @@ export const fixturePath = path.join(
   'tests/fixtures/generated/flat_parity_split_400x200.png',
 );
 
+export const gradientFixturePath = path.join(
+  repoRoot,
+  'tests/fixtures/generated/palette_gradient_400x200.png',
+);
+
+export const realFixturePath = path.join(
+  repoRoot,
+  'tests/fixtures/real/colour-contrast-test.jpg',
+);
+
 export const screenshotDir = path.join(repoRoot, 'target/web-test');
 
 export async function loadFixture(page) {
@@ -21,6 +31,11 @@ export async function loadFixture(page) {
   await expect(page.locator('#image-status')).toContainText('Loaded 400x200');
   // The button only enables once both the image and the WASM module are ready.
   await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
+}
+
+/** Wait until the dominant-colour swatches have been computed and rendered. */
+export async function waitForPalette(page) {
+  await expect(page.locator('#palette-swatches .swatch').first()).toBeVisible();
 }
 
 /**

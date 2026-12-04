@@ -15,6 +15,8 @@ those disagree, `docs/DECISIONS.md` wins.
 
 - the empty state, the loaded state with two areas and results, a focused area
   box, and the error state;
+- the palette states: swatches disabled with the "Select an area to use a
+  colour" hint, swatches enabled, and the photographic note;
 - the dark theme;
 - forced-colors emulation;
 - a 320 CSS px viewport and a 200% zoom emulation.
@@ -41,6 +43,12 @@ The Playwright suite in `web/tests/` also covers:
 - no horizontal page overflow at 320 CSS px (`accessible-interaction.spec.js`
   and `accessibility.spec.js`);
 - unit tests for the actionable error mapping (`web/tests/unit/errors.test.js`);
+- the dominant-colour swatches (`palette.spec.js`): the parity fixture lists
+  navy, pale and white with hand-computed shares; the swatches are disabled
+  until an area is selected and the hint is visible; clicking a swatch sets the
+  selected area's colour, re-runs the analysis and announces the change; the
+  real image's top colours are within 12 per channel of navy, pale and white;
+  and a gradient is not a flat graphic and shows the photographic note;
 - a dogfood test that screenshots the results panel and measures key
   text/background pairs with our own CLI in flat mode, requiring 4.5:1 or better
   (`web/tests/dogfood.spec.js`). The current figures are recorded by that test
@@ -56,7 +64,7 @@ checked by the implementation, **M** = left for the manual audit.
 | 1.1.1 Non-text Content | A | The canvas is `role="img"` with a label stating the image size, area count and overall result. The heatmap is decorative (`aria-hidden`) and its information is in the failing-regions tables. Status icons are `aria-hidden` because adjacent text carries the meaning. | A, D |
 | 1.3.1 Info and Relationships | A | `main`, headed sections, `fieldset`/`legend`, a real `ol` for areas, `dl` for numbers and a `table` with `caption`, `th scope="col"` for regions. | A |
 | 1.3.2 Meaningful Sequence | A | Source order is the visual order: settings, result, image, then the areas list. | M |
-| 1.4.1 Use of Colour | A | Status uses icon + text + line style (solid/dashed/dotted), never colour alone. The selected area has `aria-pressed`, bold text and the visible word "selected". Staleness has a text note and a dashed border. Warnings and errors are text. | D, M |
+| 1.4.1 Use of Colour | A | Status uses icon + text + line style (solid/dashed/dotted), never colour alone. The selected area has `aria-pressed`, bold text and the visible word "selected". Staleness has a text note and a dashed border. Warnings and errors are text. Each colour swatch shows a colour chip, the hex value as visible text and the share as a percentage, so colour is never the only cue. | D, M |
 | 1.4.3 Contrast (Minimum) | AA | Text pairs are checked with axe in light and dark themes and cross-checked with our own CLI flat-mode check (4.5:1 or better for the overall badge, pass/fail badges, buttons, selected area button and summary text). | A |
 | 1.4.4 Resize Text | AA | Text uses relative units and the system font; the 200% zoom test requires no loss and no horizontal overflow. | A, M |
 | 1.4.10 Reflow | AA | Single-column layout below 900 CSS px, wrapping controls and tables, and no horizontal page overflow at 320 CSS px. The image canvas is the only region allowed to scroll internally. | A |
@@ -68,14 +76,14 @@ checked by the implementation, **M** = left for the manual audit.
 | 2.4.7 Focus Visible | AA | Every interactive element, including the focusable area boxes, gets a two-tone outline plus outer halo on `:focus`/`:focus-visible`. | A |
 | 2.4.11 Focus Not Obscured (Minimum) | AA | Focus rings use an offset and outer halo; no sticky overlay covers the focused control. The area boxes sit above the canvas and their rings are not clipped by the stage. | D, M |
 | 2.5.7 Dragging Movements | AA | Drawing, moving and resizing have non-drag alternatives: the Add area button, number inputs, arrow-key movement and Shift/Shift+Alt arrow-key resizing. | A, M |
-| 2.5.8 Target Size (Minimum) | AA | All buttons, inputs and selects, the disclosure summaries and the eight resize handles are at least 24x24 CSS px. Handles are real buttons with a 24x24 bounding box. | A |
+| 2.5.8 Target Size (Minimum) | AA | All buttons, inputs and selects, the disclosure summaries and the eight resize handles are at least 24x24 CSS px. Handles are real buttons with a 24x24 bounding box. Colour swatches are buttons with a 2.5 rem minimum height and a 1.5 rem chip plus text, so they exceed 24x24 CSS px. | A |
 | 3.1.1 Language of Page | A | `<html lang="en">`. | A |
 | 3.2.1 On Focus | A | Focusing a control does not change context or submit anything. | M |
 | 3.3.1 Error Identification | A | Failures are in a `role="alert"` element and name the area or setting. | A |
 | 3.3.2 Labels or Instructions | A | Every input has a visible label; related inputs are grouped with `fieldset`/`legend` or an ARIA group; help text is visible. | A |
 | 3.3.3 Error Suggestion | AA | Known core errors are mapped to actionable text, for example "Area 2 extends past the right edge of the image; reduce the width to 100 or less." Unit-tested. | A |
 | 4.1.2 Name, Role, Value | A | Canvas role and label; buttons, inputs, tables and lists have names and states; the selected area exposes `aria-pressed`; each focusable area box exposes a name with its current geometry, `role="group"` and `aria-roledescription="adjustable area"`. | A |
-| 4.1.3 Status Messages | AA | Results use `role="status"` with `aria-live="polite"`; errors use `role="alert"`. A dedicated polite live region (`#area-announcements`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`, rendered in the initial HTML and visually hidden with the clip technique) announces every keyboard move and resize once after a 400 ms debounce as "Area X changed. Width W, height H, position x X0, y Y0.", and announces a delete with the remaining count. The focused box's `aria-label` is updated on the same debounce, so it does not double-announce, and it states the current geometry whenever the box receives focus. Identical text is not rewritten, so rapid renders do not repeat announcements and the debounced result is announced once. | A, M |
+| 4.1.3 Status Messages | AA | Results use `role="status"` with `aria-live="polite"`; errors use `role="alert"`. A dedicated polite live region (`#area-announcements`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`, rendered in the initial HTML and visually hidden with the clip technique) announces every keyboard move and resize once after a 400 ms debounce as "Area X changed. Width W, height H, position x X0, y Y0.", and announces a delete with the remaining count. Applying a colour swatch announces "Area N colour set to #xxxxxx" through the same region. The focused box's `aria-label` is updated on the same debounce, so it does not double-announce, and it states the current geometry whenever the box receives focus. Identical text is not rewritten, so rapid renders do not repeat announcements and the debounced result is announced once. | A, M |
 
 ## Design notes
 
@@ -111,6 +119,14 @@ checked by the implementation, **M** = left for the manual audit.
 - **Failing regions table** (`web/results.js`): each area lists its report
   regions as text (region number, position and size in image pixels, worst
   ratio, severity). The heatmap is decorative.
+- **Colour swatches** (`web/main.js`): each swatch is a button showing a colour
+  chip, the hex value and the share as a percentage. Its accessible name is
+  "Use colour #rrggbb, N.N percent of the image". Swatches are disabled until an
+  area is selected, with the visible hint "Select an area to use a colour".
+  Applying one sets the selected area's colour, re-runs the analysis, announces
+  "Area N colour set to #xxxxxx" through the polite live region and keeps focus
+  on the swatch. When the image looks photographic, a note says so and the
+  swatches stay visible.
 - **Errors** (`web/errors.js`): the core keeps CLI flag names; the page rewrites
   the known shapes into plain-language instructions. Unknown errors pass
   through unchanged.
