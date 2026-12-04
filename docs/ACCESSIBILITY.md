@@ -42,6 +42,11 @@ The Playwright suite in `web/tests/` also covers:
   interactive element (`accessible-interaction.spec.js`);
 - no horizontal page overflow at 320 CSS px (`accessible-interaction.spec.js`
   and `accessibility.spec.js`);
+- no mid-word breaks in the failing-regions table at the default width and at
+  320 CSS px (`accessible-interaction.spec.js`): every header and cell word is
+  measured with a Range, must stay on one line and must fit its cell, the first
+  header's accessible name is "Region", and the table's scroll wrapper is
+  keyboard focusable, named and shows a focus ring;
 - unit tests for the actionable error mapping (`web/tests/unit/errors.test.js`);
 - the dominant-colour swatches (`palette.spec.js`): the parity fixture lists
   navy, pale and white with hand-computed shares; the swatches are disabled
@@ -67,7 +72,7 @@ checked by the implementation, **M** = left for the manual audit.
 | 1.4.1 Use of Colour | A | Status uses icon + text + line style (solid/dashed/dotted), never colour alone. The selected area has `aria-pressed`, bold text and the visible word "selected". Staleness has a text note and a dashed border. Warnings and errors are text. Each colour swatch shows a colour chip, the hex value as visible text and the share as a percentage, so colour is never the only cue. | D, M |
 | 1.4.3 Contrast (Minimum) | AA | Text pairs are checked with axe in light and dark themes and cross-checked with our own CLI flat-mode check (4.5:1 or better for the overall badge, pass/fail badges, buttons, selected area button and summary text). | A |
 | 1.4.4 Resize Text | AA | Text uses relative units and the system font; the 200% zoom test requires no loss and no horizontal overflow. | A, M |
-| 1.4.10 Reflow | AA | Single-column layout below 900 CSS px, wrapping controls and tables, and no horizontal page overflow at 320 CSS px. The image canvas is the only region allowed to scroll internally. | A |
+| 1.4.10 Reflow | AA | Single-column layout below 900 CSS px, wrapping controls and tables, and no horizontal page overflow at 320 CSS px. The image canvas and each failing-regions table wrapper may scroll internally; the table wrapper is keyboard focusable, named and shows the focus ring. | A |
 | 1.4.11 Non-text Contrast | AA | Box outlines, drag previews, handle buttons and focus rings use two tones (black and white) so at least one is 3:1 against any image or theme background. Inputs and buttons have visible borders. | D, M |
 | 2.1.1 Keyboard | A | Every action has a keyboard path: tab through real buttons and inputs; each area box is focusable with a roving tabindex; plain or Ctrl+arrow moves by the step size, Shift+arrow resizes from the top-left, Shift+Alt+arrow resizes from the bottom-right, and Delete/Backspace removes the area and returns focus to Add area. The Add area button creates an area without dragging. | A |
 | 2.1.2 No Keyboard Trap | A | The keyboard-only test tabs from the file input through the settings and area controls to the result; no control traps focus. | A |
@@ -118,7 +123,12 @@ checked by the implementation, **M** = left for the manual audit.
   immediately with the remaining count.
 - **Failing regions table** (`web/results.js`): each area lists its report
   regions as text (region number, position and size in image pixels, worst
-  ratio, severity). The heatmap is decorative.
+  ratio, severity). The heatmap is decorative. The first header is the visible
+  symbol `#` with the visually hidden word `Region` as its accessible name, and
+  the last is `Severity`. Words never break mid-word: the table sits in a
+  `.regions-scroll` wrapper that scrolls horizontally at narrow widths, and the
+  wrapper is a focusable `role="region"` with an accessible name so keyboard
+  users can reach its scrollbar.
 - **Colour swatches** (`web/main.js`): each swatch is a button showing a colour
   chip, the hex value and the share as a percentage. Its accessible name is
   "Use colour #rrggbb, N.N percent of the image". Swatches are disabled until an
@@ -165,13 +175,15 @@ before making any conformance statement.
 
 - Set browser zoom to 200% at a 1280 CSS px window. All controls remain usable,
   text is not clipped, and there is no two-dimensional page scrolling. The image
-  may scroll inside its own region if it is larger than the viewport.
+  and the failing-regions tables may scroll inside their own regions if they are
+  larger than the viewport.
 
 ### 320 CSS px reflow
 
 - At 320 CSS px width there is no horizontal page scrolling and no content is
-  lost. Controls wrap instead of clipping. The image canvas may scroll inside
-  its own region.
+  lost. Controls wrap instead of clipping. The image canvas and the
+  failing-regions table wrappers may scroll inside their own regions; the table
+  wrapper is reached with Tab and shows the focus ring.
 
 ### Forced colors
 

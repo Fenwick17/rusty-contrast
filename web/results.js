@@ -148,10 +148,27 @@ function regionsTable(area, index) {
 
   const head = document.createElement('thead');
   const headRow = document.createElement('tr');
-  for (const label of ['Region', 'Position and size (image px)', 'Worst ratio', 'Severity']) {
+  const columns = [
+    { label: '#', name: 'Region' },
+    { label: 'Position and size (image px)' },
+    { label: 'Worst ratio' },
+    { label: 'Severity' },
+  ];
+  for (const column of columns) {
     const cell = document.createElement('th');
     cell.scope = 'col';
-    cell.textContent = label;
+    if (column.name) {
+      // The visible symbol is short; the hidden word gives it an accessible name.
+      const symbol = document.createElement('span');
+      symbol.setAttribute('aria-hidden', 'true');
+      symbol.textContent = column.label;
+      const name = document.createElement('span');
+      name.className = 'visually-hidden';
+      name.textContent = column.name;
+      cell.append(symbol, name);
+    } else {
+      cell.textContent = column.label;
+    }
     headRow.append(cell);
   }
   head.append(headRow);
@@ -173,7 +190,17 @@ function regionsTable(area, index) {
     body.append(row);
   });
   table.append(head, body);
-  return table;
+
+  // A narrow panel must not break words mid-word or push the page sideways.
+  // Let this wrapper scroll horizontally instead; it is focusable so keyboard
+  // users can reach the scrollbar, and its accessible name says what it holds.
+  const scroll = document.createElement('div');
+  scroll.className = 'regions-scroll';
+  scroll.tabIndex = 0;
+  scroll.setAttribute('role', 'region');
+  scroll.setAttribute('aria-label', caption.textContent);
+  scroll.append(table);
+  return scroll;
 }
 
 /** Render one area's status badge, numbers, regions, reliability and warnings. */

@@ -458,10 +458,18 @@
         padding-left: 1.2rem;
       }
 
+      /* A narrow panel scrolls this wrapper instead of breaking words in the
+         table or pushing the page sideways. It is focusable so the keyboard can
+         reach the scrollbar; the global focus ring marks it when focused. */
+      .regions-scroll {
+        margin-top: 0.6rem;
+        max-width: 100%;
+        overflow-x: auto;
+      }
+
       .regions {
         border-collapse: collapse;
         font-size: 0.9rem;
-        margin-top: 0.6rem;
         width: 100%;
       }
 
@@ -474,14 +482,22 @@
       .regions th,
       .regions td {
         border-bottom: 1px solid var(--border);
-        overflow-wrap: anywhere;
+        overflow-wrap: normal;
         padding: 0.25rem 0.35rem;
         text-align: left;
         vertical-align: top;
+        word-break: normal;
       }
 
       .regions th {
         font-weight: 600;
+      }
+
+      /* Give the last column enough room for "Severity" without a mid-word
+         break; the wrapper scrolls if the whole table cannot fit. */
+      .regions th:last-child,
+      .regions td:last-child {
+        min-width: 5.5em;
       }
 
       .regions-omitted {

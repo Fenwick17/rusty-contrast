@@ -188,6 +188,10 @@ states also assert that the page does not scroll horizontally.
   CSS px via `getBoundingClientRect`;
 - every rendered interactive element, including the selected area's box, has a
   visible focus indicator (computed outline or box-shadow);
+- the failing-regions table keeps every header and cell word on one line at the
+  default width and at 320 CSS px: each word is measured with a Range and must
+  return one rect no wider than its cell; the first header's accessible name is
+  "Region" and the focusable scroll wrapper is named and shows a focus ring;
 - a 320 CSS px viewport has no horizontal overflow.
 
 `web/tests/dogfood.spec.js` screenshots key UI elements in light and dark

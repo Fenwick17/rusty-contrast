@@ -1,12 +1,71 @@
 import { test, expect } from '@playwright/test';
 import {
   addArea,
+  areaItem,
   fixturePath,
   loadFixture,
   readReport,
   saveScreenshot,
   setAreaFields,
 } from './helpers.js';
+
+async function expectNoHorizontalOverflow(page) {
+  const overflow = await page.evaluate(() => {
+    const root = document.documentElement;
+    return root.scrollWidth - root.clientWidth;
+  });
+  expect(overflow, 'the page must not scroll horizontally').toBeLessThanOrEqual(0);
+}
+
+/**
+ * Fail if any visible word in a failing-regions header or cell is split across
+ * lines. Each word is measured with a Range: a word broken mid-word returns
+ * more than one client rect, and a word that does not fit its cell is wider
+ * than the cell's content box.
+ */
+async function expectNoMidWordBreaks(page) {
+  const problems = await page.evaluate(() => {
+    const found = [];
+    const cells = Array.from(document.querySelectorAll('.regions th, .regions td'));
+    for (const cell of cells) {
+      const style = getComputedStyle(cell);
+      const contentWidth =
+        cell.clientWidth -
+        Number.parseFloat(style.paddingLeft) -
+        Number.parseFloat(style.paddingRight);
+      const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode();
+      while (node) {
+        const hidden = node.parentElement?.closest('.visually-hidden') !== null;
+        if (!hidden) {
+          const text = node.nodeValue ?? '';
+          for (const match of text.matchAll(/\S+/g)) {
+            const range = document.createRange();
+            range.setStart(node, match.index);
+            range.setEnd(node, match.index + match[0].length);
+            const rects = Array.from(range.getClientRects()).filter(
+              (rect) => rect.width > 0.5 && rect.height > 0.5,
+            );
+            if (rects.length > 1) {
+              found.push(
+                `word "${match[0]}" in "${cell.textContent.trim()}" spans ${rects.length} lines`,
+              );
+            }
+            const oneLineWidth = Math.max(...rects.map((rect) => rect.width), 0);
+            if (oneLineWidth > contentWidth + 0.5) {
+              found.push(
+                `word "${match[0]}" in "${cell.textContent.trim()}" is ${oneLineWidth.toFixed(1)}px but its cell has ${contentWidth.toFixed(1)}px`,
+              );
+            }
+          }
+        }
+        node = walker.nextNode();
+      }
+    }
+    return found;
+  });
+  expect(problems, problems.join('\n')).toEqual([]);
+}
 
 /** Press Tab until the active element matches `selector`, then assert it did. */
 async function tabUntil(page, selector, limit = 50) {
@@ -152,6 +211,55 @@ test('every interactive element shows a focus indicator', async ({ page }) => {
       `${style.label} has no visible focus indicator`,
     ).toBe(true);
   }
+});
+
+test('the failing-regions table keeps words whole at 320px and the default width', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await loadFixture(page);
+
+  const left = await addArea(page);
+  await setAreaFields(left, { x: 0, y: 0, width: 200, height: 200 });
+  const right = await addArea(page);
+  await setAreaFields(right, { x: 200, y: 0, width: 200, height: 200 });
+
+  await expect(areaItem(page, 0).locator('.badge')).toContainText('PASS');
+  await expect(areaItem(page, 1).locator('.badge')).toContainText('FAIL');
+  await expect(page.locator('.regions tbody tr').first()).toBeVisible();
+
+  // The short first header keeps its full accessible name; the last is
+  // "Severity" and gets enough width for the whole word.
+  const headers = page.locator('.regions thead th');
+  await expect(headers.first()).toHaveAccessibleName('Region');
+  await expect(headers.last()).toHaveText('Severity');
+
+  // The scroll wrapper is keyboard reachable, named, and shows a focus ring.
+  const scroll = page.locator('.regions-scroll').first();
+  await expect(scroll).toHaveAttribute('tabindex', '0');
+  await expect(scroll).toHaveAccessibleName('Failing regions in Area 2');
+  await scroll.focus();
+  const ring = await scroll.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return {
+      outlineStyle: style.outlineStyle,
+      outlineWidth: Number.parseFloat(style.outlineWidth),
+      boxShadow: style.boxShadow,
+    };
+  });
+  const hasOutline =
+    ring.outlineStyle !== 'none' &&
+    Number.isFinite(ring.outlineWidth) &&
+    ring.outlineWidth > 0;
+  expect(hasOutline || ring.boxShadow !== 'none').toBe(true);
+
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectNoHorizontalOverflow(page);
+    await expectNoMidWordBreaks(page);
+  }
+  await saveScreenshot(page, 'regions-no-midword-320');
 });
 
 test('a 320 CSS px viewport does not scroll horizontally', async ({ page }) => {
