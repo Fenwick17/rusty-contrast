@@ -8,8 +8,10 @@
 //!
 //! # Algorithm
 //!
-//! 1. Take the dominant colours from [`crate::palette::dominant_colours`]. If
-//!    the image is not a flat graphic, stop with a warning.
+//! 1. Take the dominant colours from
+//!    [`crate::palette::dominant_colours_with_min_share`] with
+//!    [`MIN_CANDIDATE_SHARE`] (0.01 percent). If the image is not a flat
+//!    graphic, stop with a warning.
 //! 2. Candidate colours are the top [`MAX_CANDIDATE_COLOURS`] palette colours
 //!    whose share is at most [`MAX_CANDIDATE_SHARE`]. A colour covering more
 //!    than a third of the image is a background, not text.
@@ -20,9 +22,11 @@
 //!    candidate with more than [`MAX_COMPONENTS_PER_COLOUR`] components is
 //!    treated as noise and skipped with a warning.
 //! 4. Group components into lines by unioning components whose bounding boxes,
-//!    expanded horizontally by [`HORIZONTAL_EXPAND_FRACTION`] and vertically by
-//!    [`VERTICAL_EXPAND_FRACTION`] of the median component height, touch. This
-//!    attaches i-dots and joins letters and words.
+//!    each expanded by a margin derived from its own height (horizontally
+//!    `max(2, round(0.8 x own height))`, vertically `round(0.3 x own height)`),
+//!    touch. A pair's reach is the sum of the two margins, so the larger margin
+//!    dominates. This attaches i-dots and joins letters and words without one
+//!    shared median for the colour.
 //! 5. Accept a line when it has at least [`MIN_LINE_COMPONENTS`] components, a
 //!    fill ratio in [`MIN_FILL_RATIO`]..=[`MAX_FILL_RATIO`] and a height of at
 //!    least [`MIN_LINE_HEIGHT`] pixels. A line with at least
@@ -30,8 +34,9 @@
 //!    [`HIGH_MIN_FILL_RATIO`]..=[`HIGH_MAX_FILL_RATIO`] is high confidence;
 //!    everything else is low confidence with a reason.
 //! 6. Pad each accepted line by `max(4, round(0.3 x median component height))`
-//!    on every side, clamped to the image, so flat-mode measurement has
-//!    background pixels around the text.
+//!    on every side, where the median is over that line's own components,
+//!    clamped to the image, so flat-mode measurement has background pixels
+//!    around the text.
 //! 7. Resolve overlaps: sort by confidence (high first), then area descending.
 //!    If a padded box overlaps an accepted box, retry with zero padding; if it
 //!    still overlaps, drop it with a warning naming its position.
@@ -41,13 +46,20 @@
 //! 9. Output is sorted top to bottom, then left to right, and truncated to
 //!    [`DetectConfig::max_proposals`]. The result is fully deterministic.
 //!
-//! # Known blind spot
+//! # Known limits
 //!
 //! The palette merges neighbouring 4-bit colour buckets. Text that is almost
 //! the same colour as its background (for example white on `#F0F0F0`) lands in
 //! the same bucket as the background, so the background's share hides it and
 //! no proposal is made. This is documented in `docs/DECISIONS.md`; the module
 //! does not try to hide it.
+//!
+//! Grouping and padding are scale-free: each component's margin comes from its
+//! own height and each line's padding from that line's median height, so one
+//! colour used at two text sizes is not forced onto a single colour-wide
+//! median. Candidate colours come from the palette with a minimum share of
+//! [`MIN_CANDIDATE_SHARE`] (0.01 percent), far below the swatches' 0.1 percent,
+//! so a small caption in its own colour is still considered.
 
 use std::collections::BTreeMap;
 
@@ -56,7 +68,7 @@ use serde::Serialize;
 use crate::color::Rgb8;
 use crate::flat::{DEFAULT_TEXT_TOLERANCE, hex_colour};
 use crate::frame::Frame;
-use crate::palette::{dominant_colours, pack, unpack};
+use crate::palette::{dominant_colours_with_min_share, pack, unpack};
 use crate::regions::UnionFind;
 
 /// How many palette colours are considered as text candidates.
@@ -65,6 +77,12 @@ pub const MAX_CANDIDATE_COLOURS: usize = 12;
 /// A colour covering more than this share of the image is treated as a
 /// background, not text.
 pub const MAX_CANDIDATE_SHARE: f64 = 0.35;
+
+/// The smallest share a colour may have to be considered a text candidate:
+/// 0.01 percent. This is below the palette's [`crate::palette::MIN_SHARE`]
+/// (0.1 percent) so a small caption in its own colour is not dropped before
+/// detection. The fixture evidence is in `docs/DECISIONS.md`.
+pub const MIN_CANDIDATE_SHARE: f64 = 0.0001;
 
 /// Minimum height of a connected component, in pixels.
 pub const MIN_COMPONENT_HEIGHT: u32 = 6;
@@ -203,7 +221,8 @@ pub struct Detection {
 /// deterministic for the same frame and config.
 #[must_use]
 pub fn propose_text_areas(frame: &Frame, config: &DetectConfig) -> Detection {
-    let palette = dominant_colours(frame, MAX_CANDIDATE_COLOURS);
+    let palette =
+        dominant_colours_with_min_share(frame, MAX_CANDIDATE_COLOURS, MIN_CANDIDATE_SHARE);
     if !palette.flat_graphic {
         return Detection {
             proposals: Vec::new(),
@@ -432,15 +451,8 @@ fn candidate_lines(
         return Ok(Vec::new());
     }
 
-    let mut heights: Vec<u32> = kept
-        .iter()
-        .map(|&index| components[index].height())
-        .collect();
-    heights.sort_unstable();
-    let median_height = heights[heights.len() / 2];
-
     let mut lines = Vec::new();
-    for group in group_components(&components, &kept, median_height) {
+    for group in group_components(&components, &kept) {
         if group.len() < MIN_LINE_COMPONENTS {
             continue;
         }
@@ -449,6 +461,7 @@ fn candidate_lines(
         let mut max_x = 0;
         let mut max_y = 0;
         let mut mask_pixels = 0usize;
+        let mut heights = Vec::with_capacity(group.len());
         for &index in &group {
             let component = components[kept[index]];
             min_x = min_x.min(component.min_x);
@@ -456,7 +469,10 @@ fn candidate_lines(
             max_x = max_x.max(component.max_x);
             max_y = max_y.max(component.max_y);
             mask_pixels += component.area;
+            heights.push(component.height());
         }
+        heights.sort_unstable();
+        let median_height = heights[heights.len() / 2];
         let line_height = max_y - min_y + 1;
         if line_height < MIN_LINE_HEIGHT {
             continue;
@@ -555,41 +571,58 @@ fn flood_fill(
 
 /// Group kept components into lines.
 ///
-/// Components are unioned when their boxes, expanded by the grouping margins,
-/// touch. A sweep over the left edge keeps the comparison count down; the
-/// result is independent of visit order because union-find connectivity is.
-fn group_components(
-    components: &[Component],
-    kept: &[usize],
-    median_height: u32,
-) -> Vec<Vec<usize>> {
-    let horizontal = ((HORIZONTAL_EXPAND_FRACTION * f64::from(median_height)).round() as u32)
-        .max(HORIZONTAL_EXPAND_MIN);
-    let vertical = (VERTICAL_EXPAND_FRACTION * f64::from(median_height)).round() as u32;
-
-    let boxes: Vec<Rect> = kept
+/// Each component is expanded by a margin derived from its own height:
+/// `max(HORIZONTAL_EXPAND_MIN, round(HORIZONTAL_EXPAND_FRACTION * height))`
+/// horizontally and `round(VERTICAL_EXPAND_FRACTION * height)` vertically.
+/// Two components are unioned when their expanded boxes touch. Each box is
+/// expanded by its own margin, so a pair's reach is the sum of the two margins
+/// and the larger margin dominates. This keeps a large headline and a small
+/// caption in the same colour from sharing one median height.
+///
+/// A sweep over the left edge keeps the comparison count down; the result is
+/// independent of visit order because union-find connectivity is.
+fn group_components(components: &[Component], kept: &[usize]) -> Vec<Vec<usize>> {
+    let count = kept.len();
+    let horizontal: Vec<u32> = kept
         .iter()
         .map(|&index| {
-            let component = components[index];
-            Rect {
-                min_x: component.min_x.saturating_sub(horizontal),
-                min_y: component.min_y.saturating_sub(vertical),
-                max_x: component.max_x.saturating_add(horizontal),
-                max_y: component.max_y.saturating_add(vertical),
-            }
+            let height = components[index].height();
+            ((HORIZONTAL_EXPAND_FRACTION * f64::from(height)).round() as u32)
+                .max(HORIZONTAL_EXPAND_MIN)
         })
         .collect();
+    let vertical: Vec<u32> = kept
+        .iter()
+        .map(|&index| {
+            (VERTICAL_EXPAND_FRACTION * f64::from(components[index].height())).round() as u32
+        })
+        .collect();
+    let max_horizontal = horizontal.iter().copied().max().unwrap_or(0);
 
-    let count = kept.len();
     let mut union_find = UnionFind::new(count);
     let mut order: Vec<usize> = (0..count).collect();
-    order.sort_by_key(|&index| boxes[index].min_x);
+    order.sort_by_key(|&index| components[kept[index]].min_x);
     let mut active: Vec<usize> = Vec::new();
     for &index in &order {
-        active.retain(|&other| boxes[other].max_x >= boxes[index].min_x);
+        let current = components[kept[index]];
+        // A component can only touch a future one if its own margin plus the
+        // largest margin in the set reaches the current left edge. This keeps
+        // the active set small without changing the result.
+        active.retain(|&other| {
+            let other_box = components[kept[other]];
+            u64::from(other_box.max_x) + u64::from(horizontal[other]) + u64::from(max_horizontal)
+                >= u64::from(current.min_x)
+        });
         for &other in &active {
-            if boxes[index].min_y <= boxes[other].max_y && boxes[other].min_y <= boxes[index].max_y
-            {
+            let other_box = components[kept[other]];
+            if touch(
+                current,
+                horizontal[index],
+                vertical[index],
+                other_box,
+                horizontal[other],
+                vertical[other],
+            ) {
                 union_find.union(index, other);
             }
         }
@@ -604,6 +637,30 @@ fn group_components(
             .push(index);
     }
     groups.into_values().collect()
+}
+
+/// Whether two component boxes, each expanded by its own margin, touch.
+fn touch(
+    a: Component,
+    a_horizontal: u32,
+    a_vertical: u32,
+    b: Component,
+    b_horizontal: u32,
+    b_vertical: u32,
+) -> bool {
+    let a_horizontal = i64::from(a_horizontal);
+    let a_vertical = i64::from(a_vertical);
+    let b_horizontal = i64::from(b_horizontal);
+    let b_vertical = i64::from(b_vertical);
+    let a_min_x = i64::from(a.min_x) - a_horizontal;
+    let a_max_x = i64::from(a.max_x) + a_horizontal;
+    let b_min_x = i64::from(b.min_x) - b_horizontal;
+    let b_max_x = i64::from(b.max_x) + b_horizontal;
+    let a_min_y = i64::from(a.min_y) - a_vertical;
+    let a_max_y = i64::from(a.max_y) + a_vertical;
+    let b_min_y = i64::from(b.min_y) - b_vertical;
+    let b_max_y = i64::from(b.max_y) + b_vertical;
+    a_min_x <= b_max_x && b_min_x <= a_max_x && a_min_y <= b_max_y && b_min_y <= a_max_y
 }
 
 /// The most common exact colour among the line's mask pixels.
@@ -980,23 +1037,87 @@ mod tests {
     }
 
     #[test]
+    fn padding_follows_the_line_median_height() {
+        // A line whose own median height is 48 pads by round(0.3 * 48) = 14,
+        // not by the 7 used for a 24 px line. The left and top edges clamp to
+        // the image, so only the right and bottom padding show.
+        let mut tall = line(6, 0.30);
+        tall.median_height = 48;
+        let proposal = tall.proposal();
+        assert_eq!(proposal.x, 0);
+        assert_eq!(proposal.y, 0);
+        assert_eq!(proposal.width, 12 + 14);
+        assert_eq!(proposal.height, 24 + 14);
+    }
+
+    #[test]
     fn grouping_uses_the_horizontal_expansion() {
         let wide = [component(0, 0, 11, 23), component(50, 0, 61, 23)];
-        // Gap 38: expansion 19 leaves 30 < 31, so two groups.
-        assert_eq!(group_components(&wide, &[0, 1], 24).len(), 2);
+        // Both heights are 24, so each margin is 19. Gap 38: expansion 19
+        // leaves 30 < 31, so two groups.
+        assert_eq!(group_components(&wide, &[0, 1]).len(), 2);
         let closer = [component(0, 0, 11, 23), component(42, 0, 53, 23)];
         // Gap 30: expansion 19 overlaps (30 >= 23), so one group.
-        assert_eq!(group_components(&closer, &[0, 1], 24).len(), 1);
+        assert_eq!(group_components(&closer, &[0, 1]).len(), 1);
     }
 
     #[test]
     fn grouping_uses_the_vertical_expansion() {
         let close = [component(0, 0, 11, 23), component(0, 30, 11, 53)];
         // Gap 6: expansion 7 overlaps (30 >= 23), so one group.
-        assert_eq!(group_components(&close, &[0, 1], 24).len(), 1);
+        assert_eq!(group_components(&close, &[0, 1]).len(), 1);
         let far = [component(0, 0, 11, 23), component(0, 44, 11, 67)];
         // Gap 20: expansion 7 leaves 30 < 37, so two groups.
-        assert_eq!(group_components(&far, &[0, 1], 24).len(), 2);
+        assert_eq!(group_components(&far, &[0, 1]).len(), 2);
+    }
+
+    #[test]
+    fn grouping_uses_each_component_own_margin() {
+        // A 48 px glyph and a 12 px glyph 30 px apart. The tall glyph's margin
+        // is round(0.8 * 48) = 38 and the short one's is 10, so the pair's
+        // reach is 48 and the 30 px gap closes. A colour-wide median would
+        // have used one margin for both.
+        let mixed = [component(0, 0, 19, 47), component(50, 0, 55, 11)];
+        assert_eq!(group_components(&mixed, &[0, 1]).len(), 1);
+    }
+
+    #[test]
+    fn grouping_keeps_small_components_far_apart_separate() {
+        // Two 12 px glyphs 40 px apart: the margin is 10, so 2 * 10 - 1 = 19
+        // is below the 40 px gap and they stay separate even though a taller
+        // component elsewhere would raise the colour-wide median.
+        let small = [component(0, 0, 5, 11), component(46, 0, 51, 11)];
+        assert_eq!(group_components(&small, &[0, 1]).len(), 2);
+    }
+
+    #[test]
+    fn touch_expands_each_box_by_its_own_margin() {
+        // `a` is the later component in the sweep, so a.min_x >= b.min_x.
+        // Each case flips the result if one side of the expansion is changed.
+        let a = component(10, 0, 10, 0);
+        let b = component(0, 0, 0, 0);
+        // a_min_x = 10 - 5 = 5 > b_max_x = 0 + 3 = 3: no touch. Dividing
+        // a.min_x by a_horizontal would give 2 <= 3 and wrongly touch.
+        assert!(!touch(a, 5, 0, b, 3, 0));
+        // a_max_x = 10 + 20 = 30 >= b_min_x = -2: touch. Subtracting the
+        // margin would give -10 < -2 and wrongly separate.
+        assert!(touch(a, 20, 0, b, 2, 0));
+        // b_min_x = 0 - 20 = -20 <= a_max_x = 12: touch. Adding the margin
+        // would give 20 > 12 and wrongly separate.
+        assert!(touch(a, 2, 0, b, 20, 0));
+        // b_max_x = 0 + 5 = 5 >= a_min_x = 1: touch. Multiplying would give
+        // 0 and wrongly separate.
+        assert!(touch(component(3, 0, 3, 0), 2, 0, b, 5, 0));
+
+        let upper = component(0, 10, 0, 10);
+        let lower = component(0, 12, 0, 12);
+        // a_max_y = 10 + 5 = 15 >= b_min_y = 12: touch. Subtracting would
+        // give 5 < 12 and wrongly separate.
+        assert!(touch(upper, 2, 5, lower, 2, 0));
+        let above = component(0, 0, 0, 0);
+        // b_min_y = 0 - 20 = -20 <= a_max_y = 10: touch. Adding would give
+        // 20 > 10 and wrongly separate.
+        assert!(touch(upper, 2, 0, above, 2, 20));
     }
 
     #[test]
@@ -1025,10 +1146,10 @@ mod tests {
     }
 
     #[test]
-    fn the_median_component_height_drives_the_grouping() {
-        // Heights 6, 12, 24 and 48; the median is 24, so the horizontal
-        // expansion is 19 and a 12 px gap groups. The smallest height (6)
-        // would give an expansion of 5 and would not group.
+    fn components_of_different_heights_group_into_one_line() {
+        // Heights 6, 12, 24 and 48 with 12 px gaps. Each pair's reach is the
+        // sum of its two own margins, so every gap is closed and the four
+        // components form one line. A colour-wide median is no longer involved.
         let navy = Rgb8::new(0x1e, 0x3a, 0x5f);
         let white = Rgb8::WHITE;
         let buffer = frame_with(
@@ -1044,7 +1165,34 @@ mod tests {
         );
         let detection = detect(&buffer, 400, 200);
         assert_eq!(detection.proposals.len(), 1);
-        assert_eq!(detection.proposals[0].glyph_count, 4);
+        let proposal = detection.proposals[0];
+        assert_eq!(proposal.glyph_count, 4);
+        // Tight box: x 40..123 (width 84), y 50..97 (height 48). The line's
+        // own median height is 24, so padding is max(4, round(0.3 * 24)) = 7.
+        // Using the smallest height (6) instead would pad by 4 and give
+        // x 36, y 46, 92 x 56.
+        assert_eq!(proposal.x, 33);
+        assert_eq!(proposal.y, 43);
+        assert_eq!(proposal.width, 98);
+        assert_eq!(proposal.height, 62);
+    }
+
+    #[test]
+    fn a_component_at_the_left_edge_is_not_pruned_before_grouping() {
+        // A 1x8 component at x 0 and another at x 10. The left one's max_x is
+        // 0, so a prune that multiplies instead of adds would drop it before
+        // the pair is checked. They group into one low-confidence line.
+        let navy = Rgb8::new(0x1e, 0x3a, 0x5f);
+        let white = Rgb8::WHITE;
+        let buffer = frame_with(
+            100,
+            50,
+            navy,
+            &[(0, 20, 1, 8, white), (10, 20, 1, 8, white)],
+        );
+        let detection = detect(&buffer, 100, 50);
+        assert_eq!(detection.proposals.len(), 1);
+        assert_eq!(detection.proposals[0].glyph_count, 2);
     }
 
     #[test]

@@ -192,6 +192,13 @@ pub fn generate() -> Vec<Fixture> {
         // One high-confidence row and one low-confidence two-glyph row, for the
         // accessibility states that need both.
         image_fixture("detect_mixed_400x200.png", detect_mixed()),
+        // One text colour at two sizes: a 48 px headline with wide gaps and a
+        // 12 px caption. Scale-free grouping must keep them as two lines.
+        image_fixture("mixed_sizes_400x300.png", mixed_sizes()),
+        // A 1080x1920 graphic with a small caption in its own colour. The
+        // colour covers 0.0486 percent, below the palette's 0.1 percent
+        // cut-off, so detection must use the lower minimum share.
+        image_fixture("small_caption_1080x1920.png", small_caption_1080x1920()),
         image_fixture(
             "flat_near_white_text_400x200.png",
             flat_with_text(
@@ -807,6 +814,31 @@ fn text_rows_rgb() -> RgbImage {
         [0x1e, 0x3a, 0x5f],
         &text_rows_rects([255, 255, 255]),
     )
+}
+
+/// 400x300 navy with one white text colour at two sizes: a headline of eight
+/// 20x48 glyphs with 30 px gaps at y 40, and a caption of twelve 6x12 glyphs
+/// with 6 px gaps at y 200.
+fn mixed_sizes() -> RgbaImage {
+    let mut rects = Vec::new();
+    for glyph in 0..8u32 {
+        rects.push((15 + glyph * 50, 40, 20, 48, [255, 255, 255]));
+    }
+    for glyph in 0..12u32 {
+        rects.push((40 + glyph * 12, 200, 6, 12, [255, 255, 255]));
+    }
+    flat_with_text(400, 300, [0x1e, 0x3a, 0x5f], &rects)
+}
+
+/// 1080x1920 navy with one short white line of fourteen 6x12 glyphs with 6 px
+/// gaps at y 900. The white share is 1008 / 2,073,600 = 0.000486, below the
+/// palette's 0.1 percent cut-off.
+fn small_caption_1080x1920() -> RgbaImage {
+    let mut rects = Vec::new();
+    for glyph in 0..14u32 {
+        rects.push((40 + glyph * 12, 900, 6, 12, [255, 255, 255]));
+    }
+    flat_with_text(1080, 1920, [0x1e, 0x3a, 0x5f], &rects)
 }
 
 /// 400x200 navy with one six-glyph white row (high confidence) and one

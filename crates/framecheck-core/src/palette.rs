@@ -17,8 +17,10 @@
 //!    counts a colour split by JPEG noise across adjacent buckets once.
 //! 4. The merged colours are sorted by pixel count descending, with ties broken
 //!    by colour value ascending, so the output is fully deterministic.
-//! 5. Up to `max_colours` colours are returned, each covering at least
-//!    [`MIN_SHARE`] (0.1 percent) of the image.
+//! 5. Up to `max_colours` colours are returned, each covering at least the
+//!    requested minimum share. [`dominant_colours`] uses [`MIN_SHARE`] (0.1
+//!    percent); [`dominant_colours_with_min_share`] lets a caller such as text
+//!    detection ask for smaller colours.
 //!
 //! [`Palette::flat_graphic`] is true when the top [`FLAT_TOP_COLOURS`] merged
 //! colours cover at least [`FLAT_COVERAGE_THRESHOLD`] of the pixels. The
@@ -38,7 +40,8 @@ pub const BUCKETS_PER_CHANNEL: usize = 1 << BUCKET_BITS;
 /// Total number of colour buckets (`16^3 = 4096`).
 pub const BUCKET_COUNT: usize = BUCKETS_PER_CHANNEL * BUCKETS_PER_CHANNEL * BUCKETS_PER_CHANNEL;
 
-/// The smallest share a returned colour may have: 0.1 percent.
+/// The smallest share a colour returned by [`dominant_colours`] may have:
+/// 0.1 percent. [`dominant_colours_with_min_share`] can use a smaller value.
 pub const MIN_SHARE: f64 = 0.001;
 
 /// How many merged colours the flat-graphic check considers.
@@ -67,7 +70,7 @@ pub struct DominantColour {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Palette {
     /// Returned colours, sorted by `pixel_count` descending, then colour value
-    /// ascending. Each has a share of at least [`MIN_SHARE`].
+    /// ascending. Each has a share of at least the requested minimum share.
     pub colours: Vec<DominantColour>,
     /// Combined share of the returned colours.
     pub top_share: f64,
@@ -77,6 +80,8 @@ pub struct Palette {
 
 /// Find the dominant colours of a frame.
 ///
+/// This is [`dominant_colours_with_min_share`] with [`MIN_SHARE`] (0.1 percent).
+///
 /// Alpha is ignored and every pixel is treated as opaque RGB. The result is
 /// deterministic: the same frame and `max_colours` always produce the same
 /// palette.
@@ -85,6 +90,29 @@ pub struct Palette {
 /// `colours` list but still computes [`Palette::flat_graphic`].
 #[must_use]
 pub fn dominant_colours(frame: &Frame, max_colours: usize) -> Palette {
+    dominant_colours_with_min_share(frame, max_colours, MIN_SHARE)
+}
+
+/// Find the dominant colours of a frame, keeping colours that cover at least
+/// `min_share` of the pixels.
+///
+/// [`dominant_colours`] is this function with [`MIN_SHARE`] (0.1 percent).
+/// Automatic text detection calls it with a much smaller minimum so that small
+/// text is not dropped before it can be considered. The flat-graphic check is
+/// computed the same way regardless of `min_share`.
+///
+/// Alpha is ignored and every pixel is treated as opaque RGB. The result is
+/// deterministic: the same frame, `max_colours` and `min_share` always produce
+/// the same palette.
+///
+/// `max_colours` limits the number of returned colours; `0` returns an empty
+/// `colours` list but still computes [`Palette::flat_graphic`].
+#[must_use]
+pub fn dominant_colours_with_min_share(
+    frame: &Frame,
+    max_colours: usize,
+    min_share: f64,
+) -> Palette {
     let total = u64::from(frame.width()) * u64::from(frame.height());
 
     // Count exact colours first. A BTreeMap keeps iteration ordered by packed
@@ -170,7 +198,7 @@ pub fn dominant_colours(frame: &Frame, max_colours: usize) -> Palette {
 
     let colours: Vec<DominantColour> = groups
         .iter()
-        .filter(|&&(_, count)| (count as f64 / total as f64) >= MIN_SHARE)
+        .filter(|&&(_, count)| (count as f64 / total as f64) >= min_share)
         .take(max_colours)
         .map(|&(packed, count)| DominantColour {
             colour: unpack(packed),
@@ -285,6 +313,27 @@ mod tests {
         let dropped = palette_of(100, 100, &nine, 8);
         assert_eq!(dropped.colours.len(), 1);
         assert_eq!(dropped.colours[0].colour, Rgb8::BLACK);
+    }
+
+    #[test]
+    fn a_lower_min_share_keeps_smaller_colours() {
+        // 100x100 = 10,000 pixels. Nine white pixels are 0.09 percent, below
+        // the default 0.1 percent cut-off but above a 0.01 percent minimum.
+        let mut colours = vec![Rgb8::BLACK; 9_991];
+        colours.extend(std::iter::repeat_n(Rgb8::WHITE, 9));
+        let buffer = frame_from_colours(100, 100, &colours);
+        let frame = Frame::new(100, 100, &buffer, 0.0).expect("valid frame");
+
+        let default = dominant_colours(&frame, 8);
+        assert_eq!(default.colours.len(), 1);
+
+        let lowered = dominant_colours_with_min_share(&frame, 8, 0.0001);
+        assert_eq!(lowered.colours.len(), 2);
+        assert_eq!(lowered.colours[1].colour, Rgb8::WHITE);
+        assert_eq!(lowered.colours[1].pixel_count, 9);
+        assert!((lowered.colours[1].share - 0.0009).abs() < 1e-12);
+        // The flat-graphic check does not depend on the minimum share.
+        assert_eq!(default.flat_graphic, lowered.flat_graphic);
     }
 
     #[test]

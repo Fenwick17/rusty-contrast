@@ -578,11 +578,22 @@ coverage and the 70 percent flat-graphic threshold chosen from it.
 The detection fixtures are `text_rows_400x200.png` (navy with three rows of six
 solid 12x24 glyphs, 10 px apart: two white rows and one orange row) and its JPEG
 versions at qualities 75 and 85; `detect_mixed_400x200.png` (one six-glyph row
-and one two-glyph row, for the High and Low accessibility state); and the
-negative fixtures `detect_logo_400x200.png` (a solid panel),
+and one two-glyph row, for the High and Low accessibility state);
+`mixed_sizes_400x300.png` (one white colour at two sizes: a 48 px headline of
+eight 20x48 glyphs with 30 px gaps and a 12 px caption of twelve 6x12 glyphs);
+`small_caption_1080x1920.png` (a 1080x1920 navy graphic with one 14-glyph 12 px
+white line whose 0.0486 percent share is below the palette's 0.1 percent
+cut-off); and the negative fixtures `detect_logo_400x200.png` (a solid panel),
 `detect_underline_400x200.png` (a 2 px line), `detect_blob_400x200.png` (a single
 glyph) and `detect_blind_spot_400x200.png` (white text on `#F0F0F0`). The
 gradient and photo fixtures are reused from the palette set. The 10 px gap is
 deliberate: six 12x24 glyphs with 6 px gaps fill 0.706 of the tight line box,
 above the 0.65 accept bound, so the fixture uses 10 px gaps and fills 0.590.
 `docs/DECISIONS.md` records the arithmetic and the reason.
+
+The `mixed_sizes` test asserts two proposals with padding 14 and 4, computed
+from each line's own median height. The `small_caption_1080x1920` test asserts
+that the caption colour's share is below 0.001, that the default palette drops
+it, that `dominant_colours_with_min_share` keeps it, and that detection returns
+one proposal. Both fixtures also run through the determinism, inside-image and
+no-overlap checks.

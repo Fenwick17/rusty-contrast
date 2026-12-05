@@ -7,8 +7,9 @@
 use std::path::{Path, PathBuf};
 
 use framecheck_core::{
-    Confidence, DetectConfig, Detection, FlatArea, FlatConfig, Frame, Reliability, Rgb8, Status,
-    analyse_flat, propose_text_areas,
+    Confidence, DetectConfig, Detection, FlatArea, FlatConfig, Frame, MAX_CANDIDATE_COLOURS,
+    MIN_CANDIDATE_SHARE, Reliability, Rgb8, Status, analyse_flat, dominant_colours,
+    dominant_colours_with_min_share, propose_text_areas,
 };
 
 fn fixtures_dir() -> PathBuf {
@@ -199,6 +200,116 @@ fn the_mixed_fixture_has_high_and_low_confidence() {
     assert_eq!(detection.proposals[0].confidence, Confidence::High);
     assert_eq!(detection.proposals[1].confidence, Confidence::Low);
     assert_eq!(detection.proposals[1].reason, "fewer than 3 glyphs");
+}
+
+/// The two tight line boxes of `mixed_sizes_400x300.png`, by arithmetic:
+/// eight 20x48 glyphs with 30 px gaps start at x 15 and end at x 384 at y 40;
+/// twelve 6x12 glyphs with 6 px gaps start at x 40 and end at x 177 at y 200.
+const MIXED_SIZES_TIGHT: [(u32, u32, u32, u32); 2] = [(15, 40, 370, 48), (40, 200, 138, 12)];
+
+#[test]
+fn mixed_sizes_are_two_proposals_with_their_own_padding() {
+    let detection = detect(&generated("mixed_sizes_400x300.png"));
+    assert!(detection.flat_graphic);
+    assert!(detection.warnings.is_empty());
+    assert_eq!(detection.proposals.len(), 2);
+
+    // Padding: headline max(4, round(0.3 * 48)) = 14; caption
+    // max(4, round(0.3 * 12)) = 4. The tight boxes are MIXED_SIZES_TIGHT.
+    let expected = [
+        (15 - 14, 40 - 14, 370 + 2 * 14, 48 + 2 * 14, 8),
+        (40 - 4, 200 - 4, 138 + 2 * 4, 12 + 2 * 4, 12),
+    ];
+    for (index, (proposal, (x, y, width, height, glyphs))) in
+        detection.proposals.iter().zip(expected).enumerate()
+    {
+        assert_eq!(proposal.colour, Rgb8::WHITE, "colour {index}");
+        assert_eq!(proposal.x, x, "x {index}");
+        assert_eq!(proposal.y, y, "y {index}");
+        assert_eq!(proposal.width, width, "width {index}");
+        assert_eq!(proposal.height, height, "height {index}");
+        assert_eq!(proposal.glyph_count, glyphs, "glyph count {index}");
+        assert_eq!(proposal.confidence, Confidence::High, "confidence {index}");
+        assert_eq!(proposal.reason, "", "reason {index}");
+    }
+
+    // Each padded box contains its tight line box.
+    for (proposal, (x, y, width, height)) in detection.proposals.iter().zip(MIXED_SIZES_TIGHT) {
+        assert!(proposal.x <= x, "left edge");
+        assert!(proposal.y <= y, "top edge");
+        assert!(proposal.x + proposal.width >= x + width, "right edge");
+        assert!(proposal.y + proposal.height >= y + height, "bottom edge");
+    }
+}
+
+#[test]
+fn a_small_caption_below_the_palette_cut_off_is_still_found() {
+    let path = generated("small_caption_1080x1920.png");
+    let (buffer, width, height) = load_frame(&path);
+    let frame = Frame::new(width, height, &buffer, 0.0).expect("valid frame");
+
+    // Fourteen 6x12 glyphs are 1008 pixels of 2,073,600, a share of 0.000486.
+    let share = 1008.0 / (1080.0 * 1920.0);
+    assert!(share < 0.001, "share {share} is not below 0.1 percent");
+    assert!(
+        share > MIN_CANDIDATE_SHARE,
+        "share {share} is below the detection minimum"
+    );
+
+    // The default palette drops the caption colour; the detection minimum
+    // keeps it. This proves the fixture would have been missed before.
+    let default = dominant_colours(&frame, MAX_CANDIDATE_COLOURS);
+    assert!(
+        default
+            .colours
+            .iter()
+            .all(|colour| colour.colour != Rgb8::WHITE),
+        "the default palette should drop the caption colour"
+    );
+    let lowered =
+        dominant_colours_with_min_share(&frame, MAX_CANDIDATE_COLOURS, MIN_CANDIDATE_SHARE);
+    let white = lowered
+        .colours
+        .iter()
+        .find(|colour| colour.colour == Rgb8::WHITE)
+        .expect("the lowered palette should keep the caption colour");
+    assert!((white.share - share).abs() < 1e-12);
+
+    let detection = propose_text_areas(&frame, &DetectConfig::default());
+    assert!(detection.flat_graphic);
+    assert_eq!(detection.proposals.len(), 1);
+    let proposal = detection.proposals[0];
+    assert_eq!(proposal.colour, Rgb8::WHITE);
+    // Tight box: x 40..201 (width 162), y 900..911 (height 12). Padding
+    // max(4, round(0.3 * 12)) = 4.
+    assert_eq!(proposal.x, 36);
+    assert_eq!(proposal.y, 896);
+    assert_eq!(proposal.width, 170);
+    assert_eq!(proposal.height, 20);
+    assert_eq!(proposal.glyph_count, 14);
+    assert_eq!(proposal.confidence, Confidence::High);
+}
+
+#[test]
+fn the_new_fixtures_are_deterministic_and_do_not_overlap() {
+    for name in ["mixed_sizes_400x300.png", "small_caption_1080x1920.png"] {
+        let path = generated(name);
+        let first = detect(&path);
+        let second = detect(&path);
+        assert_eq!(first, second, "{name} is not deterministic");
+        let (_, width, height) = load_frame(&path);
+        for proposal in &first.proposals {
+            assert!(proposal.x < width, "{name} x");
+            assert!(proposal.y < height, "{name} y");
+            assert!(proposal.x + proposal.width <= width, "{name} right");
+            assert!(proposal.y + proposal.height <= height, "{name} bottom");
+        }
+        for (index, a) in first.proposals.iter().enumerate() {
+            for b in &first.proposals[index + 1..] {
+                assert!(!boxes_overlap(a, b), "{name} proposals overlap");
+            }
+        }
+    }
 }
 
 /// The measured tight text boxes of the real image, inclusive, top to bottom.
