@@ -12,7 +12,14 @@
 # The merge absorbs every unabsorbed neighbour, so the result is identical.
 # Catching this would require asserting on the internal visit order, which is
 # not part of the contract.
+# `flood_fill` visits neighbours with `dx` and `dy` in -1..=1 and computes
+# `x + dx` and `y + dy`. Replacing `+` with `-` visits the same symmetric set
+# of neighbours in a different order. Flood fill visits every reachable mask
+# pixel regardless of order, so the component is identical. Catching this would
+# require asserting on the internal visit order, which is not part of the
+# contract.
 exclude_re = [
     "replace \\+ with - in group_indices",
     "replace \\+ with - in dominant_colours",
+    "replace \\+ with - in flood_fill",
 ]

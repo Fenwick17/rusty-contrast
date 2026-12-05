@@ -188,12 +188,12 @@ pub fn dominant_colours(frame: &Frame, max_colours: usize) -> Palette {
 }
 
 /// Pack an RGB triple into `0x00rrggbb`.
-const fn pack(r: u8, g: u8, b: u8) -> u32 {
+pub(crate) const fn pack(r: u8, g: u8, b: u8) -> u32 {
     ((r as u32) << 16) + ((g as u32) << 8) + b as u32
 }
 
 /// Unpack `0x00rrggbb` into an [`Rgb8`].
-const fn unpack(packed: u32) -> Rgb8 {
+pub(crate) const fn unpack(packed: u32) -> Rgb8 {
     Rgb8::new((packed >> 16) as u8, (packed >> 8) as u8, packed as u8)
 }
 

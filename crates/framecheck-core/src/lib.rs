@@ -11,6 +11,7 @@ pub mod analyser;
 pub mod bands;
 pub mod color;
 pub mod contrast;
+pub mod detect;
 pub mod flat;
 pub mod frame;
 pub mod heatmap;
@@ -24,6 +25,14 @@ pub use color::{HexColourError, Rgb8, Rgba8, composite_over, contrast_ratio, rel
 pub use contrast::{
     ContrastAnalyser, ContrastConfig, ContrastError, ContrastFinding, ContrastResult,
     analyse_contrast,
+};
+pub use detect::{
+    Confidence, DEFAULT_MAX_PROPOSALS, DetectConfig, Detection, HIGH_MAX_FILL_RATIO,
+    HIGH_MIN_COMPONENTS, HIGH_MIN_FILL_RATIO, HORIZONTAL_EXPAND_FRACTION, HORIZONTAL_EXPAND_MIN,
+    MAX_CANDIDATE_COLOURS, MAX_CANDIDATE_SHARE, MAX_COMPONENT_HEIGHT_PERCENT,
+    MAX_COMPONENTS_PER_COLOUR, MAX_FILL_RATIO, MIN_COMPONENT_AREA, MIN_COMPONENT_HEIGHT,
+    MIN_FILL_RATIO, MIN_LINE_COMPONENTS, MIN_LINE_HEIGHT, PADDING_FRACTION, PADDING_MIN,
+    PHOTOGRAPHIC_WARNING, Proposal, VERTICAL_EXPAND_FRACTION, propose_text_areas,
 };
 pub use flat::{
     CLASS_BACKGROUND, CLASS_EDGE, CLASS_OUTSIDE, CLASS_TEXT, DEFAULT_MAX_TEXT_SHARE,

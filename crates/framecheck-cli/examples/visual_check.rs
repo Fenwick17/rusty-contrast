@@ -25,10 +25,11 @@ use std::path::{Path, PathBuf};
 
 use clap::Parser;
 use framecheck_core::{
-    AreaBox, BandCounts, CLASS_BACKGROUND, CLASS_EDGE, CLASS_TEXT, ContrastAnalyser, FlatArea,
-    FlatAreaReport, FlatConfig, FlatError, FlatReport, FlatReportSettings, Frame, MODE_FLAT,
-    MODE_TEXT_LAYER, MODEL_WCAG2, Reliability, Report, ReportResult, ReportSettings, Rgb8,
-    SCHEMA_VERSION, Status, analyse_flat, hex_colour, render_flat_heatmap, render_heatmap,
+    AreaBox, BandCounts, CLASS_BACKGROUND, CLASS_EDGE, CLASS_TEXT, ContrastAnalyser, DetectConfig,
+    FlatArea, FlatAreaReport, FlatConfig, FlatError, FlatReport, FlatReportSettings, Frame,
+    MODE_FLAT, MODE_TEXT_LAYER, MODEL_WCAG2, Proposal, Reliability, Report, ReportResult,
+    ReportSettings, Rgb8, SCHEMA_VERSION, Status, analyse_flat, hex_colour, propose_text_areas,
+    render_flat_heatmap, render_heatmap,
 };
 use image::{Rgba, RgbaImage, imageops::FilterType};
 
@@ -79,6 +80,17 @@ fn run_manifest() {
         match render_case(case, &fixtures, &out_dir) {
             Ok(section) => sections.push(section),
             Err(error) => eprintln!("skip {}: {error}", case.name),
+        }
+    }
+    for (name, description, relative) in detection_fixtures() {
+        let path = fixtures.join(relative);
+        if !path.exists() {
+            eprintln!("skip detection {name}: missing {}", path.display());
+            continue;
+        }
+        match render_detection_section(name, description, &path, &out_dir) {
+            Ok(section) => sections.push(section),
+            Err(error) => eprintln!("skip detection {name}: {error}"),
         }
     }
 
@@ -600,6 +612,215 @@ struct FlatSection<'a> {
     sweep_tolerances: Option<&'a [u8]>,
     /// `None` for an ad hoc run, which has no manifest expectations.
     expectations: Option<&'a manifest::Case>,
+}
+
+/// The detection fixtures shown on the visual page, with a short description.
+fn detection_fixtures() -> Vec<(&'static str, &'static str, &'static str)> {
+    vec![
+        (
+            "detect_text_rows",
+            "Three rows of six solid 12x24 glyphs, 10 px apart: two white and one orange. Expect three high-confidence proposals.",
+            "generated/text_rows_400x200.png",
+        ),
+        (
+            "detect_text_rows_q75",
+            "The same graphic as JPEG at quality 75.",
+            "generated/text_rows_q75_400x200.jpg",
+        ),
+        (
+            "detect_text_rows_q85",
+            "The same graphic as JPEG at quality 85.",
+            "generated/text_rows_q85_400x200.jpg",
+        ),
+        (
+            "detect_mixed",
+            "One six-glyph row (high confidence) and one two-glyph row (low confidence).",
+            "generated/detect_mixed_400x200.png",
+        ),
+        (
+            "detect_blind_spot",
+            "White text on #F0F0F0: the documented blind spot. Expect no proposals.",
+            "generated/detect_blind_spot_400x200.png",
+        ),
+        (
+            "detect_logo",
+            "A solid white panel: not text. Expect no proposals.",
+            "generated/detect_logo_400x200.png",
+        ),
+        (
+            "detect_underline",
+            "A thin white underline: not text. Expect no proposals.",
+            "generated/detect_underline_400x200.png",
+        ),
+        (
+            "detect_blob",
+            "A single glyph-sized blob: not text. Expect no proposals.",
+            "generated/detect_blob_400x200.png",
+        ),
+        (
+            "detect_gradient",
+            "A smooth gradient: not a flat graphic. Expect the photographic warning.",
+            "generated/palette_gradient_400x200.png",
+        ),
+        (
+            "detect_photo",
+            "A photo-like noise image: not a flat graphic. Expect the photographic warning.",
+            "generated/palette_photo_400x200.png",
+        ),
+        (
+            "detect_real",
+            "The real colour-contrast-test.jpg. Expect three proposals that contain the measured text.",
+            "real/colour-contrast-test.jpg",
+        ),
+    ]
+}
+
+/// Render one detection fixture: the image with its proposals and a table of
+/// the numbers beside each.
+fn render_detection_section(
+    name: &str,
+    description: &str,
+    image_path: &Path,
+    out_dir: &Path,
+) -> Result<String, String> {
+    let (width, height, buffer) = load_rgba(image_path)?;
+    let frame = Frame::new(width, height, &buffer, 0.0).map_err(|e| e.to_string())?;
+    let detection = propose_text_areas(&frame, &DetectConfig::default());
+
+    let case_dir = out_dir.join(name);
+    fs::create_dir_all(&case_dir).map_err(|e| e.to_string())?;
+    let image = image::open(image_path)
+        .map_err(|e| e.to_string())?
+        .to_rgba8();
+    image
+        .save(case_dir.join("image.png"))
+        .map_err(|e| e.to_string())?;
+
+    let overlay = proposal_overlay_svg(
+        name,
+        width,
+        height,
+        &detection.proposals,
+        &format!("{name}/image.png"),
+    );
+    fs::write(case_dir.join("proposals.svg"), &overlay).map_err(|e| e.to_string())?;
+
+    let rows = detection
+        .proposals
+        .iter()
+        .enumerate()
+        .map(|(index, proposal)| {
+            let hex = hex_colour(proposal.colour);
+            format!(
+                "<tr><td>S{number}</td><td><span class=\"swatch\" style=\"background:{hex}\"></span> <code>{hex}</code></td><td>{x}, {y}</td><td>{width} x {height}</td><td>{glyphs}</td><td>{confidence}</td><td>{reason}</td></tr>",
+                number = index + 1,
+                hex = hex,
+                x = proposal.x,
+                y = proposal.y,
+                width = proposal.width,
+                height = proposal.height,
+                glyphs = proposal.glyph_count,
+                confidence = proposal.confidence.label(),
+                reason = if proposal.reason.is_empty() {
+                    "—".to_string()
+                } else {
+                    escape(proposal.reason)
+                },
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let warnings = render_warnings(&detection.warnings);
+    let flat = if detection.flat_graphic { "yes" } else { "no" };
+    Ok(format!(
+        "<section>\n<h2>{name}</h2>\n<p>{description}</p>\n<p><strong>Flat graphic:</strong> {flat} — {count} proposal(s)</p>\n{warnings}\n<figure><a href=\"{name}/proposals.svg\">{overlay}</a><figcaption>Original image with suggestion boxes (dotted, S labels) and their numbers</figcaption></figure>\n<table class=\"proposals\"><caption>Suggestions for {name}</caption><thead><tr><th scope=\"col\">#</th><th scope=\"col\">Colour</th><th scope=\"col\">x, y</th><th scope=\"col\">Width x height</th><th scope=\"col\">Glyphs</th><th scope=\"col\">Confidence</th><th scope=\"col\">Reason</th></tr></thead><tbody>{rows}</tbody></table>\n</section>",
+        name = escape(name),
+        description = escape(description),
+        flat = flat,
+        count = detection.proposals.len(),
+        warnings = warnings,
+        overlay = overlay,
+        rows = rows,
+    ))
+}
+
+/// Build an inline SVG with the image and a dotted two-tone box and an `S`
+/// label for each proposal.
+fn proposal_overlay_svg(
+    name: &str,
+    width: u32,
+    height: u32,
+    proposals: &[Proposal],
+    image_href: &str,
+) -> String {
+    let title_id = format!("{name}-proposals-title");
+    let desc_id = format!("{name}-proposals-desc");
+    let mut svg = String::new();
+    svg.push_str(&format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {width} {height}\" width=\"{width}\" height=\"{height}\" class=\"overlay\" role=\"img\" aria-labelledby=\"{title_id} {desc_id}\">\n"
+    ));
+    svg.push_str(&format!(
+        "<title id=\"{title_id}\">{}</title>\n",
+        escape(name)
+    ));
+    svg.push_str(&format!(
+        "<desc id=\"{desc_id}\">Original image with {} suggestion box(es) outlined with a dotted line.</desc>\n",
+        proposals.len()
+    ));
+    svg.push_str(&format!(
+        "<image href=\"{}\" x=\"0\" y=\"0\" width=\"{width}\" height=\"{height}\" />\n",
+        escape(image_href)
+    ));
+    let font_size = (width.min(height) / 20).clamp(12, 48);
+    let label_width = font_size * 2;
+    let label_height = font_size * 3 / 2;
+    for (index, proposal) in proposals.iter().enumerate() {
+        let label = format!("S{}", index + 1);
+        let accessible = format!(
+            "Suggestion {}: colour {}, box ({}, {}) {}x{}, {} confidence",
+            index + 1,
+            hex_colour(proposal.colour),
+            proposal.x,
+            proposal.y,
+            proposal.width,
+            proposal.height,
+            proposal.confidence.label()
+        );
+        svg.push_str(&format!(
+            "<g role=\"group\" aria-label=\"{}\">\n",
+            escape(&accessible)
+        ));
+        svg.push_str(&format!("<title>{}</title>\n", escape(&accessible)));
+        svg.push_str(&format!(
+            "<rect x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" fill=\"none\" stroke=\"#000000\" stroke-width=\"4\" stroke-dasharray=\"4 8\" />\n",
+            x = proposal.x,
+            y = proposal.y,
+            w = proposal.width,
+            h = proposal.height
+        ));
+        svg.push_str(&format!(
+            "<rect x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-dasharray=\"4 8\" />\n",
+            x = proposal.x,
+            y = proposal.y,
+            w = proposal.width,
+            h = proposal.height
+        ));
+        svg.push_str(&format!(
+            "<rect x=\"{x}\" y=\"{y}\" width=\"{label_width}\" height=\"{label_height}\" fill=\"#000000\" fill-opacity=\"0.8\" />\n",
+            x = proposal.x,
+            y = proposal.y
+        ));
+        svg.push_str(&format!(
+            "<text x=\"{tx}\" y=\"{ty}\" fill=\"#ffffff\" font-family=\"sans-serif\" font-size=\"{font_size}\" font-weight=\"bold\">{label}</text>\n",
+            tx = proposal.x + font_size / 2,
+            ty = proposal.y + label_height - font_size / 3,
+            label = label
+        ));
+        svg.push_str("</g>\n");
+    }
+    svg.push_str("</svg>\n");
+    svg
 }
 
 fn render_flat_case(
@@ -1370,6 +1591,10 @@ code { font-family: ui-monospace, monospace; }
 .sweep thead th { background: #8881; }
 .sweep img { max-width: 22rem; height: auto; }
 .sweep tr.default { background: #1a7f3722; }
+.proposals { border-collapse: collapse; margin: 1rem 0; width: 100%; }
+.proposals caption { text-align: left; font-weight: bold; padding-bottom: 0.5rem; }
+.proposals th, .proposals td { border: 1px solid #8884; padding: 0.35rem 0.5rem; text-align: left; vertical-align: top; }
+.proposals thead th { background: #8881; }
 "#;
 
 #[cfg(test)]

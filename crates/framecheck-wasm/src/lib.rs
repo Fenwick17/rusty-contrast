@@ -24,9 +24,9 @@
 //! Every field except `areas` is optional and defaults to the CLI value.
 
 use framecheck_core::{
-    FlatArea, FlatConfig, Frame, Rgb8, analyse_flat as core_analyse_flat, build_flat_report,
-    dominant_colours as core_dominant_colours, hex_colour,
-    render_flat_heatmap as core_render_flat_heatmap,
+    DetectConfig, FlatArea, FlatConfig, Frame, Rgb8, analyse_flat as core_analyse_flat,
+    build_flat_report, dominant_colours as core_dominant_colours, hex_colour,
+    propose_text_areas as core_propose_text_areas, render_flat_heatmap as core_render_flat_heatmap,
 };
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -225,6 +225,110 @@ fn dominant_colours_impl(
         flat_graphic: palette.flat_graphic,
     };
     serde_json::to_string(&json).map_err(|error| format!("could not serialise palette: {error}"))
+}
+
+/// Options for [`propose_areas`].
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DetectRequest {
+    max_proposals: Option<usize>,
+    text_tolerance: Option<u8>,
+}
+
+/// One proposal in the JSON returned by [`propose_areas`].
+#[derive(Debug, Serialize)]
+struct ProposalJson {
+    colour: String,
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+    glyph_count: usize,
+    confidence: &'static str,
+    reason: &'static str,
+}
+
+/// The JSON returned by [`propose_areas`].
+#[derive(Debug, Serialize)]
+struct DetectionJson {
+    proposals: Vec<ProposalJson>,
+    flat_graphic: bool,
+    warnings: Vec<String>,
+}
+
+/// Propose likely text areas in a flat graphic and return them as JSON.
+///
+/// `rgba` must be exactly `width * height * 4` bytes. `options_json` is an
+/// optional object with `max_proposals` and `text_tolerance`; an empty string
+/// means the defaults. The JSON shape is
+/// `{ proposals: [{ colour: "#rrggbb", x, y, width, height, glyph_count,
+/// confidence, reason }], flat_graphic, warnings }`. Errors are returned as a
+/// [`JsError`] with a readable message; this function never panics on bad
+/// input.
+///
+/// # Errors
+///
+/// Returns an error if the options JSON is invalid, `max_proposals` is zero,
+/// or the pixel buffer length does not match the dimensions.
+#[wasm_bindgen]
+pub fn propose_areas(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    options_json: &str,
+) -> Result<String, JsError> {
+    propose_areas_impl(rgba, width, height, options_json).map_err(|message| JsError::new(&message))
+}
+
+fn propose_areas_impl(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    options_json: &str,
+) -> Result<String, String> {
+    let request: DetectRequest = if options_json.trim().is_empty() {
+        DetectRequest {
+            max_proposals: None,
+            text_tolerance: None,
+        }
+    } else {
+        serde_json::from_str(options_json)
+            .map_err(|error| format!("invalid options JSON: {error}"))?
+    };
+
+    let mut config = DetectConfig::default();
+    if let Some(max_proposals) = request.max_proposals {
+        if max_proposals == 0 {
+            return Err("max_proposals must be a positive integer".to_string());
+        }
+        config.max_proposals = max_proposals;
+    }
+    if let Some(text_tolerance) = request.text_tolerance {
+        config.text_tolerance = text_tolerance;
+    }
+
+    let frame = make_frame(rgba, width, height)?;
+    let detection = core_propose_text_areas(&frame, &config);
+    let json = DetectionJson {
+        proposals: detection
+            .proposals
+            .iter()
+            .map(|proposal| ProposalJson {
+                colour: hex_colour(proposal.colour),
+                x: proposal.x,
+                y: proposal.y,
+                width: proposal.width,
+                height: proposal.height,
+                glyph_count: proposal.glyph_count,
+                confidence: proposal.confidence.label(),
+                reason: proposal.reason,
+            })
+            .collect(),
+        flat_graphic: detection.flat_graphic,
+        warnings: detection.warnings,
+    };
+    serde_json::to_string(&json)
+        .map_err(|error| format!("could not serialise suggestions: {error}"))
 }
 
 fn parse_request(json: &str) -> Result<ParsedRequest, String> {
@@ -545,5 +649,112 @@ mod tests {
     fn palette_rejects_zero_dimensions() {
         let error = dominant_colours_impl(&[], 0, 1, 8).unwrap_err();
         assert!(error.contains("non-zero"), "{error}");
+    }
+
+    /// 400x200 navy with a row of six 12x24 white glyphs, 10 px apart, at y 30.
+    fn glyph_image() -> Vec<u8> {
+        let mut rgba = Vec::with_capacity(400 * 200 * 4);
+        for y in 0..200u32 {
+            for x in 0..400u32 {
+                let glyph = (0..6u32).any(|index| {
+                    let left = 40 + index * 22;
+                    x >= left && x < left + 12 && (30..54).contains(&y)
+                });
+                let colour = if glyph {
+                    [255, 255, 255]
+                } else {
+                    [0x1e, 0x3a, 0x5f]
+                };
+                rgba.extend_from_slice(&[colour[0], colour[1], colour[2], 255]);
+            }
+        }
+        rgba
+    }
+
+    #[test]
+    fn propose_areas_reports_hand_computed_proposals() {
+        let rgba = glyph_image();
+        let json = propose_areas_impl(&rgba, 400, 200, "").expect("detection succeeds");
+        let detection: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+
+        assert_eq!(detection["flat_graphic"], true);
+        assert_eq!(detection["warnings"], serde_json::json!([]));
+        let proposals = detection["proposals"].as_array().expect("proposals array");
+        assert_eq!(proposals.len(), 1);
+        let proposal = &proposals[0];
+        assert_eq!(proposal["colour"], "#ffffff");
+        assert_eq!(proposal["x"], 33);
+        assert_eq!(proposal["y"], 23);
+        assert_eq!(proposal["width"], 136);
+        assert_eq!(proposal["height"], 38);
+        assert_eq!(proposal["glyph_count"], 6);
+        assert_eq!(proposal["confidence"], "high");
+        assert_eq!(proposal["reason"], "");
+    }
+
+    #[test]
+    fn propose_areas_accepts_explicit_options() {
+        let rgba = glyph_image();
+        let json = propose_areas_impl(
+            &rgba,
+            400,
+            200,
+            r#"{"max_proposals":1,"text_tolerance":12}"#,
+        )
+        .expect("detection succeeds");
+        let detection: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+        assert_eq!(
+            detection["proposals"].as_array().expect("proposals").len(),
+            1
+        );
+    }
+
+    #[test]
+    fn propose_areas_rejects_zero_max_proposals() {
+        let rgba = glyph_image();
+        let error = propose_areas_impl(&rgba, 400, 200, r#"{"max_proposals":0}"#).unwrap_err();
+        assert!(error.contains("max_proposals"), "{error}");
+    }
+
+    #[test]
+    fn propose_areas_rejects_unknown_fields() {
+        let rgba = glyph_image();
+        let error = propose_areas_impl(&rgba, 400, 200, r#"{"nope":1}"#).unwrap_err();
+        assert!(error.contains("unknown field"), "{error}");
+    }
+
+    #[test]
+    fn propose_areas_rejects_a_length_mismatch() {
+        let error = propose_areas_impl(&[0; 3], 1, 1, "").unwrap_err();
+        assert!(error.contains("rgba length 3"), "{error}");
+    }
+
+    #[test]
+    fn propose_areas_returns_the_photographic_warning() {
+        // A smooth gradient is not a flat graphic.
+        let mut rgba = Vec::with_capacity(400 * 200 * 4);
+        for y in 0..200u32 {
+            for x in 0..400u32 {
+                let r = (x * 255 / 399) as u8;
+                let g = (y * 255 / 199) as u8;
+                let b = ((x + y) * 255 / 599) as u8;
+                rgba.extend_from_slice(&[r, g, b, 255]);
+            }
+        }
+        let json = propose_areas_impl(&rgba, 400, 200, "").expect("detection succeeds");
+        let detection: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+        assert_eq!(detection["flat_graphic"], false);
+        assert_eq!(
+            detection["proposals"].as_array().expect("proposals").len(),
+            0
+        );
+        let warnings = detection["warnings"].as_array().expect("warnings");
+        assert_eq!(warnings.len(), 1);
+        assert!(
+            warnings[0]
+                .as_str()
+                .expect("warning string")
+                .contains("looks photographic")
+        );
     }
 }

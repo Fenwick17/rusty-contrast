@@ -207,6 +207,51 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - The WASM wrapper exports `dominant_colours(rgba, width, height, max_colours)` returning `{ colours: [{ colour: "#rrggbb", pixel_count, share }], top_share, flat_graphic }`. It uses the same buffer validation and readable errors as `analyse_flat`.
 - The page computes the palette once when an image loads, from the RGBA buffer already stored for the analysis (the image is not decoded twice). Each swatch is a button with a colour chip, the hex value as visible text and the share as a percentage, so colour is never the only cue. Swatches are disabled until an area is selected; clicking one sets the selected area's colour through the same path as the colour field, re-runs the analysis and announces "Area N colour set to #xxxxxx" through the polite live region. When `flat_graphic` is false the page shows a note that the image looks photographic; the swatches stay visible.
 
+## Automatic text suggestions (Slice 5c.1)
+
+- **Suggestions, never silent results.** `framecheck_core::detect::propose_text_areas` only proposes. Nothing is measured and no area is added until the user accepts a suggestion. The page never adds an area on load or on search; the user presses "Add as area", "Add all", or dismisses.
+- **"No suggestions found" is never a pass.** The page says "No text found. This is not a pass. You can still add areas yourself." A search that finds nothing is not evidence that the contrast is fine.
+- **Honest about limits.** The palette merges neighbouring 4-bit colour buckets, so text that is almost the same colour as its background (for example white on `#F0F0F0`) lands in the same bucket as the background. The background's share then hides the text and no proposal is made. The `detect_blind_spot_400x200.png` fixture and its test document this limit; the module does not try to hide it. Photos are out of scope for this slice; when the palette says the image looks photographic the module returns no proposals and the warning "This image looks photographic; automatic suggestions only work on flat graphics with solid-colour text."
+- **Pure and WASM-safe.** The module reads a `Frame` and returns a `Detection`; it uses no filesystem, process, thread, `Instant`/`SystemTime` or `image` crate. It reuses `palette::dominant_colours`, the `regions::UnionFind` helper and the palette's exact-colour packing.
+
+### Algorithm
+
+1. Take the dominant colours. If the image is not a flat graphic, stop with the photographic warning.
+2. Candidate colours are the top 12 palette colours whose share is at most 0.35. A colour covering more than a third of the image is a background, not text.
+3. For each candidate, build a mask of pixels within `text_tolerance` (per channel, default 12) and label 8-connected components. Keep components with height >= 6 px, area >= 8 px and height <= 60 percent of the image height. A candidate with more than 20 000 components is treated as noise and skipped with a warning.
+4. Group components into lines by unioning components whose boxes, expanded horizontally by `max(2, round(0.8 x median component height))` and vertically by `round(0.3 x median component height)`, touch. This attaches i-dots and joins letters and words.
+5. Accept a line with at least 2 components, a fill ratio in `0.05..=0.65` and a height of at least 6 px. High confidence needs at least 3 components and a fill ratio in `0.10..=0.60`; everything else is low confidence with a reason.
+6. Pad each accepted line by `max(4, round(0.3 x median component height))` on every side, clamped to the image.
+7. Resolve overlaps: sort by confidence (high first), then area descending. If a padded box overlaps an accepted box, retry with zero padding; if it still overlaps, drop it with a warning naming its position.
+8. The proposal colour is the most common exact colour inside the line's mask pixels (ties keep the lowest colour value), not the bucket representative.
+9. Output is sorted top to bottom, then left to right, and truncated to `max_proposals` (default 20). The result is fully deterministic.
+
+### Constants and evidence
+
+| Constant | Value | Evidence |
+| --- | --- | --- |
+| `MAX_CANDIDATE_COLOURS` | 12 | The real image and the fixtures have at most three meaningful colours; 12 leaves room for JPEG noise without scanning the whole palette. |
+| `MAX_CANDIDATE_SHARE` | 0.35 | Navy and pale backgrounds cover about 46 percent each and are filtered; white text covers 4-7 percent and is kept. |
+| `MIN_COMPONENT_HEIGHT` | 6 | The 2 px underline fixture is rejected. |
+| `MIN_COMPONENT_AREA` | 8 | A single 12x24 blob is kept as a component but rejected later by the component count; the area bound removes JPEG specks. |
+| `MAX_COMPONENT_HEIGHT_PERCENT` | 60 | Two 10x150 rectangles in a 200 px image are rejected. |
+| `MAX_COMPONENTS_PER_COLOUR` | 20 000 | A noisy candidate is skipped with a warning instead of spending time grouping it. |
+| `MIN_LINE_COMPONENTS` | 2 | A solid panel, an underline and a single blob are single components and are rejected. |
+| `MIN_FILL_RATIO` | 0.05 | Thin outlines and sparse noise fall below it. |
+| `MAX_FILL_RATIO` | 0.65 | A row of six 12x24 glyphs with 6 px gaps fills 1728 / (102 x 24) = 0.706 and is rejected; the accepted fixture uses 10 px gaps and fills 0.590. Real text fills about 0.2-0.4. |
+| `HIGH_MIN_COMPONENTS` | 3 | A two-glyph row is low confidence; a six-glyph row is high confidence. |
+| `HIGH_MIN_FILL_RATIO` | 0.10 | A line of three 2x24 glyphs with 27 px gaps fills exactly 0.10 and is high confidence; one pixel less is low. |
+| `HIGH_MAX_FILL_RATIO` | 0.60 | A line of three 12x24 glyphs with 12 px gaps fills exactly 0.60 and is high confidence; more is low. |
+| `PADDING_MIN` / `PADDING_FRACTION` | 4 / 0.3 | The real image's proposals extend 33-34 px beyond the measured tight text boxes, inside the 40 px bound. |
+| `HORIZONTAL_EXPAND_MIN` / `HORIZONTAL_EXPAND_FRACTION` | 2 / 0.8 | A 10 px gap groups (expansion 19); a 38 px gap does not. |
+| `VERTICAL_EXPAND_FRACTION` | 0.3 | A 5 px row gap groups (expansion 7); the 60 px row spacing in `text_rows` does not. |
+
+- **Fixture gap mismatch, reported not hidden.** The slice description asked for 6 px gaps between the 12x24 glyphs, but six such glyphs fill 0.706 of the tight line box, above the specified 0.65 accept bound and the 0.60 high-confidence bound. Rather than weaken the algorithm bounds (which match real text at 0.2-0.4), the `text_rows` fixture uses 10 px gaps and fills 0.590. The arithmetic is in the test.
+- **Padding basis.** The slice description says "line height". The real image's measured tight text boxes are 200, 150 and 143 px tall, so 0.3 x line height would be 60, 45 and 43 px, above the 40 px bound in the real-image test. The padding therefore uses the line's **median component height** (the typical glyph height, about 110 px on the real image), which gives 33 px and keeps every proposal inside the 40 px bound. The same median drives the grouping expansion, so the two uses are consistent.
+- **Real image.** `tests/fixtures/real/colour-contrast-test.jpg` gives exactly three proposals, all white within 12 per channel. Each box contains the measured tight text box and extends at most 34 px beyond it. Feeding the proposals to `analyse_flat` with the default config makes every area fail with a failing percentage between 5 and 100, reliability `ok`, and every failing region starting at x >= 540 (the pale half).
+- **Timing.** On a 1080x1920 flat graphic (ten rows of eight 40x80 white glyphs on navy) the release WASM build took 18.3 ms minimum, 18.4 ms median and 18.8 ms maximum over seven runs after a warm-up, measured in Node 24 with the `wasm-pack --release` package. This is well under 300 ms, so detection stays on the main thread; a Web Worker is not needed.
+- **Mutation testing.** `cargo mutants -p framecheck-core` reports 0 missed and 0 timeouts. The symmetric `+`/`-` neighbour visit in `flood_fill` is excluded in `.cargo/mutants.toml` for the same reason as the existing `group_indices` and `dominant_colours` exclusions: it visits the same neighbour set in a different order, and flood fill is order-independent.
+
 ## Accessibility (WCAG 2.2 AA)
 
 - The web UI targets WCAG 2.2 AA in light, dark and forced-colors modes. The success-criterion checklist, the automated coverage split and the pending manual audit live in `docs/ACCESSIBILITY.md`. That document states "targets WCAG 2.2 AA, manual audit pending"; no conformance is claimed.
@@ -232,7 +277,8 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - Property tests: ratio in [1, 21]; swapping foreground and background gives the same ratio; results stable across `--alpha-cutoff` on anti-aliased input; in flat mode every area pixel is exactly one of text, edge or background, failing regions only contain background pixels from inside their own area, `text_share` is in [0, 1], and a failing area is always `fail`
 - Flat-mode reliability tests: unit tests for `text_share`, the reliability rule (text share and background proximity) and all four pass/fail x ok/low status combinations; generated fixtures for a high-text-share unverified area and a reliable failing area; manifest keys `status` (top level) and `reliability`/`status` (per area)
 - Palette tests: unit tests for hand-computed shares, ties, the 0.1 percent cut-off, adjacent-bucket merging, determinism, `max_colours` and a single-colour image; property tests for shares in [0, 1], shares summing to at most 1, pixel counts summing to at most width x height, output length at most `max_colours` and non-increasing order; the fixture coverage table above; Playwright tests for the swatches on the parity, real and gradient images
-- Mutation testing: `cargo mutants -p framecheck-core` must report zero unexplained missed mutants (equivalent mutants are excluded in `.cargo/mutants.toml` with a comment). The symmetric `+`/`-` neighbour visit in `dominant_colours` is excluded because it visits the same neighbour set in a different order
+- Detection tests: unit tests for the confidence boundaries, the padding basis, the grouping expansions, the component height, the overlap rule, the per-channel tolerance, the fill and height bounds, the median-height grouping, the connectivity (U, pi and vertical-line shapes), the edge rows, the overlap retry and the deterministic output; property tests for proposals inside the image, no overlaps, the `max_proposals` cap and determinism; fixture tests for `text_rows` PNG and JPEG at qualities 75 and 85, the negative fixtures, the blind spot, the mixed-confidence fixture, the real image and the real-image pipeline; WASM unit tests for the JSON shape, the options and the errors; Playwright tests for the suggestions list, Add as area, Dismiss, Add all, the real image, the photographic warning, the no-text message and a keyboard-only run; axe states for suggestions with High and Low confidence, no suggestions and the photographic warning
+- Mutation testing: `cargo mutants -p framecheck-core` must report zero unexplained missed mutants (equivalent mutants are excluded in `.cargo/mutants.toml` with a comment). The symmetric `+`/`-` neighbour visits in `group_indices`, `dominant_colours` and `detect::flood_fill` are excluded because they visit the same neighbour set in a different order, and the result is order-independent
 - Browser parity: the Playwright test compares the page's report JSON and heatmap pixels with the CLI for the same PNG and options; independent median values (11.50 and 2.01) are asserted separately
 - Browser unit tests: `web/tests/unit/*.test.js` run under `node --test` and are part of `cargo web-test`, before Playwright. They cover the pure area geometry and coordinate mapping
 - Browser interaction tests: `web/tests/interaction.spec.js` covers drawing, moving, resizing (mouse and keyboard), multi-area pass/fail, deletion, overlap errors and input/canvas sync on the parity fixture at a known 2:1 display scale

@@ -162,20 +162,22 @@ fn build_region(pixels: &[FailingPixel], indices: &[usize], threshold: f64) -> R
 }
 
 /// Disjoint-set forest with path compression and union by rank.
-struct UnionFind {
+///
+/// Shared with [`crate::detect`], which groups text components into lines.
+pub(crate) struct UnionFind {
     parent: Vec<usize>,
     rank: Vec<u8>,
 }
 
 impl UnionFind {
-    fn new(len: usize) -> Self {
+    pub(crate) fn new(len: usize) -> Self {
         Self {
             parent: (0..len).collect(),
             rank: vec![0; len],
         }
     }
 
-    fn find(&mut self, mut index: usize) -> usize {
+    pub(crate) fn find(&mut self, mut index: usize) -> usize {
         // The loop is bounded by the number of nodes. Path compression makes
         // it terminate in O(log n) in practice, and the bound keeps a broken
         // parent link from looping forever.
@@ -191,7 +193,7 @@ impl UnionFind {
         index
     }
 
-    fn union(&mut self, a: usize, b: usize) {
+    pub(crate) fn union(&mut self, a: usize, b: usize) {
         let root_a = self.find(a);
         let root_b = self.find(b);
         if root_a == root_b {
