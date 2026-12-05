@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Frame Check browser detector timing</title>
+</head>
+<body>
+<p id="status">loading onnxruntime-web…</p>
+<script type="module">
+import * as ort from "/ort/ort.wasm.min.mjs";
+
+ort.env.wasm.numThreads = 1;
+ort.env.wasm.wasmPaths = "/ort/";
+
+const MEAN = [0.485, 0.456, 0.406];
+const STD = [0.229, 0.224, 0.225];
+
+function toTensor(rgb, width, height) {
+  const plane = width * height;
+  const data = new Float32Array(3 * plane);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const source = (y * width + x) * 3;
+      const target = y * width + x;
+      const r = rgb[source] / 255;
+      const g = rgb[source + 1] / 255;
+      const b = rgb[source + 2] / 255;
+      data[target] = (b - MEAN[2]) / STD[2];
+      data[plane + target] = (g - MEAN[1]) / STD[1];
+      data[2 * plane + target] = (r - MEAN[0]) / STD[0];
+    }
+  }
+  return new ort.Tensor("float32", data, [1, 3, height, width]);
+}
+
+window.runModel = async (modelUrl, warmRuns) => {
+  const info = await fetch("/input.json").then((response) => response.json());
+  const rgb = new Uint8Array(await fetch("/input.rgb").then((response) => response.arrayBuffer()));
+  const tensor = toTensor(rgb, info.width, info.height);
+  const createStart = performance.now();
+  const session = await ort.InferenceSession.create(modelUrl, {
+    executionProviders: ["wasm"],
+  });
+  const createMs = performance.now() - createStart;
+  const feeds = { [session.inputNames[0]]: tensor };
+  const coldStart = performance.now();
+  await session.run(feeds);
+  const coldMs = performance.now() - coldStart;
+  const warm = [];
+  for (let i = 0; i < warmRuns; i++) {
+    const start = performance.now();
+    await session.run(feeds);
+    warm.push(performance.now() - start);
+  }
+  if (session.release) await session.release();
+  return { createMs, coldMs, warm, width: info.width, height: info.height };
+};
+
+document.getElementById("status").textContent = "ready";
+window.__ready = true;
+</script>
+</body>
+</html>

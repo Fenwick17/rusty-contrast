@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "image": {
+    "name": "flat-contrast-2.jpg",
+    "width": 1280,
+    "height": 720
+  },
+  "areas": [
+    {
+      "x": 240,
+      "y": 189,
+      "width": 491,
+      "height": 105,
+      "colour": "#ffffff"
+    },
+    {
+      "x": 246,
+      "y": 308,
+      "width": 395,
+      "height": 97,
+      "colour": "#ffffff"
+    }
+  ],
+  "settings": {
+    "threshold": 4.5,
+    "text_tolerance": 12,
+    "edge_radius": 2,
+    "max_failing_pct": 5
+  }
+}

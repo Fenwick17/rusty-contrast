@@ -33,5 +33,5 @@ exclude_re = [
     "replace \\+ with - in group_indices",
     "replace \\+ with - in dominant_colours",
     "replace \\+ with - in flood_fill",
-    "detect\\.rs:613:71: replace \\+ with \\* in group_components",
+    "detect\\.rs:634:71: replace \\+ with \\* in group_components",
 ]

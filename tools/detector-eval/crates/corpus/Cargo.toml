@@ -1,0 +1,21 @@
+[package]
+name = "detector-eval-corpus"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Corpus loading, synthetic generation and the common box type for the detector evaluation"
+
+[lib]
+name = "detector_eval_corpus"
+path = "src/lib.rs"
+
+[[bin]]
+name = "gen-synthetic"
+path = "src/bin/gen_synthetic.rs"
+
+[dependencies]
+image.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+anyhow.workspace = true

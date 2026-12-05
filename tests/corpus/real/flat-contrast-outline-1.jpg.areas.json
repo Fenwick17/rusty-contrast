@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "image": {
+    "name": "flat-contrast-outline-1.jpg",
+    "width": 1280,
+    "height": 720
+  },
+  "areas": [
+    {
+      "x": 245,
+      "y": 188,
+      "width": 485,
+      "height": 97,
+      "colour": "#ffffff"
+    },
+    {
+      "x": 244,
+      "y": 302,
+      "width": 405,
+      "height": 98,
+      "colour": "#ffffff"
+    }
+  ],
+  "settings": {
+    "threshold": 4.5
+  }
+}

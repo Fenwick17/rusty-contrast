@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "image": {
+    "name": "photo-contrast-small.jpg",
+    "width": 1280,
+    "height": 720
+  },
+  "areas": [
+    {
+      "x": 345,
+      "y": 86,
+      "width": 161,
+      "height": 42,
+      "colour": "#ffffff"
+    },
+    {
+      "x": 350,
+      "y": 128,
+      "width": 136,
+      "height": 38,
+      "colour": "#ffffff"
+    }
+  ],
+  "settings": {
+    "threshold": 4.5,
+    "text_tolerance": 12,
+    "edge_radius": 2,
+    "max_failing_pct": 5
+  }
+}
