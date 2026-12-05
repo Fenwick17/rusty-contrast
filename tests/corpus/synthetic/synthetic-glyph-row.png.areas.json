@@ -1,0 +1,20 @@
+{
+  "areas": [
+    {
+      "colour": "#ffffff",
+      "height": 32,
+      "width": 156,
+      "x": 40,
+      "y": 60
+    }
+  ],
+  "image": {
+    "height": 200,
+    "name": "synthetic-glyph-row.png",
+    "width": 320
+  },
+  "schema_version": 1,
+  "settings": {
+    "threshold": 4.5
+  }
+}

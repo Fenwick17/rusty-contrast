@@ -1,0 +1,29 @@
+# Detector evaluation spike (Slice 5c.2-1).
+#
+# This is a separate workspace on purpose: it is not a member of the root
+# workspace, so `cargo test --workspace` and CI never build it. Its
+# dependencies are heavy (the OCR runtime and an ONNX runtime in Node) and are
+# only needed when someone runs the evaluation by hand.
+[workspace]
+resolver = "3"
+members = ["crates/corpus", "crates/eval"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+detector-eval-corpus = { path = "crates/corpus" }
+framecheck-core = { path = "../../crates/framecheck-core" }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+anyhow = "1"
+
+# The OCR runtime is extremely slow in a debug build. The evaluation is always
+# run with `--release`; this profile keeps the model candidates usable.
+[profile.release]
+opt-level = 3
+lto = "thin"

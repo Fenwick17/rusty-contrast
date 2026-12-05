@@ -1,0 +1,314 @@
+//! Detector evaluation spike (Slice 5c.2-1).
+//!
+//! Run from the repository root with `cargo eval-detect`. The command
+//! regenerates the synthetic corpus, runs every available candidate, scores
+//! the results and writes `target/detector-eval/index.html` and
+//! `target/detector-eval/results.json`.
+//!
+//! This is development tooling. It is not part of the shipped app and no
+//! candidate is integrated here.
+
+mod candidates;
+mod report;
+mod score;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use detector_eval_corpus::{
+    CorpusImage, Kind, generate_synthetic, load_real_corpus, load_synthetic_corpus,
+};
+
+use candidates::{CandidateMeta, EvalPaths};
+use report::{CandidateReport, CorpusSummary, ImageCandidateReport, ImageReport, Results};
+use score::{Aggregate, ImageScore};
+
+/// The candidates, in report order.
+const CANDIDATES: [&str; 5] = [
+    "classical-5c1",
+    "classical-edge",
+    "ocrs",
+    "paddle-tiny",
+    "paddle-small",
+];
+
+/// The longer side cap used by the model candidates.
+const LONG_SIDE_CAP: u32 = 960;
+
+struct ImageResult {
+    kind: Kind,
+    tags: Vec<String>,
+    score: ImageScore,
+    time_ms: Option<f64>,
+}
+
+fn main() -> Result<()> {
+    let repo_root = repo_root()?;
+    let paths = EvalPaths::new(repo_root.clone());
+
+    generate_synthetic(&repo_root).context("generating the synthetic corpus")?;
+    let mut images = load_real_corpus(&repo_root).context("loading the real corpus")?;
+    let real_count = images.len();
+    let synthetic = load_synthetic_corpus(&repo_root).context("loading the synthetic corpus")?;
+    let synthetic_count = synthetic.len();
+    images.extend(synthetic);
+
+    println!("corpus: {real_count} real images, {synthetic_count} synthetic fixtures");
+
+    let mut image_reports: Vec<ImageReport> = images
+        .iter()
+        .map(|image| ImageReport {
+            name: image.name.clone(),
+            kind: image.kind.label().to_string(),
+            tags: image.tags.clone(),
+            scene_text: image.scene_text,
+            width: image.width,
+            height: image.height,
+            labels: image.labels.clone(),
+            candidates: BTreeMap::new(),
+        })
+        .collect();
+
+    let mut candidate_reports = Vec::with_capacity(CANDIDATES.len());
+    for name in CANDIDATES {
+        let meta = metadata(name, &paths);
+        let model_size_bytes = meta.model_path.map_or(0, |path| file_size(&path));
+        let output = candidates::run(name, &images, &paths);
+        let (available, error, output) = match output {
+            Ok(output) => (true, None, Some(output)),
+            Err(error) => (false, Some(format!("{error:#}")), None),
+        };
+        if let Some(error) = &error {
+            println!("{name}: not run: {error}");
+        } else if let Some(output) = &output {
+            write_detections(&paths.output_dir, name, &images, output)?;
+        }
+
+        let mut results = Vec::new();
+        for (index, image) in images.iter().enumerate() {
+            let boxes = output
+                .as_ref()
+                .and_then(|output| output.detections.get(&image.name))
+                .cloned()
+                .unwrap_or_default();
+            let time_ms = output
+                .as_ref()
+                .and_then(|output| output.times_ms.get(&image.name))
+                .copied();
+            let image_score =
+                available.then(|| score::score_image(&image.labels, &boxes, image.scene_text));
+            if let Some(image_score) = image_score {
+                results.push(ImageResult {
+                    kind: image.kind,
+                    tags: image.tags.clone(),
+                    score: image_score,
+                    time_ms,
+                });
+            }
+            image_reports[index].candidates.insert(
+                name.to_string(),
+                ImageCandidateReport {
+                    boxes,
+                    score: image_score,
+                    time_ms,
+                    error: error.clone(),
+                },
+            );
+        }
+
+        let overall = aggregate(&results, |_| true);
+        let real = aggregate(&results, |result| result.kind == Kind::Real);
+        let synthetic = aggregate(&results, |result| result.kind == Kind::Synthetic);
+        let mut by_tag = BTreeMap::new();
+        let mut tags: Vec<String> = results
+            .iter()
+            .flat_map(|result| result.tags.iter().cloned())
+            .collect();
+        tags.sort();
+        tags.dedup();
+        for tag in tags {
+            if let Some(aggregate) = aggregate(&results, |result| result.tags.contains(&tag)) {
+                by_tag.insert(tag, aggregate);
+            }
+        }
+
+        candidate_reports.push(CandidateReport {
+            name: name.to_string(),
+            licence: meta.licence.to_string(),
+            source: meta.source.to_string(),
+            notes: meta.notes.to_string(),
+            model_size_bytes,
+            available,
+            error,
+            load_ms: output.as_ref().and_then(|output| output.load_ms),
+            overall,
+            real,
+            synthetic,
+            by_tag,
+        });
+    }
+
+    let results = Results {
+        corpus: CorpusSummary {
+            real_images: real_count,
+            synthetic_images: synthetic_count,
+            long_side_cap: LONG_SIDE_CAP,
+            note: "The real corpus is small (8 images, three of them the same photo \
+                   with different text treatments), so conclusions are indicative."
+                .to_string(),
+        },
+        candidates: candidate_reports,
+        images: image_reports,
+    };
+
+    report::write(&results, &images, &paths.output_dir)?;
+    print_summary(&results);
+    println!(
+        "\nwrote {} and {}",
+        paths.output_dir.join("index.html").display(),
+        paths.output_dir.join("results.json").display()
+    );
+    Ok(())
+}
+
+fn repo_root() -> Result<PathBuf> {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    manifest_dir
+        .ancestors()
+        .nth(4)
+        .map(Path::to_path_buf)
+        .context("finding the repository root from the eval crate")
+}
+
+fn file_size(path: &Path) -> u64 {
+    std::fs::metadata(path).map_or(0, |metadata| metadata.len())
+}
+
+/// Write one candidate's boxes in the common JSON format.
+fn write_detections(
+    output_dir: &Path,
+    name: &str,
+    images: &[CorpusImage],
+    output: &candidates::CandidateOutput,
+) -> Result<()> {
+    let dir = output_dir.join("detections");
+    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let entries: Vec<serde_json::Value> = images
+        .iter()
+        .map(|image| {
+            let boxes = output
+                .detections
+                .get(&image.name)
+                .cloned()
+                .unwrap_or_default();
+            serde_json::json!({ "image": image.name, "boxes": boxes })
+        })
+        .collect();
+    let path = dir.join(format!("{name}.json"));
+    std::fs::write(&path, serde_json::to_string_pretty(&entries)?)
+        .with_context(|| format!("writing {}", path.display()))?;
+    Ok(())
+}
+
+fn aggregate(
+    results: &[ImageResult],
+    predicate: impl Fn(&ImageResult) -> bool,
+) -> Option<Aggregate> {
+    let selected: Vec<&ImageResult> = results.iter().filter(|result| predicate(result)).collect();
+    if selected.is_empty() {
+        return None;
+    }
+    let scores: Vec<ImageScore> = selected.iter().map(|result| result.score).collect();
+    let times: Vec<f64> = selected
+        .iter()
+        .filter_map(|result| result.time_ms)
+        .collect();
+    Some(score::aggregate(&scores, &times))
+}
+
+fn metadata(name: &str, paths: &EvalPaths) -> CandidateMeta {
+    match name {
+        "classical-5c1" => CandidateMeta {
+            licence: "MIT OR Apache-2.0",
+            source: "crates/framecheck-core/src/detect.rs (dev-only entry point)",
+            notes: "The shipped flat-graphic proposer with the flatness gate bypassed.",
+            model_path: None,
+        },
+        "classical-edge" => CandidateMeta {
+            licence: "MIT OR Apache-2.0",
+            source: "tools/detector-eval/crates/eval/src/candidates/classical_edge.rs",
+            notes: "Sobel gradient, Otsu threshold, horizontal closing, components, line grouping.",
+            model_path: None,
+        },
+        "ocrs" => CandidateMeta {
+            licence: "crate MIT OR Apache-2.0; model CC-BY-SA-4.0",
+            source: "https://huggingface.co/robertknight/ocrs",
+            notes: "Detection only. Word boxes are grouped by ocrs's line finder.",
+            model_path: Some(paths.models_dir.join("ocrs-text-detection.onnx")),
+        },
+        "paddle-tiny" => CandidateMeta {
+            licence: "model Apache-2.0; onnxruntime-node MIT",
+            source: "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx",
+            notes: "PP-OCRv6 tiny DBNet detector; boxes on the same line are merged.",
+            model_path: Some(paths.models_dir.join("paddle-tiny-det.onnx")),
+        },
+        "paddle-small" => CandidateMeta {
+            licence: "model Apache-2.0; onnxruntime-node MIT",
+            source: "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx",
+            notes: "PP-OCRv6 small DBNet detector; boxes on the same line are merged.",
+            model_path: Some(paths.models_dir.join("paddle-small-det.onnx")),
+        },
+        _other => CandidateMeta {
+            licence: "unknown",
+            source: "unknown",
+            notes: "unknown candidate",
+            model_path: None,
+        },
+    }
+}
+
+fn print_summary(results: &Results) {
+    println!(
+        "\nreal images (recall@0.5 / recall@0.3 / coverage / precision@0.3 / false boxes / median ms)"
+    );
+    for candidate in &results.candidates {
+        match candidate.real {
+            Some(aggregate) => println!(
+                "  {:<16} {:.2} / {:.2} / {:.2} / {:.2} / {:.2} / {:.1}",
+                candidate.name,
+                aggregate.recall_50,
+                aggregate.recall_30,
+                aggregate.coverage_recall,
+                aggregate.precision_30,
+                aggregate.false_boxes,
+                aggregate.median_ms
+            ),
+            None => println!(
+                "  {:<16} not run: {}",
+                candidate.name,
+                candidate.error.as_deref().unwrap_or("unavailable")
+            ),
+        }
+    }
+    println!("\nsynthetic fixtures (same columns)");
+    for candidate in &results.candidates {
+        match candidate.synthetic {
+            Some(aggregate) => println!(
+                "  {:<16} {:.2} / {:.2} / {:.2} / {:.2} / {:.2} / {:.1}",
+                candidate.name,
+                aggregate.recall_50,
+                aggregate.recall_30,
+                aggregate.coverage_recall,
+                aggregate.precision_30,
+                aggregate.false_boxes,
+                aggregate.median_ms
+            ),
+            None => println!(
+                "  {:<16} not run: {}",
+                candidate.name,
+                candidate.error.as_deref().unwrap_or("unavailable")
+            ),
+        }
+    }
+}

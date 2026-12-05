@@ -1,0 +1,27 @@
+{
+  "areas": [
+    {
+      "colour": "#ffffff",
+      "height": 28,
+      "width": 110,
+      "x": 40,
+      "y": 40
+    },
+    {
+      "colour": "#ffffff",
+      "height": 28,
+      "width": 110,
+      "x": 40,
+      "y": 120
+    }
+  ],
+  "image": {
+    "height": 200,
+    "name": "synthetic-two-rows.png",
+    "width": 320
+  },
+  "schema_version": 1,
+  "settings": {
+    "threshold": 4.5
+  }
+}

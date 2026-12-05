@@ -26,3 +26,9 @@ out.*
 
 /web/node_modules/
 web/node_modules/
+
+# Detector evaluation spike (Slice 5c.2-1): heavy build output, downloaded
+# models and Node dependencies are never committed.
+/tools/detector-eval/target/
+/tools/detector-eval/models/
+/tools/detector-eval/node_modules/

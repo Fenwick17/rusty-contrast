@@ -221,9 +221,30 @@ pub struct Detection {
 /// deterministic for the same frame and config.
 #[must_use]
 pub fn propose_text_areas(frame: &Frame, config: &DetectConfig) -> Detection {
+    propose_text_areas_impl(frame, config, true)
+}
+
+/// Dev-only entry point used by the detector evaluation spike
+/// (`tools/detector-eval`).
+///
+/// It runs exactly the same algorithm as [`propose_text_areas`] but does not
+/// stop when the palette says the image looks photographic, so the flat-graphic
+/// proposer can be measured on photos as a classical baseline. It is not part
+/// of the shipped API and the app never calls it.
+#[doc(hidden)]
+#[must_use]
+pub fn propose_text_areas_ignoring_flatness(frame: &Frame, config: &DetectConfig) -> Detection {
+    propose_text_areas_impl(frame, config, false)
+}
+
+fn propose_text_areas_impl(
+    frame: &Frame,
+    config: &DetectConfig,
+    require_flat_graphic: bool,
+) -> Detection {
     let palette =
         dominant_colours_with_min_share(frame, MAX_CANDIDATE_COLOURS, MIN_CANDIDATE_SHARE);
-    if !palette.flat_graphic {
+    if require_flat_graphic && !palette.flat_graphic {
         return Detection {
             proposals: Vec::new(),
             flat_graphic: false,
@@ -288,7 +309,7 @@ pub fn propose_text_areas(frame: &Frame, config: &DetectConfig) -> Detection {
 
     Detection {
         proposals: accepted,
-        flat_graphic: true,
+        flat_graphic: palette.flat_graphic,
         warnings,
     }
 }
@@ -826,6 +847,57 @@ mod tests {
         assert!(!detection.flat_graphic);
         assert!(detection.proposals.is_empty());
         assert_eq!(detection.warnings, vec![PHOTOGRAPHIC_WARNING.to_string()]);
+    }
+
+    #[test]
+    fn the_dev_entry_point_ignores_the_flatness_gate() {
+        // A gradient background is not a flat graphic, but it carries a row of
+        // white glyphs. The shipped entry point refuses to guess on a photo;
+        // the dev-only entry point used by the detector evaluation runs the
+        // same algorithm anyway. The gradient is capped at 200 per channel so
+        // no background pixel is within the default tolerance of white.
+        let mut buffer = Vec::new();
+        for y in 0..200u32 {
+            for x in 0..400u32 {
+                let r = (x * 200 / 399) as u8;
+                let g = (y * 200 / 199) as u8;
+                let b = ((x + y) * 200 / 599) as u8;
+                buffer.extend_from_slice(&[r, g, b, 255]);
+            }
+        }
+        // Six 20x40 white glyphs with 20 px gaps at (40, 30). The white share
+        // is 6 percent, above the gradient's heaviest bucket, so white is a
+        // candidate colour. Tight box: x 40..260, y 30..70; centre (150, 50).
+        for index in 0..6u32 {
+            let rx = 40 + index * 40;
+            for y in 30..70u32 {
+                for x in rx..rx + 20 {
+                    let index = ((y * 400 + x) * 4) as usize;
+                    buffer[index..index + 4].copy_from_slice(&[255, 255, 255, 255]);
+                }
+            }
+        }
+        let frame = Frame::new(400, 200, &buffer, 0.0).expect("valid frame");
+
+        let shipped = propose_text_areas(&frame, &DetectConfig::default());
+        assert!(!shipped.flat_graphic);
+        assert!(shipped.proposals.is_empty());
+        assert_eq!(shipped.warnings, vec![PHOTOGRAPHIC_WARNING.to_string()]);
+
+        let dev = propose_text_areas_ignoring_flatness(&frame, &DetectConfig::default());
+        assert!(!dev.flat_graphic);
+        assert!(
+            !dev.proposals.is_empty(),
+            "the dev entry point must run the algorithm on a photo"
+        );
+        // At least one proposal must contain the glyph row's centre (150, 50).
+        assert!(
+            dev.proposals
+                .iter()
+                .any(|p| p.x <= 150 && p.y <= 50 && p.x + p.width > 150 && p.y + p.height > 50),
+            "expected a proposal over the glyph row, got {:?}",
+            dev.proposals
+        );
     }
 
     #[test]

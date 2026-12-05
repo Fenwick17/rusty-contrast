@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "image": {
+    "name": "photo-contrast-outline.jpg",
+    "width": 1280,
+    "height": 720
+  },
+  "areas": [
+    {
+      "x": 237,
+      "y": 186,
+      "width": 490,
+      "height": 99,
+      "colour": "#ffffff"
+    },
+    {
+      "x": 241,
+      "y": 303,
+      "width": 408,
+      "height": 104,
+      "colour": "#ffffff"
+    }
+  ],
+  "settings": {
+    "threshold": 4.5,
+    "text_tolerance": 12,
+    "edge_radius": 2,
+    "max_failing_pct": 5
+  }
+}

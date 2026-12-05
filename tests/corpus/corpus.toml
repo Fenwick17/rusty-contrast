@@ -1,0 +1,43 @@
+# Detector evaluation corpus. One [[image]] entry per file in tests/corpus/real/.
+# tags: photo, flat, outline, small, busy
+# scene_text = true when the photo itself contains text (signs etc.) that is NOT labelled.
+
+[[image]]
+file = "photo-contrast-1.jpg"
+tags = ["photo", "busy"]
+scene_text = true
+
+[[image]]
+file = "photo-contrast-2.jpg"
+tags = ["photo"]
+scene_text = false
+
+[[image]]
+file = "photo-contrast-3.jpg"
+tags = ["photo"]
+scene_text = false
+
+[[image]]
+file = "photo-contrast-small.jpg"
+tags = ["photo", "small", "busy"]
+scene_text = true
+
+[[image]]
+file = "photo-contrast-outline.jpg"
+tags = ["photo", "outline", "busy"]
+scene_text = true
+
+[[image]]
+file = "flat-contrast-1.jpg"
+tags = ["flat"]
+scene_text = false
+
+[[image]]
+file = "flat-contrast-2.jpg"
+tags = ["flat"]
+scene_text = false
+
+[[image]]
+file = "flat-contrast-outline-1.jpg"
+tags = ["flat", "outline"]
+scene_text = false
