@@ -597,3 +597,22 @@ that the caption colour's share is below 0.001, that the default palette drops
 it, that `dominant_colours_with_min_share` keeps it, and that detection returns
 one proposal. Both fixtures also run through the determinism, inside-image and
 no-overlap checks.
+
+## Definition of done
+
+The full command list lives in the root `AGENTS.md`. In addition, a slice that
+adds detection or downloads must confirm:
+
+- [ ] No paid, metered or hosted service, LLM/AI API call, server-side
+      processing, account, API key or analytics was added.
+- [ ] No network request carries image data or anything derived from it.
+- [ ] Any ML model runs locally, is opt-in, downloads once with a visible size,
+      is cached, is clearable, and its weights allow free commercial use; its
+      licence and source are recorded in `docs/DECISIONS.md`.
+- [ ] A classical baseline was compared before adopting a model, and a classical
+      method was preferred where it was good enough.
+- [ ] Detection caps the image side length, runs heavy work in a Web Worker,
+      supports cancel, never blocks the page, and shows download progress.
+- [ ] UI wording states honestly what is downloaded and what runs on the device.
+- [ ] Every new dependency uses MIT, Apache-2.0 or BSD, and its licence is
+      recorded in `docs/DECISIONS.md`.
