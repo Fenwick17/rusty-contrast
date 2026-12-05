@@ -26,6 +26,11 @@ const OUTLINE_DARK = '#000000';
 const OUTLINE_LIGHT = '#ffffff';
 const LABEL_TEXT = '#ffffff';
 
+// Suggestions are not areas: they use a dotted two-tone outline and an "S"
+// label on a black badge so they cannot be confused with area boxes.
+const SUGGESTION_DASH = [2, 4];
+const SUGGESTION_LABEL_BG = '#000000';
+
 function styleFor(status) {
   return STATUS_STYLE[status] ?? STATUS_STYLE.unknown;
 }
@@ -67,6 +72,7 @@ export function renderScene(canvas, options) {
     areas,
     selectedId,
     preview,
+    suggestions = [],
     statusForArea,
     heatmapCanvas,
     showHeatmap,
@@ -127,6 +133,32 @@ export function renderScene(canvas, options) {
     context.fillText(label, labelX + paddingX, labelY + paddingY);
   });
 
+  suggestions.forEach((suggestion, index) => {
+    const lineWidth = Math.max(1, Math.round(2 / Math.max(scale, 0.01)));
+    strokeTwoTone(context, suggestion, SUGGESTION_DASH, lineWidth);
+
+    const label = `S${index + 1}`;
+    const textWidth = context.measureText(label).width;
+    const paddingX = Math.round(fontSize * 0.35);
+    const paddingY = Math.round(fontSize * 0.2);
+    const labelWidth = textWidth + paddingX * 2;
+    const labelHeight = fontSize + paddingY * 2;
+    const labelX = clamp(
+      suggestion.x + baseLine,
+      0,
+      Math.max(0, image.width - labelWidth),
+    );
+    const labelY = clamp(
+      suggestion.y + baseLine,
+      0,
+      Math.max(0, image.height - labelHeight),
+    );
+    context.fillStyle = SUGGESTION_LABEL_BG;
+    context.fillRect(labelX, labelY, labelWidth, labelHeight);
+    context.fillStyle = LABEL_TEXT;
+    context.fillText(label, labelX + paddingX, labelY + paddingY);
+  });
+
   if (preview) {
     const lineWidth = Math.max(1, Math.round(2 / Math.max(scale, 0.01)));
     strokeTwoTone(context, preview, [6, 4], lineWidth);
@@ -135,6 +167,15 @@ export function renderScene(canvas, options) {
   canvas.dataset.areas = JSON.stringify(
     areas.map(({ id, x, y, width, height, colour }) => ({
       id,
+      x,
+      y,
+      width,
+      height,
+      colour,
+    })),
+  );
+  canvas.dataset.suggestions = JSON.stringify(
+    suggestions.map(({ x, y, width, height, colour }) => ({
       x,
       y,
       width,

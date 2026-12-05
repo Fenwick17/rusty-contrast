@@ -1,4 +1,8 @@
-import init, { analyse_flat, dominant_colours } from './pkg/framecheck_wasm.js';
+import init, {
+  analyse_flat,
+  dominant_colours,
+  propose_areas,
+} from './pkg/framecheck_wasm.js';
 import {
   DEFAULT_COLOUR,
   HANDLES,
@@ -25,6 +29,7 @@ const fileInput = document.getElementById('file');
 const imageStatus = document.getElementById('image-status');
 const largeTextInput = document.getElementById('large-text');
 const addAreaButton = document.getElementById('add-area');
+const findTextButton = document.getElementById('find-text');
 const stepSizeInput = document.getElementById('step-size');
 const textToleranceInput = document.getElementById('text-tolerance');
 const edgeRadiusInput = document.getElementById('edge-radius');
@@ -42,6 +47,17 @@ const heatmapOpacityValue = document.getElementById('heatmap-opacity-value');
 
 const areaList = document.getElementById('area-list');
 const areasEmpty = document.getElementById('areas-empty');
+
+const suggestionsPanel = document.getElementById('suggestions-panel');
+const suggestionsHeading = document.getElementById('suggestions-heading');
+const suggestionsStatus = document.getElementById('suggestions-status');
+const suggestionsWarnings = document.getElementById('suggestions-warnings');
+const suggestionsActions = document.getElementById('suggestions-actions');
+const addAllSuggestionsButton = document.getElementById('add-all-suggestions');
+const dismissAllSuggestionsButton = document.getElementById(
+  'dismiss-all-suggestions',
+);
+const suggestionList = document.getElementById('suggestion-list');
 
 const paletteEmpty = document.getElementById('palette-empty');
 const paletteHint = document.getElementById('palette-hint');
@@ -73,7 +89,13 @@ const state = {
   wasmReady: false,
   palette: null,
   paletteError: null,
+  suggestions: [],
+  suggestionsSearched: false,
+  suggestionsMessage: '',
+  suggestionsWarnings: [],
 };
+
+let suggestionsSignature = null;
 
 let analysisTimer = null;
 let announceTimer = null;
@@ -570,12 +592,222 @@ function applySwatch(colour) {
   announce(`Area ${index + 1} colour set to ${colour}`, { immediate: true });
 }
 
+/** The message for one detection result, shown in the polite live region. */
+function messageForDetection(detection) {
+  if (!detection.flat_graphic) {
+    return (
+      detection.warnings?.[0] ??
+      'This image looks photographic; automatic suggestions only work on flat graphics with solid-colour text.'
+    );
+  }
+  const count = detection.proposals.length;
+  if (count === 0) {
+    return 'No text found. This is not a pass. You can still add areas yourself.';
+  }
+  return `${count} suggestion${count === 1 ? '' : 's'} found.`;
+}
+
+/** Run the automatic suggestion pass once, on demand. */
+function findText() {
+  if (!state.wasmReady || !state.image) {
+    return;
+  }
+  try {
+    const options = {};
+    const tolerance = textToleranceInput.valueAsNumber;
+    if (Number.isFinite(tolerance)) {
+      options.text_tolerance = Math.round(tolerance);
+    }
+    const json = propose_areas(
+      state.image.rgba,
+      state.image.width,
+      state.image.height,
+      JSON.stringify(options),
+    );
+    const detection = JSON.parse(json);
+    state.suggestions = detection.proposals.map((proposal, index) => ({
+      ...proposal,
+      id: index + 1,
+    }));
+    state.suggestionsSearched = true;
+    state.suggestionsMessage = messageForDetection(detection);
+    state.suggestionsWarnings = detection.warnings ?? [];
+    render();
+    suggestionsHeading.focus();
+  } catch (error) {
+    state.error = friendlyError(messageOf(error));
+    render();
+  }
+}
+
+/** Build the suggestion list, message and warnings. */
+function renderSuggestions() {
+  if (!state.suggestionsSearched) {
+    suggestionsPanel.hidden = true;
+    suggestionsSignature = null;
+    return;
+  }
+  suggestionsPanel.hidden = false;
+
+  const signature = JSON.stringify({
+    suggestions: state.suggestions,
+    message: state.suggestionsMessage,
+    warnings: state.suggestionsWarnings,
+  });
+  if (signature === suggestionsSignature) {
+    return;
+  }
+  suggestionsSignature = signature;
+
+  if (suggestionsStatus.textContent !== state.suggestionsMessage) {
+    suggestionsStatus.textContent = state.suggestionsMessage;
+  }
+
+  suggestionsWarnings.replaceChildren();
+  for (const warning of state.suggestionsWarnings) {
+    const paragraph = document.createElement('p');
+    paragraph.className = 'help';
+    paragraph.textContent = warning;
+    suggestionsWarnings.append(paragraph);
+  }
+
+  const hasSuggestions = state.suggestions.length > 0;
+  suggestionsActions.hidden = !hasSuggestions;
+  suggestionList.hidden = !hasSuggestions;
+  suggestionList.replaceChildren();
+
+  state.suggestions.forEach((suggestion, index) => {
+    const item = document.createElement('li');
+    item.className = 'suggestion-item';
+    item.dataset.suggestionIndex = String(index);
+
+    const text = document.createElement('p');
+    text.className = 'suggestion-text';
+    const number = document.createElement('strong');
+    number.textContent = `Suggestion ${index + 1}:`;
+    const chip = document.createElement('span');
+    chip.className = 'suggestion-chip';
+    chip.style.backgroundColor = suggestion.colour;
+    chip.setAttribute('aria-hidden', 'true');
+    const hex = document.createElement('span');
+    hex.className = 'suggestion-hex';
+    hex.textContent = suggestion.colour;
+    const confidence = document.createElement('span');
+    confidence.className = 'suggestion-confidence';
+    confidence.textContent =
+      suggestion.confidence === 'high'
+        ? 'High confidence'
+        : `Low confidence: ${suggestion.reason}`;
+    text.append(
+      number,
+      document.createTextNode(' colour '),
+      chip,
+      hex,
+      document.createTextNode(
+        `, x ${suggestion.x}, y ${suggestion.y}, ${suggestion.width} by ${suggestion.height}, `,
+      ),
+      confidence,
+    );
+
+    const actions = document.createElement('div');
+    actions.className = 'suggestion-actions';
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.dataset.action = 'add';
+    add.textContent = 'Add as area';
+    add.setAttribute('aria-label', `Add Suggestion ${index + 1} as an area`);
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.dataset.action = 'dismiss';
+    dismiss.textContent = 'Dismiss';
+    dismiss.setAttribute('aria-label', `Dismiss Suggestion ${index + 1}`);
+    actions.append(add, dismiss);
+
+    item.append(text, actions);
+    suggestionList.append(item);
+  });
+}
+
+/** Move focus to the suggestion now at `index`, or to the find button. */
+function focusSuggestionOrButton(index) {
+  const next =
+    suggestionList.querySelector(
+      `li[data-suggestion-index="${index}"] button[data-action="add"]`,
+    ) ?? suggestionList.querySelector('li:last-child button[data-action="add"]');
+  if (next) {
+    next.focus();
+  } else {
+    findTextButton.focus();
+  }
+}
+
+/** Accept one suggestion as a normal area, then remove it from the list. */
+function addSuggestion(index) {
+  const suggestion = state.suggestions[index];
+  if (!suggestion) {
+    return;
+  }
+  addArea({
+    x: suggestion.x,
+    y: suggestion.y,
+    width: suggestion.width,
+    height: suggestion.height,
+    colour: suggestion.colour,
+  });
+  state.suggestions = state.suggestions.filter(
+    (_, current) => current !== index,
+  );
+  render();
+  scheduleAnalysis();
+  focusSuggestionOrButton(index);
+}
+
+/** Remove one suggestion without adding an area. */
+function dismissSuggestion(index) {
+  if (!state.suggestions[index]) {
+    return;
+  }
+  state.suggestions = state.suggestions.filter(
+    (_, current) => current !== index,
+  );
+  render();
+  focusSuggestionOrButton(index);
+}
+
+/** Accept every suggestion as a normal area. */
+function addAllSuggestions() {
+  if (state.suggestions.length === 0) {
+    return;
+  }
+  for (const suggestion of state.suggestions) {
+    addArea({
+      x: suggestion.x,
+      y: suggestion.y,
+      width: suggestion.width,
+      height: suggestion.height,
+      colour: suggestion.colour,
+    });
+  }
+  state.suggestions = [];
+  render();
+  scheduleAnalysis();
+  findTextButton.focus();
+}
+
+/** Remove every suggestion without adding areas. */
+function dismissAllSuggestions() {
+  state.suggestions = [];
+  render();
+  findTextButton.focus();
+}
+
 function render({ skipInput, skipBoxLabels = false } = {}) {
   renderScene(interactiveCanvas, {
     image: state.image,
     areas: state.areas,
     selectedId: state.selectedId,
     preview: state.preview,
+    suggestions: state.suggestions,
     statusForArea,
     heatmapCanvas: state.heatmap ? heatmapCanvas : null,
     showHeatmap: showHeatmapInput.checked,
@@ -583,6 +815,7 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
   });
   renderBoxes({ skipLabels: skipBoxLabels });
   renderHandles();
+  renderSuggestions();
   updateCanvasLabel();
   updatePaletteState();
 
@@ -740,8 +973,8 @@ function addArea(rect) {
   const area = clampArea(
     {
       id: state.nextId,
-      colour: DEFAULT_COLOUR,
       ...rect,
+      colour: rect.colour ?? DEFAULT_COLOUR,
     },
     image.width,
     image.height,
@@ -996,11 +1229,16 @@ fileInput.addEventListener('change', async () => {
     state.lastRequestJson = null;
     state.palette = null;
     state.paletteError = null;
+    state.suggestions = [];
+    state.suggestionsSearched = false;
+    state.suggestionsMessage = '';
+    state.suggestionsWarnings = [];
     clearHeatmap();
     previewFigure.hidden = false;
     rebuildList();
     render();
     addAreaButton.disabled = !state.wasmReady;
+    findTextButton.disabled = !state.wasmReady;
     imageStatus.textContent = `Loaded ${bitmap.width}x${bitmap.height} (${file.name})`;
     bitmap.close?.();
     computePalette();
@@ -1021,6 +1259,27 @@ addAreaButton.addEventListener('click', () => {
   addArea({ x: 0, y: 0, width: state.image.width, height: state.image.height });
   render();
   scheduleAnalysis();
+});
+
+findTextButton.addEventListener('click', findText);
+addAllSuggestionsButton.addEventListener('click', addAllSuggestions);
+dismissAllSuggestionsButton.addEventListener('click', dismissAllSuggestions);
+
+suggestionList.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-action]');
+  if (!button) {
+    return;
+  }
+  const item = button.closest('li[data-suggestion-index]');
+  if (!item) {
+    return;
+  }
+  const index = Number(item.dataset.suggestionIndex);
+  if (button.dataset.action === 'add') {
+    addSuggestion(index);
+  } else if (button.dataset.action === 'dismiss') {
+    dismissSuggestion(index);
+  }
 });
 
 areaList.addEventListener('click', (event) => {
@@ -1066,6 +1325,7 @@ async function main() {
     await init();
     state.wasmReady = true;
     addAreaButton.disabled = !state.image;
+    findTextButton.disabled = !state.image;
     computePalette();
   } catch (error) {
     state.error = `Could not load the WASM module: ${messageOf(error)}`;

@@ -170,12 +170,34 @@ fixture, the real image and a gradient:
 - each swatch's accessible name and visible text carry the hex value and the
   share.
 
+`web/tests/suggestions.spec.js` covers automatic text suggestions:
+
+- on `text_rows_400x200.png`, Find text gives three suggestions with the
+  expected colour, position and size (the tight line box plus 7 px padding) and
+  High confidence, and the canvas carries the same three suggestions;
+- Add as area creates an area whose x, y, width, height and colour equal the
+  suggestion, selects it and runs the live analysis;
+- Dismiss removes a suggestion without adding an area;
+- Add all creates every area and empties the list;
+- on `tests/fixtures/real/colour-contrast-test.jpg`, Find text gives three
+  suggestions and Add all gives three areas, each FAIL, with the overall status
+  FAIL and the failing-regions table listing regions;
+- on the gradient and photo fixtures the photographic warning is shown and there
+  are no suggestions;
+- on `detect_blind_spot_400x200.png` the page says "No text found. This is not a
+  pass. You can still add areas yourself.";
+- a keyboard-only run reaches the find button, the Suggestions heading, the
+  list, Add as area, Dismiss and Add all, with the expected focus moves and the
+  search message in the polite live region.
+
 `web/tests/accessibility.spec.js` runs `@axe-core/playwright` with the tags
 `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa` on: the empty state,
 two areas with results, a focused area box, the error state, the dark theme,
 forced-colors emulation, a 320 CSS px viewport and a 200% zoom emulation. It
-also covers the palette states: swatches disabled with the hint, swatches
-enabled, and the photographic note. Zero violations are required; no rules are
+also covers the palette states (swatches disabled with the hint, swatches
+enabled, and the photographic note) and the suggestion states (before
+searching, suggestions shown with both High and Low confidence, no suggestions,
+and the photographic warning). Zero violations are required; no rules are
 disabled. If axe reports something, the page is fixed. The 320 px and zoom
 states also assert that the page does not scroll horizontally.
 
@@ -209,9 +231,11 @@ Every Playwright test writes a screenshot to `target/web-test/` even when it
 passes. The axe states are saved as `axe-empty.png`, `axe-two-areas.png`,
 `axe-area-box-focused.png`, `axe-error.png`, `axe-dark.png`,
 `axe-forced-colors.png`, `axe-320px.png`, `axe-zoom-200.png`,
-`axe-swatches-disabled.png`, `axe-swatches-enabled.png` and
-`axe-photographic-note.png`, and the parity test keeps `finished.png`. The
-`browser` GitHub Actions job uploads `target/web-test/*.png`.
+`axe-swatches-disabled.png`, `axe-swatches-enabled.png`,
+`axe-photographic-note.png`, `axe-suggestions-high-low.png`,
+`axe-suggestions-none.png` and `axe-suggestions-photographic.png`, and the
+parity test keeps `finished.png`. The `browser` GitHub Actions job uploads
+`target/web-test/*.png`.
 
 PNG parity is exact because both sides decode the same PNG to the same RGBA
 bytes. JPEG decoders differ between the browser and the Rust `image` crate, so
@@ -550,3 +574,26 @@ photo-like image made of layered gradients plus deterministic per-pixel noise.
 The noise is a fixed arithmetic hash of the pixel coordinates, so the fixture is
 reproducible. `docs/DECISIONS.md` records each fixture's top-16 merged-colour
 coverage and the 70 percent flat-graphic threshold chosen from it.
+
+The detection fixtures are `text_rows_400x200.png` (navy with three rows of six
+solid 12x24 glyphs, 10 px apart: two white rows and one orange row) and its JPEG
+versions at qualities 75 and 85; `detect_mixed_400x200.png` (one six-glyph row
+and one two-glyph row, for the High and Low accessibility state);
+`mixed_sizes_400x300.png` (one white colour at two sizes: a 48 px headline of
+eight 20x48 glyphs with 30 px gaps and a 12 px caption of twelve 6x12 glyphs);
+`small_caption_1080x1920.png` (a 1080x1920 navy graphic with one 14-glyph 12 px
+white line whose 0.0486 percent share is below the palette's 0.1 percent
+cut-off); and the negative fixtures `detect_logo_400x200.png` (a solid panel),
+`detect_underline_400x200.png` (a 2 px line), `detect_blob_400x200.png` (a single
+glyph) and `detect_blind_spot_400x200.png` (white text on `#F0F0F0`). The
+gradient and photo fixtures are reused from the palette set. The 10 px gap is
+deliberate: six 12x24 glyphs with 6 px gaps fill 0.706 of the tight line box,
+above the 0.65 accept bound, so the fixture uses 10 px gaps and fills 0.590.
+`docs/DECISIONS.md` records the arithmetic and the reason.
+
+The `mixed_sizes` test asserts two proposals with padding 14 and 4, computed
+from each line's own median height. The `small_caption_1080x1920` test asserts
+that the caption colour's share is below 0.001, that the default palette drops
+it, that `dominant_colours_with_min_share` keeps it, and that detection returns
+one proposal. Both fixtures also run through the determinism, inside-image and
+no-overlap checks.

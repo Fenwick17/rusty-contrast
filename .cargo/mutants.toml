@@ -12,7 +12,26 @@
 # The merge absorbs every unabsorbed neighbour, so the result is identical.
 # Catching this would require asserting on the internal visit order, which is
 # not part of the contract.
+# `flood_fill` visits neighbours with `dx` and `dy` in -1..=1 and computes
+# `x + dx` and `y + dy`. Replacing `+` with `-` visits the same symmetric set
+# of neighbours in a different order. Flood fill visits every reachable mask
+# pixel regardless of order, so the component is identical. Catching this would
+# require asserting on the internal visit order, which is not part of the
+# contract.
+# `group_components` prunes the active sweep set with
+# `other.max_x + horizontal[other] + max_horizontal`. Replacing the second `+`
+# with `*` makes the bound larger because `h * max_h >= h + max_h` for both
+# margins at least 2. The prune is a conservative performance bound, so a
+# looser bound keeps more candidates and the pair check still decides; the
+# result is identical. Catching this would require asserting on the active set.
+#
+# cargo-mutants names a binary-operator mutant `replace <op> with <replacement>
+# in <function>`, so the two `+` operators on the prune line cannot be told
+# apart by the mutant name alone. The column is the only discriminator, so this
+# exclusion keeps the line and column.
 exclude_re = [
     "replace \\+ with - in group_indices",
     "replace \\+ with - in dominant_colours",
+    "replace \\+ with - in flood_fill",
+    "detect\\.rs:613:71: replace \\+ with \\* in group_components",
 ]

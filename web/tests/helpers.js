@@ -18,6 +18,26 @@ export const gradientFixturePath = path.join(
   'tests/fixtures/generated/palette_gradient_400x200.png',
 );
 
+export const photoFixturePath = path.join(
+  repoRoot,
+  'tests/fixtures/generated/palette_photo_400x200.png',
+);
+
+export const textRowsFixturePath = path.join(
+  repoRoot,
+  'tests/fixtures/generated/text_rows_400x200.png',
+);
+
+export const mixedFixturePath = path.join(
+  repoRoot,
+  'tests/fixtures/generated/detect_mixed_400x200.png',
+);
+
+export const blindSpotFixturePath = path.join(
+  repoRoot,
+  'tests/fixtures/generated/detect_blind_spot_400x200.png',
+);
+
 export const realFixturePath = path.join(
   repoRoot,
   'tests/fixtures/real/colour-contrast-test.jpg',
@@ -36,6 +56,25 @@ export async function loadFixture(page) {
 /** Wait until the dominant-colour swatches have been computed and rendered. */
 export async function waitForPalette(page) {
   await expect(page.locator('#palette-swatches .swatch').first()).toBeVisible();
+}
+
+/** Load an image and wait until the WASM module has enabled the controls. */
+export async function loadImage(page, filePath, size) {
+  await page.goto('/');
+  await page.setInputFiles('#file', filePath);
+  await expect(page.locator('#image-status')).toContainText(`Loaded ${size}`);
+  await expect(page.getByRole('button', { name: 'Find text automatically' })).toBeEnabled();
+}
+
+/** Press the find button and wait for the suggestions panel to settle. */
+export async function findAllText(page) {
+  await page.getByRole('button', { name: 'Find text automatically' }).click();
+  await expect(page.locator('#suggestions-panel')).toBeVisible();
+  await expect(page.locator('#suggestions-status')).not.toHaveText('');
+}
+
+export function suggestionItems(page) {
+  return page.locator('#suggestion-list li');
 }
 
 /**

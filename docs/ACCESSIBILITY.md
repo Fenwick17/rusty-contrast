@@ -17,6 +17,9 @@ those disagree, `docs/DECISIONS.md` wins.
   box, and the error state;
 - the palette states: swatches disabled with the "Select an area to use a
   colour" hint, swatches enabled, and the photographic note;
+- the suggestion states: before searching (the section is hidden), suggestions
+  shown with both High and Low confidence, no suggestions, and the photographic
+  warning;
 - the dark theme;
 - forced-colors emulation;
 - a 320 CSS px viewport and a 200% zoom emulation.
@@ -57,7 +60,16 @@ The Playwright suite in `web/tests/` also covers:
 - a dogfood test that screenshots the results panel and measures key
   text/background pairs with our own CLI in flat mode, requiring 4.5:1 or better
   (`web/tests/dogfood.spec.js`). The current figures are recorded by that test
-  and printed as contrast-pair annotations.
+  and printed as contrast-pair annotations;
+- the automatic suggestions (`web/tests/suggestions.spec.js`): Find text on the
+  generated `text_rows` PNG gives three suggestions with the expected colour,
+  position and size; Add as area creates an area that matches the suggestion and
+  the live analysis runs; Dismiss removes a suggestion without adding an area;
+  Add all creates every area; the real image gives three failing areas; the
+  gradient and photo show the photographic warning and no suggestions; the blind
+  spot shows "No text found. This is not a pass. You can still add areas
+  yourself."; and a keyboard-only run reaches the find button, the list, Add as
+  area, Dismiss and Add all with the expected focus moves and announcements.
 
 ## Checklist
 
@@ -69,15 +81,15 @@ checked by the implementation, **M** = left for the manual audit.
 | 1.1.1 Non-text Content | A | The canvas is `role="img"` with a label stating the image size, area count and overall result. The heatmap is decorative (`aria-hidden`) and its information is in the failing-regions tables. Status icons are `aria-hidden` because adjacent text carries the meaning. | A, D |
 | 1.3.1 Info and Relationships | A | `main`, headed sections, `fieldset`/`legend`, a real `ol` for areas, `dl` for numbers and a `table` with `caption`, `th scope="col"` for regions. | A |
 | 1.3.2 Meaningful Sequence | A | Source order is the visual order: settings, result, image, then the areas list. | M |
-| 1.4.1 Use of Colour | A | Status uses icon + text + line style (solid/dashed/dotted), never colour alone. The selected area has `aria-pressed`, bold text and the visible word "selected". Staleness has a text note and a dashed border. Warnings and errors are text. Each colour swatch shows a colour chip, the hex value as visible text and the share as a percentage, so colour is never the only cue. | D, M |
+| 1.4.1 Use of Colour | A | Status uses icon + text + line style (solid/dashed/dotted), never colour alone. The selected area has `aria-pressed`, bold text and the visible word "selected". Staleness has a text note and a dashed border. Warnings and errors are text. Each colour swatch shows a colour chip, the hex value as visible text and the share as a percentage, so colour is never the only cue. Each suggestion shows a colour chip (decorative), the hex value as text, the position and size as text and "High confidence" or "Low confidence: reason" as text. Suggestions on the canvas use a dotted outline and an `S` label, distinct from area boxes. | D, M |
 | 1.4.3 Contrast (Minimum) | AA | Text pairs are checked with axe in light and dark themes and cross-checked with our own CLI flat-mode check (4.5:1 or better for the overall badge, pass/fail badges, buttons, selected area button and summary text). | A |
 | 1.4.4 Resize Text | AA | Text uses relative units and the system font; the 200% zoom test requires no loss and no horizontal overflow. | A, M |
 | 1.4.10 Reflow | AA | Single-column layout below 900 CSS px, wrapping controls and tables, and no horizontal page overflow at 320 CSS px. The image canvas and each failing-regions table wrapper may scroll internally; the table wrapper is keyboard focusable, named and shows the focus ring. | A |
 | 1.4.11 Non-text Contrast | AA | Box outlines, drag previews, handle buttons and focus rings use two tones (black and white) so at least one is 3:1 against any image or theme background. Inputs and buttons have visible borders. | D, M |
-| 2.1.1 Keyboard | A | Every action has a keyboard path: tab through real buttons and inputs; each area box is focusable with a roving tabindex; plain or Ctrl+arrow moves by the step size, Shift+arrow resizes from the top-left, Shift+Alt+arrow resizes from the bottom-right, and Delete/Backspace removes the area and returns focus to Add area. The Add area button creates an area without dragging. | A |
+| 2.1.1 Keyboard | A | Every action has a keyboard path: tab through real buttons and inputs; each area box is focusable with a roving tabindex; plain or Ctrl+arrow moves by the step size, Shift+arrow resizes from the top-left, Shift+Alt+arrow resizes from the bottom-right, and Delete/Backspace removes the area and returns focus to Add area. The Add area button creates an area without dragging. Find text automatically, Add as area, Dismiss, Add all and Dismiss all are real buttons; the suggestion list is the keyboard path and the canvas suggestions are not focusable. | A |
 | 2.1.2 No Keyboard Trap | A | The keyboard-only test tabs from the file input through the settings and area controls to the result; no control traps focus. | A |
 | 2.3.3 Animation from Interactions | AAA (targeted as good practice) | There are no non-essential animations; `prefers-reduced-motion: reduce` removes transitions and scroll animation. | D, M |
-| 2.4.3 Focus Order | A | Focus follows the source order described above. The selected area's box on the canvas is the only box with `tabindex="0"`; the others are reached by selecting them in the areas list or by clicking them. After a delete, focus always returns to the Add area button. | A |
+| 2.4.3 Focus Order | A | Focus follows the source order described above. The selected area's box on the canvas is the only box with `tabindex="0"`; the others are reached by selecting them in the areas list or by clicking them. After a delete, focus always returns to the Add area button. After a search, focus moves to the Suggestions heading (`tabindex="-1"`). After Add as area or Dismiss, focus moves to the next suggestion's Add as area button, or to Find text automatically when the list is empty. | A |
 | 2.4.7 Focus Visible | AA | Every interactive element, including the focusable area boxes, gets a two-tone outline plus outer halo on `:focus`/`:focus-visible`. | A |
 | 2.4.11 Focus Not Obscured (Minimum) | AA | Focus rings use an offset and outer halo; no sticky overlay covers the focused control. The area boxes sit above the canvas and their rings are not clipped by the stage. | D, M |
 | 2.5.7 Dragging Movements | AA | Drawing, moving and resizing have non-drag alternatives: the Add area button, number inputs, arrow-key movement and Shift/Shift+Alt arrow-key resizing. | A, M |
@@ -85,10 +97,10 @@ checked by the implementation, **M** = left for the manual audit.
 | 3.1.1 Language of Page | A | `<html lang="en">`. | A |
 | 3.2.1 On Focus | A | Focusing a control does not change context or submit anything. | M |
 | 3.3.1 Error Identification | A | Failures are in a `role="alert"` element and name the area or setting. | A |
-| 3.3.2 Labels or Instructions | A | Every input has a visible label; related inputs are grouped with `fieldset`/`legend` or an ARIA group; help text is visible. | A |
+| 3.3.2 Labels or Instructions | A | Every input has a visible label; related inputs are grouped with `fieldset`/`legend` or an ARIA group; help text is visible. Each suggestion names its number, colour, position, size and confidence; the Add as area and Dismiss buttons name the suggestion they act on. | A |
 | 3.3.3 Error Suggestion | AA | Known core errors are mapped to actionable text, for example "Area 2 extends past the right edge of the image; reduce the width to 100 or less." Unit-tested. | A |
 | 4.1.2 Name, Role, Value | A | Canvas role and label; buttons, inputs, tables and lists have names and states; the selected area exposes `aria-pressed`; each focusable area box exposes a name with its current geometry, `role="group"` and `aria-roledescription="adjustable area"`. | A |
-| 4.1.3 Status Messages | AA | Results use `role="status"` with `aria-live="polite"`; errors use `role="alert"`. A dedicated polite live region (`#area-announcements`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`, rendered in the initial HTML and visually hidden with the clip technique) announces every keyboard move and resize once after a 400 ms debounce as "Area X changed. Width W, height H, position x X0, y Y0.", and announces a delete with the remaining count. Applying a colour swatch announces "Area N colour set to #xxxxxx" through the same region. The focused box's `aria-label` is updated on the same debounce, so it does not double-announce, and it states the current geometry whenever the box receives focus. Identical text is not rewritten, so rapid renders do not repeat announcements and the debounced result is announced once. | A, M |
+| 4.1.3 Status Messages | AA | Results use `role="status"` with `aria-live="polite"`; errors use `role="alert"`. A dedicated polite live region (`#area-announcements`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`, rendered in the initial HTML and visually hidden with the clip technique) announces every keyboard move and resize once after a 400 ms debounce as "Area X changed. Width W, height H, position x X0, y Y0.", and announces a delete with the remaining count. Applying a colour swatch announces "Area N colour set to #xxxxxx" through the same region. The focused box's `aria-label` is updated on the same debounce, so it does not double-announce, and it states the current geometry whenever the box receives focus. Identical text is not rewritten, so rapid renders do not repeat announcements and the debounced result is announced once. The Suggestions section has its own polite live region (`#suggestions-status`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`) that says "N suggestions found.", "No text found. This is not a pass. You can still add areas yourself." or the photographic warning. | A, M |
 
 ## Design notes
 
@@ -137,6 +149,18 @@ checked by the implementation, **M** = left for the manual audit.
   "Area N colour set to #xxxxxx" through the polite live region and keeps focus
   on the swatch. When the image looks photographic, a note says so and the
   swatches stay visible.
+- **Suggestions** (`web/main.js`, `web/canvas.js`): the "Find text automatically"
+  button runs once on press, never on load. The Suggestions section is hidden
+  before the first search. Each suggestion is a list item with a decorative
+  colour chip, the hex value as text, the position and size as text and the
+  confidence as text (with the reason when low). Add as area, Dismiss, Add all
+  and Dismiss all are real buttons. The canvas draws suggestions with a dotted
+  two-tone outline and an `S` label on a black badge, so they cannot be confused
+  with area boxes; they are not focusable and the list is the keyboard path.
+  Accepting a suggestion creates a normal area through the same path as Add
+  area, selects it and runs the live analysis. Dismissed suggestions are removed
+  from the list and the canvas for that search; changing the image clears them.
+  The search message is announced through `#suggestions-status`.
 - **Errors** (`web/errors.js`): the core keeps CLI flag names; the page rewrites
   the known shapes into plain-language instructions. Unknown errors pass
   through unchanged.

@@ -28,8 +28,8 @@ Phase 1: still images
 - [x] Slice 5b.1: interactive areas — draw, select, move, resize, delete, per-area results and heatmap overlay
 - [x] Slice 5b.1 accessibility addendum: targets WCAG 2.2 AA in light, dark and forced-colors themes; automated checks pass, manual audit pending (see `docs/ACCESSIBILITY.md`)
 - [x] Slice 5b.2: dominant-colour palette and swatches
-- [ ] Slice 5c.1: flat-graphic text proposals (next)
-- [ ] Slice 5c.2: automatic text detection and visual styling
+- [x] Slice 5c.1: flat-graphic text proposals — suggestions, never silent results; "no text found" is never a pass; the palette blind spot is documented
+- [ ] Slice 5c.2: photos with a detector (pending); automatic text detection and visual styling
 - [ ] Slice 6: GUI polish, docs, distribution (optional Tauri wrapper)
 - [ ] Slice 7: APCA toggle
 
@@ -167,14 +167,18 @@ Split into three slices so the pipeline is proven before UI work.
 
 ### Slice 5c: automatic text detection and styling
 
-#### Slice 5c.1: flat-graphic text proposals (next)
+#### Slice 5c.1: flat-graphic text proposals (done)
 
-- Use the dominant-colour palette to propose text colours and regions on flat graphics
-- Keep accessibility: real DOM, labels, keyboard navigation
+- `framecheck_core::detect::propose_text_areas` proposes likely text lines on flat graphics from the dominant-colour palette: candidate colours, 8-connected components, line grouping, fill-ratio and component-count checks, padding, non-overlap resolution and a deterministic order
+- Suggestions are never silent results: nothing is measured or added until the user accepts. "No text found" is never a pass. The palette's 4-bit merge blind spot (for example white on `#F0F0F0`) is documented and tested
+- WASM `propose_areas(rgba, width, height, options_json)` returns the proposals as JSON
+- The page has a "Find text automatically" button, a Suggestions list with Add as area, Dismiss, Add all and Dismiss all, a polite live region, focus management and a distinct dotted `S` outline on the canvas; axe states cover High and Low confidence, no suggestions and the photographic warning
+- Release WASM detection on a 1080x1920 flat graphic takes about 18 ms, so it stays on the main thread
 
-#### Slice 5c.2: automatic text detection and styling
+#### Slice 5c.2: photos with a detector (pending)
 
-- Automatic text detection (OCR or colour clustering) and visual styling
+- Automatic text detection on photos, probably with an ML detector; photos are out of scope for 5c.1
+- Automatic styling of the detected text
 - Keep accessibility: real DOM, labels, keyboard navigation, zoom
 
 ## Slice 6: Polish and distribution

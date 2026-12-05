@@ -97,7 +97,13 @@
 
       .field.checkbox {
         align-items: center;
-        flex-direction: row;
+        display: flex;
+        gap: 0.5rem;
+      }
+
+      .field-actions {
+        display: flex;
+        flex-wrap: wrap;
         gap: 0.5rem;
       }
 
@@ -555,6 +561,50 @@
         font-size: 0.85rem;
       }
 
+      .suggestions-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin: 0.5rem 0;
+      }
+
+      #suggestion-list {
+        display: grid;
+        gap: 0.75rem;
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+
+      .suggestion-item {
+        border: 1px solid var(--border);
+        border-radius: 0.5rem;
+        padding: 0.75rem;
+      }
+
+      .suggestion-text {
+        margin: 0 0 0.5rem;
+      }
+
+      .suggestion-chip {
+        border: 1px solid var(--border);
+        border-radius: 0.2rem;
+        display: inline-block;
+        height: 1em;
+        vertical-align: -0.1em;
+        width: 1em;
+      }
+
+      .suggestion-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+
+      .suggestions-warnings {
+        margin: 0.5rem 0;
+      }
+
       pre {
         max-height: 20rem;
         overflow: auto;
@@ -661,8 +711,11 @@
             <input id="large-text" type="checkbox" />
             <label for="large-text">Large text (3:1)</label>
           </div>
-          <div>
+          <div class="field-actions">
             <button id="add-area" type="button" disabled>Add area</button>
+            <button id="find-text" type="button" disabled>
+              Find text automatically
+            </button>
           </div>
           <div class="field">
             <label for="step-size">Step size (image px)</label>
@@ -814,6 +867,22 @@
             </p>
           </div>
         </div>
+      </section>
+
+      <section id="suggestions-panel" aria-labelledby="suggestions-heading" hidden>
+        <h2 id="suggestions-heading" tabindex="-1">Suggestions</h2>
+        <p
+          id="suggestions-status"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        ></p>
+        <div id="suggestions-warnings" class="suggestions-warnings"></div>
+        <div id="suggestions-actions" class="suggestions-actions" hidden>
+          <button id="add-all-suggestions" type="button">Add all</button>
+          <button id="dismiss-all-suggestions" type="button">Dismiss all</button>
+        </div>
+        <ol id="suggestion-list" aria-label="Text suggestions" hidden></ol>
       </section>
 
       <section aria-labelledby="palette-heading">

@@ -3,8 +3,12 @@ import { AxeBuilder } from '@axe-core/playwright';
 import {
   addArea,
   areaItem,
+  blindSpotFixturePath,
+  findAllText,
   gradientFixturePath,
   loadFixture,
+  loadImage,
+  mixedFixturePath,
   saveScreenshot,
   setAreaFields,
   waitForPalette,
@@ -110,6 +114,46 @@ test('the photographic note has no accessibility violations', async ({ page }) =
   await expect(page.locator('#palette-photo-note')).toBeVisible();
   await expectNoViolations(page, 'photographic note');
   await saveScreenshot(page, 'axe-photographic-note');
+});
+
+test('suggestions with High and Low confidence have no accessibility violations', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await loadImage(page, mixedFixturePath, '400x200');
+  await findAllText(page);
+  await expect(page.locator('#suggestion-list li')).toHaveCount(2);
+  await expect(page.locator('#suggestion-list')).toContainText('High confidence');
+  await expect(page.locator('#suggestion-list')).toContainText('Low confidence');
+  await expectNoViolations(page, 'suggestions high and low');
+  await saveScreenshot(page, 'axe-suggestions-high-low');
+});
+
+test('no suggestions has no accessibility violations', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await loadImage(page, blindSpotFixturePath, '400x200');
+  await findAllText(page);
+  await expect(page.locator('#suggestions-status')).toContainText(
+    'No text found',
+  );
+  await expectNoViolations(page, 'no suggestions');
+  await saveScreenshot(page, 'axe-suggestions-none');
+});
+
+test('the suggestion photographic warning has no accessibility violations', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await loadImage(page, gradientFixturePath, '400x200');
+  await findAllText(page);
+  await expect(page.locator('#suggestions-status')).toContainText(
+    'looks photographic',
+  );
+  await expectNoViolations(page, 'suggestion photographic warning');
+  await saveScreenshot(page, 'axe-suggestions-photographic');
 });
 
 test('an error state has no accessibility violations', async ({ page }) => {

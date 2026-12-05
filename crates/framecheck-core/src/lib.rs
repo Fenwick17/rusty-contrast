@@ -11,6 +11,7 @@ pub mod analyser;
 pub mod bands;
 pub mod color;
 pub mod contrast;
+pub mod detect;
 pub mod flat;
 pub mod frame;
 pub mod heatmap;
@@ -25,6 +26,14 @@ pub use contrast::{
     ContrastAnalyser, ContrastConfig, ContrastError, ContrastFinding, ContrastResult,
     analyse_contrast,
 };
+pub use detect::{
+    Confidence, DEFAULT_MAX_PROPOSALS, DetectConfig, Detection, HIGH_MAX_FILL_RATIO,
+    HIGH_MIN_COMPONENTS, HIGH_MIN_FILL_RATIO, HORIZONTAL_EXPAND_FRACTION, HORIZONTAL_EXPAND_MIN,
+    MAX_CANDIDATE_COLOURS, MAX_CANDIDATE_SHARE, MAX_COMPONENT_HEIGHT_PERCENT,
+    MAX_COMPONENTS_PER_COLOUR, MAX_FILL_RATIO, MIN_CANDIDATE_SHARE, MIN_COMPONENT_AREA,
+    MIN_COMPONENT_HEIGHT, MIN_FILL_RATIO, MIN_LINE_COMPONENTS, MIN_LINE_HEIGHT, PADDING_FRACTION,
+    PADDING_MIN, PHOTOGRAPHIC_WARNING, Proposal, VERTICAL_EXPAND_FRACTION, propose_text_areas,
+};
 pub use flat::{
     CLASS_BACKGROUND, CLASS_EDGE, CLASS_OUTSIDE, CLASS_TEXT, DEFAULT_MAX_TEXT_SHARE,
     DEFAULT_TEXT_TOLERANCE, FlatArea, FlatAreaFinding, FlatAreaResult, FlatConfig, FlatConfigError,
@@ -35,7 +44,7 @@ pub use frame::{Frame, FrameError};
 pub use heatmap::{HEATMAP_STRENGTH, HeatmapError, render_flat_heatmap, render_heatmap};
 pub use palette::{
     BUCKET_BITS, BUCKET_COUNT, BUCKETS_PER_CHANNEL, DominantColour, FLAT_COVERAGE_THRESHOLD,
-    FLAT_TOP_COLOURS, MIN_SHARE, Palette, dominant_colours,
+    FLAT_TOP_COLOURS, MIN_SHARE, Palette, dominant_colours, dominant_colours_with_min_share,
 };
 pub use regions::{FailingPixel, Region, group_regions};
 pub use report::{

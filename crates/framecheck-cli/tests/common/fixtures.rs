@@ -149,6 +149,56 @@ pub fn generate() -> Vec<Fixture> {
         jpeg_fixture("palette_flat_q95_400x200.jpg", palette_flat_rgb(), 95),
         image_fixture("palette_gradient_400x200.png", palette_gradient()),
         image_fixture("palette_photo_400x200.png", palette_photo()),
+        // Automatic-detection fixtures. `text_rows` is a flat navy graphic with
+        // three rows of solid 12x24 glyphs, 10 px apart: two white rows and one
+        // orange row. The 10 px gap keeps the fill ratio at 0.590, inside the
+        // 0.05..0.65 accept bound and the 0.10..0.60 high-confidence bound.
+        image_fixture("text_rows_400x200.png", text_rows()),
+        jpeg_fixture("text_rows_q75_400x200.jpg", text_rows_rgb(), 75),
+        jpeg_fixture("text_rows_q85_400x200.jpg", text_rows_rgb(), 85),
+        // Negative fixtures: a solid panel, an underline, a single blob and the
+        // documented blind spot (white text on #F0F0F0).
+        image_fixture(
+            "detect_logo_400x200.png",
+            flat_with_text(
+                400,
+                200,
+                [0x1e, 0x3a, 0x5f],
+                &[(100, 40, 200, 120, [255, 255, 255])],
+            ),
+        ),
+        image_fixture(
+            "detect_underline_400x200.png",
+            flat_with_text(
+                400,
+                200,
+                [0x1e, 0x3a, 0x5f],
+                &[(40, 100, 300, 2, [255, 255, 255])],
+            ),
+        ),
+        image_fixture(
+            "detect_blob_400x200.png",
+            flat_with_text(
+                400,
+                200,
+                [0x1e, 0x3a, 0x5f],
+                &[(40, 30, 12, 24, [255, 255, 255])],
+            ),
+        ),
+        image_fixture(
+            "detect_blind_spot_400x200.png",
+            flat_with_text(400, 200, [0xf0, 0xf0, 0xf0], &white_rows_rects()),
+        ),
+        // One high-confidence row and one low-confidence two-glyph row, for the
+        // accessibility states that need both.
+        image_fixture("detect_mixed_400x200.png", detect_mixed()),
+        // One text colour at two sizes: a 48 px headline with wide gaps and a
+        // 12 px caption. Scale-free grouping must keep them as two lines.
+        image_fixture("mixed_sizes_400x300.png", mixed_sizes()),
+        // A 1080x1920 graphic with a small caption in its own colour. The
+        // colour covers 0.0486 percent, below the palette's 0.1 percent
+        // cut-off, so detection must use the lower minimum share.
+        image_fixture("small_caption_1080x1920.png", small_caption_1080x1920()),
         image_fixture(
             "flat_near_white_text_400x200.png",
             flat_with_text(
@@ -718,6 +768,90 @@ fn palette_noise(x: u32, y: u32, salt: u32) -> i32 {
     hash = hash.wrapping_mul(0x2c1b_3c6d);
     hash ^= hash >> 12;
     ((hash >> 24) & 0x3f) as i32 - 32
+}
+
+/// The rectangles of the three `text_rows` lines: six 12x24 glyphs, 10 px
+/// apart, at y 30, 90 and 150. The first two are white and the third is
+/// orange `#F2C400`.
+fn text_rows_rects(white: [u8; 3]) -> Vec<(u32, u32, u32, u32, [u8; 3])> {
+    let mut rects = Vec::new();
+    for (row, colour) in [white, white, [0xf2, 0xc4, 0x00]].into_iter().enumerate() {
+        let y = 30 + row as u32 * 60;
+        for glyph in 0..6u32 {
+            rects.push((40 + glyph * 22, y, 12, 24, colour));
+        }
+    }
+    rects
+}
+
+/// Three rows of six white 12x24 glyphs, 10 px apart, at y 30, 90 and 150.
+fn white_rows_rects() -> Vec<(u32, u32, u32, u32, [u8; 3])> {
+    let mut rects = Vec::new();
+    for row in 0..3u32 {
+        let y = 30 + row * 60;
+        for glyph in 0..6u32 {
+            rects.push((40 + glyph * 22, y, 12, 24, [255, 255, 255]));
+        }
+    }
+    rects
+}
+
+/// 400x200 navy with the three `text_rows` lines.
+fn text_rows() -> RgbaImage {
+    flat_with_text(
+        400,
+        200,
+        [0x1e, 0x3a, 0x5f],
+        &text_rows_rects([255, 255, 255]),
+    )
+}
+
+/// The same content as [`text_rows`], without an alpha channel, for JPEG.
+fn text_rows_rgb() -> RgbImage {
+    flat_with_text_rgb(
+        400,
+        200,
+        [0x1e, 0x3a, 0x5f],
+        &text_rows_rects([255, 255, 255]),
+    )
+}
+
+/// 400x300 navy with one white text colour at two sizes: a headline of eight
+/// 20x48 glyphs with 30 px gaps at y 40, and a caption of twelve 6x12 glyphs
+/// with 6 px gaps at y 200.
+fn mixed_sizes() -> RgbaImage {
+    let mut rects = Vec::new();
+    for glyph in 0..8u32 {
+        rects.push((15 + glyph * 50, 40, 20, 48, [255, 255, 255]));
+    }
+    for glyph in 0..12u32 {
+        rects.push((40 + glyph * 12, 200, 6, 12, [255, 255, 255]));
+    }
+    flat_with_text(400, 300, [0x1e, 0x3a, 0x5f], &rects)
+}
+
+/// 1080x1920 navy with one short white line of fourteen 6x12 glyphs with 6 px
+/// gaps at y 900. The white share is 1008 / 2,073,600 = 0.000486, below the
+/// palette's 0.1 percent cut-off.
+fn small_caption_1080x1920() -> RgbaImage {
+    let mut rects = Vec::new();
+    for glyph in 0..14u32 {
+        rects.push((40 + glyph * 12, 900, 6, 12, [255, 255, 255]));
+    }
+    flat_with_text(1080, 1920, [0x1e, 0x3a, 0x5f], &rects)
+}
+
+/// 400x200 navy with one six-glyph white row (high confidence) and one
+/// two-glyph white row with an 18 px gap (low confidence).
+fn detect_mixed() -> RgbaImage {
+    let mut rects = Vec::new();
+    for glyph in 0..6u32 {
+        rects.push((40 + glyph * 22, 30, 12, 24, [255, 255, 255]));
+    }
+    for glyph in 0..2u32 {
+        rects.push((40 + glyph * 30, 120, 12, 24, [255, 255, 255]));
+    }
+    flat_with_text(400, 200, [0x1e, 0x3a, 0x5f], &rects)
 }
 
 /// 400x200: black left half with white text, #777777 right half with white
