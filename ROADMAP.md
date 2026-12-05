@@ -29,7 +29,8 @@ Phase 1: still images
 - [x] Slice 5b.1 accessibility addendum: targets WCAG 2.2 AA in light, dark and forced-colors themes; automated checks pass, manual audit pending (see `docs/ACCESSIBILITY.md`)
 - [x] Slice 5b.2: dominant-colour palette and swatches
 - [x] Slice 5c.1: flat-graphic text proposals — suggestions, never silent results; "no text found" is never a pass; the palette blind spot is documented
-- [ ] Slice 5c.2: photos with a detector (pending); automatic text detection and visual styling
+- [x] Slice 5c.2-0: areas JSON — save and load the area boxes, colours and settings for labelling a test set
+- [ ] Slice 5c.2: photos with a detector (pending): 5c.2-1 detector evaluation spike, 5c.2-2 opt-in local model, 5c.2-3 colour estimation on photos, 5c.2-4 outline and shadow policy
 - [ ] Slice 6: GUI polish, docs, distribution (optional Tauri wrapper)
 - [ ] Slice 7: APCA toggle
 
@@ -113,6 +114,8 @@ Rules for `framecheck-core`:
 
 **Slice 5b.2:** dominant-colour palette and swatches. `framecheck_core::palette::dominant_colours` quantises pixels to 4 bits per channel (4096 buckets), picks each bucket's most common exact colour, merges Chebyshev-neighbour buckets into the heavier one and returns up to `max_colours` colours with shares of at least 0.1 percent, sorted deterministically. It also reports `top_share` and a `flat_graphic` flag based on the top 16 merged colours covering at least 70 percent of the image; the threshold comes from a fixture table in `docs/DECISIONS.md`. The WASM wrapper exports `dominant_colours` as JSON. The page computes the palette once when an image loads from the stored RGBA buffer and shows a "Colours in this image" group of swatch buttons, each with a chip, the hex value and the share. Clicking a swatch sets the selected area's colour, re-runs the analysis and announces the change; swatches are disabled until an area is selected, and a photographic note appears when `flat_graphic` is false. Eyedropper and zoom moved to the optional-later list.
 
+**Slice 5c.2-0:** areas JSON. The page saves the current areas and analysis settings as a small, versioned JSON file (`schema_version: 1`, image name and size, integer boxes with `#rrggbb` colours, and the settings) and loads it back. The file never contains image pixels and never leaves the device. Loading validates the JSON, the schema version, the image size, every box's bounds and every colour (through the core parser exported as WASM `parse_colour`), shows a clear `role="alert"` message and changes nothing on a rejection, and asks for one confirmation in a native `<dialog>` before replacing the areas. Saving announces "Saved N areas" and a confirmed load announces "Loaded N areas" through the existing polite live region. The pure build/parse helpers live in `web/areas-file.js` with `node --test` unit tests; Playwright covers the round trip, the rejections and the dialog. This is the labelling format for the 5c.2-1 corpus.
+
 ---
 
 ## Slice 3: Severity bands, regions, graded heatmap, JSON
@@ -177,9 +180,15 @@ Split into three slices so the pipeline is proven before UI work.
 
 #### Slice 5c.2: photos with a detector (pending)
 
-- Automatic text detection on photos, probably with an ML detector; photos are out of scope for 5c.1
-- Automatic styling of the detected text
-- Keep accessibility: real DOM, labels, keyboard navigation, zoom
+Photos are out of scope for 5c.1. The work is split so the detector is chosen on evidence before any model ships.
+
+- **5c.2-0: areas JSON (done).** Save and load the area boxes, colours and settings as a small, versioned JSON file. This is the labelling format for the test corpus; it contains no image data and makes no network request. See `docs/DECISIONS.md`.
+- **5c.2-1: detector evaluation spike.** Build a labelled corpus of real images using the 5c.2-0 format. Compare a classical baseline, `ocrs` and a small PaddleOCR detector on the same corpus. Record each candidate's licence, download size and speed (cold and warm, per image and per megapixel), and the detection quality (recall and precision against the labels). Prefer a classical method when it is close enough. No model is integrated in this step.
+- **5c.2-2: integrate the chosen detector as an opt-in local model.** The model runs locally in the browser or desktop app, is opt-in, downloads once with a visible size, is cached, is clearable, and has weights licensed for free commercial use. Record the licence and source in `docs/DECISIONS.md` before use. Keep the detection limits from `AGENTS.md`: cap the image side length, run heavy work in a Web Worker, support cancel, never block the page, and show download progress. Suggestions remain suggestions: nothing is measured or added until the user accepts.
+- **5c.2-3: colour estimation on photos.** Estimate the text colour for a detected box and mark the result `unverified` when the estimate is not solid enough to trust. Compare against the classical baseline and document the limits.
+- **5c.2-4: outline and shadow policy.** Decide how outlines and shadows affect the text/background separation on photos, and document the policy and its tests.
+
+Keep accessibility: real DOM, labels, keyboard navigation, zoom.
 
 ## Slice 6: Polish and distribution
 

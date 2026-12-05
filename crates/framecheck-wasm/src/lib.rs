@@ -331,6 +331,27 @@ fn propose_areas_impl(
         .map_err(|error| format!("could not serialise suggestions: {error}"))
 }
 
+/// Parse a hex colour with the core parser and return it as `#rrggbb`.
+///
+/// Accepts 3 or 6 hex digits, with or without a leading `#`, exactly like the
+/// CLI and [`analyse_flat`]. Errors are returned as a [`JsError`] with the core
+/// message; this function never panics on bad input.
+///
+/// # Errors
+///
+/// Returns an error if the value is not 3 or 6 hex digits after an optional
+/// leading `#`.
+#[wasm_bindgen]
+pub fn parse_colour(value: &str) -> Result<String, JsError> {
+    parse_colour_impl(value).map_err(|message| JsError::new(&message))
+}
+
+fn parse_colour_impl(value: &str) -> Result<String, String> {
+    Rgb8::from_hex(value)
+        .map(hex_colour)
+        .map_err(|error| error.to_string())
+}
+
 fn parse_request(json: &str) -> Result<ParsedRequest, String> {
     let request: FlatRequest =
         serde_json::from_str(json).map_err(|error| format!("invalid request JSON: {error}"))?;
@@ -451,6 +472,21 @@ mod tests {
         let json = r#"{"areas":[{"x":0,"y":0,"width":1,"height":1,"colour":"ffffff"}]}"#;
         let parsed = parse_request(json).expect("valid request");
         assert_eq!(parsed.areas[0].colour, Rgb8::WHITE);
+    }
+
+    #[test]
+    fn parse_colour_returns_normalised_hex() {
+        assert_eq!(parse_colour_impl("#FFF").expect("valid"), "#ffffff");
+        assert_eq!(parse_colour_impl("abc").expect("valid"), "#aabbcc");
+        assert_eq!(parse_colour_impl("#12AB00").expect("valid"), "#12ab00");
+    }
+
+    #[test]
+    fn parse_colour_rejects_bad_values() {
+        for value in ["#ggg", "#ffff", "", "#"] {
+            let error = parse_colour_impl(value).unwrap_err();
+            assert!(error.contains("hex"), "{value:?}: {error}");
+        }
     }
 
     #[test]

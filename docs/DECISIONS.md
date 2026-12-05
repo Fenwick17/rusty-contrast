@@ -266,6 +266,31 @@ These are standing product constraints. They apply to every slice, not only the 
 - **Timing.** On a 1080x1920 flat graphic (ten rows of eight 40x80 white glyphs on navy) the release WASM build took 18.3 ms minimum, 18.4 ms median and 18.8 ms maximum over seven runs after a warm-up, measured in Node 24 with the `wasm-pack --release` package. This is well under 300 ms, so detection stays on the main thread; a Web Worker is not needed.
 - **Mutation testing.** `cargo mutants -p framecheck-core` reports 0 missed and 0 timeouts. The symmetric `+`/`-` neighbour visit in `flood_fill` is excluded in `.cargo/mutants.toml` for the same reason as the existing `group_indices` and `dominant_colours` exclusions: it visits the same neighbour set in a different order, and flood fill is order-independent. One scale-free-grouping mutant is also excluded with a comment: the sweep prune's second `+` to `*` only loosens a conservative performance bound. The `touch` `a_max_x` `+` to `*` and `b_min_x` `-` to `/` mutants are killed by direct unit tests that call `touch` in both argument orders, so they are no longer excluded.
 
+## Areas JSON file (Slice 5c.2-0)
+
+- **Purpose.** The file is the labelling format for a test set of real images. It records the area boxes, their text colours and the analysis settings so a run can be reproduced exactly. It is groundwork for the detector evaluation in 5c.2-1; it is not a report and it is not a substitute for one.
+- **No image data, no network.** The file contains no pixels and nothing derived from pixels beyond the user's boxes and colours. Saving uses a `Blob` and an object URL in the page; loading uses the file input. Neither path makes a network request.
+- **Versioned shape.** `schema_version` is `1`. The shape is:
+
+  ```json
+  {
+    "schema_version": 1,
+    "image": { "name": "banner.png", "width": 400, "height": 200 },
+    "areas": [
+      { "x": 0, "y": 0, "width": 10, "height": 10, "colour": "#rrggbb" }
+    ],
+    "settings": { "threshold": 4.5 }
+  }
+  ```
+
+  `x`, `y`, `width` and `height` are integers in image pixels; `width` and `height` are at least 1. `colour` is a hex colour, normalised to `#rrggbb` on load. `settings` holds `threshold` and any of the optional analysis options the page uses (`text_tolerance`, `edge_radius`, `max_failing_pct`, `max_text_share`); a missing option means the core default. The schema is additive: a future version may add fields, and a reader must reject a version it does not know rather than guess.
+- **Download name.** Saving writes `<image name>.areas.json`, keeping the image's extension, for example `banner.png.areas.json`. The name is not used for validation; the image width and height are.
+- **Load validation.** Loading checks, in order: the text is valid JSON and an object; `schema_version` is exactly `1`; the image block has positive integer width and height; the file's width and height equal the loaded image's; `areas` is an array; every box has integer geometry, is at least 1x1 and lies fully inside the image; and every colour parses with the core parser. The page calls the new WASM export `parse_colour`, which wraps `Rgb8::from_hex` and returns the normalised `#rrggbb`, so the browser uses the same parser as the CLI and the analysis. A failure shows a clear message in the existing `role="alert"` element and changes nothing.
+- **One confirmation.** A valid file opens a native `<dialog>` (never `window.confirm`) that states how many areas the file has and how many it will replace. Focus moves to the dialog heading; Escape or Cancel closes it; Replace applies the file. Focus returns to the Load areas input when the dialog closes. The dialog is labelled and described, and its buttons are ordinary buttons, so it works with the keyboard and a screen reader.
+- **Announcements.** Saving announces "Saved N areas" and a confirmed load announces "Loaded N areas" through the existing polite live region (`#area-announcements`). Rejections use the existing `role="alert"` element.
+- **Settings restore.** `threshold` maps to the Large text checkbox: `3.0` checks it and `4.5` clears it. The advanced inputs are set to the saved values, or cleared when the file omits them so the core default applies. This is what makes the analysis results identical after a round trip.
+- **Pure helpers.** `web/areas-file.js` builds and parses the file with no DOM access. Colour parsing is injected: the page passes the WASM-backed core parser, and the `node --test` unit tests pass a hand-written stand-in with the same documented rules. The unit tests use hand-written expectations, not the implementation's output.
+
 ## Accessibility (WCAG 2.2 AA)
 
 - The web UI targets WCAG 2.2 AA in light, dark and forced-colors modes. The success-criterion checklist, the automated coverage split and the pending manual audit live in `docs/ACCESSIBILITY.md`. That document states "targets WCAG 2.2 AA, manual audit pending"; no conformance is claimed.

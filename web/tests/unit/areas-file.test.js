@@ -1,0 +1,235 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import {
+  AREAS_SCHEMA_VERSION,
+  areasFileName,
+  buildAreasFile,
+  parseAreasFile,
+} from '../../areas-file.js';
+
+// A hand-written stand-in for the core parser. The real parser is
+// `Rgb8::from_hex`, tested in Rust and used through WASM by the page. This
+// stand-in follows the same documented rules: 3 or 6 hex digits, an optional
+// leading #, three digits expand by doubling, and anything else throws.
+function parseColour(value) {
+  if (typeof value !== 'string') {
+    throw new Error('not a string');
+  }
+  const hex = value.replace(/^#/, '');
+  if (/^[0-9a-f]{3}$/i.test(hex)) {
+    const [r, g, b] = hex.toLowerCase();
+    return `#${r}${r}${g}${g}${b}${b}`;
+  }
+  if (/^[0-9a-f]{6}$/i.test(hex)) {
+    return `#${hex.toLowerCase()}`;
+  }
+  throw new Error('invalid hex');
+}
+
+function parse(text, imageWidth = 400, imageHeight = 200) {
+  return parseAreasFile(text, { imageWidth, imageHeight, parseColour });
+}
+
+function file(overrides = {}) {
+  return JSON.stringify({
+    schema_version: 1,
+    image: { name: 'photo.png', width: 400, height: 200 },
+    areas: [{ x: 0, y: 0, width: 10, height: 10, colour: '#ffffff' }],
+    settings: { threshold: 4.5 },
+    ...overrides,
+  });
+}
+
+test('areasFileName keeps the image name and appends .areas.json', () => {
+  assert.equal(areasFileName('photo.png'), 'photo.png.areas.json');
+  assert.equal(areasFileName('  photo.jpg  '), 'photo.jpg.areas.json');
+  assert.equal(areasFileName(''), 'image.areas.json');
+  assert.equal(areasFileName(null), 'image.areas.json');
+});
+
+test('buildAreasFile writes the versioned shape with integer pixels', () => {
+  const built = buildAreasFile({
+    imageName: 'photo.png',
+    imageWidth: 400,
+    imageHeight: 200,
+    areas: [
+      { id: 7, x: 1.4, y: 2.6, width: 10.2, height: 20.8, colour: '#ffffff' },
+    ],
+    settings: { threshold: 4.5, text_tolerance: 12, max_text_share: undefined },
+  });
+  assert.deepEqual(built, {
+    schema_version: AREAS_SCHEMA_VERSION,
+    image: { name: 'photo.png', width: 400, height: 200 },
+    areas: [{ x: 1, y: 3, width: 10, height: 21, colour: '#ffffff' }],
+    settings: { threshold: 4.5, text_tolerance: 12 },
+  });
+});
+
+test('buildAreasFile keeps an empty areas list and empty settings', () => {
+  assert.deepEqual(
+    buildAreasFile({
+      imageName: 'photo.png',
+      imageWidth: 400,
+      imageHeight: 200,
+      areas: [],
+      settings: {},
+    }),
+    {
+      schema_version: 1,
+      image: { name: 'photo.png', width: 400, height: 200 },
+      areas: [],
+      settings: {},
+    },
+  );
+});
+
+test('parseAreasFile accepts a valid file and normalises colours', () => {
+  const result = parse(
+    file({
+      areas: [
+        { x: 0, y: 0, width: 10, height: 10, colour: '#FFF' },
+        { x: 20, y: 20, width: 30, height: 40, colour: '12AB00' },
+      ],
+    }),
+  );
+  assert.deepEqual(result, {
+    ok: true,
+    imageName: 'photo.png',
+    areas: [
+      { x: 0, y: 0, width: 10, height: 10, colour: '#ffffff' },
+      { x: 20, y: 20, width: 30, height: 40, colour: '#12ab00' },
+    ],
+    settings: { threshold: 4.5 },
+  });
+});
+
+test('parseAreasFile accepts an empty areas list', () => {
+  const result = parse(file({ areas: [] }));
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.areas, []);
+});
+
+test('parseAreasFile rejects malformed JSON', () => {
+  assert.deepEqual(parse('{ not json'), {
+    ok: false,
+    error: 'The file is not valid JSON. Choose an areas file saved by this page.',
+  });
+});
+
+test('parseAreasFile rejects a non-object document', () => {
+  assert.deepEqual(parse('[]'), {
+    ok: false,
+    error: 'The file must contain a JSON object.',
+  });
+});
+
+test('parseAreasFile rejects an unknown schema version', () => {
+  assert.deepEqual(parse(file({ schema_version: 2 })), {
+    ok: false,
+    error: 'Unsupported schema version 2. This page reads version 1.',
+  });
+});
+
+test('parseAreasFile rejects a missing image block', () => {
+  assert.deepEqual(parse(file({ image: undefined })), {
+    ok: false,
+    error: 'The file is missing its image details.',
+  });
+});
+
+test('parseAreasFile rejects invalid image dimensions', () => {
+  for (const image of [
+    { name: 'photo.png', width: 0, height: 200 },
+    { name: 'photo.png', width: 400.5, height: 200 },
+    { name: 'photo.png', width: '400', height: 200 },
+  ]) {
+    assert.deepEqual(parse(file({ image })), {
+      ok: false,
+      error: 'The file has an invalid image width or height.',
+    });
+  }
+});
+
+test('parseAreasFile rejects a different image size', () => {
+  assert.deepEqual(
+    parse(file({ image: { name: 'photo.png', width: 401, height: 200 } })),
+    {
+      ok: false,
+      error:
+        'This file is for a 401 by 200 image, but the loaded image is 400 by ' +
+        '200. Load the matching image and try again.',
+    },
+  );
+});
+
+test('parseAreasFile rejects a missing areas list', () => {
+  assert.deepEqual(parse(file({ areas: undefined })), {
+    ok: false,
+    error: 'The file is missing its areas list.',
+  });
+});
+
+test('parseAreasFile rejects an area that is not an object', () => {
+  assert.deepEqual(parse(file({ areas: [42] })), {
+    ok: false,
+    error: 'Area 1 is not an object.',
+  });
+});
+
+test('parseAreasFile rejects non-integer geometry', () => {
+  assert.deepEqual(
+    parse(file({ areas: [{ x: 0.5, y: 0, width: 10, height: 10, colour: '#fff' }] })),
+    {
+      ok: false,
+      error: 'Area 1 must have whole-number x, y, width and height.',
+    },
+  );
+});
+
+test('parseAreasFile rejects a zero-size box', () => {
+  assert.deepEqual(
+    parse(file({ areas: [{ x: 0, y: 0, width: 0, height: 10, colour: '#fff' }] })),
+    {
+      ok: false,
+      error: 'Area 1 must be at least 1 pixel wide and high.',
+    },
+  );
+});
+
+test('parseAreasFile rejects a box outside the image', () => {
+  const cases = [
+    { x: -1, y: 0, width: 10, height: 10 },
+    { x: 0, y: -1, width: 10, height: 10 },
+    { x: 395, y: 0, width: 10, height: 10 },
+    { x: 0, y: 195, width: 10, height: 10 },
+  ];
+  for (const box of cases) {
+    assert.deepEqual(
+      parse(file({ areas: [{ ...box, colour: '#fff' }] })),
+      {
+        ok: false,
+        error:
+          `Area 1 at x ${box.x}, y ${box.y}, ${box.width} by ${box.height} ` +
+          'is outside the 400 by 200 image.',
+      },
+    );
+  }
+});
+
+test('parseAreasFile rejects an invalid colour', () => {
+  assert.deepEqual(
+    parse(file({ areas: [{ x: 0, y: 0, width: 10, height: 10, colour: '#ggg' }] })),
+    {
+      ok: false,
+      error:
+        'Area 1 has an invalid colour "#ggg". Use a hex colour such as #ffffff.',
+    },
+  );
+});
+
+test('parseAreasFile treats a missing settings block as empty', () => {
+  const result = parse(file({ settings: undefined }));
+  assert.equal(result.ok, true);
+  assert.deepEqual(result.settings, {});
+});

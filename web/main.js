@@ -1,6 +1,7 @@
 import init, {
   analyse_flat,
   dominant_colours,
+  parse_colour,
   propose_areas,
 } from './pkg/framecheck_wasm.js';
 import {
@@ -13,6 +14,11 @@ import {
   nextAreaId,
   normaliseColour,
 } from './state.js';
+import {
+  areasFileName,
+  buildAreasFile,
+  parseAreasFile,
+} from './areas-file.js';
 import { createCanvasController, renderScene } from './canvas.js';
 import { friendlyError } from './errors.js';
 import {
@@ -30,6 +36,13 @@ const imageStatus = document.getElementById('image-status');
 const largeTextInput = document.getElementById('large-text');
 const addAreaButton = document.getElementById('add-area');
 const findTextButton = document.getElementById('find-text');
+const saveAreasButton = document.getElementById('save-areas');
+const loadAreasInput = document.getElementById('load-areas');
+const loadConfirm = document.getElementById('load-confirm');
+const loadConfirmHeading = document.getElementById('load-confirm-heading');
+const loadConfirmText = document.getElementById('load-confirm-text');
+const loadConfirmReplace = document.getElementById('load-confirm-replace');
+const loadConfirmCancel = document.getElementById('load-confirm-cancel');
 const stepSizeInput = document.getElementById('step-size');
 const textToleranceInput = document.getElementById('text-tolerance');
 const edgeRadiusInput = document.getElementById('edge-radius');
@@ -148,6 +161,108 @@ const controller = createCanvasController({
 
 function messageOf(error) {
   return error instanceof Error ? error.message : String(error);
+}
+
+let pendingLoad = null;
+
+/** Validate a colour with the core parser through WASM. */
+function parseColourWithCore(value) {
+  try {
+    return parse_colour(String(value));
+  } catch {
+    return null;
+  }
+}
+
+/** The analysis settings that belong in the areas file. */
+function analysisSettings() {
+  const request = buildRequest();
+  delete request.areas;
+  return request;
+}
+
+/** Enable the areas file controls only when they can work. */
+function updateAreasFileControls() {
+  saveAreasButton.disabled = !state.image;
+  loadAreasInput.disabled = !state.image || !state.wasmReady;
+}
+
+/** Show a load failure in the existing role="alert" element. */
+function showLoadError(message) {
+  state.error = message;
+  render();
+}
+
+/** Download the current areas and settings as a small JSON file. */
+function saveAreas() {
+  if (!state.image) {
+    return;
+  }
+  const file = buildAreasFile({
+    imageName: state.image.name,
+    imageWidth: state.image.width,
+    imageHeight: state.image.height,
+    areas: state.areas,
+    settings: analysisSettings(),
+  });
+  const blob = new Blob([`${JSON.stringify(file, null, 2)}\n`], {
+    type: 'application/json',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = areasFileName(state.image.name);
+  document.body.append(link);
+  link.click();
+  link.remove();
+  // Revoke after the click has started the download.
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+  const count = state.areas.length;
+  announce(`Saved ${count} area${count === 1 ? '' : 's'}`, { immediate: true });
+}
+
+/** Open the confirmation dialog for a validated areas file. */
+function openLoadConfirm(result) {
+  const count = result.areas.length;
+  const current = state.areas.length;
+  loadConfirmText.textContent =
+    `This file has ${count} area${count === 1 ? '' : 's'} for this image. ` +
+    `Loading it will replace the ${current} area${current === 1 ? '' : 's'} ` +
+    'currently on the image.';
+  loadConfirm.showModal();
+  loadConfirmHeading.focus();
+}
+
+/** Restore the analysis settings saved in the file. */
+function applyLoadedSettings(settings) {
+  largeTextInput.checked = settings.threshold === 3.0;
+  const setOptional = (input, value) => {
+    input.value =
+      typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
+  };
+  setOptional(textToleranceInput, settings.text_tolerance);
+  setOptional(edgeRadiusInput, settings.edge_radius);
+  setOptional(maxFailingInput, settings.max_failing_pct);
+  setOptional(maxTextShareInput, settings.max_text_share);
+}
+
+/** Replace the current areas with a validated file and re-run the analysis. */
+function applyLoadedAreas(result) {
+  state.areas = result.areas.map((area, index) => ({ id: index + 1, ...area }));
+  state.nextId = nextAreaId(state.areas);
+  state.selectedId = state.areas[0]?.id ?? null;
+  state.preview = null;
+  state.report = null;
+  state.heatmap = null;
+  state.stale = false;
+  state.error = null;
+  state.lastRequestJson = null;
+  applyLoadedSettings(result.settings);
+  rebuildList();
+  render();
+  scheduleAnalysis({ immediate: true });
+  const count = state.areas.length;
+  announce(`Loaded ${count} area${count === 1 ? '' : 's'}`, { immediate: true });
 }
 
 async function decodeImage(file) {
@@ -1213,6 +1328,7 @@ fileInput.addEventListener('change', async () => {
     context.drawImage(bitmap, 0, 0);
     const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height);
     state.image = {
+      name: file.name,
       width: bitmap.width,
       height: bitmap.height,
       rgba: pixels.data,
@@ -1239,6 +1355,7 @@ fileInput.addEventListener('change', async () => {
     render();
     addAreaButton.disabled = !state.wasmReady;
     findTextButton.disabled = !state.wasmReady;
+    updateAreasFileControls();
     imageStatus.textContent = `Loaded ${bitmap.width}x${bitmap.height} (${file.name})`;
     bitmap.close?.();
     computePalette();
@@ -1264,6 +1381,58 @@ addAreaButton.addEventListener('click', () => {
 findTextButton.addEventListener('click', findText);
 addAllSuggestionsButton.addEventListener('click', addAllSuggestions);
 dismissAllSuggestionsButton.addEventListener('click', dismissAllSuggestions);
+
+saveAreasButton.addEventListener('click', saveAreas);
+
+loadAreasInput.addEventListener('change', async () => {
+  const file = loadAreasInput.files?.[0];
+  // Reset so choosing the same file again fires another change event.
+  loadAreasInput.value = '';
+  if (!file) {
+    return;
+  }
+  if (!state.image) {
+    showLoadError('Load an image before loading areas.');
+    return;
+  }
+  let text;
+  try {
+    text = await file.text();
+  } catch {
+    showLoadError('Could not read the areas file. Try choosing it again.');
+    return;
+  }
+  const result = parseAreasFile(text, {
+    imageWidth: state.image.width,
+    imageHeight: state.image.height,
+    parseColour: parseColourWithCore,
+  });
+  if (!result.ok) {
+    showLoadError(result.error);
+    return;
+  }
+  pendingLoad = result;
+  openLoadConfirm(result);
+});
+
+loadConfirmReplace.addEventListener('click', () => {
+  const result = pendingLoad;
+  pendingLoad = null;
+  loadConfirm.close();
+  if (result) {
+    applyLoadedAreas(result);
+  }
+});
+
+loadConfirmCancel.addEventListener('click', () => {
+  pendingLoad = null;
+  loadConfirm.close();
+});
+
+loadConfirm.addEventListener('close', () => {
+  pendingLoad = null;
+  loadAreasInput.focus();
+});
 
 suggestionList.addEventListener('click', (event) => {
   const button = event.target.closest('button[data-action]');
@@ -1326,6 +1495,7 @@ async function main() {
     state.wasmReady = true;
     addAreaButton.disabled = !state.image;
     findTextButton.disabled = !state.image;
+    updateAreasFileControls();
     computePalette();
   } catch (error) {
     state.error = `Could not load the WASM module: ${messageOf(error)}`;
@@ -1335,4 +1505,5 @@ async function main() {
 
 rebuildList();
 render();
+updateAreasFileControls();
 main();

@@ -11,6 +11,7 @@ import {
   mixedFixturePath,
   saveScreenshot,
   setAreaFields,
+  textRowsFixturePath,
   waitForPalette,
 } from './helpers.js';
 
@@ -154,6 +155,42 @@ test('the suggestion photographic warning has no accessibility violations', asyn
   );
   await expectNoViolations(page, 'suggestion photographic warning');
   await saveScreenshot(page, 'axe-suggestions-photographic');
+});
+
+test('the areas file controls have no accessibility violations', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await loadFixture(page);
+  await addArea(page);
+  await expect(page.getByRole('button', { name: 'Save areas' })).toBeEnabled();
+  await expect(page.locator('#load-areas')).toBeEnabled();
+  await expectNoViolations(page, 'areas file controls');
+  await saveScreenshot(page, 'axe-areas-file-controls');
+});
+
+test('the load confirmation dialog has no accessibility violations', async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await loadImage(page, textRowsFixturePath, '400x200');
+  await addArea(page);
+  await page.setInputFiles('#load-areas', {
+    name: 'valid.areas.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        schema_version: 1,
+        image: { name: 'text_rows_400x200.png', width: 400, height: 200 },
+        areas: [{ x: 0, y: 0, width: 10, height: 10, colour: '#ffffff' }],
+        settings: { threshold: 4.5 },
+      }),
+    ),
+  });
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.locator('#load-confirm-heading')).toBeFocused();
+  await expectNoViolations(page, 'load confirmation dialog');
+  await saveScreenshot(page, 'axe-load-confirm');
 });
 
 test('an error state has no accessibility violations', async ({ page }) => {
