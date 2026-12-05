@@ -101,6 +101,57 @@ strings are written by hand, not copied from the implementation.
 Expected values are hand-computed from those scales, not taken from the
 implementation's output.
 
+`web/tests/unit/areas-file.test.js` covers the pure areas-file helpers in
+`web/areas-file.js`: the download name, the exact built object (including
+integer rounding and dropping non-finite settings), and every load rejection
+(malformed JSON, a non-object, an unknown `schema_version`, a missing or invalid
+image block, a different image size, a missing areas list, a non-object area,
+non-integer geometry, a zero-size box, a box outside the image and an invalid
+colour). Colour parsing is injected; the tests pass a hand-written stand-in for
+the core parser and assert hand-written messages. The real core parser is used
+through WASM by the page and is covered by the Rust tests and the Playwright
+round trip.
+
+### Areas JSON file
+
+The page can save and load the area boxes and settings as a small, versioned
+JSON file. The format is documented in `docs/DECISIONS.md`; in short:
+
+```json
+{
+  "schema_version": 1,
+  "image": { "name": "banner.png", "width": 400, "height": 200 },
+  "areas": [
+    { "x": 0, "y": 0, "width": 10, "height": 10, "colour": "#rrggbb" }
+  ],
+  "settings": { "threshold": 4.5 }
+}
+```
+
+There is no image data in the file. Saving downloads `<image name>.areas.json`
+with a `Blob` and an object URL; loading reads the file input. Neither path makes
+a network request.
+
+`web/tests/areas-file.spec.js` covers the browser path on
+`text_rows_400x200.png`:
+
+- three areas are added with the padded suggestion boxes (two white, one
+  `#f2c400`), saved, and the download is read back and checked against the
+  expected `schema_version`, image name and size, areas and `threshold`;
+- the page is reloaded, the same image is loaded, the saved file is loaded, the
+  confirmation dialog is accepted, and the areas, colours and the full report
+  JSON are identical to the pre-save run;
+- a file for a different image size, a box outside the image, malformed JSON and
+  an unknown `schema_version` are each rejected with the expected `role="alert"`
+  message, the dialog does not open, and the current areas, canvas boxes and
+  report are unchanged;
+- cancelling the confirmation leaves the current areas and report unchanged.
+
+The confirmation is a native `<dialog>`, not `window.confirm`. Focus moves to
+its heading, Escape and Cancel close it, and focus returns to the Load areas
+input. Saving announces "Saved N areas" and a confirmed load announces "Loaded
+N areas" through the existing polite live region.
+
 ### Playwright tests
 
 `web/tests/parity.spec.js` loads
@@ -195,11 +246,12 @@ fixture, the real image and a gradient:
 two areas with results, a focused area box, the error state, the dark theme,
 forced-colors emulation, a 320 CSS px viewport and a 200% zoom emulation. It
 also covers the palette states (swatches disabled with the hint, swatches
-enabled, and the photographic note) and the suggestion states (before
-searching, suggestions shown with both High and Low confidence, no suggestions,
-and the photographic warning). Zero violations are required; no rules are
-disabled. If axe reports something, the page is fixed. The 320 px and zoom
-states also assert that the page does not scroll horizontally.
+enabled, and the photographic note), the suggestion states (before searching,
+suggestions shown with both High and Low confidence, no suggestions, and the
+photographic warning), the areas file controls, and the load confirmation
+dialog. Zero violations are required; no rules are disabled. If axe reports
+something, the page is fixed. The 320 px and zoom states also assert that the
+page does not scroll horizontally.
 
 `web/tests/accessible-interaction.spec.js` adds the checks axe cannot express:
 
@@ -233,8 +285,9 @@ passes. The axe states are saved as `axe-empty.png`, `axe-two-areas.png`,
 `axe-forced-colors.png`, `axe-320px.png`, `axe-zoom-200.png`,
 `axe-swatches-disabled.png`, `axe-swatches-enabled.png`,
 `axe-photographic-note.png`, `axe-suggestions-high-low.png`,
-`axe-suggestions-none.png` and `axe-suggestions-photographic.png`, and the
-parity test keeps `finished.png`. The `browser` GitHub Actions job uploads
+`axe-suggestions-none.png`, `axe-suggestions-photographic.png`,
+`axe-areas-file-controls.png` and `axe-load-confirm.png`, and the parity test
+keeps `finished.png`. The `browser` GitHub Actions job uploads
 `target/web-test/*.png`.
 
 PNG parity is exact because both sides decode the same PNG to the same RGBA
@@ -597,3 +650,22 @@ that the caption colour's share is below 0.001, that the default palette drops
 it, that `dominant_colours_with_min_share` keeps it, and that detection returns
 one proposal. Both fixtures also run through the determinism, inside-image and
 no-overlap checks.
+
+## Definition of done
+
+The full command list lives in the root `AGENTS.md`. In addition, a slice that
+adds detection or downloads must confirm:
+
+- [ ] No paid, metered or hosted service, LLM/AI API call, server-side
+      processing, account, API key or analytics was added.
+- [ ] No network request carries image data or anything derived from it.
+- [ ] Any ML model runs locally, is opt-in, downloads once with a visible size,
+      is cached, is clearable, and its weights allow free commercial use; its
+      licence and source are recorded in `docs/DECISIONS.md`.
+- [ ] A classical baseline was compared before adopting a model, and a classical
+      method was preferred where it was good enough.
+- [ ] Detection caps the image side length, runs heavy work in a Web Worker,
+      supports cancel, never blocks the page, and shows download progress.
+- [ ] UI wording states honestly what is downloaded and what runs on the device.
+- [ ] Every new dependency uses MIT, Apache-2.0 or BSD, and its licence is
+      recorded in `docs/DECISIONS.md`.

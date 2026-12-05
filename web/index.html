@@ -624,6 +624,26 @@
         width: 1px;
       }
 
+      dialog {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        color: var(--text);
+        max-width: min(32rem, calc(100vw - 2rem));
+        padding: 1rem;
+      }
+
+      dialog::backdrop {
+        background: rgba(0, 0, 0, 0.5);
+      }
+
+      .dialog-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        justify-content: flex-end;
+        margin-top: 1rem;
+      }
+
       @media (prefers-reduced-motion: reduce) {
         *,
         *::before,
@@ -781,6 +801,27 @@
             </fieldset>
           </details>
         </fieldset>
+
+        <fieldset>
+          <legend>Areas file</legend>
+          <div class="field-actions">
+            <button id="save-areas" type="button" disabled>Save areas</button>
+          </div>
+          <div class="field">
+            <label for="load-areas">Load areas (JSON)</label>
+            <input
+              id="load-areas"
+              type="file"
+              accept="application/json,.json"
+              disabled
+            />
+          </div>
+          <p class="help">
+            Save writes a small JSON file with the area boxes and settings. It
+            never includes image pixels and never leaves your device. Loading a
+            file replaces the current areas after you confirm.
+          </p>
+        </fieldset>
       </section>
 
       <section id="results-panel" aria-labelledby="result-heading">
@@ -904,6 +945,19 @@
         ></div>
       </section>
     </main>
+
+    <dialog
+      id="load-confirm"
+      aria-labelledby="load-confirm-heading"
+      aria-describedby="load-confirm-text"
+    >
+      <h2 id="load-confirm-heading" tabindex="-1">Replace current areas?</h2>
+      <p id="load-confirm-text"></p>
+      <div class="dialog-actions">
+        <button id="load-confirm-replace" type="button">Replace areas</button>
+        <button id="load-confirm-cancel" type="button">Cancel</button>
+      </div>
+    </dialog>
 
     <div
       id="area-announcements"

@@ -10,6 +10,17 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - Cargo workspace: `framecheck-core` (pure library), `framecheck-cli` (native binary), `framecheck-wasm` (WASM wrapper) and `framecheck-xtask` (workspace automation); `web/` is the browser UI
 - Colour space: sRGB only. HDR and wide-gamut are out of scope
 
+## Product constraints
+
+These are standing product constraints. They apply to every slice, not only the one that introduces them. A slice that cannot meet them must stop and ask before proceeding.
+
+- **No paid, metered or hosted services.** No LLM or AI API calls, no server-side processing, no accounts, no API keys and no analytics. The tool must stay free to use and free to run: a user must be able to build and run it without paying anyone or handing over data. Hosted inference, telemetry and account systems would each turn a free local tool into a metered or surveilled one, and would make the project's cost and privacy depend on a third party.
+- **User images never leave the device.** No network request may carry image data or anything derived from it (pixels, crops, embeddings, hashes, filenames or reports). The value of the tool is that it can be pointed at unreleased designs, private screenshots and client work without that material being uploaded. This also keeps the tool usable offline and removes a whole class of data-handling obligations.
+- **Any machine-learning model must run locally.** A model may run in the browser (WASM/WebGPU) or the desktop app, never on a server. It must be opt-in: nothing downloads or runs until the user asks. It must be a one-time cached download with a visible size, and it must be clearable so the user can reclaim the space. Its weights must be licensed for free commercial use. Record each model's licence and source in this file before it is used. Prefer classical (non-ML) methods whenever they are good enough, and compare any model against a classical baseline before adopting it, so a model has to earn its download, licence and maintenance cost.
+- **Resource limits for any detection.** Cap the image side length before processing so a huge upload cannot exhaust memory or freeze the tab. Run heavy work in a Web Worker so the page stays responsive. Support cancel so a long run can be stopped. Never block the page, and show progress for downloads. These keep the tool usable on ordinary hardware and slow connections.
+- **Honest UI wording.** The interface must say plainly what is downloaded and what runs on the user's device. A user should never have to guess whether an image was uploaded or a model was fetched. This follows from the privacy and opt-in constraints: the promises are only real if the UI states them.
+- **Permissive dependencies only.** New dependencies must use MIT, Apache-2.0 or BSD licences. List any new dependency's licence in this file. Copyleft or unclear licences would restrict how the tool can be redistributed and used commercially, which conflicts with keeping it free to use and free to run.
+
 ## Toolchain and CI
 
 - Toolchain is pinned in `rust-toolchain.toml` (currently 1.100.1, with rustfmt, clippy and the wasm32-unknown-unknown target); CI reads the same file, with no floating `stable`
@@ -254,6 +265,31 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - **Real image.** `tests/fixtures/real/colour-contrast-test.jpg` gives exactly three proposals, all white within 12 per channel. Each box contains the measured tight text box and extends at most 34 px beyond it. Feeding the proposals to `analyse_flat` with the default config makes every area fail with a failing percentage between 5 and 100, reliability `ok`, and every failing region starting at x >= 540 (the pale half).
 - **Timing.** On a 1080x1920 flat graphic (ten rows of eight 40x80 white glyphs on navy) the release WASM build took 18.3 ms minimum, 18.4 ms median and 18.8 ms maximum over seven runs after a warm-up, measured in Node 24 with the `wasm-pack --release` package. This is well under 300 ms, so detection stays on the main thread; a Web Worker is not needed.
 - **Mutation testing.** `cargo mutants -p framecheck-core` reports 0 missed and 0 timeouts. The symmetric `+`/`-` neighbour visit in `flood_fill` is excluded in `.cargo/mutants.toml` for the same reason as the existing `group_indices` and `dominant_colours` exclusions: it visits the same neighbour set in a different order, and flood fill is order-independent. One scale-free-grouping mutant is also excluded with a comment: the sweep prune's second `+` to `*` only loosens a conservative performance bound. The `touch` `a_max_x` `+` to `*` and `b_min_x` `-` to `/` mutants are killed by direct unit tests that call `touch` in both argument orders, so they are no longer excluded.
+
+## Areas JSON file (Slice 5c.2-0)
+
+- **Purpose.** The file is the labelling format for a test set of real images. It records the area boxes, their text colours and the analysis settings so a run can be reproduced exactly. It is groundwork for the detector evaluation in 5c.2-1; it is not a report and it is not a substitute for one.
+- **No image data, no network.** The file contains no pixels and nothing derived from pixels beyond the user's boxes and colours. Saving uses a `Blob` and an object URL in the page; loading uses the file input. Neither path makes a network request.
+- **Versioned shape.** `schema_version` is `1`. The shape is:
+
+  ```json
+  {
+    "schema_version": 1,
+    "image": { "name": "banner.png", "width": 400, "height": 200 },
+    "areas": [
+      { "x": 0, "y": 0, "width": 10, "height": 10, "colour": "#rrggbb" }
+    ],
+    "settings": { "threshold": 4.5 }
+  }
+  ```
+
+  `x`, `y`, `width` and `height` are integers in image pixels; `width` and `height` are at least 1. `colour` is a hex colour, normalised to `#rrggbb` on load. `settings` holds `threshold` and any of the optional analysis options the page uses (`text_tolerance`, `edge_radius`, `max_failing_pct`, `max_text_share`); a missing option means the core default. The schema is additive: a future version may add fields, and a reader must reject a version it does not know rather than guess.
+- **Download name.** Saving writes `<image name>.areas.json`, keeping the image's extension, for example `banner.png.areas.json`. The name is not used for validation; the image width and height are.
+- **Load validation.** Loading checks, in order: the text is valid JSON and an object; `schema_version` is exactly `1`; the image block has positive integer width and height; the file's width and height equal the loaded image's; `areas` is an array; every box has integer geometry, is at least 1x1 and lies fully inside the image; and every colour parses with the core parser. The page calls the new WASM export `parse_colour`, which wraps `Rgb8::from_hex` and returns the normalised `#rrggbb`, so the browser uses the same parser as the CLI and the analysis. A failure shows a clear message in the existing `role="alert"` element and changes nothing.
+- **One confirmation.** A valid file opens a native `<dialog>` (never `window.confirm`) that states how many areas the file has and how many it will replace. Focus moves to the dialog heading; Escape or Cancel closes it; Replace applies the file. Focus returns to the Load areas input when the dialog closes. The dialog is labelled and described, and its buttons are ordinary buttons, so it works with the keyboard and a screen reader.
+- **Announcements.** Saving announces "Saved N areas" and a confirmed load announces "Loaded N areas" through the existing polite live region (`#area-announcements`). Rejections use the existing `role="alert"` element.
+- **Settings restore.** `threshold` maps to the Large text checkbox: `3.0` checks it and `4.5` clears it. The advanced inputs are set to the saved values, or cleared when the file omits them so the core default applies. This is what makes the analysis results identical after a round trip.
+- **Pure helpers.** `web/areas-file.js` builds and parses the file with no DOM access. Colour parsing is injected: the page passes the WASM-backed core parser, and the `node --test` unit tests pass a hand-written stand-in with the same documented rules. The unit tests use hand-written expectations, not the implementation's output.
 
 ## Accessibility (WCAG 2.2 AA)
 
