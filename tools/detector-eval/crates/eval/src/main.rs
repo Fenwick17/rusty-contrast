@@ -9,6 +9,7 @@
 //! candidate is integrated here.
 
 mod candidates;
+mod experiments;
 mod report;
 mod score;
 
@@ -22,7 +23,7 @@ use detector_eval_corpus::{
 
 use candidates::{CandidateMeta, EvalPaths};
 use report::{CandidateReport, CorpusSummary, ImageCandidateReport, ImageReport, Results};
-use score::{Aggregate, ImageScore};
+use score::{Aggregate, ImageScore, TaggedImage};
 
 /// The candidates, in report order.
 const CANDIDATES: [&str; 5] = [
@@ -71,6 +72,7 @@ fn main() -> Result<()> {
         .collect();
 
     let mut candidate_reports = Vec::with_capacity(CANDIDATES.len());
+    let mut outputs: BTreeMap<String, candidates::CandidateOutput> = BTreeMap::new();
     for name in CANDIDATES {
         let meta = metadata(name, &paths);
         let model_size_bytes = meta.model_path.map_or(0, |path| file_size(&path));
@@ -83,6 +85,7 @@ fn main() -> Result<()> {
             println!("{name}: not run: {error}");
         } else if let Some(output) = &output {
             write_detections(&paths.output_dir, name, &images, output)?;
+            outputs.insert(name.to_string(), output.clone());
         }
 
         let mut results = Vec::new();
@@ -120,18 +123,30 @@ fn main() -> Result<()> {
         let overall = aggregate(&results, |_| true);
         let real = aggregate(&results, |result| result.kind == Kind::Real);
         let synthetic = aggregate(&results, |result| result.kind == Kind::Synthetic);
-        let mut by_tag = BTreeMap::new();
-        let mut tags: Vec<String> = results
+        // Per-tag aggregates are split by kind. Mixing synthetic fixtures into
+        // the real tag columns made the figures impossible to reproduce from
+        // the real corpus (for example, `small` had three images, only one of
+        // them real).
+        let real_tagged: Vec<TaggedImage> = results
             .iter()
-            .flat_map(|result| result.tags.iter().cloned())
+            .filter(|result| result.kind == Kind::Real)
+            .map(|result| TaggedImage {
+                tags: result.tags.clone(),
+                score: result.score,
+                time_ms: result.time_ms,
+            })
             .collect();
-        tags.sort();
-        tags.dedup();
-        for tag in tags {
-            if let Some(aggregate) = aggregate(&results, |result| result.tags.contains(&tag)) {
-                by_tag.insert(tag, aggregate);
-            }
-        }
+        let synthetic_tagged: Vec<TaggedImage> = results
+            .iter()
+            .filter(|result| result.kind == Kind::Synthetic)
+            .map(|result| TaggedImage {
+                tags: result.tags.clone(),
+                score: result.score,
+                time_ms: result.time_ms,
+            })
+            .collect();
+        let by_tag_real = score::aggregate_by_tag(&real_tagged);
+        let by_tag_synthetic = score::aggregate_by_tag(&synthetic_tagged);
 
         candidate_reports.push(CandidateReport {
             name: name.to_string(),
@@ -145,9 +160,15 @@ fn main() -> Result<()> {
             overall,
             real,
             synthetic,
-            by_tag,
+            by_tag_real,
+            by_tag_synthetic,
         });
     }
+
+    let thresholds = experiments::threshold_comparison(&images, &paths);
+    let diagnosis = experiments::diagnosis(&images, &paths);
+    let padding = experiments::padding(&outputs, &images);
+    let unlabelled = experiments::unlabelled(&outputs, &images);
 
     let results = Results {
         corpus: CorpusSummary {
@@ -160,6 +181,10 @@ fn main() -> Result<()> {
         },
         candidates: candidate_reports,
         images: image_reports,
+        thresholds,
+        diagnosis,
+        padding,
+        unlabelled,
     };
 
     report::write(&results, &images, &paths.output_dir)?;

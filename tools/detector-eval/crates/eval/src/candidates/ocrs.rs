@@ -76,6 +76,7 @@ pub fn run(images: &[CorpusImage], model_path: &Path) -> Result<CandidateOutput>
     Ok(CandidateOutput {
         detections,
         times_ms,
+        prob_maps: BTreeMap::new(),
         load_ms: Some(load_ms),
     })
 }

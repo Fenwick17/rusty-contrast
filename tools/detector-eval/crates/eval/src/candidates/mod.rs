@@ -10,6 +10,7 @@ pub mod ocrs;
 pub mod paddle;
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use anyhow::Result;
 use detector_eval_corpus::{BoxRect, CorpusImage};
@@ -19,8 +20,18 @@ use detector_eval_corpus::{BoxRect, CorpusImage};
 pub struct CandidateOutput {
     pub detections: BTreeMap<String, Vec<BoxRect>>,
     pub times_ms: BTreeMap<String, f64>,
+    /// Raw probability maps, when a candidate was asked to keep them.
+    pub prob_maps: BTreeMap<String, ProbMap>,
     /// Model load time, when the candidate has a model.
     pub load_ms: Option<f64>,
+}
+
+/// A raw 8-bit grayscale probability map written by the Node detector.
+#[derive(Debug, Clone)]
+pub struct ProbMap {
+    pub width: u32,
+    pub height: u32,
+    pub path: PathBuf,
 }
 
 /// Where the evaluation finds its inputs.

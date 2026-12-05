@@ -28,12 +28,33 @@ Output:
 
 - `target/detector-eval/index.html`
 - `target/detector-eval/results.json`
+- `target/detector-eval/experiments/prob/` (raw probability maps)
+
+The evaluation also runs the threshold comparison, the `photo-contrast-1.jpg`
+diagnosis, the box-padding sweep and the unlabelled-detection listing. These
+are development measurements; no detector is integrated into the app.
 
 The synthetic corpus is regenerated on every run. To generate it alone:
 
 ```sh
 cargo run --manifest-path tools/detector-eval/Cargo.toml -p detector-eval-corpus --bin gen-synthetic
 ```
+
+## Browser timing
+
+The browser cost is measured separately because it needs Playwright and a
+headless Chromium download. Run `cargo eval-detect` first so the 960 px input
+exists; otherwise the harness falls back to a deterministic gradient.
+
+```sh
+cd tools/detector-eval
+npm install
+npx playwright install chromium
+node browser/run.mjs
+```
+
+It serves local files over loopback and writes
+`target/detector-eval/browser-runtime.json`. No image data leaves the machine.
 
 ## Checks
 
@@ -48,7 +69,9 @@ cargo test --workspace
 
 - `crates/corpus/` — corpus loading, synthetic generation, resize helpers and
   the common box type.
-- `crates/eval/` — candidates, scoring, report and the orchestrator.
+- `crates/eval/` — candidates, scoring, experiments, report and the
+  orchestrator.
 - `node/paddle_detect.mjs` — PP-OCRv6 ONNX inference and DBNet post-process.
+- `browser/` — the Playwright browser timing harness.
 - `download-models.sh` — pinned model downloads with SHA-256 checks.
 - `models/` — downloaded models (gitignored).

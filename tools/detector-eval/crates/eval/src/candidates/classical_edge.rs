@@ -28,6 +28,7 @@ pub fn run(images: &[detector_eval_corpus::CorpusImage]) -> anyhow::Result<Candi
     Ok(CandidateOutput {
         detections,
         times_ms,
+        prob_maps: BTreeMap::new(),
         load_ms: None,
     })
 }

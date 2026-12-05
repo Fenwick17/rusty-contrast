@@ -13,9 +13,9 @@
 import fs from "node:fs";
 import * as ort from "onnxruntime-node";
 
-const THRESH = 0.2;
-const BOX_THRESH = 0.4;
-const UNCLIP_RATIO = 1.4;
+const DEFAULT_THRESH = 0.2;
+const DEFAULT_BOX_THRESH = 0.4;
+const DEFAULT_UNCLIP_RATIO = 1.4;
 const MEAN = [0.485, 0.456, 0.406];
 const STD = [0.229, 0.224, 0.225];
 
@@ -47,11 +47,12 @@ function toTensor(rgb, width, height) {
   return new ort.Tensor("float32", data, [1, 3, height, width]);
 }
 
-function dbPostProcess(prob, mapWidth, mapHeight, originalWidth, originalHeight) {
+function dbPostProcess(prob, mapWidth, mapHeight, originalWidth, originalHeight, params) {
+  const { thresh, boxThresh, unclipRatio } = params;
   const size = mapWidth * mapHeight;
   const binary = new Uint8Array(size);
   for (let i = 0; i < size; i++) {
-    binary[i] = prob[i] > THRESH ? 1 : 0;
+    binary[i] = prob[i] > thresh ? 1 : 0;
   }
   const visited = new Uint8Array(size);
   const stack = [];
@@ -91,7 +92,7 @@ function dbPostProcess(prob, mapWidth, mapHeight, originalWidth, originalHeight)
       }
     }
     const score = sum / count;
-    if (score < BOX_THRESH) continue;
+    if (score < boxThresh) continue;
     let x0 = minX;
     let y0 = minY;
     let x1 = maxX + 1;
@@ -100,7 +101,7 @@ function dbPostProcess(prob, mapWidth, mapHeight, originalWidth, originalHeight)
     const height = y1 - y0;
     if (width < 2 || height < 2) continue;
     // Unclip: offset the box by area * ratio / perimeter on every side.
-    const distance = (width * height * UNCLIP_RATIO) / (2 * (width + height));
+    const distance = (width * height * unclipRatio) / (2 * (width + height));
     x0 = Math.max(0, x0 - distance);
     y0 = Math.max(0, y0 - distance);
     x1 = Math.min(mapWidth, x1 + distance);
@@ -166,9 +167,24 @@ function mergeLines(boxes) {
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (!args.model || !args.manifest || !args.out) {
-    console.error("usage: paddle_detect.mjs --model <onnx> --manifest <json> --out <json>");
+    console.error(
+      "usage: paddle_detect.mjs --model <onnx> --manifest <json> --out <json> " +
+        "[--thresh 0.2] [--box-thresh 0.4] [--unclip-ratio 1.4] [--prob-dir <dir>]",
+    );
     process.exit(2);
   }
+  const params = {
+    thresh: args.thresh === undefined ? DEFAULT_THRESH : Number(args.thresh),
+    boxThresh:
+      args["box-thresh"] === undefined ? DEFAULT_BOX_THRESH : Number(args["box-thresh"]),
+    unclipRatio:
+      args["unclip-ratio"] === undefined
+        ? DEFAULT_UNCLIP_RATIO
+        : Number(args["unclip-ratio"]),
+  };
+  const probDir = args["prob-dir"];
+  if (probDir) fs.mkdirSync(probDir, { recursive: true });
+
   const manifest = JSON.parse(fs.readFileSync(args.manifest, "utf8"));
   const session = await ort.InferenceSession.create(args.model);
   const inputName = session.inputNames[0];
@@ -183,10 +199,22 @@ async function main() {
     const elapsed = Number(process.hrtime.bigint() - start) / 1e6;
     const map = output[outputName];
     const [, , mapHeight, mapWidth] = map.dims;
+    let prob = null;
+    if (probDir) {
+      const safe = image.name.replace(/[^A-Za-z0-9.-]/g, "_");
+      const file = `${probDir}/${safe}.gray`;
+      const bytes = Buffer.alloc(mapWidth * mapHeight);
+      for (let i = 0; i < bytes.length; i++) {
+        const value = Math.min(1, Math.max(0, map.data[i]));
+        bytes[i] = Math.round(value * 255);
+      }
+      fs.writeFileSync(file, bytes);
+      prob = { width: mapWidth, height: mapHeight, file };
+    }
     const boxes = mergeLines(
-      dbPostProcess(map.data, mapWidth, mapHeight, image.orig_width, image.orig_height),
+      dbPostProcess(map.data, mapWidth, mapHeight, image.orig_width, image.orig_height, params),
     );
-    results.push({ image: image.name, boxes, time_ms: elapsed });
+    results.push({ image: image.name, boxes, time_ms: elapsed, prob });
   }
   fs.writeFileSync(args.out, JSON.stringify(results, null, 2));
 }

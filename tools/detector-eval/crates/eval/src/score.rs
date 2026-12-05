@@ -13,6 +13,8 @@
 //!   image these are reported as unlabelled detections instead, because the
 //!   photo itself contains real text that was intentionally not labelled.
 
+use std::collections::BTreeMap;
+
 use detector_eval_corpus::BoxRect;
 use serde::Serialize;
 
@@ -99,7 +101,12 @@ pub struct ImageScore {
     pub recall_50: f64,
     pub recall_30: f64,
     pub coverage_recall: f64,
+    /// Precision over every detection, including unlabelled detections on a
+    /// `scene_text` image.
     pub precision_30: f64,
+    /// Precision after removing unlabelled detections from the denominator.
+    /// This is the flattering figure; it is reported beside `precision_30`.
+    pub precision_30_labelled: f64,
     pub false_boxes: usize,
     pub unlabelled_detections: usize,
     pub matched_labels: usize,
@@ -159,12 +166,16 @@ pub fn score_image(labels: &[BoxRect], detections: &[BoxRect], scene_text: bool)
             count as f64 / total as f64
         }
     };
+    // Matched plus false boxes: every detection that is treated as a
+    // prediction. Unlabelled scene-text detections are excluded.
+    let labelled_detections = matched_detections + false_boxes;
 
     ImageScore {
         recall_50: ratio(matched_labels_50, label_count),
         recall_30: ratio(matched_labels_30, label_count),
         coverage_recall: ratio(covered, label_count),
         precision_30: ratio(matched_detections, detection_count),
+        precision_30_labelled: ratio(matched_detections, labelled_detections),
         false_boxes,
         unlabelled_detections,
         matched_labels: matched_labels_50,
@@ -181,6 +192,7 @@ pub struct Aggregate {
     pub recall_30: f64,
     pub coverage_recall: f64,
     pub precision_30: f64,
+    pub precision_30_labelled: f64,
     pub false_boxes: f64,
     pub unlabelled_detections: f64,
     pub median_ms: f64,
@@ -205,6 +217,12 @@ pub fn aggregate(scores: &[ImageScore], times_ms: &[f64]) -> Aggregate {
     let recall_30 = mean(&scores.iter().map(|s| s.recall_30).collect::<Vec<_>>());
     let coverage_recall = mean(&scores.iter().map(|s| s.coverage_recall).collect::<Vec<_>>());
     let precision_30 = mean(&scores.iter().map(|s| s.precision_30).collect::<Vec<_>>());
+    let precision_30_labelled = mean(
+        &scores
+            .iter()
+            .map(|s| s.precision_30_labelled)
+            .collect::<Vec<_>>(),
+    );
     let false_boxes = mean(
         &scores
             .iter()
@@ -240,11 +258,73 @@ pub fn aggregate(scores: &[ImageScore], times_ms: &[f64]) -> Aggregate {
         recall_30,
         coverage_recall,
         precision_30,
+        precision_30_labelled,
         false_boxes,
         unlabelled_detections,
         median_ms: median,
         p95_ms: p95,
     }
+}
+
+/// One image's tags, score and optional time, used for per-tag aggregates.
+#[derive(Debug, Clone)]
+pub struct TaggedImage {
+    pub tags: Vec<String>,
+    pub score: ImageScore,
+    pub time_ms: Option<f64>,
+}
+
+/// Aggregate each tag over the images that carry it.
+///
+/// The caller controls which images are in `images`, so real and synthetic
+/// images can be aggregated separately. An image with several tags counts in
+/// each of them, which is why the tag columns overlap.
+#[must_use]
+pub fn aggregate_by_tag(images: &[TaggedImage]) -> BTreeMap<String, Aggregate> {
+    let mut tags: Vec<&str> = images
+        .iter()
+        .flat_map(|image| image.tags.iter().map(String::as_str))
+        .collect();
+    tags.sort_unstable();
+    tags.dedup();
+
+    let mut aggregates = BTreeMap::new();
+    for tag in tags {
+        let selected: Vec<&TaggedImage> = images
+            .iter()
+            .filter(|image| image.tags.iter().any(|candidate| candidate == tag))
+            .collect();
+        let scores: Vec<ImageScore> = selected.iter().map(|image| image.score).collect();
+        let times: Vec<f64> = selected.iter().filter_map(|image| image.time_ms).collect();
+        aggregates.insert(tag.to_string(), aggregate(&scores, &times));
+    }
+    aggregates
+}
+
+/// Expand a box outward by `fraction` of its height on every side.
+///
+/// The height is measured before padding, so a fraction of `0.1` moves each
+/// edge by 10 percent of the detected line height. Coordinates are not clamped
+/// to the image; the scorer clips them when it intersects with a label.
+#[must_use]
+pub fn pad_box(box_rect: &BoxRect, fraction: f64) -> BoxRect {
+    let padding = fraction * box_rect.height;
+    BoxRect::new(
+        box_rect.x - padding,
+        box_rect.y - padding,
+        box_rect.width + 2.0 * padding,
+        box_rect.height + 2.0 * padding,
+        box_rect.score,
+    )
+}
+
+/// Pad every box in `boxes` by `fraction` of its own height.
+#[must_use]
+pub fn pad_boxes(boxes: &[BoxRect], fraction: f64) -> Vec<BoxRect> {
+    boxes
+        .iter()
+        .map(|box_rect| pad_box(box_rect, fraction))
+        .collect()
 }
 
 #[cfg(test)]
@@ -400,6 +480,7 @@ mod tests {
                 recall_30: 1.0,
                 coverage_recall: 1.0,
                 precision_30: 1.0,
+                precision_30_labelled: 1.0,
                 false_boxes: 0,
                 unlabelled_detections: 0,
                 matched_labels: 1,
@@ -411,6 +492,7 @@ mod tests {
                 recall_30: 0.0,
                 coverage_recall: 0.0,
                 precision_30: 0.0,
+                precision_30_labelled: 0.0,
                 false_boxes: 2,
                 unlabelled_detections: 0,
                 matched_labels: 0,
@@ -427,5 +509,127 @@ mod tests {
         assert_eq!(agg.false_boxes, 1.0);
         assert_eq!(agg.median_ms, 25.0);
         assert_eq!(agg.p95_ms, 40.0);
+    }
+
+    #[test]
+    fn per_tag_aggregates_average_only_the_images_with_that_tag() {
+        // Two images, two tags. Image A has both tags and scores perfectly.
+        // Image B has only "photo" and scores recall 0.0, recall@0.3 0.5,
+        // coverage 0.0 and precision 0.5.
+        //
+        // Hand arithmetic:
+        //   busy  = A alone            -> recall@0.5 1.0, recall@0.3 1.0,
+        //                                 coverage 1.0, precision 1.0,
+        //                                 false 0.0, median 10, p95 10
+        //   photo = (A + B) / 2        -> recall@0.5 (1.0+0.0)/2 = 0.5,
+        //                                 recall@0.3 (1.0+0.5)/2 = 0.75,
+        //                                 coverage (1.0+0.0)/2 = 0.5,
+        //                                 precision (1.0+0.5)/2 = 0.75,
+        //                                 false (0+1)/2 = 0.5,
+        //                                 median of [10,20] = 15, p95 = 20
+        let perfect = ImageScore {
+            recall_50: 1.0,
+            recall_30: 1.0,
+            coverage_recall: 1.0,
+            precision_30: 1.0,
+            precision_30_labelled: 1.0,
+            false_boxes: 0,
+            unlabelled_detections: 0,
+            matched_labels: 1,
+            labels: 1,
+            detections: 1,
+        };
+        let partial = ImageScore {
+            recall_50: 0.0,
+            recall_30: 0.5,
+            coverage_recall: 0.0,
+            precision_30: 0.5,
+            precision_30_labelled: 0.5,
+            false_boxes: 1,
+            unlabelled_detections: 0,
+            matched_labels: 0,
+            labels: 2,
+            detections: 2,
+        };
+        let images = [
+            TaggedImage {
+                tags: vec!["busy".to_string(), "photo".to_string()],
+                score: perfect,
+                time_ms: Some(10.0),
+            },
+            TaggedImage {
+                tags: vec!["photo".to_string()],
+                score: partial,
+                time_ms: Some(20.0),
+            },
+        ];
+
+        let by_tag = aggregate_by_tag(&images);
+        assert_eq!(by_tag.len(), 2);
+
+        let busy = by_tag.get("busy").expect("busy tag");
+        assert_eq!(busy.images, 1);
+        assert_eq!(busy.recall_50, 1.0);
+        assert_eq!(busy.recall_30, 1.0);
+        assert_eq!(busy.coverage_recall, 1.0);
+        assert_eq!(busy.precision_30, 1.0);
+        assert_eq!(busy.false_boxes, 0.0);
+        assert_eq!(busy.median_ms, 10.0);
+        assert_eq!(busy.p95_ms, 10.0);
+
+        let photo = by_tag.get("photo").expect("photo tag");
+        assert_eq!(photo.images, 2);
+        assert_eq!(photo.recall_50, 0.5);
+        assert_eq!(photo.recall_30, 0.75);
+        assert_eq!(photo.coverage_recall, 0.5);
+        assert_eq!(photo.precision_30, 0.75);
+        assert_eq!(photo.false_boxes, 0.5);
+        assert_eq!(photo.median_ms, 15.0);
+        assert_eq!(photo.p95_ms, 20.0);
+    }
+
+    #[test]
+    fn padding_expands_each_side_by_a_fraction_of_height() {
+        // A 100x40 box at (10,20). Ten percent of the height is 4 px, so each
+        // side moves out by 4 px: x 10-4=6, y 20-4=16, width 100+8=108,
+        // height 40+8=48.
+        let original = b(10.0, 20.0, 100.0, 40.0);
+        let padded = pad_box(&original, 0.1);
+        assert_eq!(padded.x, 6.0);
+        assert_eq!(padded.y, 16.0);
+        assert_eq!(padded.width, 108.0);
+        assert_eq!(padded.height, 48.0);
+
+        // Zero padding is the identity.
+        let unchanged = pad_box(&original, 0.0);
+        assert_eq!(unchanged, original);
+
+        // A quarter of the height is 10 px: x 0, y 10, width 120, height 60.
+        let quarter = pad_box(&original, 0.25);
+        assert_eq!(quarter.x, 0.0);
+        assert_eq!(quarter.y, 10.0);
+        assert_eq!(quarter.width, 120.0);
+        assert_eq!(quarter.height, 60.0);
+    }
+
+    #[test]
+    fn precision_without_unlabelled_detections_is_higher_on_scene_text() {
+        // One exact match and one unmatched detection. On a scene_text image
+        // the unmatched one is unlabelled, not a false box:
+        //   with unlabelled    = 1 / 2 = 0.5
+        //   without unlabelled = 1 / (1 + 0) = 1.0
+        let labels = [b(0.0, 0.0, 10.0, 10.0)];
+        let detections = [b(0.0, 0.0, 10.0, 10.0), b(20.0, 20.0, 10.0, 10.0)];
+        let scene = score_image(&labels, &detections, true);
+        assert_eq!(scene.precision_30, 0.5);
+        assert_eq!(scene.precision_30_labelled, 1.0);
+        assert_eq!(scene.unlabelled_detections, 1);
+
+        // On an ordinary image the unmatched detection is a false box, so the
+        // two precisions agree: 1 / (1 + 1) = 0.5.
+        let ordinary = score_image(&labels, &detections, false);
+        assert_eq!(ordinary.precision_30, 0.5);
+        assert_eq!(ordinary.precision_30_labelled, 0.5);
+        assert_eq!(ordinary.false_boxes, 1);
     }
 }
