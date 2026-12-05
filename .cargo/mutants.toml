@@ -25,18 +25,13 @@
 # looser bound keeps more candidates and the pair check still decides; the
 # result is identical. Catching this would require asserting on the active set.
 #
-# `touch` is only called with `a` later in the sweep than `b`, so
-# `a.min_x >= b.min_x`. The condition `b_min_x <= a_max_x` is therefore always
-# true, and `a.max_x * a_horizontal >= a.max_x >= b_min_x` keeps it true, so
-# replacing `+` with `*` in `a_max_x` cannot change the result. Likewise
-# `b.min_x / b_horizontal <= b.min_x <= a.max_x`, so replacing `-` with `/` in
-# `b_min_x` cannot change it either. Catching these would require calling
-# `touch` with an order the sweep never produces.
+# cargo-mutants names a binary-operator mutant `replace <op> with <replacement>
+# in <function>`, so the two `+` operators on the prune line cannot be told
+# apart by the mutant name alone. The column is the only discriminator, so this
+# exclusion keeps the line and column.
 exclude_re = [
     "replace \\+ with - in group_indices",
     "replace \\+ with - in dominant_colours",
     "replace \\+ with - in flood_fill",
     "detect\\.rs:613:71: replace \\+ with \\* in group_components",
-    "detect\\.rs:656:38: replace \\+ with \\* in touch",
-    "detect\\.rs:657:38: replace - with / in touch",
 ]

@@ -1092,7 +1092,6 @@ mod tests {
 
     #[test]
     fn touch_expands_each_box_by_its_own_margin() {
-        // `a` is the later component in the sweep, so a.min_x >= b.min_x.
         // Each case flips the result if one side of the expansion is changed.
         let a = component(10, 0, 10, 0);
         let b = component(0, 0, 0, 0);
@@ -1118,6 +1117,62 @@ mod tests {
         // b_min_y = 0 - 20 = -20 <= a_max_y = 10: touch. Adding would give
         // 20 > 10 and wrongly separate.
         assert!(touch(upper, 2, 0, above, 2, 20));
+    }
+
+    #[test]
+    fn touch_is_symmetric_for_boxes_apart() {
+        // a spans x 0..20 with horizontal margin 20, b spans x 100..105 with
+        // horizontal margin 2; both span y 0..10 with no vertical margin.
+        let a = component(0, 0, 20, 10);
+        let b = component(100, 0, 105, 10);
+        // a expanded: x -20..40. b expanded: x 98..107. 98 <= 40 is false, so
+        // the boxes do not touch. The `+` to `*` mutant makes
+        // a_max_x = 20 * 20 = 400, and 98 <= 400 would wrongly touch.
+        assert!(!touch(a, 20, 0, b, 2, 0));
+        // Swapped: a expanded x 98..107, b expanded x -20..40. 98 <= 40 is
+        // false, so still no touch.
+        assert!(!touch(b, 2, 0, a, 20, 0));
+    }
+
+    #[test]
+    fn touch_uses_subtraction_for_the_right_box() {
+        // a spans x 0..40 with horizontal margin 1, b spans x 100..105 with
+        // horizontal margin 50; both span y 0..10 with no vertical margin.
+        let a = component(0, 0, 40, 10);
+        let b = component(100, 0, 105, 10);
+        // a expanded: x -1..41. b expanded: x 50..155. 50 <= 41 is false, so
+        // the boxes do not touch. The `-` to `/` mutant makes
+        // b_min_x = 100 / 50 = 2, and 2 <= 41 would wrongly touch.
+        assert!(!touch(a, 1, 0, b, 50, 0));
+    }
+
+    #[test]
+    fn touch_is_symmetric_for_boxes_that_touch() {
+        // a spans x 0..20 with horizontal margin 20, b spans x 30..35 with
+        // horizontal margin 2; both span y 0..10 with no vertical margin.
+        let a = component(0, 0, 20, 10);
+        let b = component(30, 0, 35, 10);
+        // a expanded: x -20..40. b expanded: x 28..37. -20 <= 37 and
+        // 28 <= 40, so the boxes touch.
+        assert!(touch(a, 20, 0, b, 2, 0));
+        // Swapped: a expanded x 28..37, b expanded x -20..40. 28 <= 40 and
+        // -20 <= 37, so they still touch.
+        assert!(touch(b, 2, 0, a, 20, 0));
+    }
+
+    #[test]
+    fn touch_is_symmetric_for_boxes_separated_vertically() {
+        // Both boxes span x 0..20 with horizontal margin 20, so their x ranges
+        // overlap. a spans y 0..10 with vertical margin 2 and b spans y
+        // 100..110 with vertical margin 2.
+        let a = component(0, 0, 20, 10);
+        let b = component(0, 100, 20, 110);
+        // a expanded: y -2..12. b expanded: y 98..112. 98 <= 12 is false, so
+        // the boxes do not touch even though their x ranges overlap.
+        assert!(!touch(a, 20, 2, b, 20, 2));
+        // Swapped: a expanded y 98..112, b expanded y -2..12. 98 <= 12 is
+        // false, so still no touch.
+        assert!(!touch(b, 20, 2, a, 20, 2));
     }
 
     #[test]
