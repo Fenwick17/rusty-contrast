@@ -28,10 +28,11 @@
 # cargo-mutants names a binary-operator mutant `replace <op> with <replacement>
 # in <function>`, so the two `+` operators on the prune line cannot be told
 # apart by the mutant name alone. The column is the only discriminator, so this
-# exclusion keeps the line and column.
+# exclusion matches the column without pinning the line number. A change above
+# the function no longer breaks it; only a change to the prune expression does.
 exclude_re = [
     "replace \\+ with - in group_indices",
     "replace \\+ with - in dominant_colours",
     "replace \\+ with - in flood_fill",
-    "detect\\.rs:634:71: replace \\+ with \\* in group_components",
+    "detect\\.rs:\\d+:71: replace \\+ with \\* in group_components",
 ]

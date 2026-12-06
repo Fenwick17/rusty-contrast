@@ -330,6 +330,8 @@ These are standing product constraints. They apply to every slice, not only the 
 - Palette tests: unit tests for hand-computed shares, ties, the 0.1 percent cut-off, the lower `dominant_colours_with_min_share` cut-off, adjacent-bucket merging, determinism, `max_colours` and a single-colour image; property tests for shares in [0, 1], shares summing to at most 1, pixel counts summing to at most width x height, output length at most `max_colours` and non-increasing order; the fixture coverage table above; Playwright tests for the swatches on the parity, real and gradient images
 - Detection tests: unit tests for the confidence boundaries, the padding basis (including the line's own median), the grouping expansions (including each component's own margin), the component height, the overlap rule, the per-channel tolerance, the fill and height bounds, the connectivity (U, pi and vertical-line shapes), the edge rows, the overlap retry and the deterministic output; property tests for proposals inside the image, no overlaps, the `max_proposals` cap and determinism; fixture tests for `text_rows` PNG and JPEG at qualities 75 and 85, the negative fixtures, the blind spot, the mixed-confidence fixture, the `mixed_sizes` two-size fixture, the `small_caption_1080x1920` below-cut-off fixture, the real image and the real-image pipeline; WASM unit tests for the JSON shape, the options and the errors; Playwright tests for the suggestions list, Add as area, Dismiss, Add all, the real image, the photographic warning, the no-text message and a keyboard-only run; axe states for suggestions with High and Low confidence, no suggestions and the photographic warning
 - Mutation testing: `cargo mutants -p framecheck-core` must report zero unexplained missed mutants (equivalent mutants are excluded in `.cargo/mutants.toml` with a comment). The symmetric `+`/`-` neighbour visits in `group_indices`, `dominant_colours` and `detect::flood_fill` are excluded because they visit the same neighbour set in a different order, and the result is order-independent
+- Test profiles: `[profile.test] opt-level = 1` speeds the normal suite, including the CLI binary the manifest suite runs. Mutation testing uses `[profile.mutants]` (inherits test, `opt-level = 0`) because every mutant rebuilds the crate and an optimised build triples that cost. `cargo mutate` passes `--profile mutants`
+- Mutation exclusions are matched by function name where possible. The `group_components` prune `+` exclusion matches the column (`detect\.rs:\d+:71: ...`) rather than the line number, so a change above the function does not break it. A function-name-only exclusion would also hide the first `+` mutant, which is not equivalent
 - Browser parity: the Playwright test compares the page's report JSON and heatmap pixels with the CLI for the same PNG and options; independent median values (11.50 and 2.01) are asserted separately
 - Browser unit tests: `web/tests/unit/*.test.js` run under `node --test` and are part of `cargo web-test`, before Playwright. They cover the pure area geometry and coordinate mapping
 - Browser interaction tests: `web/tests/interaction.spec.js` covers drawing, moving, resizing (mouse and keyboard), multi-area pass/fail, deletion, overlap errors and input/canvas sync on the parity fixture at a known 2:1 display scale
@@ -341,7 +343,9 @@ These are standing product constraints. They apply to every slice, not only the 
   4. `cargo build -p framecheck-core --target wasm32-unknown-unknown`
   5. `cargo build -p framecheck-wasm --target wasm32-unknown-unknown`
   6. `cargo web-test`
-  7. `cargo mutants -p framecheck-core`
+  7. `cargo mutate` — required when `framecheck-core` changes; run
+     `cargo mutate --full` before merging a slice that changes core, or when
+     asked. Slices that do not touch core skip mutants
 - Work one roadmap slice at a time and stop at the end of each for review
 
 ## Deferred to Phase 2 (video and flash)

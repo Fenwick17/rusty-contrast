@@ -1,4 +1,4 @@
-//! Workspace automation for the browser workflow.
+//! Workspace automation for the browser workflow and the test tooling.
 //!
 //! Run through the cargo aliases:
 //!
@@ -8,13 +8,46 @@
 //!   Debug builds compile faster but analyse full-size images far more slowly.
 //! - `cargo web-test` builds the WASM package in debug mode, runs the Node unit
 //!   tests, and then runs the Playwright tests. `--release` opts into a release
-//!   build.
+//!   build. The WASM build is skipped when nothing it depends on changed.
+//! - `cargo mutate` runs mutation testing on `framecheck-core` when the crate
+//!   changed against `main`. `--full` runs every mutant and `--file <path>`
+//!   runs one file.
+//! - `cargo check-fast` runs fmt, clippy and the unit tests for the crates that
+//!   changed against `main`. It is a slice-time shortcut, not the full
+//!   definition of done.
 //!
 //! The aliases live in `.cargo/config.toml`; this binary only orchestrates the
 //! external tools.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+
+/// The most mutant workers to run. Each worker owns a copy of the source tree
+/// and a target directory, so more workers trade memory and disk for time.
+const MAX_MUTANT_JOBS: usize = 4;
+
+/// A conservative memory budget per mutant worker. The measured peak was about
+/// 1 GiB per worker; 2 GiB leaves room for a larger build.
+const MEMORY_PER_MUTANT_JOB_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+
+/// The crates in the workspace, in the order used for a workspace-wide check.
+const WORKSPACE_CRATES: [&str; 4] = [
+    "framecheck-cli",
+    "framecheck-core",
+    "framecheck-wasm",
+    "framecheck-xtask",
+];
+
+/// Root files that affect every crate, so a change to one runs the whole
+/// workspace in `check-fast`.
+const ROOT_CONFIG_FILES: [&str; 6] = [
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "clippy.toml",
+    ".cargo/config.toml",
+    ".cargo/mutants.toml",
+];
 
 fn main() -> ExitCode {
     match run() {
@@ -33,10 +66,15 @@ fn run() -> Result<(), String> {
     match command.as_deref() {
         Some("web") => web(&root, parse_profile(Profile::Release, args)?),
         Some("web-test") => web_test(&root, parse_profile(Profile::Dev, args)?),
+        Some("mutate") => mutate(&root, args),
+        Some("check-fast") => check_fast(&root, args),
         Some(other) => Err(format!(
-            "unknown xtask command {other:?}; expected `web` or `web-test`"
+            "unknown xtask command {other:?}; expected `web`, `web-test`, `mutate` or `check-fast`"
         )),
-        None => Err("missing xtask command; expected `web` or `web-test`".to_string()),
+        None => Err(
+            "missing xtask command; expected `web`, `web-test`, `mutate` or `check-fast`"
+                .to_string(),
+        ),
     }
 }
 
@@ -58,6 +96,13 @@ impl Profile {
         match self {
             Profile::Release => "Built WASM (release)",
             Profile::Dev => "Built WASM (dev: analysis will be slow on large images)",
+        }
+    }
+
+    fn marker(self) -> &'static str {
+        match self {
+            Profile::Release => "release",
+            Profile::Dev => "dev",
         }
     }
 }
@@ -110,7 +155,11 @@ fn web_test(root: &Path, profile: Profile) -> Result<(), String> {
         "npx",
         "install Node.js 20 or newer from https://nodejs.org/",
     )?;
-    build_wasm(root, profile)?;
+    if wasm_is_current(root, profile) {
+        println!("WASM unchanged: skipping rebuild");
+    } else {
+        build_wasm(root, profile)?;
+    }
 
     let web_dir = root.join("web");
     run_unit_tests(&web_dir)?;
@@ -174,7 +223,379 @@ fn build_wasm(root: &Path, profile: Profile) -> Result<(), String> {
             "framecheck_wasm",
         ],
         &crate_dir,
+    )?;
+    let marker = root.join("web/pkg/.framecheck-profile");
+    std::fs::write(&marker, profile.marker())
+        .map_err(|error| format!("could not write {}: {error}", marker.display()))
+}
+
+/// True when `web/pkg` was built from the current sources with the requested
+/// profile. The check is mtime based: a source file newer than the package
+/// forces a rebuild, and a missing or mismatched profile marker forces one too.
+fn wasm_is_current(root: &Path, profile: Profile) -> bool {
+    let pkg = root.join("web/pkg/framecheck_wasm_bg.wasm");
+    let Ok(pkg_time) = std::fs::metadata(&pkg).and_then(|meta| meta.modified()) else {
+        return false;
+    };
+    let marker = root.join("web/pkg/.framecheck-profile");
+    let Ok(built) = std::fs::read_to_string(&marker) else {
+        return false;
+    };
+    if built.trim() != profile.marker() {
+        return false;
+    }
+
+    let mut inputs = vec![
+        root.join("Cargo.toml"),
+        root.join("Cargo.lock"),
+        root.join("rust-toolchain.toml"),
+        root.join("crates/framecheck-wasm/Cargo.toml"),
+        root.join("crates/framecheck-core/Cargo.toml"),
+    ];
+    collect_files(&root.join("crates/framecheck-wasm/src"), &mut inputs);
+    collect_files(&root.join("crates/framecheck-core/src"), &mut inputs);
+    inputs.iter().all(|path| {
+        std::fs::metadata(path)
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|time| time <= pkg_time)
+    })
+}
+
+fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_files(&path, out);
+        } else {
+            out.push(path);
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum MutateMode {
+    /// Mutate only the lines that changed against the base ref.
+    Changed,
+    /// Mutate every line in `framecheck-core`.
+    Full,
+    /// Mutate one file.
+    File(String),
+}
+
+fn parse_mutate_mode(args: impl IntoIterator<Item = String>) -> Result<MutateMode, String> {
+    let mut mode = None;
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let requested = match arg.as_str() {
+            "--full" => MutateMode::Full,
+            "--file" => {
+                let path = args
+                    .next()
+                    .ok_or_else(|| "`--file` needs a path".to_string())?;
+                MutateMode::File(path)
+            }
+            other => {
+                return Err(format!(
+                    "unknown argument {other:?}; expected `--full` or `--file <path>`"
+                ));
+            }
+        };
+        if mode.as_ref().is_some_and(|previous| previous != &requested) {
+            return Err("`--full` and `--file` cannot be used together".to_string());
+        }
+        mode = Some(requested);
+    }
+    Ok(mode.unwrap_or(MutateMode::Changed))
+}
+
+/// Half the available cores, clamped to 1..=4, then lowered when the available
+/// memory cannot cover the per-worker budget.
+fn choose_jobs(cores: usize, available_memory_bytes: u64) -> usize {
+    let by_cores = (cores / 2).clamp(1, MAX_MUTANT_JOBS);
+    let by_memory = usize::try_from(available_memory_bytes / MEMORY_PER_MUTANT_JOB_BYTES)
+        .unwrap_or(usize::MAX)
+        .max(1);
+    by_cores.min(by_memory)
+}
+
+fn available_memory_bytes() -> u64 {
+    let Ok(text) = std::fs::read_to_string("/proc/meminfo") else {
+        return u64::MAX;
+    };
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("MemAvailable:")
+            && let Some(kib) = rest
+                .split_whitespace()
+                .next()
+                .and_then(|value| value.parse::<u64>().ok())
+        {
+            return kib.saturating_mul(1024);
+        }
+    }
+    u64::MAX
+}
+
+fn core_changed(paths: &[String]) -> bool {
+    paths
+        .iter()
+        .any(|path| path.starts_with("crates/framecheck-core/"))
+}
+
+/// The crates affected by the changed paths. A root config file affects every
+/// crate; a `tests/` change affects the CLI manifest suite.
+fn changed_crates(paths: &[String]) -> Vec<String> {
+    let mut crates = Vec::new();
+    let mut all = false;
+    for path in paths {
+        if ROOT_CONFIG_FILES.contains(&path.as_str()) {
+            all = true;
+        } else if let Some(rest) = path.strip_prefix("crates/") {
+            if let Some((name, _)) = rest.split_once('/')
+                && WORKSPACE_CRATES.contains(&name)
+            {
+                crates.push(name.to_string());
+            }
+        } else if path.starts_with("tests/") {
+            crates.push("framecheck-cli".to_string());
+        }
+    }
+    if all {
+        return WORKSPACE_CRATES
+            .iter()
+            .map(|name| (*name).to_string())
+            .collect();
+    }
+    crates.sort();
+    crates.dedup();
+    crates
+}
+
+fn mutants_args(mode: &MutateMode, jobs: usize, diff_path: Option<&Path>) -> Vec<String> {
+    let mut args = vec![
+        "mutants".to_string(),
+        "-p".to_string(),
+        "framecheck-core".to_string(),
+        "-j".to_string(),
+        jobs.to_string(),
+        "--profile".to_string(),
+        "mutants".to_string(),
+        "--minimum-test-timeout".to_string(),
+        "5".to_string(),
+    ];
+    match mode {
+        MutateMode::Changed => {
+            let path = diff_path.expect("changed mode always has a diff path");
+            args.push("--in-diff".to_string());
+            args.push(path.display().to_string());
+        }
+        MutateMode::Full => {}
+        MutateMode::File(path) => {
+            args.push("--file".to_string());
+            args.push(path.clone());
+        }
+    }
+    args
+}
+
+fn mutate(root: &Path, args: impl IntoIterator<Item = String>) -> Result<(), String> {
+    let mode = parse_mutate_mode(args)?;
+    require_mutants()?;
+    let diff_path = match &mode {
+        MutateMode::Changed => {
+            let base = base_ref(root)?;
+            let paths = changed_paths(root, &base)?;
+            if !core_changed(&paths) {
+                println!("framecheck-core unchanged: mutation testing skipped");
+                return Ok(());
+            }
+            Some(write_core_diff(root, &base)?)
+        }
+        MutateMode::Full | MutateMode::File(_) => None,
+    };
+
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
+    let memory = available_memory_bytes();
+    let jobs = choose_jobs(cores, memory);
+    if memory == u64::MAX {
+        println!("Running cargo mutants with {jobs} job(s) on {cores} cores");
+    } else {
+        println!(
+            "Running cargo mutants with {jobs} job(s) on {cores} cores ({} GiB available)",
+            memory / (1024 * 1024 * 1024)
+        );
+    }
+
+    let missed_path = root.join("mutants.out/missed.txt");
+    let _ = std::fs::remove_file(&missed_path);
+
+    let args = mutants_args(&mode, jobs, diff_path.as_deref());
+    let status = Command::new("cargo")
+        .args(&args)
+        .current_dir(root)
+        .status()
+        .map_err(|error| format!("could not run cargo mutants: {error}"))?;
+
+    if let Some(path) = &diff_path {
+        let _ = std::fs::remove_file(path);
+    }
+
+    let missed = std::fs::read_to_string(&missed_path).unwrap_or_default();
+    let missed: Vec<&str> = missed.lines().filter(|line| !line.is_empty()).collect();
+    if !missed.is_empty() {
+        eprintln!("\nMissed mutants:");
+        for line in &missed {
+            eprintln!("  {line}");
+        }
+        return Err(format!("{} mutant(s) were missed", missed.len()));
+    }
+    if !status.success() {
+        return Err(format!("cargo mutants exited with {status}"));
+    }
+    println!("No missed mutants.");
+    Ok(())
+}
+
+fn check_fast(root: &Path, args: impl IntoIterator<Item = String>) -> Result<(), String> {
+    if let Some(arg) = args.into_iter().next() {
+        return Err(format!(
+            "unknown argument {arg:?}; `check-fast` takes no arguments"
+        ));
+    }
+    let base = base_ref(root)?;
+    let paths = changed_paths(root, &base)?;
+    let crates = changed_crates(&paths);
+
+    run_in("cargo", &["fmt", "--all", "--", "--check"], root)?;
+    if paths.iter().any(|path| path.starts_with("web/")) {
+        println!("web/ changed: run `cargo web-test` for the browser tests.");
+    }
+    if crates.is_empty() {
+        println!("No Rust crates changed: fmt check only.");
+        return Ok(());
+    }
+
+    let mut clippy = vec!["clippy".to_string()];
+    for name in &crates {
+        clippy.push("-p".to_string());
+        clippy.push(name.clone());
+    }
+    clippy.extend([
+        "--all-targets".to_string(),
+        "--".to_string(),
+        "-D".to_string(),
+        "warnings".to_string(),
+    ]);
+    run_in_owned("cargo", &clippy, root)?;
+
+    let mut test = vec!["test".to_string()];
+    for name in &crates {
+        test.push("-p".to_string());
+        test.push(name.clone());
+    }
+    run_in_owned("cargo", &test, root)
+}
+
+fn require_mutants() -> Result<(), String> {
+    let available = Command::new("cargo")
+        .args(["mutants", "--version"])
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if available {
+        Ok(())
+    } else {
+        Err(
+            "cargo-mutants is required but was not found; install it with: \
+             cargo install cargo-mutants --locked"
+                .to_string(),
+        )
+    }
+}
+
+fn base_ref(root: &Path) -> Result<String, String> {
+    for candidate in ["main", "origin/main", "HEAD"] {
+        let output = Command::new("git")
+            .args(["rev-parse", "--verify", "--quiet", candidate])
+            .current_dir(root)
+            .output()
+            .map_err(|error| format!("could not run git: {error}"))?;
+        if output.status.success() {
+            return Ok(candidate.to_string());
+        }
+    }
+    Err("could not find a base ref (tried main, origin/main, HEAD)".to_string())
+}
+
+fn changed_paths(root: &Path, base: &str) -> Result<Vec<String>, String> {
+    let mut paths = git_lines(root, &["diff", "--name-only", base, "--"])?;
+    paths.extend(git_lines(
+        root,
+        &["ls-files", "--others", "--exclude-standard", "--"],
+    )?);
+    paths.sort();
+    paths.dedup();
+    Ok(paths)
+}
+
+fn write_core_diff(root: &Path, base: &str) -> Result<PathBuf, String> {
+    let mut diff = String::from_utf8_lossy(
+        &git_output(
+            root,
+            &["diff", "--no-color", base, "--", "crates/framecheck-core"],
+        )?
+        .stdout,
     )
+    .into_owned();
+    let untracked = git_lines(
+        root,
+        &[
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "--",
+            "crates/framecheck-core",
+        ],
+    )?;
+    for path in untracked {
+        let output = Command::new("git")
+            .args(["diff", "--no-color", "--no-index", "--", "/dev/null", &path])
+            .current_dir(root)
+            .output()
+            .map_err(|error| format!("could not run git: {error}"))?;
+        // `git diff --no-index` exits 1 when the files differ, which is expected.
+        diff.push_str(&String::from_utf8_lossy(&output.stdout));
+    }
+    let path = std::env::temp_dir().join(format!("framecheck-core-{}.diff", std::process::id()));
+    std::fs::write(&path, diff)
+        .map_err(|error| format!("could not write {}: {error}", path.display()))?;
+    Ok(path)
+}
+
+fn git_output(root: &Path, args: &[&str]) -> Result<std::process::Output, String> {
+    let output = Command::new("git")
+        .args(args)
+        .current_dir(root)
+        .output()
+        .map_err(|error| format!("could not run git: {error}"))?;
+    if output.status.success() {
+        Ok(output)
+    } else {
+        Err(format!(
+            "git {} failed: {}",
+            args.join(" "),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))
+    }
+}
+
+fn git_lines(root: &Path, args: &[&str]) -> Result<Vec<String>, String> {
+    Ok(String::from_utf8_lossy(&git_output(root, args)?.stdout)
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect())
 }
 
 fn require_tool(name: &str, install_hint: &str) -> Result<(), String> {
@@ -204,6 +625,19 @@ fn run_in(program: &str, args: &[&str], cwd: &Path) -> Result<(), String> {
     }
 }
 
+fn run_in_owned(program: &str, args: &[String], cwd: &Path) -> Result<(), String> {
+    let status = Command::new(program)
+        .args(args)
+        .current_dir(cwd)
+        .status()
+        .map_err(|error| format!("could not run {program}: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{program} exited with {status}"))
+    }
+}
+
 fn workspace_root() -> Result<PathBuf, String> {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     manifest_dir
@@ -214,10 +648,22 @@ fn workspace_root() -> Result<PathBuf, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Profile, parse_profile};
+    use super::{
+        MutateMode, Profile, changed_crates, choose_jobs, core_changed, mutants_args,
+        parse_mutate_mode, parse_profile,
+    };
+    use std::path::Path;
 
     fn parse(default: Profile, args: &[&str]) -> Result<Profile, String> {
         parse_profile(default, args.iter().map(|arg| (*arg).to_string()))
+    }
+
+    fn parse_mode(args: &[&str]) -> Result<MutateMode, String> {
+        parse_mutate_mode(args.iter().map(|arg| (*arg).to_string()))
+    }
+
+    fn paths(items: &[&str]) -> Vec<String> {
+        items.iter().map(|item| (*item).to_string()).collect()
     }
 
     #[test]
@@ -248,5 +694,168 @@ mod tests {
     #[test]
     fn unknown_flags_are_rejected() {
         assert!(parse(Profile::Release, &["--fast"]).is_err());
+    }
+
+    #[test]
+    fn mutate_defaults_to_changed() {
+        assert_eq!(parse_mode(&[]), Ok(MutateMode::Changed));
+    }
+
+    #[test]
+    fn full_flag_selects_full() {
+        assert_eq!(parse_mode(&["--full"]), Ok(MutateMode::Full));
+    }
+
+    #[test]
+    fn file_flag_carries_the_path() {
+        assert_eq!(
+            parse_mode(&["--file", "crates/framecheck-core/src/detect.rs"]),
+            Ok(MutateMode::File(
+                "crates/framecheck-core/src/detect.rs".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn file_flag_needs_a_path() {
+        assert!(parse_mode(&["--file"]).is_err());
+    }
+
+    #[test]
+    fn full_and_file_conflict() {
+        assert!(parse_mode(&["--full", "--file", "x.rs"]).is_err());
+    }
+
+    #[test]
+    fn unknown_mutate_flags_are_rejected() {
+        assert!(parse_mode(&["--fast"]).is_err());
+    }
+
+    #[test]
+    fn jobs_use_half_the_cores_capped_at_four() {
+        let plenty = 64 * 1024 * 1024 * 1024;
+        assert_eq!(choose_jobs(16, plenty), 4);
+        assert_eq!(choose_jobs(8, plenty), 4);
+        assert_eq!(choose_jobs(6, plenty), 3);
+        assert_eq!(choose_jobs(4, plenty), 2);
+        assert_eq!(choose_jobs(2, plenty), 1);
+        assert_eq!(choose_jobs(1, plenty), 1);
+    }
+
+    #[test]
+    fn jobs_are_lowered_when_memory_is_short() {
+        let gib = 1024 * 1024 * 1024;
+        assert_eq!(choose_jobs(16, 3 * gib), 1);
+        assert_eq!(choose_jobs(16, 5 * gib), 2);
+        assert_eq!(choose_jobs(16, 0), 1);
+    }
+
+    #[test]
+    fn core_changed_matches_only_core_paths() {
+        assert!(core_changed(&paths(&["crates/framecheck-core/src/lib.rs"])));
+        assert!(!core_changed(&paths(&[
+            "crates/framecheck-cli/src/main.rs"
+        ])));
+        assert!(!core_changed(&paths(&["docs/TESTING.md"])));
+        assert!(!core_changed(&[]));
+    }
+
+    #[test]
+    fn changed_crates_maps_paths_to_crates() {
+        assert_eq!(
+            changed_crates(&paths(&["crates/framecheck-core/src/lib.rs"])),
+            vec!["framecheck-core"]
+        );
+        assert_eq!(
+            changed_crates(&paths(&[
+                "crates/framecheck-cli/src/main.rs",
+                "crates/framecheck-core/src/lib.rs",
+            ])),
+            vec!["framecheck-cli", "framecheck-core"]
+        );
+        assert_eq!(
+            changed_crates(&paths(&["tests/cases.toml"])),
+            vec!["framecheck-cli"]
+        );
+        assert!(changed_crates(&paths(&["docs/TESTING.md"])).is_empty());
+        assert!(changed_crates(&paths(&["web/state.js"])).is_empty());
+    }
+
+    #[test]
+    fn a_root_config_file_selects_every_crate() {
+        assert_eq!(
+            changed_crates(&paths(&["Cargo.toml"])),
+            vec![
+                "framecheck-cli",
+                "framecheck-core",
+                "framecheck-wasm",
+                "framecheck-xtask",
+            ]
+        );
+    }
+
+    #[test]
+    fn mutants_args_for_changed_mode_use_the_diff() {
+        let args = mutants_args(&MutateMode::Changed, 4, Some(Path::new("/tmp/core.diff")));
+        assert_eq!(
+            args,
+            vec![
+                "mutants",
+                "-p",
+                "framecheck-core",
+                "-j",
+                "4",
+                "--profile",
+                "mutants",
+                "--minimum-test-timeout",
+                "5",
+                "--in-diff",
+                "/tmp/core.diff",
+            ]
+        );
+    }
+
+    #[test]
+    fn mutants_args_for_full_mode_have_no_filter() {
+        let args = mutants_args(&MutateMode::Full, 2, None);
+        assert_eq!(
+            args,
+            vec![
+                "mutants",
+                "-p",
+                "framecheck-core",
+                "-j",
+                "2",
+                "--profile",
+                "mutants",
+                "--minimum-test-timeout",
+                "5",
+            ]
+        );
+    }
+
+    #[test]
+    fn mutants_args_for_file_mode_name_the_file() {
+        let args = mutants_args(
+            &MutateMode::File("crates/framecheck-core/src/detect.rs".to_string()),
+            1,
+            None,
+        );
+        assert_eq!(
+            args,
+            vec![
+                "mutants",
+                "-p",
+                "framecheck-core",
+                "-j",
+                "1",
+                "--profile",
+                "mutants",
+                "--minimum-test-timeout",
+                "5",
+                "--file",
+                "crates/framecheck-core/src/detect.rs",
+            ]
+        );
     }
 }
