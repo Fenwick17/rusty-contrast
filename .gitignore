@@ -32,3 +32,4 @@ web/node_modules/
 /tools/detector-eval/target/
 /tools/detector-eval/models/
 /tools/detector-eval/node_modules/
+/tools/detector-eval/.venv/

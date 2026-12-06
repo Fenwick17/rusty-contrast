@@ -184,6 +184,10 @@ async function main() {
   };
   const probDir = args["prob-dir"];
   if (probDir) fs.mkdirSync(probDir, { recursive: true });
+  // Raw float32 probability maps, for an exact comparison against another
+  // runtime. The 8-bit maps above are for pictures; these are for numbers.
+  const probRawDir = args["prob-raw-dir"];
+  if (probRawDir) fs.mkdirSync(probRawDir, { recursive: true });
 
   const manifest = JSON.parse(fs.readFileSync(args.manifest, "utf8"));
   const session = await ort.InferenceSession.create(args.model);
@@ -210,6 +214,15 @@ async function main() {
       }
       fs.writeFileSync(file, bytes);
       prob = { width: mapWidth, height: mapHeight, file };
+    }
+    if (probRawDir) {
+      const safe = image.name.replace(/[^A-Za-z0-9.-]/g, "_");
+      const file = `${probRawDir}/${safe}.f32`;
+      const raw = Buffer.alloc(mapWidth * mapHeight * 4);
+      for (let i = 0; i < mapWidth * mapHeight; i++) {
+        raw.writeFloatLE(map.data[i], i * 4);
+      }
+      fs.writeFileSync(file, raw);
     }
     const boxes = mergeLines(
       dbPostProcess(map.data, mapWidth, mapHeight, image.orig_width, image.orig_height, params),

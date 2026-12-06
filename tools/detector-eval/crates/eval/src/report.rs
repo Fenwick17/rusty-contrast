@@ -7,7 +7,9 @@ use anyhow::{Context, Result};
 use detector_eval_corpus::{BoxRect, CorpusImage, Kind};
 use serde::Serialize;
 
-use crate::experiments::{Diagnosis, PaddingComparison, ThresholdComparison, UnlabelledImage};
+use crate::experiments::{
+    Diagnosis, PaddingComparison, Refinement, ThresholdComparison, UnlabelledImage,
+};
 use crate::score::{self, Aggregate, ImageScore};
 
 /// One candidate's metadata and results.
@@ -60,6 +62,7 @@ pub struct Results {
     pub diagnosis: Diagnosis,
     pub padding: PaddingComparison,
     pub unlabelled: Vec<UnlabelledImage>,
+    pub refinement: Refinement,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -218,7 +221,9 @@ fn render_html(results: &Results, output_dir: &Path) -> String {
     html.push_str(&diagnosis_section(results));
     html.push_str(&padding_section(results));
     html.push_str(&unlabelled_section(results));
+    html.push_str(&refinement_section(results));
     html.push_str(&browser_section(output_dir));
+    html.push_str(&rten_section(output_dir));
 
     html.push_str("<h2>Per-image contact sheets</h2>\n");
     for image in &results.images {
@@ -643,6 +648,145 @@ fn unlabelled_section(results: &Results) -> String {
         ));
     }
     html.push_str("</tbody>\n</table>\n");
+    html
+}
+
+fn refinement_section(results: &Results) -> String {
+    let refinement = &results.refinement;
+    let mut html = String::new();
+    html.push_str("<h2>Large-text refinement</h2>\n");
+    html.push_str(&format!(
+        "<p class=\"muted\">{}</p>\n",
+        escape_html(&refinement.note)
+    ));
+    if !refinement.available {
+        match &refinement.error {
+            Some(error) => html.push_str(&format!(
+                "<p class=\"unavailable\">{}</p>\n",
+                escape_html(error)
+            )),
+            None => html.push_str("<p class=\"unavailable\">Not measured.</p>\n"),
+        }
+        return html;
+    }
+    html.push_str("<table>\n<caption>Before and after refinement, by split</caption>\n");
+    html.push_str(
+        "<thead><tr><th scope=\"col\">Split</th><th scope=\"col\">Images</th>\
+         <th scope=\"col\">Mean IoU before</th><th scope=\"col\">Mean IoU after</th>\
+         <th scope=\"col\">Recall@0.5 before</th><th scope=\"col\">Recall@0.5 after</th>\
+         <th scope=\"col\">Recall@0.3 before</th><th scope=\"col\">Recall@0.3 after</th>\
+         <th scope=\"col\">Precision@0.3 before</th><th scope=\"col\">Precision@0.3 after</th>\
+         </tr></thead>\n<tbody>\n",
+    );
+    for summary in &refinement.summaries {
+        html.push_str(&format!(
+            "<tr><th scope=\"row\">{}</th><td>{}</td>\
+             <td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td>\
+             <td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td></tr>\n",
+            escape_html(&summary.split),
+            summary.images,
+            summary.before_iou,
+            summary.after_iou,
+            summary.before.recall_50,
+            summary.after.recall_50,
+            summary.before.recall_30,
+            summary.after.recall_30,
+            summary.before.precision_30,
+            summary.after.precision_30
+        ));
+    }
+    html.push_str("</tbody>\n</table>\n");
+
+    html.push_str("<table>\n<caption>Per-image refinement</caption>\n");
+    html.push_str(
+        "<thead><tr><th scope=\"col\">Image</th><th scope=\"col\">Kind</th>\
+         <th scope=\"col\">Split</th>\
+         <th scope=\"col\">Mean IoU before</th><th scope=\"col\">Mean IoU after</th>\
+         <th scope=\"col\">Recall@0.5 before</th><th scope=\"col\">Recall@0.5 after</th>\
+         <th scope=\"col\">Recall@0.3 before</th><th scope=\"col\">Recall@0.3 after</th>\
+         <th scope=\"col\">Precision@0.3 before</th><th scope=\"col\">Precision@0.3 after</th>\
+         <th scope=\"col\">Boxes before</th><th scope=\"col\">Boxes after</th>\
+         </tr></thead>\n<tbody>\n",
+    );
+    for row in &refinement.rows {
+        html.push_str(&format!(
+            "<tr><th scope=\"row\">{}</th><td>{}</td><td>{}</td>\
+             <td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td>\
+             <td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td>\
+             <td>{}</td><td>{}</td></tr>\n",
+            escape_html(&row.image),
+            escape_html(&row.kind),
+            escape_html(&row.split),
+            row.before_iou,
+            row.after_iou,
+            row.before.recall_50,
+            row.after.recall_50,
+            row.before.recall_30,
+            row.after.recall_30,
+            row.before.precision_30,
+            row.after.precision_30,
+            row.boxes_before.len(),
+            row.boxes_after.len()
+        ));
+    }
+    html.push_str("</tbody>\n</table>\n");
+    html
+}
+
+fn rten_section(output_dir: &Path) -> String {
+    let mut html = String::new();
+    html.push_str("<h2>RTen spike</h2>\n");
+    let wasm = std::fs::read_to_string(output_dir.join("rten-wasm-runtime.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    let compare = std::fs::read_to_string(output_dir.join("rten-compare.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+    if wasm.is_none() && compare.is_none() {
+        html.push_str(
+            "<p class=\"muted\">Not measured in this run. Build the wasm, run \
+             <code>node browser/rten.mjs</code> and the <code>rten_compare</code> binary, \
+             then re-run the evaluation.</p>\n",
+        );
+        return html;
+    }
+    if let Some(wasm) = &wasm {
+        let number = |key: &str| {
+            wasm.get("runtime")
+                .and_then(|runtime| runtime.get(key))
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0)
+        };
+        let milliseconds = |key: &str| {
+            wasm.get(key)
+                .and_then(serde_json::Value::as_f64)
+                .unwrap_or(0.0)
+        };
+        html.push_str(&format!(
+            "<p>Minimal wasm32 binary with the model embedded: raw {:.2} MB, gzip {:.2} MB, \
+             brotli {:.2} MB. Headless Chromium, one thread: cold {:.1} ms, warm median \
+             {:.1} ms.</p>\n",
+            number("wasm_bytes") as f64 / 1_000_000.0,
+            number("gzip_bytes") as f64 / 1_000_000.0,
+            number("brotli_bytes") as f64 / 1_000_000.0,
+            milliseconds("cold_ms"),
+            milliseconds("warm_median_ms")
+        ));
+    }
+    if let Some(compare) = &compare {
+        let max = compare
+            .get("max_abs_diff")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(0.0);
+        let mean = compare
+            .get("mean_abs_diff")
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(0.0);
+        html.push_str(&format!(
+            "<p>Native RTen vs onnxruntime probability maps: max |diff| {max:.3e}, \
+             mean |diff| {mean:.3e}.</p>\n"
+        ));
+    }
     html
 }
 

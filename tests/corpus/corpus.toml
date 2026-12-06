@@ -41,3 +41,23 @@ scene_text = false
 file = "flat-contrast-outline-1.jpg"
 tags = ["flat", "outline"]
 scene_text = false
+
+[[image]]
+file = "photo-contrast-4.jpg"
+tags = ["photo", "large", "busy"]
+scene_text = false
+
+[[image]]
+file = "photo-contrast-5.jpg"
+tags = ["photo", "large", "busy"]
+scene_text = false
+
+[[image]]
+file = "photo-contrast-6.jpg"
+tags = ["photo", "large"]
+scene_text = false
+
+[[image]]
+file = "photo-contrast-7.jpg"
+tags = ["photo", "large"]
+scene_text = false
