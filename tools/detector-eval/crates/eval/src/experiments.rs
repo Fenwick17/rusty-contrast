@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
-use detector_eval_corpus::{BoxRect, CorpusImage, Kind};
+use detector_eval_corpus::{BoxRect, CorpusImage, Kind, decode_rgb};
 use serde::Serialize;
 
 use crate::candidates::paddle::{
@@ -17,6 +17,7 @@ use crate::candidates::paddle::{
     Thresholds,
 };
 use crate::candidates::{CandidateOutput, EvalPaths, ProbMap};
+use crate::refine;
 use crate::score::{self, Aggregate, ImageScore};
 
 /// The image the diagnosis section looks at.
@@ -641,6 +642,176 @@ pub fn unlabelled(
         }
     }
     report
+}
+
+// ---------------------------------------------------------------------------
+// Large-text refinement
+// ---------------------------------------------------------------------------
+
+/// The real images used to write and test the refinement.
+const SEEN_REAL: [&str; 3] = [
+    "photo-contrast-1.jpg",
+    "photo-contrast-small.jpg",
+    "photo-contrast-outline.jpg",
+];
+
+/// The four `large` images held out from the refinement work.
+const HELD_OUT_REAL: [&str; 4] = [
+    "photo-contrast-4.jpg",
+    "photo-contrast-5.jpg",
+    "photo-contrast-6.jpg",
+    "photo-contrast-7.jpg",
+];
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RefinementRow {
+    pub image: String,
+    pub kind: String,
+    pub split: String,
+    pub before_iou: f64,
+    pub after_iou: f64,
+    pub before: ImageScore,
+    pub after: ImageScore,
+    pub boxes_before: Vec<BoxRect>,
+    pub boxes_after: Vec<BoxRect>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct RefinementSummary {
+    pub split: String,
+    pub images: usize,
+    pub before_iou: f64,
+    pub after_iou: f64,
+    pub before: Aggregate,
+    pub after: Aggregate,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Refinement {
+    pub available: bool,
+    pub error: Option<String>,
+    pub rows: Vec<RefinementRow>,
+    pub summaries: Vec<RefinementSummary>,
+    pub note: String,
+}
+
+/// Refine `paddle-tiny`'s boxes with the fixed large-text method.
+///
+/// The method and its constants are documented in `docs/DETECTOR-EVAL.md`
+/// (Slice 5c.2-1c) and were fixed before this ran.
+pub fn refinement(
+    outputs: &BTreeMap<String, CandidateOutput>,
+    images: &[CorpusImage],
+) -> Refinement {
+    let note = "Each paddle-tiny box is a seed. The method and its constants are fixed in \
+                docs/DETECTOR-EVAL.md (Slice 5c.2-1c) and were not tuned against the corpus. \
+                Mean IoU is the mean over labels of the best IoU with any detection."
+        .to_string();
+    let Some(output) = outputs.get("paddle-tiny") else {
+        return Refinement {
+            available: false,
+            error: Some("paddle-tiny did not run".to_string()),
+            rows: Vec::new(),
+            summaries: Vec::new(),
+            note,
+        };
+    };
+
+    let mut rows = Vec::new();
+    let mut errors = Vec::new();
+    for image in images {
+        let boxes = output
+            .detections
+            .get(&image.name)
+            .cloned()
+            .unwrap_or_default();
+        let rgb = match decode_rgb(&image.path) {
+            Ok(rgb) => rgb,
+            Err(error) => {
+                errors.push(format!("{}: {error:#}", image.name));
+                continue;
+            }
+        };
+        let refined = refine::refine_boxes(rgb.as_raw(), image.width, image.height, &boxes);
+        rows.push(RefinementRow {
+            image: image.name.clone(),
+            kind: image.kind.label().to_string(),
+            split: split_for(image).to_string(),
+            before_iou: score::mean_label_iou(&image.labels, &boxes),
+            after_iou: score::mean_label_iou(&image.labels, &refined),
+            before: score::score_image(&image.labels, &boxes, image.scene_text),
+            after: score::score_image(&image.labels, &refined, image.scene_text),
+            boxes_before: boxes,
+            boxes_after: refined,
+        });
+    }
+
+    let seen_real: Vec<&RefinementRow> = rows
+        .iter()
+        .filter(|row| row.kind == "real" && row.split == "seen")
+        .collect();
+    let seen_synthetic: Vec<&RefinementRow> =
+        rows.iter().filter(|row| row.kind == "synthetic").collect();
+    let held_out: Vec<&RefinementRow> = rows.iter().filter(|row| row.split == "held-out").collect();
+    let all_real: Vec<&RefinementRow> = rows.iter().filter(|row| row.kind == "real").collect();
+    let other_real: Vec<&RefinementRow> = rows
+        .iter()
+        .filter(|row| row.kind == "real" && row.split == "other")
+        .collect();
+    let mut summaries = Vec::new();
+    for (label, selected) in [
+        ("seen real", seen_real),
+        ("seen synthetic", seen_synthetic),
+        ("held-out", held_out),
+        ("all real", all_real),
+        ("other real", other_real),
+    ] {
+        if let Some(summary) = summarise_refinement(&selected, label) {
+            summaries.push(summary);
+        }
+    }
+
+    Refinement {
+        available: errors.is_empty() && !rows.is_empty(),
+        error: if errors.is_empty() {
+            None
+        } else {
+            Some(errors.join("; "))
+        },
+        rows,
+        summaries,
+        note,
+    }
+}
+
+fn split_for(image: &CorpusImage) -> &'static str {
+    if image.kind == Kind::Synthetic {
+        return "seen";
+    }
+    if SEEN_REAL.contains(&image.name.as_str()) {
+        return "seen";
+    }
+    if HELD_OUT_REAL.contains(&image.name.as_str()) {
+        return "held-out";
+    }
+    "other"
+}
+
+fn summarise_refinement(rows: &[&RefinementRow], label: &str) -> Option<RefinementSummary> {
+    if rows.is_empty() {
+        return None;
+    }
+    let before_scores: Vec<ImageScore> = rows.iter().map(|row| row.before).collect();
+    let after_scores: Vec<ImageScore> = rows.iter().map(|row| row.after).collect();
+    let count = rows.len() as f64;
+    Some(RefinementSummary {
+        split: label.to_string(),
+        images: rows.len(),
+        before_iou: rows.iter().map(|row| row.before_iou).sum::<f64>() / count,
+        after_iou: rows.iter().map(|row| row.after_iou).sum::<f64>() / count,
+        before: score::aggregate(&before_scores, &[]),
+        after: score::aggregate(&after_scores, &[]),
+    })
 }
 
 // ---------------------------------------------------------------------------

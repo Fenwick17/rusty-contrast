@@ -84,6 +84,27 @@ pub fn covered_area(target: &BoxRect, detections: &[BoxRect]) -> f64 {
     area
 }
 
+/// The mean over labels of the best IoU with any detection.
+///
+/// An image with no labels scores 1.0, matching the convention used by the
+/// other ratios in this module.
+#[must_use]
+pub fn mean_label_iou(labels: &[BoxRect], detections: &[BoxRect]) -> f64 {
+    if labels.is_empty() {
+        return 1.0;
+    }
+    let total: f64 = labels
+        .iter()
+        .map(|label| {
+            detections
+                .iter()
+                .map(|detection| iou(label, detection))
+                .fold(0.0, f64::max)
+        })
+        .sum();
+    total / labels.len() as f64
+}
+
 /// The share of `target` covered by the union of `detections`.
 #[must_use]
 pub fn coverage(target: &BoxRect, detections: &[BoxRect]) -> f64 {
@@ -333,6 +354,15 @@ mod tests {
 
     fn b(x: f64, y: f64, width: f64, height: f64) -> BoxRect {
         BoxRect::new(x, y, width, height, 1.0)
+    }
+
+    #[test]
+    fn mean_label_iou_averages_the_best_match_per_label() {
+        let labels = [b(0.0, 0.0, 10.0, 10.0), b(20.0, 0.0, 10.0, 10.0)];
+        // The first detection is the first label exactly (IoU 1.0); the second
+        // label has no detection (IoU 0.0), so the mean is (1.0 + 0.0) / 2.
+        let detections = [b(0.0, 0.0, 10.0, 10.0)];
+        assert!((mean_label_iou(&labels, &detections) - 0.5).abs() < 1e-12);
     }
 
     #[test]

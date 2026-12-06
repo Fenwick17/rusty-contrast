@@ -10,6 +10,7 @@
 
 mod candidates;
 mod experiments;
+mod refine;
 mod report;
 mod score;
 
@@ -169,6 +170,7 @@ fn main() -> Result<()> {
     let diagnosis = experiments::diagnosis(&images, &paths);
     let padding = experiments::padding(&outputs, &images);
     let unlabelled = experiments::unlabelled(&outputs, &images);
+    let refinement = experiments::refinement(&outputs, &images);
 
     let results = Results {
         corpus: CorpusSummary {
@@ -185,6 +187,7 @@ fn main() -> Result<()> {
         diagnosis,
         padding,
         unlabelled,
+        refinement,
     };
 
     report::write(&results, &images, &paths.output_dir)?;

@@ -1,4 +1,4 @@
-# Detector evaluation (Slice 5c.2-1b)
+# Detector evaluation (Slice 5c.2-1b and 5c.2-1c)
 
 This is a development spike. It measures how well candidate text detectors find
 overlay text on a small labelled corpus, so the detector for Slice 5c.2-2 can be
@@ -43,6 +43,27 @@ npx playwright install chromium
 node browser/run.mjs
 ```
 
+The RTen spike is separate as well. It needs `rten-convert` (a Python tool), a
+Python 3.12 virtual environment with `onnx`, and the wasm target:
+
+```sh
+cd tools/detector-eval
+# The system Python 3.14 has no compatible onnx wheel. Use a Python 3.12
+# interpreter, for example: uv venv --python 3.12 .venv
+#                         uv pip install --python .venv/bin/python rten-convert
+.venv/bin/rten-convert models/paddle-tiny-det.onnx models/paddle-tiny-det.rten
+./build-rten-wasm.sh
+node browser/rten.mjs
+```
+
+The native RTen-vs-onnxruntime comparison is run from the repository root:
+
+```sh
+# after cargo eval-detect and the raw probability dump
+cargo run --manifest-path tools/detector-eval/Cargo.toml --release \
+  -p detector-eval --bin rten_compare
+```
+
 If a model is missing or a download is blocked, the evaluation prints a clear
 message and continues with the candidates that are available. The report marks
 the unavailable candidate as "not run" with the reason. The follow-up
@@ -52,7 +73,7 @@ experiments do the same.
 
 ### Real images
 
-`tests/corpus/real/` contains eight of the author's own 1280x720 JPEGs, each
+`tests/corpus/real/` contains twelve of the author's own 1280x720 JPEGs, each
 with a `<image>.areas.json` file in the app's saved-areas format
 (`schema_version` 1). Each area is a hand-drawn tight box around one line of
 overlay text. `tests/corpus/corpus.toml` lists the tags and the `scene_text`
@@ -64,15 +85,18 @@ The real tags are:
 
 | Tag | Real images |
 | --- | --- |
-| `photo` | `photo-contrast-1.jpg`, `photo-contrast-2.jpg`, `photo-contrast-3.jpg`, `photo-contrast-small.jpg`, `photo-contrast-outline.jpg` |
-| `busy` | `photo-contrast-1.jpg`, `photo-contrast-small.jpg`, `photo-contrast-outline.jpg` |
+| `photo` | `photo-contrast-1.jpg`, `photo-contrast-2.jpg`, `photo-contrast-3.jpg`, `photo-contrast-small.jpg`, `photo-contrast-outline.jpg`, `photo-contrast-4.jpg`, `photo-contrast-5.jpg`, `photo-contrast-6.jpg`, `photo-contrast-7.jpg` |
+| `busy` | `photo-contrast-1.jpg`, `photo-contrast-small.jpg`, `photo-contrast-outline.jpg`, `photo-contrast-4.jpg`, `photo-contrast-5.jpg` |
 | `small` | `photo-contrast-small.jpg` |
 | `outline` | `photo-contrast-outline.jpg`, `flat-contrast-outline-1.jpg` |
 | `flat` | `flat-contrast-1.jpg`, `flat-contrast-2.jpg`, `flat-contrast-outline-1.jpg` |
+| `large` | `photo-contrast-4.jpg`, `photo-contrast-5.jpg`, `photo-contrast-6.jpg`, `photo-contrast-7.jpg` |
 
-**The real corpus is small: eight images, and three of them are the same photo
-with different text treatments.** The conclusions below are indicative, not
-statistically strong.
+**The real corpus is small: twelve images, four of them held out for the
+large-text refinement, and three of them the same photo with different text
+treatments.** The four `large` images (`photo-contrast-4.jpg` to
+`photo-contrast-7.jpg`) were not used to develop the refinement. The
+conclusions below are indicative, not statistically strong.
 
 ### Synthetic fixtures
 
@@ -155,8 +179,8 @@ covers both entry points.
 - **False boxes.** Detections that reach no labelled box on a non-`scene_text`
   image.
 - **Aggregates.** Per candidate and per tag, the per-image metrics are averaged
-  over images. Median and p95 times are over the same images (nearest-rank p95,
-  so with eight images p95 is the slowest image).
+  over images. Median and p95 times are over the same images (nearest-rank p95;
+  with the small per-tag groups it is often the slowest image).
 - **Per-tag aggregates are split by kind.** Real and synthetic images are
   aggregated separately. An image can carry several tags, so the tag columns
   overlap. The per-image scores behind every tag figure are in the report's
@@ -344,6 +368,179 @@ post-process or the pixel threshold. A fix that worked only for this image
 (such as switching models between lines) would be tuning, not a general
 improvement, so it is not recommended. This remains an open risk for 5c.2-2.
 
+## Large-text hybrid (Slice 5c.2-1c)
+
+This experiment tests one general refinement on top of the model: keep each
+model box as a seed, then grow a colour mask along the line. It is designed for
+the `photo-contrast-1.jpg` failure, where the model marks only the left part of
+a long white line. **The method and every parameter below were fixed and
+written down before the experiment was run. Nothing was tuned against the
+corpus.**
+
+The refinement is a pure Rust function in
+`tools/detector-eval/crates/eval/src/refine.rs` (raw RGB buffer and seed boxes
+in, refined boxes out; no IO, no threads, no clock). It is a prototype in the
+evaluation tool only; `framecheck-core` is untouched.
+
+### Fixed method
+
+Input: the original-resolution RGB image and the boxes from `paddle-tiny`.
+For each seed box `(x0, y0, x1, y1)`:
+
+1. **Seed height.** `h = y1 - y0`. A seed with `h < 1` is kept unchanged.
+2. **Band.** The mask is restricted to a horizontal band with exactly the
+   seed's vertical extent, `y in [y0, y1)`, clipped to the image. This is the
+   "band as tall as the seed".
+3. **Ring.** The ring is the rectangle around the seed, expanded by
+   `0.5 * h` on every side and clipped to the image, minus the seed rectangle.
+   An empty ring keeps the seed unchanged.
+4. **Colour quantisation.** Colours are quantised to 4 bits per channel
+   (16 levels). Pixels are counted per quantised colour in the seed and in the
+   ring.
+5. **Dominant ring colour.** The most common quantised colour in the ring
+   (ties: smaller packed value).
+6. **Text colour.** Among the seed clusters whose share of the seed is at
+   least 5 percent, pick the one whose representative colour is farthest
+   (squared RGB distance) from the dominant ring colour. The representative
+   colour is the mean RGB of the actual pixels in that cluster. Ties: larger
+   share, then smaller packed value. If no cluster reaches 5 percent, the seed
+   is kept unchanged.
+7. **Mask.** Inside the band, a pixel is set when every channel is within the
+   existing text tolerance, `DEFAULT_TEXT_TOLERANCE = 12` from
+   `framecheck-core`, of the text colour.
+8. **Components.** 8-connected components of the band mask. Components with
+   fewer than 4 pixels are discarded.
+9. **Growth.** Start from the components whose bounding box overlaps the
+   seed's horizontal range by at least one pixel. Repeatedly add any component
+   whose horizontal gap to the current grown extent is at most `1.0 * h`
+   (a component that overlaps counts as gap 0). This extends left and right
+   through connected components and bridges the gaps between glyphs and words.
+   If no component overlaps the seed, the seed is kept unchanged.
+10. **Refined box.** The bounding box of the grown components, with the seed's
+    confidence score. Its height is capped at `1.5 * h`. Because the band is
+    exactly the seed height, the cap can never bind; it is kept as a guard.
+
+| Parameter | Fixed value |
+| --- | --- |
+| Text tolerance (per channel) | 12 (`DEFAULT_TEXT_TOLERANCE`) |
+| Ring margin | 0.5 x seed height |
+| Quantisation | 4 bits per channel |
+| Minimum seed-cluster share | 0.05 |
+| Maximum growth gap | 1.0 x seed height |
+| Minimum component area | 4 pixels |
+| Maximum refined height | 1.5 x seed height |
+
+### What the method cannot do
+
+It only extends a seed that already lies on the line. It cannot invent a line
+the model never seeded, and it cannot split a single box that merges several
+lines (the `photo-contrast-7.jpg` case). Those limits are reported with the
+results.
+
+### Split and metrics
+
+- **Seen (development):** `photo-contrast-1.jpg`, `photo-contrast-small.jpg`,
+  `photo-contrast-outline.jpg` and the six synthetic fixtures. The code and its
+  unit tests were written against these.
+- **Held-out:** `photo-contrast-4.jpg`, `photo-contrast-5.jpg`,
+  `photo-contrast-6.jpg`, `photo-contrast-7.jpg`. The four new `large` images
+  are reported here and were not used to develop the method.
+- **All real:** every real image, including the five that are neither in the
+  seen set nor the held-out set.
+- **Metrics:** mean label IoU (the mean over labels of the best IoU with any
+detection), recall@0.5, recall@0.3 and precision@0.3, before and after
+refinement.
+
+### Results
+
+Aggregates (before -> after):
+
+| Split | Images | Mean IoU | Recall@0.5 | Recall@0.3 | Precision@0.3 |
+| --- | --- | --- | --- | --- | --- |
+| seen real | 3 | 0.605 -> 0.519 | 0.67 -> 0.50 | 0.83 -> 0.83 | 0.83 -> 0.83 |
+| seen synthetic | 6 | 0.410 -> **0.833** | 0.50 -> **0.83** | 0.83 -> 0.83 | 1.00 -> 1.00 |
+| held-out (4 real) | 4 | 0.637 -> 0.515 | 0.75 -> 0.58 | 0.75 -> 0.67 | 0.75 -> 0.67 |
+| all real | 12 | 0.731 -> 0.557 | 0.83 -> 0.65 | 0.88 -> 0.76 | 0.88 -> 0.76 |
+| other real | 5 | 0.882 -> 0.613 | 1.00 -> 0.80 | 1.00 -> 0.80 | 1.00 -> 0.80 |
+
+Per real image (before -> after):
+
+| Image | Split | Mean IoU | Recall@0.5 | Recall@0.3 | Precision@0.3 |
+| --- | --- | --- | --- | --- | --- |
+| `photo-contrast-1.jpg` | seen | 0.237 -> 0.373 | 0.00 -> **0.50** | 0.50 -> 0.50 | 0.50 -> 0.50 |
+| `photo-contrast-small.jpg` | seen | 0.816 -> 0.450 | 1.00 -> **0.00** | 1.00 -> 1.00 | 1.00 -> 1.00 |
+| `photo-contrast-outline.jpg` | seen | 0.761 -> 0.734 | 1.00 -> 1.00 | 1.00 -> 1.00 | 1.00 -> 1.00 |
+| `photo-contrast-2.jpg` | other | 0.825 -> 0.738 | 1.00 -> 1.00 | 1.00 -> 1.00 | 1.00 -> 1.00 |
+| `photo-contrast-3.jpg` | other | 0.900 -> 0.712 | 1.00 -> 1.00 | 1.00 -> 1.00 | 1.00 -> 1.00 |
+| `flat-contrast-1.jpg` | other | 0.913 -> 0.688 | 1.00 -> 1.00 | 1.00 -> 1.00 | 1.00 -> 1.00 |
+| `flat-contrast-2.jpg` | other | 0.921 -> 0.426 | 1.00 -> **0.50** | 1.00 -> **0.50** | 1.00 -> **0.50** |
+| `flat-contrast-outline-1.jpg` | other | 0.851 -> 0.501 | 1.00 -> **0.50** | 1.00 -> **0.50** | 1.00 -> **0.50** |
+| `photo-contrast-4.jpg` | held-out | 0.781 -> 0.761 | 1.00 -> 1.00 | 1.00 -> 1.00 | 1.00 -> 1.00 |
+| `photo-contrast-5.jpg` | held-out | 0.879 -> 0.582 | 1.00 -> **0.67** | 1.00 -> 1.00 | 1.00 -> 1.00 |
+| `photo-contrast-6.jpg` | held-out | 0.800 -> 0.513 | 1.00 -> **0.67** | 1.00 -> **0.67** | 1.00 -> **0.67** |
+| `photo-contrast-7.jpg` | held-out | 0.087 -> 0.203 | 0.00 -> 0.00 | 0.00 -> 0.00 | 0.00 -> 0.00 |
+
+Synthetic fixtures (before -> after):
+
+| Fixture | Mean IoU | Recall@0.5 |
+| --- | --- | --- |
+| `synthetic-glyph-row.png` | 0.520 -> 1.000 | 1.00 -> 1.00 |
+| `synthetic-two-rows.png` | 0.395 -> 1.000 | 0.00 -> 1.00 |
+| `synthetic-gradient.png` | 0.526 -> 1.000 | 1.00 -> 1.00 |
+| `synthetic-stripes.png` | 0.000 -> 0.000 | 0.00 -> 0.00 |
+| `synthetic-low-contrast.png` | 0.580 -> 1.000 | 1.00 -> 1.00 |
+| `synthetic-small-text.png` | 0.440 -> 1.000 | 0.00 -> 1.00 |
+
+### Does it help?
+
+It helps exactly where it was designed to. On `photo-contrast-1.jpg` it grows
+the left-part box to the full first line (225 px wide before, 590 px after) and
+raises recall@0.5 from 0.00 to 0.50. It cannot reach the second line because
+the model never seeded it. On the synthetic fixtures it tightens and extends
+the boxes to the labels (mean IoU 0.41 -> 0.83, recall@0.5 0.50 -> 0.83).
+
+### Does it break anything that worked?
+
+Yes, and more than it fixes:
+
+- **`photo-contrast-small.jpg`** (seen real): recall@0.5 falls from 1.00 to
+  0.00. The refined boxes are only 21-22 px tall against a 42 px label, because
+  the mask follows the white core of the glyphs and drops the antialiased and
+  outlined part. The seed was already right; tightening it loses the match.
+- **`flat-contrast-2.jpg` and `flat-contrast-outline-1.jpg`**: one box becomes
+  the full image width (1280 px). The colour rule picks the seed cluster that
+  is farthest from the dominant ring colour, but that colour is also a large
+  part of the ring (blue on black, for example), so the mask follows a
+  background band across the image.
+- **`photo-contrast-5.jpg` and `photo-contrast-6.jpg`** (held-out): one line's
+  box over-extends, and recall@0.5 falls from 1.00 to 0.67.
+
+### Which images it fails on
+
+`photo-contrast-small.jpg`, `flat-contrast-2.jpg`, `flat-contrast-outline-1.jpg`,
+`photo-contrast-5.jpg` and `photo-contrast-6.jpg`. It also cannot help
+`photo-contrast-7.jpg`: the model emits one box covering all three lines
+(920 x 361 px), and growing a mask left and right cannot split it. That image
+stays at recall@0.5 0.00; its mean IoU only rises from 0.087 to 0.203.
+
+### Held-out result
+
+The four held-out images are the honest test, and the method **loses** on them:
+mean IoU 0.637 -> 0.515, recall@0.5 0.75 -> 0.58, recall@0.3 0.75 -> 0.67,
+precision@0.3 0.75 -> 0.67, false boxes 0.25 -> 0.50 per image. It helps only
+`photo-contrast-1.jpg`, which was a development image. The held-out set is
+four images, so these figures are indicative, not strong.
+
+### Conclusion
+
+**Do not adopt this hybrid.** It is not a general fix. The fixed colour rule
+can choose a background colour that is common in the ring, and the fixed
+"extent of the grown components" can shrink a box below the label. A different
+rule (for example, requiring the text colour to be rare in the ring, and never
+shrinking the seed vertically) would be a new method that must be written down
+and pre-registered before it is run on a larger held-out set. It is not a
+tuning of this one.
+
 ## Box padding
 
 Padding moves every edge outward by a percentage of the detected line height.
@@ -458,6 +655,119 @@ The browser measurement is reproducible with `node browser/run.mjs`; it writes
 `target/detector-eval/browser-runtime.json`. It is not part of
 `cargo eval-detect` because it needs Playwright and a Chromium download.
 
+## Runtime size: raw and compressed (Slice 5c.2-1c)
+
+The 16.71 MB total above is uncompressed. This section measures the files the
+browser actually fetches, with `gzip -9` and `brotli -q 11`. The runtime files
+are the ones `browser/index.html` loads.
+
+| Item | Raw bytes | gzip bytes | brotli bytes |
+| --- | --- | --- | --- |
+| Runtime JS (`ort.wasm.min.mjs`) | 53,725 | 17,179 | 15,409 |
+| Runtime JS (`ort-wasm-simd-threaded.mjs`) | 24,738 | 9,186 | 8,138 |
+| Runtime JS subtotal | 78,463 | 26,365 | 23,547 |
+| Runtime WASM (`ort-wasm-simd-threaded.wasm`) | 14,848,852 | 3,799,585 | 2,390,236 |
+| Runtime subtotal | 14,927,315 | 3,825,950 | 2,413,783 |
+| `paddle-tiny` model (`paddle-tiny-det.onnx`) | 1,780,590 | 1,589,495 | 1,549,024 |
+| **`paddle-tiny` total download** | **16,707,905** | **5,415,445** | **3,962,807** |
+| `paddle-small` model | 9,880,512 | 7,530,998 | 7,305,533 |
+| **`paddle-small` total download** | **24,807,827** | **11,356,948** | **9,719,316** |
+
+The model is already close to incompressible (1.78 MB raw, 1.55 MB brotli). The
+WASM binary compresses well: 14.85 MB raw becomes 2.39 MB with brotli. The
+honest compressed total for `paddle-tiny` is **3.96 MB with brotli** (5.42 MB
+with gzip), not 16.71 MB and not 1.78 MB. A server that does not compress
+`.wasm` still sends 16.71 MB.
+
+The converted `.rten` model is 1,804,288 bytes raw, 1,597,672 gzip and
+1,573,776 brotli. It is slightly larger than the ONNX file; the gain is that
+RTen does not need an ONNX parser.
+
+## Smaller onnxruntime-web builds (Slice 5c.2-1c)
+
+`onnxruntime-web` 1.31.1 ships four WASM binaries in `dist/`. There is **no
+non-threaded or non-SIMD build** in the package.
+
+| WASM file | Raw bytes | gzip bytes | brotli bytes |
+| --- | --- | --- | --- |
+| `ort-wasm-simd-threaded.wasm` (used) | 14,848,852 | 3,799,585 | 2,390,236 |
+| `ort-wasm-simd-threaded.jspi.wasm` | 17,920,659 | 4,416,557 | 2,806,882 |
+| `ort-wasm-simd-threaded.asyncify.wasm` | 28,747,738 | 7,103,195 | 4,182,412 |
+| `ort-wasm-simd-threaded.jsep.wasm` | 29,520,971 | 6,877,788 | 3,968,428 |
+
+The base `ort-wasm-simd-threaded.wasm` is the smallest and is already the file
+the harness loads. The other three are 1.2x to 2.0x larger raw and 1.2x to
+1.7x larger compressed, and they add JSPI, Asyncify or WebGPU/JSEP support that
+this detector does not use. **There is no smaller build in the package that
+still runs paddle-tiny.** Because the base build is the one already measured,
+the output-equivalence check is moot for it; the other builds were not adopted.
+
+## RTen spike (Slice 5c.2-1c)
+
+RTen is an MIT OR Apache-2.0 Rust inference runtime. The spike asks whether it
+can replace `onnxruntime-web` and cut the download.
+
+**Conversion.** `rten-convert` 0.22.0 is MIT (PyPI metadata classifies it as
+"License :: OSI Approved :: MIT License"; the RTen repository is MIT OR
+Apache-2.0). It converted `paddle-tiny-det.onnx` to `paddle-tiny-det.rten`
+without errors. The model uses only standard ONNX operators (Add, Concat, Conv,
+ConvTranspose, Div, Erf, GlobalAveragePool, HardSigmoid, MaxPool, Mul,
+ReduceMean, Relu, Resize, Sigmoid), so **no operator is unsupported**.
+
+**Native comparison.** The `rten` 0.28 crate ran the `.rten` model on every
+corpus image at the 960 px cap with the same BGR/ImageNet preprocessing as the
+Node detector. The probability map was compared with the raw float32 map from
+`onnxruntime-node` on the same input:
+
+| Metric | Value |
+| --- | --- |
+| Maximum absolute difference | 4.24e-4 (`flat-contrast-1.jpg`) |
+| Mean absolute difference | 6.72e-8 |
+| Pixels over 1e-4 | 426 of 6,635,520 (0.0064%) |
+| Native RTen median, 960x544 | 55.4 ms |
+
+The two runtimes agree to floating-point precision. The few pixels over 1e-4
+are on the flat images; on `photo-contrast-1.jpg` (the browser input) the
+maximum was 3.26e-5 and no pixel was over 1e-4.
+
+**Minimal wasm.** `crates/rten-wasm` embeds the `.rten` model and exposes a
+small C-style API. It builds for `wasm32-unknown-unknown` with no imports. The
+build used `RUSTFLAGS='-C target-feature=+simd128'`; the no-SIMD binary is
+shown for comparison.
+
+| Item | Raw bytes | gzip bytes | brotli bytes |
+| --- | --- | --- | --- |
+| RTen wasm (model embedded, SIMD) | 5,703,491 | 2,448,547 | 2,154,263 |
+| RTen wasm (model embedded, no SIMD) | 5,747,014 | 2,463,050 | 2,163,271 |
+
+**Browser timing.** Headless Chromium via Playwright, one thread, 960x544,
+`photo-contrast-1.jpg`:
+
+| Runtime | Init / session | Cold | Warm median (5 runs) |
+| --- | --- | --- | --- |
+| `onnxruntime-web` + `paddle-tiny` | 282.2 ms | 255.5 ms | 223.4 ms |
+| RTen wasm (SIMD, model embedded) | 21.3 ms | 378.5 ms | 338.6 ms |
+| RTen wasm (no SIMD) | not measured separately | 823.4 ms | 763.8 ms |
+
+RTen's wasm binary is **3.4x smaller raw and 1.8x smaller compressed** than
+`onnxruntime-web` plus the model (5.70 MB vs 16.71 MB raw; 2.15 MB vs 3.96 MB
+brotli), but its browser inference is **1.5x slower** (338.6 ms vs 223.4 ms
+warm). The SIMD build matters: without it RTen is about 3.4x slower than ORT.
+
+Reproduce the wasm build and timing with:
+
+```sh
+cd tools/detector-eval
+RUSTFLAGS='-C target-feature=+simd128' cargo build --release -p rten-wasm \
+  --target wasm32-unknown-unknown
+node browser/rten.mjs
+```
+
+`rten-convert` is a Python tool. This environment used a Python 3.12 virtual
+environment because the system Python 3.14 had no compatible `onnx` wheel. The
+conversion is a one-off development step; the `.rten` file is gitignored like
+the other models.
+
 ## What each candidate failed on
 
 ### `classical-5c1`
@@ -517,8 +827,9 @@ The browser measurement is reproducible with `node browser/run.mjs`; it writes
 
 **Adopt `paddle-tiny` (PP-OCRv6 tiny detection, Apache-2.0, 1.78 MB model) with
 the PaddleOCR defaults (`THRESH 0.3`, `BOX_THRESH 0.6`, `UNCLIP_RATIO 1.5`) as
-the opt-in local detector for photos in Slice 5c.2-2, and keep the existing
-`classical-5c1` proposer for flat graphics.**
+the opt-in local detector for photos in Slice 5c.2-2, keep the existing
+`classical-5c1` proposer for flat graphics, and use `onnxruntime-web` (MIT) as
+the browser runtime. Do not add the large-text hybrid.**
 
 Reasoning against the product constraints in `AGENTS.md`:
 
@@ -536,15 +847,16 @@ Reasoning against the product constraints in `AGENTS.md`:
   false boxes vs 1.5 and 2.75 per image). Its native cost is about 40 ms per
   1280x720 image. The classical methods are still better on flat graphics,
   which is why the existing proposer stays. The browser cost is the caveat:
-  the runtime is 14.93 MB, so the honest total download is **16.71 MB**, not
-  1.78 MB, and warm inference is about 223 ms at 960x544. If 16.7 MB is
-  unacceptable, no PaddleOCR candidate is viable through `onnxruntime-web`, and
-  the classical proposer remains the only zero-download option.
+  the runtime is 14.93 MB raw, so the honest total download is **3.96 MB with
+  brotli** (5.42 MB with gzip, 16.71 MB uncompressed), not 1.78 MB. Warm
+  inference is about 223 ms at 960x544. A server that does not compress `.wasm`
+  sends the full 16.71 MB, so the UI's visible size must state the total and the
+  server must compress the runtime.
 - **Do not adopt `paddle-small` yet.** It is 5.5 times larger (9.88 MB) for the
   same recall@0.5 and a small recall@0.3 gain (1.00 vs 0.94) and precision gain
   (0.96 vs 0.94). In the browser it is slower (566 ms warm vs 223 ms) and its
-  total download is 24.81 MB vs 16.71 MB. The extra size is not justified by
-  this corpus.
+  total download is 9.72 MB brotli vs 3.96 MB. The extra size is not justified
+  by this corpus.
 - **Do not adopt `ocrs`.** Its model licence is CC-BY-SA-4.0, and its
   word-level output gives poor line coverage (0.06) and more false boxes than
   `paddle-tiny`.
@@ -554,6 +866,20 @@ Reasoning against the product constraints in `AGENTS.md`:
   from 0.75 to 0.88 but never reaches 0.90 for the paddle models, and it
   collapses synthetic recall@0.5. The missing coverage is a region the model
   never saw.
+- **Runtime: `onnxruntime-web`, not RTen, for 5c.2-2.** RTen converted the
+  model and matched the ONNX probability map (mean |diff| 6.7e-8, max 4.2e-4),
+  and its embedded-model wasm is 2.15 MB brotli (5.70 MB raw) against 3.96 MB
+  brotli (16.71 MB raw) for ORT plus the model. But RTen's browser inference is
+  1.5x slower (338.6 ms vs 223.4 ms warm) and it is a younger runtime. ORT is
+  the default; RTen is a credible fallback if the 3.96 MB brotli transfer is
+  unacceptable and the slower inference is acceptable. Neither runtime changes
+  the model recommendation.
+- **Do not adopt the large-text hybrid.** It fixes `photo-contrast-1.jpg`
+  (recall@0.5 0.00 -> 0.50) and the synthetic fixtures, but it breaks
+  `photo-contrast-small.jpg` (1.00 -> 0.00), over-extends on
+  `flat-contrast-2.jpg` and `flat-contrast-outline-1.jpg`, and lowers the
+  held-out aggregate (recall@0.5 0.75 -> 0.58). The large-text failure remains
+  an open risk, but this is not its fix.
 
 The integration in 5c.2-2 must keep the detection limits: cap the image side
 length, run the model in a Web Worker, support cancel, never block the page,
@@ -561,27 +887,39 @@ show download progress and a visible size (the total, including the runtime),
 cache the model, make it clearable, and keep suggestions as suggestions. "No
 text found" must never be a pass.
 
-**Re-check before shipping.** The real corpus is eight images and three of them
-are the same photo. `paddle-tiny` fails on the one large-text-over-a-busy-photo
-image and on the stripe fixture. A larger, more varied corpus should confirm the
+**Re-check before shipping.** The real corpus is now twelve images, four of them
+held out (`photo-contrast-4.jpg` to `photo-contrast-7.jpg`). `paddle-tiny` is
+exact on `photo-contrast-4.jpg`, `photo-contrast-5.jpg` and
+`photo-contrast-6.jpg`, and fails on `photo-contrast-7.jpg`, where it emits one
+merged box over three lines. It also fails on the large-text image
+(`photo-contrast-1.jpg`) and on the stripe fixture. The held-out set is four
+images, so it is indicative. A larger, more varied corpus should confirm the
 choice before the model is adopted.
 
 ## What is still unknown
 
 - **The large-text failure.** No tested general fix (640/960/1280 caps,
-  multi-scale merging, lower pixel thresholds) recovers both lines on
-  `photo-contrast-1.jpg`. Whether another documented DBNet setting (for
-  example a different unclip ratio or a polygon-based post-process) would fix
-  it is untested. A model that handles large text may be needed.
-- **The real corpus is tiny and repetitive.** Eight images, three treatments of
-  one photo, and one image with the large-text failure. The per-tag figures are
-  means over one to five images.
+  multi-scale merging, lower pixel thresholds, or the pre-registered colour
+  hybrid) recovers both lines on `photo-contrast-1.jpg`. The colour hybrid was
+  tested and rejected: it helps that image and the fixtures but loses on the
+  held-out set. Whether another documented DBNet setting (for example a
+  different unclip ratio or a polygon-based post-process) would fix it is
+  untested. A model that handles large text may be needed.
+- **The merged-line failure on `photo-contrast-7.jpg`.** The model emits one box
+  over three lines. Growing a mask left and right cannot split it. This failure
+  mode was not present in the earlier corpus and is untested beyond this image.
+- **The real corpus is small and repetitive.** Twelve images, four held out,
+  and three treatments of one photo. The per-tag figures are means over a few
+  images. The held-out set is four images.
 - **Browser coverage is one machine and one browser.** The timings are headless
   Chromium with one WASM thread on this machine. Mobile Safari, Firefox, WebGPU,
   multi-threaded WASM and cold-cache downloads are unmeasured.
-- **Compressed transfer is unmeasured.** The 16.71 MB total is uncompressed.
-  Gzip/brotli will reduce it, but the exact figure depends on the server and the
-  `.wasm` compression.
+- **Compressed transfer is measured only on the files.** The figures use
+  `gzip -9` and `brotli -q 11`. Whether a real server negotiates brotli for
+  `.wasm`, and how caching and range requests behave, is unmeasured.
+- **RTen was measured on one model and one machine.** The native comparison is
+  over all 18 corpus images, but the browser timing is one model, one browser
+  and one machine. RTen's mobile and multi-threaded behaviour is unmeasured.
 - **The synthetic fixtures are not photos.** They test the harness and the
   scorer, not real-world detection.
 
@@ -591,16 +929,27 @@ choice before the model is adopted.
   resize helpers and the common box type.
 - `tools/detector-eval/crates/eval/` — candidates, scoring, experiments, report
   and the orchestrator.
+- `tools/detector-eval/crates/eval/src/refine.rs` — the pure large-text
+  refinement prototype and its hand-computed unit tests.
+- `tools/detector-eval/crates/eval/src/bin/rten_compare.rs` — native RTen vs
+  onnxruntime probability-map comparison.
+- `tools/detector-eval/crates/rten-wasm/` — the minimal wasm32 binary with the
+  `.rten` model embedded.
 - `tools/detector-eval/node/paddle_detect.mjs` — PP-OCRv6 ONNX inference and
-  DBNet post-process. Accepts the thresholds and an optional raw probability
-  map dump.
-- `tools/detector-eval/browser/` — the Playwright browser timing harness.
+  DBNet post-process. Accepts the thresholds and an optional 8-bit or raw
+  float32 probability map dump.
+- `tools/detector-eval/browser/` — the Playwright browser timing harnesses
+  (`run.mjs` for onnxruntime-web, `rten.mjs` for the RTen wasm).
 - `tools/detector-eval/download-models.sh` — pinned model downloads.
 - `target/detector-eval/index.html` and `results.json` — generated output.
 - `target/detector-eval/detections/<candidate>.json` — each candidate's boxes in
   the common format.
-- `target/detector-eval/experiments/prob/` — raw probability maps.
-- `target/detector-eval/browser-runtime.json` — browser timing output.
+- `target/detector-eval/experiments/prob/` — 8-bit probability maps.
+- `target/detector-eval/experiments/prob-raw/` — raw float32 probability maps
+  for the RTen comparison.
+- `target/detector-eval/browser-runtime.json` — onnxruntime-web timing output.
+- `target/detector-eval/rten-wasm-runtime.json` — RTen wasm timing and size.
+- `target/detector-eval/rten-compare.json` — RTen vs onnxruntime differences.
 
 ## Dependencies
 
@@ -611,8 +960,19 @@ Rust (all have an MIT, Apache-2.0 or BSD option):
 | `framecheck-core` (path) | MIT OR Apache-2.0 |
 | `image` 0.25 | MIT OR Apache-2.0 |
 | `serde` 1, `serde_json` 1, `toml` 0.8, `anyhow` 1 | MIT OR Apache-2.0 |
-| `ocrs` 0.14, `rten` 0.28, `rten-imageproc` 0.28 | MIT OR Apache-2.0 |
-| transitive: `rayon`, `rten-*`, `png`, `flate2`, `zune-jpeg`, `miniz_oxide`, `adler2`, `bytemuck`, `byteorder-lite`, `memchr`, `simd-adler32`, `moxcms`, `pxfm` | MIT / Apache-2.0 / BSD-3-Clause / Zlib / 0BSD / Unlicense, each with an MIT, Apache-2.0 or BSD option |
+| `ocrs` 0.14, `rten` 0.28, `rten-imageproc` 0.28, `rten-model-file` 0.28 (RTen `.rten` loader) | MIT OR Apache-2.0 |
+| transitive: `rayon`, `rten-*`, `flatbuffers`, `rustc_version`, `semver` (Rust), `bitflags`, `png`, `flate2`, `zune-jpeg`, `miniz_oxide`, `adler2`, `bytemuck`, `byteorder-lite`, `memchr`, `simd-adler32`, `moxcms`, `pxfm` | MIT / Apache-2.0 / BSD-3-Clause / Zlib / 0BSD / Unlicense, each with an MIT, Apache-2.0 or BSD option |
+
+Python (development only, for `rten-convert`):
+
+| Package | Licence |
+| --- | --- |
+| `rten-convert` 0.22.0 | MIT |
+| transitive: `onnx` 1.23.2, `numpy`, `flatbuffers`, `protobuf`, `ml-dtypes`, `typing-extensions` | MIT / Apache-2.0 / BSD-3-Clause / PSF-2.0, each with an MIT or Apache-2.0 option |
+
+The conversion used a Python 3.12 virtual environment because the system
+Python 3.14 had no compatible `onnx` wheel. It is a one-off development step;
+the generated `.rten` file is gitignored with the other models.
 
 Node:
 
