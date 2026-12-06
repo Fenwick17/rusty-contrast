@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "image": {
+    "name": "photo-contrast-6.jpg",
+    "width": 1280,
+    "height": 720
+  },
+  "areas": [
+    {
+      "x": 17,
+      "y": 183,
+      "width": 332,
+      "height": 94,
+      "colour": "#ffffff"
+    },
+    {
+      "x": 15,
+      "y": 313,
+      "width": 428,
+      "height": 85,
+      "colour": "#ffffff"
+    },
+    {
+      "x": 12,
+      "y": 423,
+      "width": 210,
+      "height": 95,
+      "colour": "#ffffff"
+    }
+  ],
+  "settings": {
+    "threshold": 4.5,
+    "text_tolerance": 12,
+    "edge_radius": 2,
+    "max_failing_pct": 5
+  }
+}
