@@ -3,6 +3,8 @@ fixtures = "run -p framecheck-cli --example gen_fixtures"
 visual = "run -p framecheck-cli --example visual_check"
 web = "run -p framecheck-xtask -- web"
 web-test = "run -p framecheck-xtask -- web-test"
+mutate = "run -p framecheck-xtask -- mutate"
+check-fast = "run -p framecheck-xtask -- check-fast"
 # Dev-only detector evaluation (Slice 5c.2-1). Run from the repository root.
 # The eval workspace is separate so `cargo test --workspace` never builds it.
 eval-detect = "run --manifest-path tools/detector-eval/Cargo.toml --release -p detector-eval --"

@@ -13,3 +13,13 @@ edition = "2024"
 
 [workspace.dependencies]
 framecheck-core = { path = "crates/framecheck-core" }
+
+# Normal test runs are much faster when the test harness and the CLI binary are
+# optimised. Mutation testing rebuilds the crate for every mutant, so it uses an
+# unoptimised profile instead: the build dominates and opt-level = 1 triples it.
+[profile.test]
+opt-level = 1
+
+[profile.mutants]
+inherits = "test"
+opt-level = 0

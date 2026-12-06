@@ -28,9 +28,178 @@ crates/framecheck-cli/
   tests/manifest.rs          the runner
   tests/common/manifest.rs   shared manifest loading and checking
 crates/framecheck-wasm/      wasm-bindgen wrapper around core
-crates/framecheck-xtask/     cargo web / cargo web-test helper
+crates/framecheck-xtask/     cargo web / web-test / mutate / check-fast helper
 web/                         browser page, static server, Node unit tests, Playwright tests
 ```
+
+## Fast test workflow
+
+The full definition of done is unchanged. During a slice, use the faster
+commands below; run the full list before merging.
+
+- `cargo check-fast` runs `cargo fmt --check`, clippy and the tests for the
+  crates that changed against `main` (committed or not). It is a slice-time
+  shortcut, not the definition of done.
+- `cargo mutate` runs mutation testing on `framecheck-core` only when the crate
+  changed against `main`. It writes the core diff to a temporary file and runs
+  `cargo mutants --in-diff`. `cargo mutate --full` runs every mutant and
+  `cargo mutate --file <path>` runs one file. It uses half the available cores,
+  capped at 4, and lowers the count when free memory is short. Missed mutants
+  are printed at the end and the command exits non-zero.
+- `cargo test --workspace` uses the optimised test profile (see below), so the
+  CLI binary the manifest suite runs is optimised too.
+
+### Test profile
+
+`Cargo.toml` sets `[profile.test] opt-level = 1`. The test harness and the CLI
+binary that the manifest suite invokes are optimised, which cuts a warm
+`cargo test --workspace` from about 9.7 s to about 1.2 s. The first run after a
+profile change rebuilds and is slower.
+
+Mutation testing uses `[profile.mutants]`, which inherits the test profile but
+sets `opt-level = 0`. Each mutant rebuilds the crate, and an optimised build
+triples that cost; the unoptimised profile keeps the mutation run fast. The
+`cargo mutate` command passes `--profile mutants`.
+
+### Mutation settings
+
+- `--profile mutants`: the unoptimised profile. Without it, the optimised test
+  profile triples the per-mutant build (73 s vs 34 s on the 67-mutant
+  `color.rs` subset).
+- `--minimum-test-timeout 5`: the auto-set timeout falls from 20 s to 5 s. The
+  core tests take about 0.5 s, so this only makes a hanging mutant fail faster;
+  it does not change any result.
+- `--test-tool nextest`: no faster than the default `cargo` tool (80 s vs 79 s
+  on the same subset); rejected.
+- `--copy-target false`: no measurable effect (80 s vs 79 s); the default is
+  kept.
+- `--jobserver-tasks 8`: about 4% faster on the subset (76 s vs 79 s), within
+  run-to-run noise; the default (one task per core) is kept.
+- `--in-place`: slower (141 s vs 34 s on the subset) and it leaves
+  `proptest-regressions/` files in the source tree; rejected.
+
+### Measured times
+
+Measured on a 16-core machine (16 logical cores, 31 GiB RAM) with the
+repository warm. The machine was shared with unrelated desktop processes, so
+the absolute times vary; the relative figures are the useful ones.
+
+| Command | Before | After |
+| --- | --- | --- |
+| `cargo fmt --all -- --check` | 0.21 s | 0.17 s |
+| `cargo clippy --workspace --all-targets -- -D warnings` | 0.14 s | 0.13 s |
+| `cargo test --workspace` | 9.74 s | 1.21 s |
+| `cargo build -p framecheck-core --target wasm32-unknown-unknown` | 0.09 s | 0.05 s |
+| `cargo build -p framecheck-wasm --target wasm32-unknown-unknown` | 0.05 s | 0.05 s |
+| `cargo web-test` | 22.8 s | 22.2 s |
+| `cargo mutants -p framecheck-core` (744 mutants) | 611 s | 205 s |
+| `cargo check-fast` | n/a | 1.5 s |
+| `cargo mutate` (core unchanged) | n/a | 0.06 s |
+
+The mutation run is 744 mutants: 710 caught, 34 unviable, 0 missed, before and
+after. The per-mutant time fell from 0.82 s to 0.28 s (205 s / 744). A 4-job
+run peaked at about 3.9 GiB total RSS and 0.58 GiB for the largest process
+(about 1 GiB per job); the 2 GiB per-job budget leaves headroom and the machine
+did not swap.
+
+`cargo web-test` is dominated by Playwright (about 21 s of the 22 s). The WASM
+build is skipped when `web/pkg` is newer than its inputs and was built with the
+same profile. Playwright already runs 8 workers and reuses a server when one is
+running; raising the worker count to 12 or 16 did not help on this machine.
+
+### Slowest tests
+
+The figures below are from `cargo nextest run --workspace`, which reports one
+time per test. The optimised test profile is the main reason they fall.
+
+Before (`opt-level = 0`):
+
+| Crate | Test | Time |
+| --- | --- | --- |
+| framecheck-cli | `manifest_cases` | 8.162 s |
+| framecheck-cli | `the_real_image_proposals_fail_in_the_pale_half` | 1.727 s |
+| framecheck-cli | `generated_fixtures_match_generator` | 1.219 s |
+| framecheck-cli | `the_real_image_has_three_proposals_that_contain_the_text` | 1.189 s |
+| framecheck-cli | `the_new_fixtures_are_deterministic_and_do_not_overlap` | 0.794 s |
+| framecheck-cli | `a_small_caption_below_the_palette_cut_off_is_still_found` | 0.689 s |
+| framecheck-cli | `negative_fixtures_yield_no_proposals` | 0.279 s |
+| framecheck-cli | `text_rows_jpeg_matches_the_png_within_tolerance` | 0.190 s |
+| framecheck-core | `proposals_stay_inside_the_image_and_do_not_overlap` | 0.323 s |
+| framecheck-core | `the_dev_entry_point_ignores_the_flatness_gate` | 0.244 s |
+| framecheck-core | `palette_invariants` | 0.222 s |
+| framecheck-core | `a_photographic_image_returns_no_proposals_and_a_warning` | 0.117 s |
+| framecheck-core | `region_pixel_counts_sum_to_total` | 0.104 s |
+| framecheck-core | `every_pixel_belongs_to_exactly_one_region` | 0.103 s |
+| framecheck-core | `regions_only_contain_background_pixels_of_their_area` | 0.077 s |
+| framecheck-core | `bounding_box_contains_all_region_pixels` | 0.076 s |
+| framecheck-core | `proposals_are_deterministic` | 0.058 s |
+| framecheck-core | `an_overlapping_padded_box_retries_with_no_padding` | 0.052 s |
+| framecheck-wasm | `propose_areas_returns_the_photographic_warning` | 0.112 s |
+| framecheck-wasm | `propose_areas_reports_hand_computed_proposals` | 0.041 s |
+| framecheck-wasm | `propose_areas_accepts_explicit_options` | 0.041 s |
+| framecheck-wasm | `propose_areas_rejects_unknown_fields` | 0.034 s |
+| framecheck-wasm | `propose_areas_rejects_zero_max_proposals` | 0.033 s |
+| framecheck-wasm | `failing_report_has_fail_status` | 0.011 s |
+| framecheck-wasm | `zero_dimensions_are_rejected` | 0.010 s |
+| framecheck-wasm | `propose_areas_rejects_a_length_mismatch` | 0.009 s |
+| framecheck-wasm | `palette_rejects_zero_dimensions` | 0.009 s |
+| framecheck-wasm | `bad_colour_is_rejected` | 0.009 s |
+| framecheck-xtask | every test | under 0.01 s |
+
+The CLI has eight tests above 0.1 s; the rest are under 0.1 s.
+
+After (`opt-level = 1`):
+
+| Crate | Test | Time |
+| --- | --- | --- |
+| framecheck-cli | `manifest_cases` | 0.858 s |
+| framecheck-cli | `the_real_image_proposals_fail_in_the_pale_half` | 0.264 s |
+| framecheck-cli | `generated_fixtures_match_generator` | 0.191 s |
+| framecheck-cli | `the_real_image_has_three_proposals_that_contain_the_text` | 0.166 s |
+| framecheck-cli | `the_new_fixtures_are_deterministic_and_do_not_overlap` | 0.157 s |
+| framecheck-core | `proposals_stay_inside_the_image_and_do_not_overlap` | 0.057 s |
+| framecheck-core | `the_dev_entry_point_ignores_the_flatness_gate` | 0.051 s |
+| framecheck-core | `a_photographic_image_returns_no_proposals_and_a_warning` | 0.034 s |
+| framecheck-core | `the_blind_spot_yields_no_proposals` | 0.019 s |
+| framecheck-core | `solid_opacity_result_is_stable_across_cutoffs` | 0.019 s |
+| framecheck-core | `region_pixel_counts_sum_to_total` | 0.018 s |
+| framecheck-core | `palette_invariants` | 0.018 s |
+| framecheck-core | `bounding_box_contains_all_region_pixels` | 0.017 s |
+| framecheck-core | `two_rows_are_two_proposals_sorted_top_to_bottom` | 0.017 s |
+| framecheck-core | `a_dense_row_is_rejected_by_the_fill_bound` | 0.017 s |
+| framecheck-wasm | `propose_areas_returns_the_photographic_warning` | 0.022 s |
+| framecheck-wasm | `propose_areas_rejects_unknown_fields` | 0.010 s |
+| framecheck-wasm | `parse_colour_rejects_bad_values` | 0.010 s |
+| framecheck-wasm | `palette_rejects_zero_dimensions` | 0.010 s |
+| framecheck-wasm | `no_text_pixels_is_reported` | 0.010 s |
+| framecheck-wasm | `propose_areas_reports_hand_computed_proposals` | 0.009 s |
+| framecheck-wasm | `propose_areas_rejects_zero_max_proposals` | 0.009 s |
+| framecheck-wasm | `propose_areas_rejects_a_length_mismatch` | 0.009 s |
+| framecheck-wasm | `propose_areas_accepts_explicit_options` | 0.009 s |
+| framecheck-wasm | `parse_colour_returns_normalised_hex` | 0.009 s |
+| framecheck-xtask | every test | under 0.01 s |
+
+The CLI has six tests above 0.1 s; the rest are under 0.1 s.
+
+The slow tests were slow because they run the debug-build image analysis over
+synthetic images (the manifest suite runs the CLI binary; the proptests build
+images up to 100x100). The optimised test profile removes most of that cost
+without changing a single assertion, image or expected value.
+
+### Nextest
+
+`cargo-nextest` was evaluated as the test runner for normal runs and for
+`cargo mutants --test-tool nextest`. It is not used: with the optimised test
+profile, `cargo nextest run -p framecheck-core` takes about 0.26 s against
+0.17 s for `cargo test`, and the mutation run was no faster. The results were
+identical. Install it with `cargo install cargo-nextest --locked` if you want
+per-test timings.
+
+### Do not pipe mutants through `tail`
+
+`cargo mutants` prints progress as it runs. Piping it through `tail` buffers
+the output and hides progress, so a long run looks stuck. Let it stream, or
+redirect it to a file and read the file afterwards.
 
 ## Browser workflow (WASM and Playwright)
 
@@ -653,8 +822,15 @@ no-overlap checks.
 
 ## Definition of done
 
-The full command list lives in the root `AGENTS.md`. In addition, a slice that
-adds detection or downloads must confirm:
+The full command list lives in the root `AGENTS.md`. During a slice,
+`cargo check-fast` covers fmt, clippy and the tests for the crates that
+changed. Before merging, run the full list. `cargo mutate` skips mutation
+testing when `framecheck-core` did not change; run `cargo mutate --full` before
+merging a slice that changes core, or when asked. Exclusions in
+`.cargo/mutants.toml` need a written reason and must never be added to get a
+green result without asking.
+
+In addition, a slice that adds detection or downloads must confirm:
 
 - [ ] No paid, metered or hosted service, LLM/AI API call, server-side
       processing, account, API key or analytics was added.

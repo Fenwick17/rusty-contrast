@@ -32,7 +32,16 @@ Run these in order before calling work done:
 4. `cargo build -p framecheck-core --target wasm32-unknown-unknown`
 5. `cargo build -p framecheck-wasm --target wasm32-unknown-unknown`
 6. `cargo web-test`
-7. `cargo mutants -p framecheck-core` — required when `framecheck-core` changes
+7. `cargo mutate` — required when `framecheck-core` changes. Run
+   `cargo mutate --full` before merging a slice that changes core, or when
+   asked. Slices that do not touch core skip mutants.
+
+During a slice, `cargo check-fast` runs fmt, clippy and the tests for the
+crates that changed against `main`. It is a shortcut, not the definition of
+done.
+
+Exclusions in `.cargo/mutants.toml` need a written reason and must never be
+added to get a green result without asking.
 
 ## Rust style
 
