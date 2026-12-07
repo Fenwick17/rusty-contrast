@@ -201,6 +201,86 @@ test('removing the model clears the cache and returns to not downloaded', async 
   expect(cached).toEqual([]);
 });
 
+test('without Cache Storage the model is only kept for the session', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    delete window.caches;
+    if (typeof window.caches !== 'undefined') {
+      Object.defineProperty(window, 'caches', {
+        configurable: true,
+        value: undefined,
+      });
+    }
+  });
+
+  await page.goto('/');
+  await expect(page.locator('#detector-status')).toContainText(
+    'not downloaded',
+  );
+  await expect(page.locator('#detector-status')).toContainText(
+    'only be kept for this session',
+  );
+
+  await openDownloadDialog(page);
+  await confirmDownload(page);
+  await expect(page.locator('#detector-status')).toContainText('ready', {
+    timeout: 60_000,
+  });
+  await expect(page.locator('#detector-status')).toContainText(
+    'It will only be kept for this session.',
+  );
+
+  // Cache Storage really is unavailable in this page.
+  expect(await page.evaluate(() => typeof caches)).toBe('undefined');
+
+  // A same-origin page that still has Cache Storage sees nothing persisted.
+  const probe = await page.context().newPage();
+  await probe.goto('/vendor/manifest.json');
+  const cacheNames = await probe.evaluate(async () => caches.keys());
+  await probe.close();
+  expect(cacheNames).toEqual([]);
+
+  // The in-memory model is lost on reload, so nothing was persisted.
+  await page.reload();
+  await expect(page.locator('#detector-status')).toContainText(
+    'not downloaded',
+  );
+});
+
+test('a storage quota failure reports it and leaves no cache behind', async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Cache.prototype.put = function put() {
+      throw new DOMException(
+        'The quota has been exceeded.',
+        'QuotaExceededError',
+      );
+    };
+  });
+
+  await page.goto('/');
+  await openDownloadDialog(page);
+  await confirmDownload(page);
+  await expect(page.locator('#detector-status')).toContainText(
+    'There is not enough browser storage',
+    { timeout: 60_000 },
+  );
+
+  // The failed download deleted the cache it had opened.
+  expect(await page.evaluate((name) => caches.has(name), CACHE_NAME)).toBe(
+    false,
+  );
+
+  // The stored model status is still not-downloaded.
+  const status = await page.evaluate(async () => {
+    const detector = await import('./detector.js');
+    return detector.modelStatus();
+  });
+  expect(status.state).toBe('not-downloaded');
+});
+
 test('detectText finds a box for each labelled line on photo-contrast-2', async ({
   page,
 }) => {

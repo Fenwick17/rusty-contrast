@@ -14,6 +14,7 @@ import {
 } from '../../detector-helpers.js';
 
 const SHA = 'a'.repeat(64);
+const BASE = 'https://example.test';
 
 function manifest(overrides = {}) {
   return {
@@ -85,46 +86,73 @@ test('manifestTotalBytes sums the file sizes', () => {
 });
 
 test('validateManifest accepts a complete manifest', () => {
-  const result = validateManifest(manifest());
+  const result = validateManifest(manifest(), BASE);
   assert.equal(result.ok, true);
   assert.equal(result.manifest.totalBytes, 100);
 });
 
+test('validateManifest only accepts same-origin relative URLs', () => {
+  function withModelUrl(url) {
+    const value = manifest();
+    value.files = value.files.map((file) =>
+      file.role === 'model' ? { ...file, url } : file,
+    );
+    return value;
+  }
+
+  assert.equal(validateManifest(withModelUrl('/models/a.onnx'), BASE).ok, true);
+  for (const url of [
+    '//evil.example/a.wasm',
+    '/\\evil.example/a',
+    'https://evil.example/a',
+    'http://localhost/a',
+    '../a',
+    '',
+  ]) {
+    assert.equal(
+      validateManifest(withModelUrl(url), BASE).ok,
+      false,
+      `expected ${JSON.stringify(url)} to be rejected`,
+    );
+  }
+  assert.equal(validateManifest(withModelUrl(42), BASE).ok, false);
+});
+
 test('validateManifest rejects malformed manifests', () => {
-  assert.equal(validateManifest(null).ok, false);
-  assert.equal(validateManifest([]).ok, false);
-  assert.equal(validateManifest({ files: [] }).ok, false);
+  assert.equal(validateManifest(null, BASE).ok, false);
+  assert.equal(validateManifest([], BASE).ok, false);
+  assert.equal(validateManifest({ files: [] }, BASE).ok, false);
   assert.equal(
-    validateManifest(manifest({ files: [{ role: 'model', url: 'model.onnx', bytes: 1, sha256: SHA }] })).ok,
+    validateManifest(manifest({ files: [{ role: 'model', url: 'model.onnx', bytes: 1, sha256: SHA }] }), BASE).ok,
     false,
   );
   assert.equal(
-    validateManifest(manifest({ files: [{ role: 'model', url: '/m', bytes: 0, sha256: SHA }] })).ok,
+    validateManifest(manifest({ files: [{ role: 'model', url: '/m', bytes: 0, sha256: SHA }] }), BASE).ok,
     false,
   );
   assert.equal(
-    validateManifest(manifest({ files: [{ role: 'model', url: '/m', bytes: 1, sha256: 'xyz' }] })).ok,
+    validateManifest(manifest({ files: [{ role: 'model', url: '/m', bytes: 1, sha256: 'xyz' }] }), BASE).ok,
     false,
   );
   assert.equal(
-    validateManifest(manifest({ files: [{ url: '/m', bytes: 1, sha256: SHA }] })).ok,
+    validateManifest(manifest({ files: [{ url: '/m', bytes: 1, sha256: SHA }] }), BASE).ok,
     false,
   );
-  assert.equal(validateManifest(manifest({ totalBytes: 99 })).ok, false);
+  assert.equal(validateManifest(manifest({ totalBytes: 99 }), BASE).ok, false);
 });
 
 test('validateManifest requires each role exactly once', () => {
   const missing = manifest();
   missing.files = missing.files.filter((file) => file.role !== 'model');
   missing.totalBytes = 60;
-  const missingResult = validateManifest(missing);
+  const missingResult = validateManifest(missing, BASE);
   assert.equal(missingResult.ok, false);
   assert.match(missingResult.error, /model/);
 
   const repeated = manifest();
   repeated.files.push({ ...repeated.files[0] });
   repeated.totalBytes = 110;
-  const repeatedResult = validateManifest(repeated);
+  const repeatedResult = validateManifest(repeated, BASE);
   assert.equal(repeatedResult.ok, false);
   assert.match(repeatedResult.error, /repeats/);
 });

@@ -125,7 +125,7 @@ export async function modelStatus() {
   } catch {
     return { state: 'not-downloaded', sessionOnly: false };
   }
-  const result = validateManifest(value);
+  const result = validateManifest(value, location.origin);
   if (!result.ok) {
     return { state: 'not-downloaded', sessionOnly: false };
   }
@@ -324,7 +324,7 @@ async function fetchManifest(signal) {
       'The model manifest could not be read. Try again later.',
     );
   }
-  const result = validateManifest(value);
+  const result = validateManifest(value, location.origin);
   if (!result.ok) {
     throw new DetectorError('http', result.error);
   }
@@ -334,7 +334,7 @@ async function fetchManifest(signal) {
 async function fetchFile(url, signal) {
   let response;
   try {
-    response = await fetch(url, { signal });
+    response = await fetch(url, { signal, cache: 'no-store' });
   } catch (error) {
     if (isAbort(error)) {
       throw new DetectorError('aborted', 'Download cancelled. Nothing was stored.');

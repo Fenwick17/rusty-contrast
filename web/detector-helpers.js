@@ -93,26 +93,59 @@ export function manifestTotalBytes(manifest) {
 }
 
 /**
+ * Whether `url` is a safe, origin-relative URL.
+ *
+ * A leading `/` alone is not enough: `//evil.example/a` is protocol-relative
+ * and would be fetched cross-origin. Absolute URLs (anything with a scheme),
+ * backslashes and non-strings are rejected before resolution.
+ */
+function isOriginRelativeUrl(url) {
+  return (
+    typeof url === 'string' &&
+    url.startsWith('/') &&
+    !url.startsWith('//') &&
+    !url.includes('\\') &&
+    !/^[a-z][a-z0-9+.-]*:/i.test(url)
+  );
+}
+
+/**
  * Validate a manifest read from `/vendor/manifest.json`.
  *
  * Returns `{ ok: true, manifest }` or `{ ok: false, error }`. The four roles
  * the worker needs must each appear exactly once, every URL must be
- * origin-relative, every size must be a positive integer, every checksum must
- * be 64 lowercase hex characters, and `totalBytes` must equal the sum.
+ * origin-relative and resolve against `base` to that same origin, every size
+ * must be a positive integer, every checksum must be 64 lowercase hex
+ * characters, and `totalBytes` must equal the sum.
  */
-export function validateManifest(value) {
+export function validateManifest(value, base) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return { ok: false, error: 'The model manifest is missing or not an object.' };
   }
   if (!Array.isArray(value.files) || value.files.length === 0) {
     return { ok: false, error: 'The model manifest has no files.' };
   }
+  let baseOrigin;
+  try {
+    baseOrigin = new URL(base).origin;
+  } catch {
+    return { ok: false, error: 'The model manifest base origin is invalid.' };
+  }
   const roles = new Set();
   for (const file of value.files) {
     if (!file || typeof file !== 'object' || Array.isArray(file)) {
       return { ok: false, error: 'A model manifest entry is not an object.' };
     }
-    if (typeof file.url !== 'string' || !file.url.startsWith('/')) {
+    if (!isOriginRelativeUrl(file.url)) {
+      return { ok: false, error: 'A model manifest entry has an invalid URL.' };
+    }
+    let resolved;
+    try {
+      resolved = new URL(file.url, baseOrigin);
+    } catch {
+      return { ok: false, error: 'A model manifest entry has an invalid URL.' };
+    }
+    if (resolved.origin !== baseOrigin) {
       return { ok: false, error: 'A model manifest entry has an invalid URL.' };
     }
     if (!Number.isInteger(file.bytes) || file.bytes <= 0) {
