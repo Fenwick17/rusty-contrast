@@ -1,0 +1,9 @@
+PP-OCRv6 tiny detection model
+Copyright (c) PaddlePaddle Authors
+
+This product includes the PP-OCRv6 tiny text detection model, distributed
+under the Apache License, Version 2.0.
+
+Source: https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx
+Licence: Apache-2.0
+SHA-256: 193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8

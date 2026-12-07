@@ -7,3 +7,6 @@ description = "Workspace automation for Frame Check"
 [[bin]]
 name = "xtask"
 path = "src/main.rs"
+
+[dependencies]
+sha2 = "0.10"

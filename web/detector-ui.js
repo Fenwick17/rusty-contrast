@@ -1,0 +1,278 @@
+// The "Text detection model" panel: status, download dialog, progress and
+// removal.
+//
+// The status element is a polite live region. It is rewritten on state changes
+// and at 0, 25, 50, 75 and 100 percent, so a progress tick does not announce on
+// every chunk. The <progress> element and its value text update on every tick.
+
+import {
+  detectorSupport,
+  downloadModel,
+  loadManifest,
+  modelStatus,
+  removeModel,
+} from './detector.js';
+import {
+  formatDownloadSize,
+  formatMegabytes,
+  manifestTotalBytes,
+  mapDownloadError,
+  progressMilestone,
+} from './detector-helpers.js';
+
+const ANNOUNCE_DEBOUNCE_MS = 400;
+
+export function initDetectorUi() {
+  const status = document.getElementById('detector-status');
+  const downloadButton = document.getElementById('detector-download');
+  const removeButton = document.getElementById('detector-remove');
+  const progressWrap = document.getElementById('detector-progress-wrap');
+  const progress = document.getElementById('detector-progress');
+  const progressText = document.getElementById('detector-progress-text');
+  const cancelButton = document.getElementById('detector-cancel');
+  const dialog = document.getElementById('detector-confirm');
+  const dialogHeading = document.getElementById('detector-confirm-heading');
+  const dialogText = document.getElementById('detector-confirm-text');
+  const dialogDownload = document.getElementById('detector-confirm-download');
+  const dialogCancel = document.getElementById('detector-confirm-cancel');
+
+  let manifest = null;
+  let state = { kind: 'checking' };
+  let controller = null;
+  let announceTimer = null;
+  let pendingAnnouncement = null;
+  let lastMilestone = -1;
+
+  function setStatus(text) {
+    if (status.textContent !== text) {
+      status.textContent = text;
+    }
+  }
+
+  function announce(text, { immediate = false } = {}) {
+    pendingAnnouncement = text;
+    if (announceTimer !== null) {
+      clearTimeout(announceTimer);
+      announceTimer = null;
+    }
+    if (immediate) {
+      const value = pendingAnnouncement;
+      pendingAnnouncement = null;
+      setStatus(value);
+      return;
+    }
+    announceTimer = setTimeout(() => {
+      announceTimer = null;
+      const value = pendingAnnouncement;
+      pendingAnnouncement = null;
+      if (value) {
+        setStatus(value);
+      }
+    }, ANNOUNCE_DEBOUNCE_MS);
+  }
+
+  function statusText() {
+    switch (state.kind) {
+      case 'checking':
+        return 'Checking the text detection model…';
+      case 'unsupported':
+        return `Text detection is not available: ${state.reason}`;
+      case 'not-downloaded':
+        return (
+          'Text detection model not downloaded.' +
+          (state.note ? ` ${state.note}` : '') +
+          (state.sessionOnly
+            ? ' This browser cannot store it, so it will only be kept for this session.'
+            : '')
+        );
+      case 'downloading':
+        return (
+          'Downloading the text detection model: ' +
+          `${formatMegabytes(state.received)} of ${formatMegabytes(state.total)} MB.`
+        );
+      case 'ready':
+        return (
+          `Text detection model ready (${formatMegabytes(state.bytes)} MB stored).` +
+          (state.sessionOnly
+            ? ' It will only be kept for this session.'
+            : '')
+        );
+      case 'error':
+        return `Could not download the text detection model: ${state.message}`;
+      default:
+        return '';
+    }
+  }
+
+  function renderProgress() {
+    const total = state.total || 0;
+    const received = state.received || 0;
+    const percent = state.percent || 0;
+    progress.value = percent;
+    progressText.textContent =
+      `${formatMegabytes(received)} of ${formatMegabytes(total)} MB (${percent}%)`;
+    const milestone = progressMilestone(percent);
+    if (milestone !== lastMilestone) {
+      lastMilestone = milestone;
+      announce(statusText());
+    }
+  }
+
+  function render() {
+    const downloading = state.kind === 'downloading';
+    downloadButton.disabled =
+      state.kind === 'checking' ||
+      state.kind === 'unsupported' ||
+      state.kind === 'ready' ||
+      !manifest;
+    // Keep the invoking button focusable while a download runs so focus can
+    // return to it when the dialog closes, but do not let it start a second
+    // download.
+    downloadButton.setAttribute('aria-disabled', String(downloading));
+    removeButton.disabled = state.kind !== 'ready';
+    progressWrap.hidden = !downloading;
+    if (downloading) {
+      renderProgress();
+    }
+    announce(statusText(), { immediate: true });
+  }
+
+  async function refresh() {
+    state = { kind: 'checking' };
+    render();
+    const support = detectorSupport();
+    if (!support.supported) {
+      state = { kind: 'unsupported', reason: support.reason };
+      render();
+      return;
+    }
+    let stored;
+    try {
+      stored = await modelStatus();
+    } catch (error) {
+      state = { kind: 'error', message: mapDownloadError(error) };
+      render();
+      return;
+    }
+    if (stored.state === 'ready') {
+      manifest = stored.manifest;
+      state = {
+        kind: 'ready',
+        bytes: stored.bytes,
+        sessionOnly: stored.sessionOnly,
+      };
+      render();
+      return;
+    }
+    try {
+      manifest = await loadManifest();
+    } catch (error) {
+      state = { kind: 'error', message: mapDownloadError(error) };
+      render();
+      return;
+    }
+    state = { kind: 'not-downloaded', sessionOnly: support.sessionOnly, note: '' };
+    render();
+  }
+
+  async function startDownload() {
+    if (!manifest) {
+      return;
+    }
+    controller = new AbortController();
+    lastMilestone = -1;
+    state = {
+      kind: 'downloading',
+      received: 0,
+      total: manifestTotalBytes(manifest),
+      percent: 0,
+    };
+    render();
+    try {
+      const result = await downloadModel({
+        signal: controller.signal,
+        onProgress: (progressUpdate) => {
+          if (state.kind !== 'downloading') {
+            return;
+          }
+          state = {
+            ...state,
+            received: progressUpdate.received,
+            total: progressUpdate.total,
+            percent: progressUpdate.percent,
+          };
+          renderProgress();
+        },
+      });
+      state = {
+        kind: 'ready',
+        bytes: result.bytes,
+        sessionOnly: result.sessionOnly,
+      };
+      render();
+    } catch (error) {
+      if (error?.kind === 'aborted' || error?.name === 'AbortError') {
+        state = {
+          kind: 'not-downloaded',
+          sessionOnly: detectorSupport().sessionOnly,
+          note: 'Download cancelled; nothing was stored.',
+        };
+        render();
+        downloadButton.focus();
+        return;
+      }
+      state = { kind: 'error', message: mapDownloadError(error) };
+      render();
+    } finally {
+      controller = null;
+    }
+  }
+
+  downloadButton.addEventListener('click', () => {
+    if (state.kind === 'downloading' || !manifest) {
+      return;
+    }
+    dialogText.textContent =
+      'This is a one-time download from this site. The model runs on your ' +
+      'device; your images never leave it. It uses memory and CPU while it ' +
+      'runs. It is stored in your browser and can be removed at any time. ' +
+      `The download is ${formatDownloadSize(manifestTotalBytes(manifest))}.`;
+    dialog.showModal();
+    dialogHeading.focus();
+  });
+
+  dialogDownload.addEventListener('click', () => {
+    dialog.close();
+    startDownload();
+  });
+
+  dialogCancel.addEventListener('click', () => {
+    dialog.close();
+  });
+
+  dialog.addEventListener('close', () => {
+    downloadButton.focus();
+  });
+
+  cancelButton.addEventListener('click', () => {
+    controller?.abort();
+  });
+
+  removeButton.addEventListener('click', async () => {
+    removeButton.disabled = true;
+    try {
+      const stored = await removeModel();
+      state = {
+        kind: 'not-downloaded',
+        sessionOnly: stored.sessionOnly,
+        note: 'The downloaded model was removed.',
+      };
+      render();
+    } catch (error) {
+      state = { kind: 'error', message: mapDownloadError(error) };
+      render();
+    }
+  });
+
+  refresh();
+}

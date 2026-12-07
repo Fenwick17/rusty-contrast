@@ -20,6 +20,7 @@ import {
   parseAreasFile,
 } from './areas-file.js';
 import { createCanvasController, renderScene } from './canvas.js';
+import { initDetectorUi } from './detector-ui.js';
 import { friendlyError } from './errors.js';
 import {
   renderAreaResult,
@@ -1506,4 +1507,5 @@ async function main() {
 rebuildList();
 render();
 updateAreasFileControls();
+initDetectorUi();
 main();

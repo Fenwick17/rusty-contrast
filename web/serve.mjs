@@ -14,6 +14,7 @@ const contentTypes = {
   '.jpeg': 'image/jpeg',
   '.json': 'application/json; charset=utf-8',
   '.mjs': 'text/javascript; charset=utf-8',
+  '.onnx': 'application/octet-stream',
   '.png': 'image/png',
   '.wasm': 'application/wasm',
 };

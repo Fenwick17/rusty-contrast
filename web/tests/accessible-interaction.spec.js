@@ -116,10 +116,21 @@ test('the whole flow works with the keyboard only', async ({ page }) => {
   await page.keyboard.press('Control+a');
   await page.keyboard.type('#ffffff');
 
-  // The debounced analysis runs without a Run button.
+  // The debounced analysis runs without a Run button. Wait for the report to
+  // carry the new colour, not just any earlier report.
   await expect
-    .poll(async () => (await page.locator('#report-json').textContent()) ?? '')
-    .toContain('"schema_version"');
+    .poll(async () => {
+      const text = (await page.locator('#report-json').textContent()) ?? '';
+      if (!text) {
+        return null;
+      }
+      try {
+        return JSON.parse(text).areas?.[0]?.colour ?? null;
+      } catch {
+        return null;
+      }
+    })
+    .toBe('#ffffff');
   const report = await readReport(page);
   expect(report.areas).toHaveLength(1);
   expect(report.areas[0].status).toBe('pass');
@@ -182,6 +193,9 @@ test('every interactive element shows a focus indicator', async ({ page }) => {
       (element) =>
         element.getClientRects().length > 0 &&
         element.checkVisibility?.() !== false &&
+        // Disabled controls cannot take focus, so they cannot show a focus
+        // indicator. This test is about interactive elements.
+        !element.disabled &&
         // Children of a closed <details> are not rendered and cannot take focus.
         element.closest('details:not([open])') === null,
     );

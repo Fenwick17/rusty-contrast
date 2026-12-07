@@ -129,6 +129,12 @@ build is skipped when `web/pkg` is newer than its inputs and was built with the
 same profile. Playwright already runs 8 workers and reuses a server when one is
 running; raising the worker count to 12 or 16 did not help on this machine.
 
+Slice 5c.2-2b adds 12 Node unit tests and 11 Playwright tests (6 detector, 5
+detector accessibility). The 11 Playwright tests take about 5 s in isolation and
+the full `cargo web-test` run is about 19 s on this machine. The detector tests
+download the real 16.7 MB model over loopback, so they are I/O-bound; the model
+inference itself is about 0.25 s per image.
+
 ### Slowest tests
 
 The figures below are from `cargo nextest run --workspace`, which reports one
@@ -242,16 +248,20 @@ gitignored.
 
 - Node.js 20 or newer, which provides `node`, `npm` and `npx`:
   <https://nodejs.org/>
-- Playwright's Chromium browser for the end-to-end test:
+- Playwright's Chromium browser for the end-to-end test, and the exact-pinned
+  `onnxruntime-web` 1.31.1 dependency:
 
   ```sh
   cd web
-  npm install
+  npm ci
   npx playwright install chromium
   ```
 
 `cargo web` and `cargo web-test` check for `wasm-pack`, `node`, `npm` and `npx`
-and print the install command when one is missing.
+and print the install command when one is missing. They also require
+`web/node_modules/onnxruntime-web`; if `npm ci` has not been run, they stop with
+a message that says to run it. The runtime files are copied into the generated
+`web/vendor/` folder and are never committed.
 
 ### Commands
 
@@ -262,11 +272,11 @@ and print the install command when one is missing.
 - `cargo web --dev` does the same with a debug WASM build. It compiles faster,
   but the analysis is far slower on full-size images, so release is the default
   for serving.
-- `cargo web-test` builds the WASM package in debug mode (the default), runs the
-  Node unit tests for the area model, installs the web dev dependencies if
-  `web/node_modules` is missing, and runs the Playwright tests. It writes
-  screenshots to `target/web-test/`. Pass `--release` to build the WASM in
-  release mode instead.
+- `cargo web-test` builds the WASM package in debug mode (the default), copies
+  the detector runtime into `web/vendor/` and writes `web/vendor/manifest.json`,
+  runs the Node unit tests, and runs the Playwright tests. It writes screenshots
+  to `target/web-test/`. Pass `--release` to build the WASM in release mode
+  instead. It does not install dependencies; run `npm ci` in `web/` first.
 
 Both aliases live in `.cargo/config.toml` and call `framecheck-xtask`.
 
@@ -342,6 +352,49 @@ The confirmation is a native `<dialog>`, not `window.confirm`. Focus moves to
 its heading, Escape and Cancel close it, and focus returns to the Load areas
 input. Saving announces "Saved N areas" and a confirmed load announces "Loaded
 N areas" through the existing polite live region.
+
+### Text detection model
+
+The opt-in detector is the PP-OCRv6 tiny model (Apache-2.0) committed at
+`web/models/PP-OCRv6_tiny_det.onnx`, 1,780,590 bytes, SHA-256
+`193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8`. The
+`onnxruntime-web` 1.31.1 runtime files are copied into the generated
+`web/vendor/` folder by `cargo web` and `cargo web-test`, and
+`web/vendor/manifest.json` is written from the real bytes (role, URL, byte
+count, SHA-256, total). Neither the vendor folder nor the manifest is committed.
+
+`web/tests/unit/detector-manifest.test.js` reads the manifest, recomputes every
+file's byte count and SHA-256 from the served file, checks the total is
+16,707,905 bytes, and pins the committed model's size and checksum. It fails
+with a clear message if the manifest is missing, so run `cargo web-test` (or
+`cargo web`) first.
+
+`web/tests/unit/detector-helpers.test.js` covers the pure helpers in
+`web/detector-helpers.js` with hand-computed values: the progress percentage
+(floored and clamped), the 0/25/50/75/100 milestone, decimal-megabyte
+formatting, the manifest total, manifest validation (URLs, sizes, checksums,
+roles and the total), the support decision for each missing feature, and the
+error mapping for network, HTTP, hash, quota and abort failures.
+
+`web/tests/detector.spec.js` runs against the real model served locally:
+
+- no model or runtime file is requested before the download dialog is
+  confirmed;
+- the download shows the progress element, the status becomes ready, the four
+  files are in Cache Storage, and a reload shows ready with no model request;
+- cancelling mid-download (the runtime response is delayed) stores nothing and
+  returns focus to the download button;
+- a tampered model body is rejected with the checksum message and nothing is
+  stored;
+- removing the model clears the cache and returns to not downloaded;
+- with the model ready, `detectText` on
+  `tests/corpus/real/photo-contrast-2.jpg` returns at least one box per labelled
+  line with IoU at least 0.5 against the hand-drawn `.areas.json`, and every
+  request in the test is to the local origin.
+
+`web/tests/detector-accessibility.spec.js` runs axe with the WCAG 2.2 AA tag
+set in the idle, dialog-open, downloading, ready and error states and requires
+zero violations with no disabled rules.
 
 ### Playwright tests
 

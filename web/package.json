@@ -6,6 +6,9 @@
     "serve": "node serve.mjs",
     "test": "playwright test"
   },
+  "dependencies": {
+    "onnxruntime-web": "1.31.1"
+  },
   "devDependencies": {
     "@axe-core/playwright": "4.11.0",
     "@playwright/test": "1.65.2"
