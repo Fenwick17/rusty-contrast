@@ -396,6 +396,33 @@ error mapping for network, HTTP, hash, quota and abort failures.
 set in the idle, dialog-open, downloading, ready and error states and requires
 zero violations with no disabled rules.
 
+`web/tests/find-text-model.spec.js` covers both find-text flows. The real model
+tests load the photographic fixture and press Find text automatically, then load
+`tests/corpus/real/photo-contrast-2.jpg` and press Find text with the text
+detection model. They check that the inline prompt appears and that no model
+file is requested before the dialog is confirmed, confirm the download, and wait
+for the run to finish. The explicit-button test asserts that suggestions appear,
+the permanent note is visible, the items say "from the text detection model",
+and at least one box overlaps a labelled `.areas.json` line with IoU at least
+0.5; it does not require every line to be found. The remaining tests serve a
+test-only stub of `./detector.js` through `page.route` (see
+`web/tests/detector-stub.js`) so cancel, a second press, no text found, missing
+files, an unsupported browser, a worker failure and an image too small can be
+exercised without a 16 MB download. They also cover the explicit button on a
+flat graphic, its download-then-run-once path, Add as area, the not-set colour
+state, setting a colour, Add all, Dismiss, a keyboard-only run, and a Save areas
+/ Load areas round trip of `"colour": null`.
+
+`web/tests/find-text-model-accessibility.spec.js` runs axe in the inline
+prompt, running, model-suggestions, no-text, missing-files and unsupported
+states, checks that the final model message is announced once, and checks that
+focus is not lost to the page body after Add, Dismiss or cancel.
+
+The unit tests in `web/tests/unit/areas-file.test.js` cover the `null` colour
+round trip and still reject a missing colour. `web/tests/unit/state.test.js`
+covers `hasTextColour` and `requestIndexForArea`, the mapping from an area to
+its index in the coloured subset sent to the analysis.
+
 ### Playwright tests
 
 `web/tests/parity.spec.js` loads
@@ -484,6 +511,35 @@ fixture, the real image and a gradient:
 - a keyboard-only run reaches the find button, the Suggestions heading, the
   list, Add as area, Dismiss and Add all, with the expected focus moves and the
   search message in the polite live region.
+
+`web/tests/find-text-model.spec.js` and
+`web/tests/find-text-model-accessibility.spec.js` cover finding text on
+photos. The classical detector still runs first: a flat graphic keeps the
+Slice 5c.1 suggestions, makes no model request and creates no detection
+Worker. On a photo, the inline prompt appears; no model file is requested until
+the consent dialog is confirmed; confirming downloads and runs detection once.
+The explicit "Find text with the text detection model" button always runs the
+model, including on a flat graphic, and shares the prompt, cancel, second-press,
+suggestions, permanent-note and colour-not-set behaviour. Model suggestions
+support Add as area, the "text colour not set" unverified state, setting a
+colour, Add all, Dismiss and a keyboard-only run. Cancel, a second press, no
+text found, missing files, an unsupported browser, a worker failure and an
+image too small are covered through a test-only stub of `./detector.js` served
+with `page.route`. The final message is announced once, focus is not lost to
+the page body after Add, Dismiss or cancel, and Save areas / Load areas
+round-trips a `null` colour. axe runs in the inline prompt, the explicit prompt,
+running, model suggestions, no text, missing files and unsupported states.
+
+`web/tests/corpus-classification.spec.js` loads every image in
+`tests/corpus/real/` and `tests/corpus/synthetic/` through the page's file input
+and calls the same `propose_areas` entry point as "Find text automatically". It
+prints and writes `target/web-test/corpus-classification.md`, the source of the
+table in `docs/DETECTOR-EVAL.md`. It is a measurement, not a pass/fail gate.
+
+`web/tests/blur-analysis.spec.js` changes a setting without dispatching an
+event, then blurs an unchanged area field and asserts that the report's
+threshold does not change. That proves the immediate analysis on `change` does
+no work when the value is unchanged.
 
 `web/tests/accessibility.spec.js` runs `@axe-core/playwright` with the tags
 `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa` on: the empty state,

@@ -11,8 +11,10 @@ import {
   clampArea,
   colourForPicker,
   handlePositions,
+  hasTextColour,
   nextAreaId,
   normaliseColour,
+  requestIndexForArea,
 } from './state.js';
 import {
   areasFileName,
@@ -20,6 +22,8 @@ import {
   parseAreasFile,
 } from './areas-file.js';
 import { createCanvasController, renderScene } from './canvas.js';
+import { detectText, detectorSupport, modelStatus } from './detector.js';
+import { mapDownloadError } from './detector-helpers.js';
 import { initDetectorUi } from './detector-ui.js';
 import { friendlyError } from './errors.js';
 import {
@@ -37,6 +41,13 @@ const imageStatus = document.getElementById('image-status');
 const largeTextInput = document.getElementById('large-text');
 const addAreaButton = document.getElementById('add-area');
 const findTextButton = document.getElementById('find-text');
+const findTextModelButton = document.getElementById(
+  'find-text-model-button',
+);
+const findTextModel = document.getElementById('find-text-model');
+const findTextModelStatus = document.getElementById('find-text-model-status');
+const findTextModelDownload = document.getElementById('find-text-model-download');
+const findTextModelCancel = document.getElementById('find-text-model-cancel');
 const saveAreasButton = document.getElementById('save-areas');
 const loadAreasInput = document.getElementById('load-areas');
 const loadConfirm = document.getElementById('load-confirm');
@@ -65,6 +76,10 @@ const areasEmpty = document.getElementById('areas-empty');
 const suggestionsPanel = document.getElementById('suggestions-panel');
 const suggestionsHeading = document.getElementById('suggestions-heading');
 const suggestionsStatus = document.getElementById('suggestions-status');
+const suggestionsModelNote = document.getElementById('suggestions-model-note');
+const suggestionsClassicalNote = document.getElementById(
+  'suggestions-classical-note',
+);
 const suggestionsWarnings = document.getElementById('suggestions-warnings');
 const suggestionsActions = document.getElementById('suggestions-actions');
 const addAllSuggestionsButton = document.getElementById('add-all-suggestions');
@@ -104,12 +119,18 @@ const state = {
   palette: null,
   paletteError: null,
   suggestions: [],
+  suggestionsSource: null,
   suggestionsSearched: false,
   suggestionsMessage: '',
   suggestionsWarnings: [],
+  findTextRunning: false,
 };
 
 let suggestionsSignature = null;
+let detectorUi = null;
+let findTextController = null;
+let findTextRunId = 0;
+let findTextInvoker = null;
 
 let analysisTimer = null;
 let announceTimer = null;
@@ -278,9 +299,60 @@ function areaById(id) {
   return state.areas.find((area) => area.id === id) ?? null;
 }
 
-function statusForArea(_area, index) {
-  const areaReport = state.report?.areas?.[index];
+function statusForArea(area, index) {
+  if (!hasTextColour(area)) {
+    return 'unverified';
+  }
+  const requestIndex = requestIndexForArea(state.areas, index);
+  const areaReport =
+    requestIndex >= 0 ? state.report?.areas?.[requestIndex] : null;
   return areaReport?.status ?? 'unknown';
+}
+
+/**
+ * The report to show in the overall badge and summary.
+ *
+ * The core report only covers areas with a text colour. Areas whose colour is
+ * not set are shown as unverified here, so the overall result never claims a
+ * pass for an area that was not measured.
+ */
+function reportForDisplay() {
+  if (state.report) {
+    const statuses = state.areas.map((area, index) => {
+      if (!hasTextColour(area)) {
+        return 'unverified';
+      }
+      const requestIndex = requestIndexForArea(state.areas, index);
+      return state.report.areas?.[requestIndex]?.status ?? 'unknown';
+    });
+    let status = state.report.status;
+    if (statuses.includes('fail')) {
+      status = 'fail';
+    } else if (statuses.includes('unverified')) {
+      status = 'unverified';
+    } else if (
+      statuses.length > 0 &&
+      statuses.every((value) => value === 'pass')
+    ) {
+      status = 'pass';
+    }
+    return {
+      ...state.report,
+      status,
+      areas: statuses.map((value) => ({ status: value })),
+    };
+  }
+  if (
+    state.areas.length > 0 &&
+    state.areas.every((area) => !hasTextColour(area))
+  ) {
+    return {
+      status: 'unverified',
+      areas: state.areas.map(() => ({ status: 'unverified' })),
+      warnings: [],
+    };
+  }
+  return null;
 }
 
 /**
@@ -295,8 +367,9 @@ function updateCanvasLabel() {
   }
   const count = state.areas.length;
   const areas = `${count} area${count === 1 ? '' : 's'}`;
-  const overall = state.report
-    ? ` Overall result: ${state.report.status}.`
+  const display = reportForDisplay();
+  const overall = display
+    ? ` Overall result: ${display.status}.`
     : ' Results have not run yet.';
   interactiveCanvas.setAttribute(
     'aria-label',
@@ -723,11 +796,37 @@ function messageForDetection(detection) {
   return `${count} suggestion${count === 1 ? '' : 's'} found.`;
 }
 
-/** Run the automatic suggestion pass once, on demand. */
-function findText() {
-  if (!state.wasmReady || !state.image) {
+function setFindTextModelStatus(text) {
+  if (findTextModelStatus.textContent !== text) {
+    findTextModelStatus.textContent = text;
+  }
+}
+
+function showFindTextModelPrompt(text) {
+  findTextModel.hidden = false;
+  setFindTextModelStatus(text);
+}
+
+function hideFindTextModel() {
+  findTextModel.hidden = true;
+  findTextModelDownload.hidden = true;
+  findTextModelCancel.hidden = true;
+  setFindTextModelStatus('');
+}
+
+/**
+ * Run the automatic suggestion pass once, on demand.
+ *
+ * The classical detector always runs first. On a flat graphic the result is
+ * exactly the Slice 5c.1 behaviour and the model is never touched. On a photo
+ * the page offers or runs the local text detection model.
+ */
+async function findText() {
+  if (!state.wasmReady || !state.image || state.findTextRunning) {
     return;
   }
+  hideFindTextModel();
+  let detection;
   try {
     const options = {};
     const tolerance = textToleranceInput.valueAsNumber;
@@ -740,19 +839,182 @@ function findText() {
       state.image.height,
       JSON.stringify(options),
     );
-    const detection = JSON.parse(json);
+    detection = JSON.parse(json);
+  } catch (error) {
+    state.error = friendlyError(messageOf(error));
+    render();
+    return;
+  }
+
+  if (detection.flat_graphic) {
     state.suggestions = detection.proposals.map((proposal, index) => ({
       ...proposal,
       id: index + 1,
+      source: 'classical',
     }));
+    state.suggestionsSource = 'classical';
     state.suggestionsSearched = true;
     state.suggestionsMessage = messageForDetection(detection);
     state.suggestionsWarnings = detection.warnings ?? [];
     render();
     suggestionsHeading.focus();
+    return;
+  }
+
+  // A photo: keep the existing photographic warning in the suggestions panel,
+  // then offer or run the local model.
+  state.suggestions = [];
+  state.suggestionsSource = null;
+  state.suggestionsSearched = true;
+  state.suggestionsMessage = messageForDetection(detection);
+  state.suggestionsWarnings = detection.warnings ?? [];
+  render();
+  findTextInvoker = findTextButton;
+  await startModelFlow();
+}
+
+/**
+ * Run the text detection model on the current image, on demand.
+ *
+ * This is the explicit user choice: it never runs the classical detector and
+ * works on any image, including one the classical check calls a flat graphic.
+ */
+async function findTextWithModel() {
+  if (!state.wasmReady || !state.image || state.findTextRunning) {
+    return;
+  }
+  hideFindTextModel();
+  findTextInvoker = findTextModelButton;
+  await startModelFlow({ explicit: true });
+}
+
+/** Offer the model download, or run it when it is already stored. */
+async function startModelFlow({ explicit = false } = {}) {
+  const support = detectorSupport();
+  if (!support.supported) {
+    showFindTextModelPrompt(
+      `Text detection is not available: ${support.reason} ` +
+        'You can still draw areas yourself.',
+    );
+    return;
+  }
+  let status;
+  try {
+    status = await modelStatus();
   } catch (error) {
-    state.error = friendlyError(messageOf(error));
+    showFindTextModelPrompt(mapDownloadError(error));
+    return;
+  }
+  if (status.state !== 'ready') {
+    showFindTextModelPrompt(
+      explicit
+        ? 'Finding text with the text detection model needs the model. ' +
+            'Download it to continue.'
+        : 'This looks like a photo. Finding text on photos needs the text ' +
+            'detection model.',
+    );
+    findTextModelDownload.hidden = false;
+    return;
+  }
+  await runModelDetection();
+}
+
+/** Run the local model on the current image and list its boxes. */
+async function runModelDetection() {
+  if (state.findTextRunning || !state.image) {
+    return;
+  }
+  const image = state.image;
+  const runId = ++findTextRunId;
+  const invoker = findTextInvoker ?? findTextButton;
+  state.findTextRunning = true;
+  findTextButton.disabled = true;
+  findTextModelButton.disabled = true;
+  findTextButton.setAttribute('aria-describedby', 'find-text-model-status');
+  findTextModelButton.setAttribute(
+    'aria-describedby',
+    'find-text-model-status',
+  );
+  findTextModel.hidden = false;
+  findTextModelDownload.hidden = true;
+  findTextModelCancel.hidden = false;
+  findTextModelCancel.focus();
+  setFindTextModelStatus('Preparing image');
+  findTextController = new AbortController();
+  let focusFindButton = false;
+  try {
+    const result = await detectText(image.canvas, image.width, image.height, {
+      signal: findTextController.signal,
+      onProgress: (progress) => {
+        if (progress.phase === 'prepare') {
+          setFindTextModelStatus('Preparing image');
+        } else if (progress.phase === 'run') {
+          setFindTextModelStatus('Looking for text on this device');
+        }
+      },
+    });
+    if (state.image !== image || runId !== findTextRunId) {
+      return;
+    }
+    const boxes = result.boxes.map((box) =>
+      clampArea({ ...box }, image.width, image.height),
+    );
+    state.suggestions = boxes.map((box, index) => ({
+      ...box,
+      id: index + 1,
+      source: 'model',
+    }));
+    state.suggestionsSource = 'model';
+    state.suggestionsSearched = true;
+    state.suggestionsWarnings = [];
+    state.suggestionsMessage =
+      boxes.length === 0
+        ? 'No text found. That does not mean the image passes: add areas ' +
+          'yourself where there is text.'
+        : `Found ${boxes.length} possible text line${
+            boxes.length === 1 ? '' : 's'
+          }. They are listed under Suggestions.`;
     render();
+    suggestionsHeading.focus();
+    hideFindTextModel();
+  } catch (error) {
+    if (state.image !== image || runId !== findTextRunId) {
+      return;
+    }
+    if (error?.kind === 'aborted' || error?.name === 'AbortError') {
+      findTextModelCancel.hidden = true;
+      setFindTextModelStatus('Detection cancelled. Nothing changed.');
+      focusFindButton = true;
+      return;
+    }
+    if (error?.kind === 'missing') {
+      findTextModelDownload.hidden = false;
+      findTextModelCancel.hidden = true;
+      setFindTextModelStatus(
+        'The model files are missing from browser storage. Download the ' +
+          'model again.',
+      );
+      await detectorUi?.refresh();
+      focusFindButton = true;
+      return;
+    }
+    findTextModelDownload.hidden = true;
+    findTextModelCancel.hidden = true;
+    setFindTextModelStatus(mapDownloadError(error));
+    focusFindButton = true;
+  } finally {
+    state.findTextRunning = false;
+    findTextButton.disabled = !state.image || !state.wasmReady;
+    findTextModelButton.disabled = !state.image || !state.wasmReady;
+    findTextButton.removeAttribute('aria-describedby');
+    findTextModelButton.removeAttribute('aria-describedby');
+    findTextController = null;
+    findTextInvoker = null;
+    // The button is disabled while the run is in progress, so focus it only
+    // after it is enabled again.
+    if (focusFindButton) {
+      invoker.focus();
+    }
   }
 }
 
@@ -760,6 +1022,8 @@ function findText() {
 function renderSuggestions() {
   if (!state.suggestionsSearched) {
     suggestionsPanel.hidden = true;
+    suggestionsModelNote.hidden = true;
+    suggestionsClassicalNote.hidden = true;
     suggestionsSignature = null;
     return;
   }
@@ -767,6 +1031,7 @@ function renderSuggestions() {
 
   const signature = JSON.stringify({
     suggestions: state.suggestions,
+    source: state.suggestionsSource,
     message: state.suggestionsMessage,
     warnings: state.suggestionsWarnings,
   });
@@ -778,6 +1043,13 @@ function renderSuggestions() {
   if (suggestionsStatus.textContent !== state.suggestionsMessage) {
     suggestionsStatus.textContent = state.suggestionsMessage;
   }
+
+  suggestionsModelNote.hidden = !(
+    state.suggestionsSource === 'model' && state.suggestions.length > 0
+  );
+  suggestionsClassicalNote.hidden = !(
+    state.suggestionsSource === 'classical' && state.suggestions.length > 0
+  );
 
   suggestionsWarnings.replaceChildren();
   for (const warning of state.suggestionsWarnings) {
@@ -801,29 +1073,41 @@ function renderSuggestions() {
     text.className = 'suggestion-text';
     const number = document.createElement('strong');
     number.textContent = `Suggestion ${index + 1}:`;
-    const chip = document.createElement('span');
-    chip.className = 'suggestion-chip';
-    chip.style.backgroundColor = suggestion.colour;
-    chip.setAttribute('aria-hidden', 'true');
-    const hex = document.createElement('span');
-    hex.className = 'suggestion-hex';
-    hex.textContent = suggestion.colour;
-    const confidence = document.createElement('span');
-    confidence.className = 'suggestion-confidence';
-    confidence.textContent =
-      suggestion.confidence === 'high'
-        ? 'High confidence'
-        : `Low confidence: ${suggestion.reason}`;
-    text.append(
-      number,
-      document.createTextNode(' colour '),
-      chip,
-      hex,
-      document.createTextNode(
-        `, x ${suggestion.x}, y ${suggestion.y}, ${suggestion.width} by ${suggestion.height}, `,
-      ),
-      confidence,
-    );
+    if (suggestion.source === 'model') {
+      // No probability or confidence number: it would be false precision. The
+      // box is a starting point, and the permanent note says so.
+      text.append(
+        number,
+        document.createTextNode(
+          ` from the text detection model, x ${suggestion.x}, y ${suggestion.y}, ` +
+            `${suggestion.width} by ${suggestion.height}.`,
+        ),
+      );
+    } else {
+      const chip = document.createElement('span');
+      chip.className = 'suggestion-chip';
+      chip.style.backgroundColor = suggestion.colour;
+      chip.setAttribute('aria-hidden', 'true');
+      const hex = document.createElement('span');
+      hex.className = 'suggestion-hex';
+      hex.textContent = suggestion.colour;
+      const confidence = document.createElement('span');
+      confidence.className = 'suggestion-confidence';
+      confidence.textContent =
+        suggestion.confidence === 'high'
+          ? 'High confidence'
+          : `Low confidence: ${suggestion.reason}`;
+      text.append(
+        number,
+        document.createTextNode(' colour '),
+        chip,
+        hex,
+        document.createTextNode(
+          `, x ${suggestion.x}, y ${suggestion.y}, ${suggestion.width} by ${suggestion.height}, `,
+        ),
+        confidence,
+      );
+    }
 
     const actions = document.createElement('div');
     actions.className = 'suggestion-actions';
@@ -868,7 +1152,7 @@ function addSuggestion(index) {
     y: suggestion.y,
     width: suggestion.width,
     height: suggestion.height,
-    colour: suggestion.colour,
+    colour: suggestion.source === 'model' ? null : suggestion.colour,
   });
   state.suggestions = state.suggestions.filter(
     (_, current) => current !== index,
@@ -901,7 +1185,7 @@ function addAllSuggestions() {
       y: suggestion.y,
       width: suggestion.width,
       height: suggestion.height,
-      colour: suggestion.colour,
+      colour: suggestion.source === 'model' ? null : suggestion.colour,
     });
   }
   state.suggestions = [];
@@ -941,7 +1225,11 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
 
   renderOverall(
     { badge: statusBadge, summary: statusSummary, warnings: warningsList },
-    { report: state.report, areaCount: state.areas.length, stale: state.stale },
+    {
+      report: reportForDisplay(),
+      areaCount: state.areas.length,
+      stale: state.stale,
+    },
   );
   renderReportJson(reportJson, state.report);
 
@@ -1020,6 +1308,7 @@ function rebuildList() {
     colourInput.dataset.field = 'colour';
     colourInput.spellcheck = false;
     colourInput.autocomplete = 'off';
+    colourInput.placeholder = 'Not set';
     colourInput.setAttribute('aria-label', `Area ${index + 1} text colour (hex)`);
     colourInput.setAttribute('aria-describedby', 'colour-help');
     const picker = document.createElement('input');
@@ -1065,7 +1354,7 @@ function syncList(skipInput) {
 
     const colourInput = item.querySelector('[data-field="colour"]');
     if (colourInput && colourInput !== skipInput) {
-      colourInput.value = area.colour;
+      colourInput.value = hasTextColour(area) ? area.colour : '';
       colourInput.removeAttribute('aria-invalid');
     }
     const picker = item.querySelector('[data-field="colour-picker"]');
@@ -1076,7 +1365,13 @@ function syncList(skipInput) {
     const result = item.querySelector('[data-role="result"]');
     if (result) {
       result.classList.toggle('stale', state.stale);
-      renderAreaResult(result, { report: state.report, index });
+      const requestIndex = requestIndexForArea(state.areas, index);
+      renderAreaResult(result, {
+        report: requestIndex >= 0 ? state.report : null,
+        index: requestIndex,
+        area,
+        areaNumber: index + 1,
+      });
     }
   });
 }
@@ -1090,7 +1385,9 @@ function addArea(rect) {
     {
       id: state.nextId,
       ...rect,
-      colour: rect.colour ?? DEFAULT_COLOUR,
+      // `null` is the "text colour not set" state and must survive; only an
+      // omitted colour gets the default white.
+      colour: rect.colour === undefined ? DEFAULT_COLOUR : rect.colour,
     },
     image.width,
     image.height,
@@ -1132,7 +1429,9 @@ function updateArea(nextArea) {
 
 function buildRequest() {
   const request = {
-    areas: state.areas.map((area) => ({
+    // Areas without a text colour are not measured: no colour is guessed for
+    // them. The report's area list is this coloured subset, in order.
+    areas: state.areas.filter(hasTextColour).map((area) => ({
       x: area.x,
       y: area.y,
       width: area.width,
@@ -1210,7 +1509,8 @@ function runAnalysis() {
   if (!state.wasmReady || !state.image) {
     return;
   }
-  if (state.areas.length === 0) {
+  const request = buildRequest();
+  if (request.areas.length === 0) {
     state.report = null;
     state.heatmap = null;
     state.stale = false;
@@ -1221,7 +1521,7 @@ function runAnalysis() {
     return;
   }
 
-  const requestJson = JSON.stringify(buildRequest());
+  const requestJson = JSON.stringify(request);
   if (requestJson === state.lastRequestJson) {
     return;
   }
@@ -1279,6 +1579,14 @@ function handleAreaInput(event, commit) {
   }
 
   if (field === 'colour' || field === 'colour-picker') {
+    // An empty text field means "text colour not set", not an invalid value.
+    if (field === 'colour' && target.value.trim() === '') {
+      target.removeAttribute('aria-invalid');
+      updateArea({ ...area, colour: null });
+      render({ skipInput: target });
+      scheduleAnalysis({ immediate: commit });
+      return;
+    }
     const colour = normaliseColour(target.value);
     if (!colour) {
       target.setAttribute('aria-invalid', 'true');
@@ -1290,7 +1598,7 @@ function handleAreaInput(event, commit) {
     target.removeAttribute('aria-invalid');
     updateArea({ ...area, colour });
     render({ skipInput: target });
-    scheduleAnalysis();
+    scheduleAnalysis({ immediate: commit });
     return;
   }
 
@@ -1309,7 +1617,7 @@ function handleAreaInput(event, commit) {
   );
   updateArea(next);
   render({ skipInput: commit ? null : target });
-  scheduleAnalysis();
+  scheduleAnalysis({ immediate: commit });
 }
 
 fileInput.addEventListener('change', async () => {
@@ -1317,6 +1625,8 @@ fileInput.addEventListener('change', async () => {
   if (!file) {
     return;
   }
+  findTextRunId += 1;
+  findTextController?.abort();
   try {
     const bitmap = await decodeImage(file);
     const canvas = document.createElement('canvas');
@@ -1347,15 +1657,18 @@ fileInput.addEventListener('change', async () => {
     state.palette = null;
     state.paletteError = null;
     state.suggestions = [];
+    state.suggestionsSource = null;
     state.suggestionsSearched = false;
     state.suggestionsMessage = '';
     state.suggestionsWarnings = [];
+    hideFindTextModel();
     clearHeatmap();
     previewFigure.hidden = false;
     rebuildList();
     render();
     addAreaButton.disabled = !state.wasmReady;
     findTextButton.disabled = !state.wasmReady;
+    findTextModelButton.disabled = !state.wasmReady;
     updateAreasFileControls();
     imageStatus.textContent = `Loaded ${bitmap.width}x${bitmap.height} (${file.name})`;
     bitmap.close?.();
@@ -1380,6 +1693,13 @@ addAreaButton.addEventListener('click', () => {
 });
 
 findTextButton.addEventListener('click', findText);
+findTextModelButton.addEventListener('click', findTextWithModel);
+findTextModelDownload.addEventListener('click', () => {
+  detectorUi?.openDownloadDialog(findTextModelDownload, { autoDetect: true });
+});
+findTextModelCancel.addEventListener('click', () => {
+  findTextController?.abort();
+});
 addAllSuggestionsButton.addEventListener('click', addAllSuggestions);
 dismissAllSuggestionsButton.addEventListener('click', dismissAllSuggestions);
 
@@ -1496,6 +1816,7 @@ async function main() {
     state.wasmReady = true;
     addAreaButton.disabled = !state.image;
     findTextButton.disabled = !state.image;
+    findTextModelButton.disabled = !state.image;
     updateAreasFileControls();
     computePalette();
   } catch (error) {
@@ -1507,5 +1828,11 @@ async function main() {
 rebuildList();
 render();
 updateAreasFileControls();
-initDetectorUi();
+detectorUi = initDetectorUi({
+  onDownloaded: ({ autoDetect }) => {
+    if (autoDetect) {
+      runModelDetection();
+    }
+  },
+});
 main();

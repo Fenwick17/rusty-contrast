@@ -37,8 +37,9 @@ export function areasFileName(imageName) {
  * Build the areas file object.
  *
  * `areas` are `{ x, y, width, height, colour }` in integer image pixels.
- * `settings` is the analysis request without the areas; only finite numbers are
- * kept, so the file stays small and deterministic.
+ * `colour` may be `null` for an area whose text colour is not set; that state
+ * round-trips unchanged. `settings` is the analysis request without the areas;
+ * only finite numbers are kept, so the file stays small and deterministic.
  */
 export function buildAreasFile({
   imageName,
@@ -160,19 +161,23 @@ export function parseAreasFile(text, { imageWidth, imageHeight, parseColour }) {
       };
     }
 
+    // `null` is the documented "text colour not set" state. Anything else
+    // must parse as a hex colour; a missing value is still rejected.
     let normalised = null;
-    try {
-      normalised = parseColour(colour);
-    } catch {
-      normalised = null;
-    }
-    if (typeof normalised !== 'string') {
-      return {
-        ok: false,
-        error:
-          `${label} has an invalid colour ${JSON.stringify(colour)}. ` +
-          'Use a hex colour such as #ffffff.',
-      };
+    if (colour !== null) {
+      try {
+        normalised = parseColour(colour);
+      } catch {
+        normalised = null;
+      }
+      if (typeof normalised !== 'string') {
+        return {
+          ok: false,
+          error:
+            `${label} has an invalid colour ${JSON.stringify(colour)}. ` +
+            'Use a hex colour such as #ffffff.',
+        };
+      }
     }
     areas.push({
       x,

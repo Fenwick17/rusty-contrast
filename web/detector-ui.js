@@ -22,7 +22,7 @@ import {
 
 const ANNOUNCE_DEBOUNCE_MS = 400;
 
-export function initDetectorUi() {
+export function initDetectorUi({ onDownloaded } = {}) {
   const status = document.getElementById('detector-status');
   const downloadButton = document.getElementById('detector-download');
   const removeButton = document.getElementById('detector-remove');
@@ -42,6 +42,8 @@ export function initDetectorUi() {
   let announceTimer = null;
   let pendingAnnouncement = null;
   let lastMilestone = -1;
+  let dialogInvoker = downloadButton;
+  let pendingAutoDetect = false;
 
   function setStatus(text) {
     if (status.textContent !== text) {
@@ -175,7 +177,7 @@ export function initDetectorUi() {
     render();
   }
 
-  async function startDownload() {
+  async function startDownload(autoDetect = false) {
     if (!manifest) {
       return;
     }
@@ -210,6 +212,7 @@ export function initDetectorUi() {
         sessionOnly: result.sessionOnly,
       };
       render();
+      onDownloaded?.({ autoDetect, ...result });
     } catch (error) {
       if (error?.kind === 'aborted' || error?.name === 'AbortError') {
         state = {
@@ -228,10 +231,21 @@ export function initDetectorUi() {
     }
   }
 
-  downloadButton.addEventListener('click', () => {
-    if (state.kind === 'downloading' || !manifest) {
+  async function openDownloadDialog(invoker = downloadButton, { autoDetect = false } = {}) {
+    if (state.kind === 'downloading') {
       return;
     }
+    if (!manifest) {
+      try {
+        manifest = await loadManifest();
+      } catch (error) {
+        state = { kind: 'error', message: mapDownloadError(error) };
+        render();
+        return;
+      }
+    }
+    dialogInvoker = invoker;
+    pendingAutoDetect = autoDetect;
     dialogText.textContent =
       'This is a one-time download from this site. The model runs on your ' +
       'device; your images never leave it. It uses memory and CPU while it ' +
@@ -239,11 +253,16 @@ export function initDetectorUi() {
       `The download is ${formatDownloadSize(manifestTotalBytes(manifest))}.`;
     dialog.showModal();
     dialogHeading.focus();
+  }
+
+  downloadButton.addEventListener('click', () => {
+    openDownloadDialog(downloadButton);
   });
 
   dialogDownload.addEventListener('click', () => {
+    const autoDetect = pendingAutoDetect;
     dialog.close();
-    startDownload();
+    startDownload(autoDetect);
   });
 
   dialogCancel.addEventListener('click', () => {
@@ -251,7 +270,8 @@ export function initDetectorUi() {
   });
 
   dialog.addEventListener('close', () => {
-    downloadButton.focus();
+    pendingAutoDetect = false;
+    dialogInvoker.focus();
   });
 
   cancelButton.addEventListener('click', () => {
@@ -275,4 +295,6 @@ export function initDetectorUi() {
   });
 
   refresh();
+
+  return { openDownloadDialog, refresh };
 }

@@ -66,6 +66,19 @@ test('buildAreasFile writes the versioned shape with integer pixels', () => {
   });
 });
 
+test('buildAreasFile writes a not-set colour as null', () => {
+  const built = buildAreasFile({
+    imageName: 'photo.png',
+    imageWidth: 400,
+    imageHeight: 200,
+    areas: [{ x: 1, y: 2, width: 10, height: 20, colour: null }],
+    settings: {},
+  });
+  assert.deepEqual(built.areas, [
+    { x: 1, y: 2, width: 10, height: 20, colour: null },
+  ]);
+});
+
 test('buildAreasFile keeps an empty areas list and empty settings', () => {
   assert.deepEqual(
     buildAreasFile({
@@ -102,6 +115,37 @@ test('parseAreasFile accepts a valid file and normalises colours', () => {
     ],
     settings: { threshold: 4.5 },
   });
+});
+
+test('parseAreasFile accepts a null colour as not set', () => {
+  const result = parse(
+    file({
+      areas: [
+        { x: 0, y: 0, width: 10, height: 10, colour: null },
+        { x: 20, y: 20, width: 30, height: 40, colour: '#FFF' },
+      ],
+    }),
+  );
+  assert.deepEqual(result, {
+    ok: true,
+    imageName: 'photo.png',
+    areas: [
+      { x: 0, y: 0, width: 10, height: 10, colour: null },
+      { x: 20, y: 20, width: 30, height: 40, colour: '#ffffff' },
+    ],
+    settings: { threshold: 4.5 },
+  });
+});
+
+test('parseAreasFile still rejects a missing colour', () => {
+  assert.deepEqual(
+    parse(file({ areas: [{ x: 0, y: 0, width: 10, height: 10 }] })),
+    {
+      ok: false,
+      error:
+        'Area 1 has an invalid colour undefined. Use a hex colour such as #ffffff.',
+    },
+  );
 });
 
 test('parseAreasFile accepts an empty areas list', () => {

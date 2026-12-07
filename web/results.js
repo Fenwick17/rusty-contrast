@@ -1,5 +1,7 @@
 // Result rendering helpers: status badges, per-area numbers and warnings.
 
+import { hasTextColour } from './state.js';
+
 const STATUS_ICON = {
   pass: '✓',
   fail: '✕',
@@ -105,7 +107,7 @@ export function renderOverall(elements, { report, areaCount, stale }) {
     setBadge(badge, report.status);
     const counts = { pass: 0, fail: 0, unverified: 0 };
     for (const area of report.areas) {
-      counts[area.status] += 1;
+      counts[area.status] = (counts[area.status] ?? 0) + 1;
     }
     setText(
       summary,
@@ -138,12 +140,12 @@ export function renderOverall(elements, { report, areaCount, stale }) {
 }
 
 /** Build the text alternative for the heatmap: one table row per region. */
-function regionsTable(area, index) {
+function regionsTable(area, index, areaNumber) {
   const table = document.createElement('table');
   table.className = 'regions';
 
   const caption = document.createElement('caption');
-  caption.textContent = `Failing regions in Area ${index + 1}`;
+  caption.textContent = `Failing regions in Area ${areaNumber ?? index + 1}`;
   table.append(caption);
 
   const head = document.createElement('thead');
@@ -204,10 +206,20 @@ function regionsTable(area, index) {
 }
 
 /** Render one area's status badge, numbers, regions, reliability and warnings. */
-export function renderAreaResult(container, { report, index }) {
+export function renderAreaResult(container, { report, index, area, areaNumber }) {
   container.replaceChildren();
-  const area = report?.areas?.[index];
-  if (!area) {
+  if (area && !hasTextColour(area)) {
+    const header = document.createElement('p');
+    header.className = 'area-result-header';
+    header.append(createBadge('unverified'));
+    const message = document.createElement('p');
+    message.className = 'area-empty';
+    message.textContent = `Set the text colour for Area ${areaNumber ?? index + 1} to check it.`;
+    container.append(header, message);
+    return;
+  }
+  const areaResult = report?.areas?.[index];
+  if (!areaResult) {
     const empty = document.createElement('p');
     empty.className = 'area-empty';
     empty.textContent = 'No result yet.';
@@ -217,28 +229,28 @@ export function renderAreaResult(container, { report, index }) {
 
   const header = document.createElement('p');
   header.className = 'area-result-header';
-  header.append(createBadge(area.status));
+  header.append(createBadge(areaResult.status));
 
   const list = document.createElement('dl');
   list.className = 'area-stats';
   list.append(
-    ...definition('Median ratio', `${area.median_ratio.toFixed(2)}:1`),
-    ...definition('Worst ratio', `${area.worst_ratio.toFixed(2)}:1`),
-    ...definition('Failing', `${area.failing_pct.toFixed(2)}%`),
-    ...definition('Text share', `${(area.text_share * 100).toFixed(2)}%`),
-    ...definition('Reliability', area.reliability),
+    ...definition('Median ratio', `${areaResult.median_ratio.toFixed(2)}:1`),
+    ...definition('Worst ratio', `${areaResult.worst_ratio.toFixed(2)}:1`),
+    ...definition('Failing', `${areaResult.failing_pct.toFixed(2)}%`),
+    ...definition('Text share', `${(areaResult.text_share * 100).toFixed(2)}%`),
+    ...definition('Reliability', areaResult.reliability),
   );
 
   container.append(header, list);
 
-  if (area.regions.length > 0) {
-    container.append(regionsTable(area, index));
-    if (area.regions_omitted > 0) {
+  if (areaResult.regions.length > 0) {
+    container.append(regionsTable(areaResult, index, areaNumber));
+    if (areaResult.regions_omitted > 0) {
       const omitted = document.createElement('p');
       omitted.className = 'regions-omitted';
       omitted.textContent =
-        `${area.regions_omitted} more failing region` +
-        `${area.regions_omitted === 1 ? '' : 's'} not listed ` +
+        `${areaResult.regions_omitted} more failing region` +
+        `${areaResult.regions_omitted === 1 ? '' : 's'} not listed ` +
         `(raise Max regions in Advanced settings to see them).`;
       container.append(omitted);
     }

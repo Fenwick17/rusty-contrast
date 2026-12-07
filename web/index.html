@@ -107,6 +107,14 @@
         gap: 0.5rem;
       }
 
+      .find-text-model {
+        margin: 0.5rem 0;
+      }
+
+      .find-text-model p {
+        margin: 0 0 0.5rem;
+      }
+
       input,
       button,
       select,
@@ -756,6 +764,25 @@
             <button id="find-text" type="button" disabled>
               Find text automatically
             </button>
+            <button id="find-text-model-button" type="button" disabled>
+              Find text with the text detection model
+            </button>
+          </div>
+          <div id="find-text-model" class="find-text-model" hidden>
+            <p
+              id="find-text-model-status"
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+            ></p>
+            <div class="field-actions">
+              <button id="find-text-model-download" type="button" hidden>
+                Download text detection model
+              </button>
+              <button id="find-text-model-cancel" type="button" hidden>
+                Cancel detection
+              </button>
+            </div>
           </div>
           <div class="field">
             <label for="step-size">Step size (image px)</label>
@@ -971,12 +998,21 @@
           aria-live="polite"
           aria-atomic="true"
         ></p>
+        <p id="suggestions-model-note" class="help" hidden>
+          These suggestions are a starting point. They can miss text or cover
+          only part of a long line, especially very large text. Check each one
+          before relying on it.
+        </p>
         <div id="suggestions-warnings" class="suggestions-warnings"></div>
         <div id="suggestions-actions" class="suggestions-actions" hidden>
           <button id="add-all-suggestions" type="button">Add all</button>
           <button id="dismiss-all-suggestions" type="button">Dismiss all</button>
         </div>
         <ol id="suggestion-list" aria-label="Text suggestions" hidden></ol>
+        <p id="suggestions-classical-note" class="help" hidden>
+          If this image is a photo, try Find text with the text detection
+          model.
+        </p>
       </section>
 
       <section aria-labelledby="palette-heading">

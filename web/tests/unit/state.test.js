@@ -11,6 +11,7 @@ import {
   clampArea,
   colourForPicker,
   handlePositions,
+  hasTextColour,
   hitHandle,
   imagePointToCanvas,
   keyToAdjustment,
@@ -18,6 +19,7 @@ import {
   nextAreaId,
   normaliseColour,
   rectFromPoints,
+  requestIndexForArea,
   resizeArea,
 } from '../../state.js';
 
@@ -399,6 +401,27 @@ test('adjustAreaForKey applies the key to the area geometry', () => {
     { area: { x: 100, y: 60, width: 100, height: 40 }, kind: 'resize' },
   );
   assert.equal(adjustAreaForKey(area, 'Delete', none, 10, 400, 200), null);
+});
+
+test('hasTextColour treats null as not set', () => {
+  assert.equal(hasTextColour({ colour: '#ffffff' }), true);
+  assert.equal(hasTextColour({ colour: null }), false);
+  assert.equal(hasTextColour({ colour: '' }), false);
+  assert.equal(hasTextColour({}), false);
+  assert.equal(hasTextColour(null), false);
+});
+
+test('requestIndexForArea skips areas without a colour', () => {
+  const areas = [
+    { colour: null },
+    { colour: '#ffffff' },
+    { colour: null },
+    { colour: '#000000' },
+  ];
+  assert.equal(requestIndexForArea(areas, 0), -1);
+  assert.equal(requestIndexForArea(areas, 1), 0);
+  assert.equal(requestIndexForArea(areas, 2), -1);
+  assert.equal(requestIndexForArea(areas, 3), 1);
 });
 
 test('ids and names are stable', () => {

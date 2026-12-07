@@ -242,12 +242,29 @@ export async function removeModel() {
 /**
  * Detect text lines in an image.
  *
- * The main thread resizes the image to the detector input size, prepares the
+ * `source` is the canvas or `ImageBitmap` the page already holds, with its
+ * width and height in image pixels. The older `detectText(imageData, options)`
+ * form still works: when `width` is omitted or is the options object, the
+ * source's own width and height are used.
+ *
+ * The main thread resizes the source to the detector input size, prepares the
  * NCHW tensor with the core WASM, and sends it to the worker. The worker
  * returns the probability map; the core post-process turns it into boxes in
  * original image pixels. Returns `{ boxes, elapsedMs }`.
  */
-export async function detectText(imageData, { signal, onProgress } = {}) {
+export async function detectText(source, width, height, options = {}) {
+  // Backwards-compatible call: detectText(imageData, { signal, onProgress }).
+  if (width && typeof width === 'object') {
+    options = width;
+    width = undefined;
+    height = undefined;
+  }
+  const { signal, onProgress } = options;
+  const sourceWidth = width ?? source?.width;
+  const sourceHeight = height ?? source?.height;
+  if (!sourceWidth || !sourceHeight) {
+    throw new DetectorError('input', 'The image is too small to analyse.');
+  }
   const support = detectorSupport();
   if (!support.supported) {
     throw new DetectorError('unsupported', support.reason);
@@ -262,17 +279,17 @@ export async function detectText(imageData, { signal, onProgress } = {}) {
   throwIfAborted(signal, 'Detection cancelled.');
   await init();
   const manifest = sessionManifest ?? status.manifest;
-  const [width, height] = detector_input_size(
-    imageData.width,
-    imageData.height,
+  const [targetWidth, targetHeight] = detector_input_size(
+    sourceWidth,
+    sourceHeight,
     DETECTOR_INPUT_CAP,
   );
-  if (!width || !height) {
+  if (!targetWidth || !targetHeight) {
     throw new DetectorError('input', 'The image is too small to analyse.');
   }
   onProgress?.({ phase: 'prepare' });
-  const rgba = await resizeToDetectorInput(imageData, width, height);
-  const input = prepare_detector_input(rgba, width, height);
+  const rgba = await resizeToDetectorInput(source, targetWidth, targetHeight);
+  const input = prepare_detector_input(rgba, targetWidth, targetHeight);
   throwIfAborted(signal, 'Detection cancelled.');
   const files = workerHasFiles ? null : await readStoredFiles(manifest);
   const currentWorker = ensureWorker();
@@ -280,8 +297,8 @@ export async function detectText(imageData, { signal, onProgress } = {}) {
   const result = await runInWorker(currentWorker, {
     files,
     input,
-    width,
-    height,
+    width: targetWidth,
+    height: targetHeight,
     signal,
   });
   workerHasFiles = true;
@@ -289,8 +306,8 @@ export async function detectText(imageData, { signal, onProgress } = {}) {
     result.map,
     result.mapWidth,
     result.mapHeight,
-    imageData.width,
-    imageData.height,
+    sourceWidth,
+    sourceHeight,
   );
   const { boxes } = JSON.parse(json);
   return { boxes, elapsedMs: result.elapsedMs };
@@ -435,27 +452,41 @@ async function readStoredFiles(manifest) {
   return files;
 }
 
-async function resizeToDetectorInput(imageData, width, height) {
-  const bitmap = await createImageBitmap(imageData);
+async function resizeToDetectorInput(source, width, height) {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const context = canvas.getContext('2d', { willReadFrequently: true });
   if (!context) {
-    bitmap.close?.();
     throw new DetectorError(
       'canvas',
       'The browser did not provide a 2D canvas context.',
     );
   }
-  context.drawImage(bitmap, 0, 0, width, height);
-  bitmap.close?.();
+  // A canvas or ImageBitmap is drawn straight to the small detector canvas, so
+  // a large photo is never copied into a full-size ImageData first. The older
+  // ImageData path is kept for callers that still pass one.
+  let bitmap = null;
+  try {
+    if (isImageData(source)) {
+      bitmap = await createImageBitmap(source);
+      context.drawImage(bitmap, 0, 0, width, height);
+    } else {
+      context.drawImage(source, 0, 0, width, height);
+    }
+  } finally {
+    bitmap?.close?.();
+  }
   const resized = context.getImageData(0, 0, width, height);
   return new Uint8Array(
     resized.data.buffer,
     resized.data.byteOffset,
     resized.data.byteLength,
   );
+}
+
+function isImageData(value) {
+  return typeof ImageData !== 'undefined' && value instanceof ImageData;
 }
 
 function ensureWorker() {
