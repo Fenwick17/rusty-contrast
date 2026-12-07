@@ -208,6 +208,21 @@ test('the blind spot shows the no-text message, not a pass', async ({ page }) =>
   await expect(page.locator('#suggestions-warnings')).toBeEmpty();
 });
 
+test('classical suggestions point to the explicit model button', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await loadImage(page, textRowsFixturePath, '400x200');
+  await findAllText(page);
+
+  await expect(suggestionItems(page)).toHaveCount(3);
+  await expect(page.locator('#suggestions-classical-note')).toBeVisible();
+  await expect(page.locator('#suggestions-classical-note')).toHaveText(
+    'If this image is a photo, try Find text with the text detection model.',
+  );
+  await expect(page.locator('#suggestions-model-note')).toBeHidden();
+});
+
 test('the whole suggestion flow works with the keyboard only', async ({
   page,
 }) => {

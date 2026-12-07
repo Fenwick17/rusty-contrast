@@ -331,6 +331,35 @@ export function colourForPicker(value) {
   return normaliseColour(value) ?? DEFAULT_COLOUR;
 }
 
+/**
+ * True when an area has a text colour set.
+ *
+ * A `null` colour means "text colour not set": the area is shown as
+ * unverified and is not sent to the analysis, so no colour is guessed for it.
+ */
+export function hasTextColour(area) {
+  return typeof area?.colour === 'string' && area.colour !== '';
+}
+
+/**
+ * The index of an area in the analysis request, or -1 when it has no colour.
+ *
+ * Areas without a colour are left out of the request, so the report's area
+ * list is the coloured subset in the same order.
+ */
+export function requestIndexForArea(areas, index) {
+  if (!hasTextColour(areas[index])) {
+    return -1;
+  }
+  let requestIndex = 0;
+  for (let current = 0; current < index; current += 1) {
+    if (hasTextColour(areas[current])) {
+      requestIndex += 1;
+    }
+  }
+  return requestIndex;
+}
+
 /** Return the next unused area id. */
 export function nextAreaId(areas) {
   return areas.reduce((max, area) => Math.max(max, area.id), 0) + 1;

@@ -116,6 +116,50 @@ automatically). The six 320x200 fixtures have hand-specified ground truth:
 Synthetic and real results are reported separately. The fixtures test the
 harness and the scorer; they are not evidence about photos.
 
+## The app's classical check on the corpus (Slice 5c.2-2c)
+
+The app's "Find text automatically" button runs `propose_text_areas` first and
+only offers the model when that check returns `flat_graphic: false`. This table
+records what that check says for every image in `tests/corpus/real/` and
+`tests/corpus/synthetic/`. It is generated, not hand-written, by
+`web/tests/corpus-classification.spec.js`, which loads each image through the
+page's file input and calls the same `propose_areas` WASM entry point the page
+uses. Run `npx playwright test corpus-classification` from `web/`; the test also
+writes `target/web-test/corpus-classification.md`.
+
+| Image | Corpus | Classical check | Proposals |
+| --- | --- | --- | --- |
+| `flat-contrast-1.jpg` | real | flat graphic | 2 |
+| `flat-contrast-2.jpg` | real | flat graphic | 2 |
+| `flat-contrast-outline-1.jpg` | real | flat graphic | 2 |
+| `photo-contrast-1.jpg` | real | flat graphic | 6 |
+| `photo-contrast-2.jpg` | real | flat graphic | 3 |
+| `photo-contrast-3.jpg` | real | flat graphic | 11 |
+| `photo-contrast-4.jpg` | real | flat graphic | 2 |
+| `photo-contrast-5.jpg` | real | flat graphic | 2 |
+| `photo-contrast-6.jpg` | real | flat graphic | 8 |
+| `photo-contrast-7.jpg` | real | flat graphic | 20 |
+| `photo-contrast-outline.jpg` | real | flat graphic | 6 |
+| `photo-contrast-people-outline.jpg` | real | flat graphic | 20 |
+| `photo-contrast-people.jpg` | real | flat graphic | 20 |
+| `photo-contrast-small.jpg` | real | flat graphic | 6 |
+| `synthetic-glyph-row.png` | synthetic | flat graphic | 1 |
+| `synthetic-gradient.png` | synthetic | photographic | 0 |
+| `synthetic-low-contrast.png` | synthetic | flat graphic | 0 |
+| `synthetic-small-text.png` | synthetic | flat graphic | 1 |
+| `synthetic-stripes.png` | synthetic | flat graphic | 1 |
+| `synthetic-two-rows.png` | synthetic | flat graphic | 1 |
+
+**Real photos the classical check calls a flat graphic:**
+`photo-contrast-1.jpg`, `photo-contrast-2.jpg`, `photo-contrast-3.jpg`,
+`photo-contrast-4.jpg`, `photo-contrast-5.jpg`, `photo-contrast-6.jpg`,
+`photo-contrast-7.jpg`, `photo-contrast-outline.jpg`,
+`photo-contrast-people-outline.jpg`, `photo-contrast-people.jpg` and
+`photo-contrast-small.jpg`. Every real photo in the corpus is misclassified;
+the only image the check calls photographic is `synthetic-gradient.png`. That
+is why the page now has an explicit "Find text with the text detection model"
+button: routing on the classical check alone strands the main use case.
+
 ## Candidates
 
 All candidates write the same JSON shape:
