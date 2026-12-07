@@ -45,7 +45,8 @@ commands below; run the full list before merging.
   `cargo mutants --in-diff`. `cargo mutate --full` runs every mutant and
   `cargo mutate --file <path>` runs one file. It uses half the available cores,
   capped at 4, and lowers the count when free memory is short. Missed mutants
-  are printed at the end and the command exits non-zero.
+  and errors exit non-zero; timeouts are counted as caught and listed
+  separately.
 - `cargo test --workspace` uses the optimised test profile (see below), so the
   CLI binary the manifest suite runs is optimised too.
 
@@ -77,6 +78,27 @@ triples that cost; the unoptimised profile keeps the mutation run fast. The
   run-to-run noise; the default (one task per core) is kept.
 - `--in-place`: slower (141 s vs 34 s on the subset) and it leaves
   `proptest-regressions/` files in the source tree; rejected.
+
+### Timeouts count as caught
+
+`cargo mutate` exits non-zero only for missed mutants or errors. A mutant that
+makes the code hang is detected by the test suite: `cargo mutants` kills it at
+the test timeout and records it as a timeout, not a missed mutant. Treating a
+timeout as a failure would force an exclusion or a termination guard for a
+mutant the suite already catches, so timeouts are counted as caught. The
+command prints them by name in a separate list (`N timed out, counted as
+caught: ...`) and the summary line reports caught, timed out, unviable and
+missed separately.
+
+Two mutants in the `boxes_from_map` flood fill currently time out:
+
+- `crates/framecheck-core/src/text_model.rs:323:38: replace && with || in boxes_from_map`
+- `crates/framecheck-core/src/text_model.rs:323:41: delete ! in boxes_from_map`
+
+Both defeat the `!visited[neighbour]` guard that stops a visited pixel from
+being pushed again. The loop has no visited check when it pops, so the stack
+never empties and the mutant hangs until the test timeout. The unmutated code
+visits each pixel once.
 
 ### Measured times
 
@@ -819,6 +841,53 @@ that the caption colour's share is below 0.001, that the default palette drops
 it, that `dominant_colours_with_min_share` keeps it, and that detection returns
 one proposal. Both fixtures also run through the determinism, inside-image and
 no-overlap checks.
+
+## Detector post-processing tests (Slice 5c.2-2a)
+
+`framecheck-core::text_model` is pure and WASM-safe. Its tests use
+hand-computed values only, except for one clearly labelled parity check.
+
+- **Input size.** 1280x720 -> 960x544, 720x1280 -> 544x960, 100x50 -> 96x64,
+  960x960, 33x33 -> 32x32, 1x1 -> 32x32, 1280x405 -> 960x320 (rounding),
+  cap 640, and zero dimensions.
+- **Tensor preparation.** A 1x2 and a 2x2 RGBA image with hand-computed NCHW
+  BGR values, alpha ignored, length mismatch and zero-dimension errors.
+- **Post-process.** 8x4, 8x8, 10x10, 12x6, 16x6, 20x20 and 10x100 probability
+  maps with known blobs: one box, two blobs that merge, two that do not, a blob
+  below the box threshold, an all-zero map, all four edges, non-1:1 scaling, a
+  strict pixel threshold, an inclusive box threshold, the component and box
+  size limits, the area-share and aspect boundaries, 8-connectivity, and the
+  error cases.
+- **Merge rule.** Direct unit tests for the taller-box vertical tolerance and
+  the shorter-box horizontal gap, first-match behaviour, the bounding box, the
+  score, and the touching/far-left boundaries.
+- **Property test.** Output boxes stay inside the image, have non-negative
+  size, and are deterministic.
+- **One parity check.** `crates/framecheck-core/tests/text_model_parity.rs`
+  reads `crates/framecheck-core/tests/fixtures/parity-photo-contrast-2-crop.gray`,
+  a 400x120 crop of the `photo-contrast-2.jpg` probability map max-pooled 4x to
+  100x30 and quantised to 8 bits. The expected box comes from the JavaScript
+  prototype on the same crop. It is labelled as a parity check against the
+  prototype, not ground truth.
+- **WASM.** `crates/framecheck-wasm` tests the three exports
+  (`detector_input_size`, `prepare_detector_input`, `detector_boxes`) with
+  hand-computed values and error cases.
+
+Run them with:
+
+```sh
+cargo test -p framecheck-core text_model
+cargo test -p framecheck-core --test text_model_parity
+cargo test -p framecheck-wasm
+```
+
+`cargo mutate --full` tests 985 mutants: 946 caught, 37 unviable, 2 timeouts,
+0 missed. The new module alone (`cargo mutate --file
+crates/framecheck-core/src/text_model.rs`) is 241 mutants: 236 caught, 3
+unviable, 2 timeouts, 0 missed. The two timeouts are the `&&`/`!` mutants of
+the flood-fill push condition, which make the loop revisit visited pixels
+forever. They are not missed mutants, and no exclusion was added. The full
+`cargo mutate --full` run is the definition of done.
 
 ## Definition of done
 

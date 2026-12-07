@@ -163,7 +163,11 @@ covers both entry points.
 - **Line-level output.** The labels are one box per line. ocrs word boxes are
   grouped by `find_text_lines`; PP-OCRv6 boxes are merged when their vertical
   centres are within half the taller box and their horizontal gap is at most
-  1.5 times the taller box. This is a post-process, not part of the model.
+  1.5 times the taller box. This is a post-process, not part of the model. The
+  prototype keeps this rule so the figures below stay reproducible. The core
+  port in Slice 5c.2-2a keeps the vertical rule but measures the horizontal gap
+  against the shorter box; the reason and the before/after scores are in
+  "Line-merge investigation" below.
 - **Recall@0.5 / recall@0.3.** A labelled box counts as found when a detection
   reaches that IoU with it.
 - **Coverage recall.** A labelled box counts as found when the union of all
@@ -367,6 +371,70 @@ handling of very large text over a busy background, not the cap, the
 post-process or the pixel threshold. A fix that worked only for this image
 (such as switching models between lines) would be tuning, not a general
 improvement, so it is not recommended. This remains an open risk for 5c.2-2.
+
+## Line-merge investigation (Slice 5c.2-2a)
+
+`photo-contrast-7.jpg` was described above as one box over three lines. That is
+true of the output, but it is not what the model emits. Before `mergeLines` the
+prototype produces four boxes:
+
+| # | x | y | width | height | score |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 746.7 | 49.0 | 336.0 | 108.5 | 0.979 |
+| 1 | 264.3 | 69.1 | **92.7** | **340.9** | 0.912 |
+| 2 | 747.8 | 174.5 | 436.4 | 102.3 | 0.981 |
+| 3 | 749.2 | 292.4 | 212.2 | 104.8 | 0.980 |
+
+Box 1 is a tall vertical detection at the left of the three labelled lines
+(labels at x 752, y 57, 178 and 298). It spans y 69-410. The old merge rule
+measures both the vertical centre tolerance and the horizontal gap against the
+taller box. For box 0 and box 1 the vertical centre distance is 136.5 px, below
+half of 340.9 (170.5), and the horizontal gap is 389.7 px, below 1.5 x 340.9
+(511.4). They therefore merge. Boxes 2 and 3 then merge into the same growing
+group for the same reason, producing the 919.9 x 361.0 box.
+
+**Cause: the merge distance rule, not the model.** The model does emit the three
+line boxes. A tall, narrow detection bridges them because the taller box is
+used as the reference on both axes.
+
+**Rule change.** The core port measures the horizontal gap against the
+**shorter** box and keeps the vertical centre tolerance against the taller box.
+For box 0 and box 1 the horizontal limit becomes 1.5 x 108.5 = 162.8 px, below
+the 389.7 px gap, so they stay separate. The vertical rule still uses the taller
+box because that is needed for legitimate fragments: on `photo-contrast-6.jpg`
+a 23 x 18 fragment inside a 117 px line has a vertical centre distance of
+46.8 px, above the fragment's half-height (8.9) but below the line's (58.7).
+Using the shorter box on both axes would lose that merge and lower the score on
+`photo-contrast-6.jpg`. The change is general: it is one conservative reference
+change, it can only remove merges, and it is not fitted to a position or a
+threshold on `photo-contrast-7.jpg`.
+
+**Before/after on every real image.** Recall@0.5 / recall@0.3 / precision@0.3,
+with the default thresholds and the same probability maps:
+
+| Image | Before | After |
+| --- | --- | --- |
+| `photo-contrast-1.jpg` | 0.00 / 0.50 / 0.50 | 0.00 / 0.50 / 0.50 |
+| `photo-contrast-2.jpg` | 1.00 / 1.00 / 1.00 | 1.00 / 1.00 / 1.00 |
+| `photo-contrast-3.jpg` | 1.00 / 1.00 / 1.00 | 1.00 / 1.00 / 1.00 |
+| `photo-contrast-small.jpg` | 1.00 / 1.00 / 1.00 | 1.00 / 1.00 / 1.00 |
+| `photo-contrast-outline.jpg` | 1.00 / 1.00 / 1.00 | 1.00 / 1.00 / 1.00 |
+| `flat-contrast-1.jpg` | 1.00 / 1.00 / 1.00 | 1.00 / 1.00 / 1.00 |
+| `flat-contrast-2.jpg` | 1.00 / 1.00 / 1.00 | 1.00 / 1.00 / 1.00 |
+| `flat-contrast-outline-1.jpg` | 1.00 / 1.00 / 1.00 | 1.00 / 1.00 / 1.00 |
+| `photo-contrast-4.jpg` | 1.00 / 1.00 / 1.00 | 1.00 / 1.00 / 1.00 |
+| `photo-contrast-5.jpg` | 1.00 / 1.00 / 1.00 | 1.00 / 1.00 / 1.00 |
+| `photo-contrast-6.jpg` | 1.00 / 1.00 / 1.00 | 1.00 / 1.00 / 1.00 |
+| `photo-contrast-7.jpg` | 0.00 / 0.00 / 0.00 | **1.00 / 1.00 / 0.75** |
+| **Mean over real images** | **0.833 / 0.875 / 0.875** | **0.917 / 0.958 / 0.938** |
+
+The synthetic fixtures are unchanged: mean recall@0.5 0.500, recall@0.3 0.833,
+precision@0.3 1.000 before and after. The tall vertical box on
+`photo-contrast-7.jpg` is still emitted and still matches no label, which is why
+that image's precision is 0.75 rather than 1.00. The fix recovers the three
+lines; it does not invent a missing detection. The prototype in
+`tools/detector-eval/node/paddle_detect.mjs` is left on the old rule so the
+figures in this document remain reproducible; the core is the new rule.
 
 ## Large-text hybrid (Slice 5c.2-1c)
 
@@ -905,9 +973,12 @@ choice before the model is adopted.
   held-out set. Whether another documented DBNet setting (for example a
   different unclip ratio or a polygon-based post-process) would fix it is
   untested. A model that handles large text may be needed.
-- **The merged-line failure on `photo-contrast-7.jpg`.** The model emits one box
-  over three lines. Growing a mask left and right cannot split it. This failure
-  mode was not present in the earlier corpus and is untested beyond this image.
+- **The merged-line failure on `photo-contrast-7.jpg`.** It was the line-merge
+  rule, not the model: a tall vertical detection bridged three line boxes. The
+  core now measures the horizontal gap against the shorter box, which recovers
+  the three lines (recall@0.5 0.00 -> 1.00) without changing any other real
+  image or synthetic fixture. The tall false box remains. The rule has only
+  been tested on this corpus; a larger corpus should confirm it.
 - **The real corpus is small and repetitive.** Twelve images, four held out,
   and three treatments of one photo. The per-tag figures are means over a few
   images. The held-out set is four images.

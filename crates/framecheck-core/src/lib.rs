@@ -18,6 +18,7 @@ pub mod heatmap;
 pub mod palette;
 pub mod regions;
 pub mod report;
+pub mod text_model;
 
 pub use analyser::{Analyser, Finding};
 pub use bands::{BAND_FAIL, BAND_NON_TEXT, BAND_PASS, BAND_SEVERE, Severity, classify};
@@ -51,4 +52,11 @@ pub use report::{
     AreaBox, BandCount, BandCounts, FlatAreaReport, FlatReport, FlatReportSettings, MODE_FLAT,
     MODE_TEXT_LAYER, MODEL_WCAG2, Report, ReportResult, ReportSettings, SCHEMA_VERSION,
     build_flat_report,
+};
+pub use text_model::{
+    DEFAULT_BOX_THRESHOLD, DEFAULT_INPUT_CAP, DEFAULT_PIXEL_THRESHOLD, DEFAULT_UNCLIP_RATIO,
+    DetectorParams, IMAGENET_MEAN_RGB, IMAGENET_STD_RGB, INPUT_MULTIPLE, MAX_BOX_AREA_SHARE,
+    MAX_BOX_ASPECT, MERGE_HORIZONTAL_GAP_FACTOR, MERGE_VERTICAL_CENTRE_FRACTION, MIN_BOX_SIDE,
+    MIN_COMPONENT_SIDE, ModelBox, TextModelError, boxes_from_map, detector_input_size,
+    prepare_input,
 };
