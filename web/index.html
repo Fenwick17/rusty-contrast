@@ -229,6 +229,25 @@
         margin-bottom: 0.5rem;
       }
 
+      #detector-status {
+        margin: 0 0 0.75rem;
+      }
+
+      #detector-progress-wrap {
+        margin: 0.75rem 0;
+      }
+
+      #detector-progress {
+        display: block;
+        height: 1rem;
+        max-width: 24rem;
+        width: 100%;
+      }
+
+      #detector-progress-text {
+        margin: 0.25rem 0 0.5rem;
+      }
+
       #stale-note {
         color: var(--fail-text);
         font-weight: 600;
@@ -668,7 +687,8 @@
         .areas-panel,
         .area-item,
         #error,
-        #interactive {
+        #interactive,
+        progress {
           border: 1px solid CanvasText;
         }
 
@@ -824,6 +844,39 @@
         </fieldset>
       </section>
 
+      <section aria-labelledby="detector-heading">
+        <h2 id="detector-heading">Text detection model</h2>
+        <p id="detector-status" role="status" aria-live="polite" aria-atomic="true">
+          Checking the text detection model…
+        </p>
+        <div class="field-actions">
+          <button id="detector-download" type="button" disabled>
+            Download text detection model
+          </button>
+          <button id="detector-remove" type="button" disabled>
+            Remove downloaded model
+          </button>
+        </div>
+        <div id="detector-progress-wrap" hidden>
+          <label for="detector-progress" id="detector-progress-label">
+            Downloading the text detection model
+          </label>
+          <progress
+            id="detector-progress"
+            max="100"
+            value="0"
+            aria-describedby="detector-progress-text"
+          ></progress>
+          <p id="detector-progress-text">0.0 of 0.0 MB (0%)</p>
+          <button id="detector-cancel" type="button">Cancel download</button>
+        </div>
+        <p class="help">
+          The text detection model is an optional download. It runs on this
+          device; your images never leave it. It is stored in your browser and
+          can be removed at any time.
+        </p>
+      </section>
+
       <section id="results-panel" aria-labelledby="result-heading">
         <h2 id="result-heading">Result</h2>
         <div id="error" role="alert" aria-atomic="true"></div>
@@ -956,6 +1009,21 @@
       <div class="dialog-actions">
         <button id="load-confirm-replace" type="button">Replace areas</button>
         <button id="load-confirm-cancel" type="button">Cancel</button>
+      </div>
+    </dialog>
+
+    <dialog
+      id="detector-confirm"
+      aria-labelledby="detector-confirm-heading"
+      aria-describedby="detector-confirm-text"
+    >
+      <h2 id="detector-confirm-heading" tabindex="-1">
+        Download the text detection model?
+      </h2>
+      <p id="detector-confirm-text"></p>
+      <div class="dialog-actions">
+        <button id="detector-confirm-download" type="button">Download</button>
+        <button id="detector-confirm-cancel" type="button">Cancel</button>
       </div>
     </dialog>
 

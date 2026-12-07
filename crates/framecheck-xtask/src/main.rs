@@ -19,6 +19,7 @@
 //! The aliases live in `.cargo/config.toml`; this binary only orchestrates the
 //! external tools.
 
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
@@ -48,6 +49,35 @@ const ROOT_CONFIG_FILES: [&str; 6] = [
     ".cargo/config.toml",
     ".cargo/mutants.toml",
 ];
+
+/// The onnxruntime-web files copied into `web/vendor/` for the served app.
+/// The model itself is committed under `web/models/`.
+const VENDOR_FILES: [(&str, &str, &str); 3] = [
+    (
+        "runtime-main",
+        "node_modules/onnxruntime-web/dist/ort.wasm.min.mjs",
+        "vendor/ort.wasm.min.mjs",
+    ),
+    (
+        "runtime-loader",
+        "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.mjs",
+        "vendor/ort-wasm-simd-threaded.mjs",
+    ),
+    (
+        "runtime-wasm",
+        "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.wasm",
+        "vendor/ort-wasm-simd-threaded.wasm",
+    ),
+];
+
+/// The committed model, served from `web/models/`.
+const MODEL_FILE: (&str, &str) = ("model", "models/PP-OCRv6_tiny_det.onnx");
+
+/// The onnxruntime-web MIT licence, copied next to the runtime files.
+const ONNXRUNTIME_LICENCE: (&str, &str) = (
+    "third-party/onnxruntime-web.LICENSE.txt",
+    "vendor/onnxruntime-web.LICENSE.txt",
+);
 
 fn main() -> ExitCode {
     match run() {
@@ -137,6 +167,7 @@ fn web(root: &Path, profile: Profile) -> Result<(), String> {
         "install Node.js 20 or newer from https://nodejs.org/",
     )?;
     build_wasm(root, profile)?;
+    copy_vendor(root)?;
     println!("{}", profile.built_message());
     run_in("node", &["web/serve.mjs"], root)
 }
@@ -161,11 +192,9 @@ fn web_test(root: &Path, profile: Profile) -> Result<(), String> {
         build_wasm(root, profile)?;
     }
 
+    copy_vendor(root)?;
     let web_dir = root.join("web");
     run_unit_tests(&web_dir)?;
-    if !web_dir.join("node_modules").is_dir() {
-        run_in("npm", &["install"], &web_dir)?;
-    }
     std::fs::create_dir_all(root.join("target/web-test"))
         .map_err(|error| format!("could not create target/web-test: {error}"))?;
     run_in("npx", &["--no-install", "playwright", "test"], &web_dir)
@@ -227,6 +256,85 @@ fn build_wasm(root: &Path, profile: Profile) -> Result<(), String> {
     let marker = root.join("web/pkg/.framecheck-profile");
     std::fs::write(&marker, profile.marker())
         .map_err(|error| format!("could not write {}: {error}", marker.display()))
+}
+
+/// Copy the onnxruntime-web files the app needs into `web/vendor/` and write
+/// the manifest from the real bytes.
+///
+/// The vendor folder is generated, never committed. The model is committed
+/// under `web/models/`. If `npm ci` has not been run, the runtime files are
+/// missing and this fails with a message that says what to do.
+fn copy_vendor(root: &Path) -> Result<(), String> {
+    let web = root.join("web");
+    let dist = web.join("node_modules/onnxruntime-web/dist");
+    if !dist.join("ort-wasm-simd-threaded.wasm").is_file() {
+        return Err(
+            "web/node_modules/onnxruntime-web is missing; run `npm ci` in web/ before `cargo web` or `cargo web-test`"
+                .to_string(),
+        );
+    }
+    let vendor = web.join("vendor");
+    std::fs::create_dir_all(&vendor)
+        .map_err(|error| format!("could not create {}: {error}", vendor.display()))?;
+
+    let mut entries = Vec::new();
+    for (role, source, target) in VENDOR_FILES {
+        let source_path = web.join(source);
+        let target_path = web.join(target);
+        std::fs::copy(&source_path, &target_path)
+            .map_err(|error| format!("could not copy {}: {error}", source_path.display()))?;
+        entries.push(manifest_entry(role, &format!("/{target}"), &target_path)?);
+    }
+
+    let (licence_source, licence_target) = ONNXRUNTIME_LICENCE;
+    let licence_source = web.join(licence_source);
+    let licence_target = web.join(licence_target);
+    std::fs::copy(&licence_source, &licence_target)
+        .map_err(|error| format!("could not copy {}: {error}", licence_source.display()))?;
+
+    let (role, model) = MODEL_FILE;
+    let model_path = web.join(model);
+    entries.push(manifest_entry(role, &format!("/{model}"), &model_path)?);
+
+    let total: u64 = entries.iter().map(|entry| entry.bytes).sum();
+    let mut json = String::from("{\n  \"version\": 1,\n  \"files\": [\n");
+    for (index, entry) in entries.iter().enumerate() {
+        let comma = if index + 1 < entries.len() { "," } else { "" };
+        json.push_str(&format!(
+            "    {{ \"role\": \"{}\", \"url\": \"{}\", \"bytes\": {}, \"sha256\": \"{}\" }}{comma}\n",
+            entry.role, entry.url, entry.bytes, entry.sha256
+        ));
+    }
+    json.push_str(&format!("  ],\n  \"totalBytes\": {total}\n}}\n"));
+    let manifest_path = vendor.join("manifest.json");
+    std::fs::write(&manifest_path, json)
+        .map_err(|error| format!("could not write {}: {error}", manifest_path.display()))?;
+    println!(
+        "Copied the detector files to web/vendor ({} files, {total} bytes)",
+        entries.len()
+    );
+    Ok(())
+}
+
+struct ManifestEntry {
+    role: &'static str,
+    url: String,
+    bytes: u64,
+    sha256: String,
+}
+
+fn manifest_entry(role: &'static str, url: &str, path: &Path) -> Result<ManifestEntry, String> {
+    let bytes = std::fs::read(path)
+        .map_err(|error| format!("could not read {}: {error}", path.display()))?;
+    let mut hasher = Sha256::new();
+    hasher.update(&bytes);
+    let sha256 = format!("{:x}", hasher.finalize());
+    Ok(ManifestEntry {
+        role,
+        url: url.to_string(),
+        bytes: bytes.len() as u64,
+        sha256,
+    })
 }
 
 /// True when `web/pkg` was built from the current sources with the requested

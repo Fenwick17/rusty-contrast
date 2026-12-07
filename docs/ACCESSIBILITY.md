@@ -22,6 +22,8 @@ those disagree, `docs/DECISIONS.md` wins.
   warning;
 - the areas file controls (Save areas and the Load areas file input) and the
   load confirmation dialog;
+- the text detection model panel: idle, the download dialog open, downloading
+  with the progress element, ready, and the hash-mismatch error state;
 - the dark theme;
 - forced-colors emulation;
 - a 320 CSS px viewport and a 200% zoom emulation.
@@ -79,7 +81,14 @@ The Playwright suite in `web/tests/` also covers:
   malformed JSON and an unknown `schema_version` are rejected in the
   `role="alert"` element with nothing changed; cancelling the dialog changes
   nothing; and the dialog is a native `<dialog>` with its heading focused, not
-  `window.confirm`.
+  `window.confirm`;
+- the local text detection model (`web/tests/detector.spec.js`): no model file
+  is requested before the dialog is confirmed; the download shows progress,
+  stores the files and survives a reload with no model request; cancelling
+  stores nothing and returns focus to the download button; a tampered file is
+  rejected and nothing is stored; removing clears the cache; and `detectText`
+  finds a box for each labelled line on `photo-contrast-2.jpg` with IoU at least
+  0.5, with every request to the local origin.
 
 ## Checklist
 
@@ -96,10 +105,10 @@ checked by the implementation, **M** = left for the manual audit.
 | 1.4.4 Resize Text | AA | Text uses relative units and the system font; the 200% zoom test requires no loss and no horizontal overflow. | A, M |
 | 1.4.10 Reflow | AA | Single-column layout below 900 CSS px, wrapping controls and tables, and no horizontal page overflow at 320 CSS px. The image canvas and each failing-regions table wrapper may scroll internally; the table wrapper is keyboard focusable, named and shows the focus ring. | A |
 | 1.4.11 Non-text Contrast | AA | Box outlines, drag previews, handle buttons and focus rings use two tones (black and white) so at least one is 3:1 against any image or theme background. Inputs and buttons have visible borders. | D, M |
-| 2.1.1 Keyboard | A | Every action has a keyboard path: tab through real buttons and inputs; each area box is focusable with a roving tabindex; plain or Ctrl+arrow moves by the step size, Shift+arrow resizes from the top-left, Shift+Alt+arrow resizes from the bottom-right, and Delete/Backspace removes the area and returns focus to Add area. The Add area button creates an area without dragging. Find text automatically, Add as area, Dismiss, Add all and Dismiss all are real buttons; the suggestion list is the keyboard path and the canvas suggestions are not focusable. Save areas is a button, Load areas is a labelled file input, and the load confirmation is a native `<dialog>` with ordinary buttons, Escape to cancel and focus returned to the file input. | A |
+| 2.1.1 Keyboard | A | Every action has a keyboard path: tab through real buttons and inputs; each area box is focusable with a roving tabindex; plain or Ctrl+arrow moves by the step size, Shift+arrow resizes from the top-left, Shift+Alt+arrow resizes from the bottom-right, and Delete/Backspace removes the area and returns focus to Add area. The Add area button creates an area without dragging. Find text automatically, Add as area, Dismiss, Add all and Dismiss all are real buttons; the suggestion list is the keyboard path and the canvas suggestions are not focusable. Save areas is a button, Load areas is a labelled file input, and the load confirmation is a native `<dialog>` with ordinary buttons, Escape to cancel and focus returned to the file input. The text detection model panel has Download, Remove and Cancel buttons and a native `<dialog>` with ordinary buttons; the progress element is labelled and its value is exposed as text. | A |
 | 2.1.2 No Keyboard Trap | A | The keyboard-only test tabs from the file input through the settings and area controls to the result; no control traps focus. | A |
 | 2.3.3 Animation from Interactions | AAA (targeted as good practice) | There are no non-essential animations; `prefers-reduced-motion: reduce` removes transitions and scroll animation. | D, M |
-| 2.4.3 Focus Order | A | Focus follows the source order described above. The selected area's box on the canvas is the only box with `tabindex="0"`; the others are reached by selecting them in the areas list or by clicking them. After a delete, focus always returns to the Add area button. After a search, focus moves to the Suggestions heading (`tabindex="-1"`). After Add as area or Dismiss, focus moves to the next suggestion's Add as area button, or to Find text automatically when the list is empty. Opening the load confirmation moves focus to its heading; closing it returns focus to the Load areas input. | A |
+| 2.4.3 Focus Order | A | Focus follows the source order described above. The selected area's box on the canvas is the only box with `tabindex="0"`; the others are reached by selecting them in the areas list or by clicking them. After a delete, focus always returns to the Add area button. After a search, focus moves to the Suggestions heading (`tabindex="-1"`). After Add as area or Dismiss, focus moves to the next suggestion's Add as area button, or to Find text automatically when the list is empty. Opening the load confirmation moves focus to its heading; closing it returns focus to the Load areas input. Opening the model download confirmation moves focus to its heading; closing it returns focus to the Download text detection model button; cancelling a download returns focus to that button. | A |
 | 2.4.7 Focus Visible | AA | Every interactive element, including the focusable area boxes, gets a two-tone outline plus outer halo on `:focus`/`:focus-visible`. | A |
 | 2.4.11 Focus Not Obscured (Minimum) | AA | Focus rings use an offset and outer halo; no sticky overlay covers the focused control. The area boxes sit above the canvas and their rings are not clipped by the stage. | D, M |
 | 2.5.7 Dragging Movements | AA | Drawing, moving and resizing have non-drag alternatives: the Add area button, number inputs, arrow-key movement and Shift/Shift+Alt arrow-key resizing. | A, M |
@@ -109,8 +118,8 @@ checked by the implementation, **M** = left for the manual audit.
 | 3.3.1 Error Identification | A | Failures are in a `role="alert"` element and name the area or setting. A rejected areas file (malformed JSON, wrong schema version, wrong image size, a box outside the image, an invalid colour) uses the same element and says what is wrong. | A |
 | 3.3.2 Labels or Instructions | A | Every input has a visible label; related inputs are grouped with `fieldset`/`legend` or an ARIA group; help text is visible. Each suggestion names its number, colour, position, size and confidence; the Add as area and Dismiss buttons name the suggestion they act on. The Load areas file input has a visible label and the Save areas button has visible text. | A |
 | 3.3.3 Error Suggestion | AA | Known core errors are mapped to actionable text, for example "Area 2 extends past the right edge of the image; reduce the width to 100 or less." Unit-tested. | A |
-| 4.1.2 Name, Role, Value | A | Canvas role and label; buttons, inputs, tables and lists have names and states; the selected area exposes `aria-pressed`; each focusable area box exposes a name with its current geometry, `role="group"` and `aria-roledescription="adjustable area"`. The load confirmation is a native `<dialog>` with `aria-labelledby` and `aria-describedby`, so its role, name and description are exposed. | A |
-| 4.1.3 Status Messages | AA | Results use `role="status"` with `aria-live="polite"`; errors use `role="alert"`. A dedicated polite live region (`#area-announcements`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`, rendered in the initial HTML and visually hidden with the clip technique) announces every keyboard move and resize once after a 400 ms debounce as "Area X changed. Width W, height H, position x X0, y Y0.", and announces a delete with the remaining count. Applying a colour swatch announces "Area N colour set to #xxxxxx" through the same region. Saving the areas file announces "Saved N areas" and a confirmed load announces "Loaded N areas" through the same region. The focused box's `aria-label` is updated on the same debounce, so it does not double-announce, and it states the current geometry whenever the box receives focus. Identical text is not rewritten, so rapid renders do not repeat announcements and the debounced result is announced once. The Suggestions section has its own polite live region (`#suggestions-status`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`) that says "N suggestions found.", "No text found. This is not a pass. You can still add areas yourself." or the photographic warning. | A, M |
+| 4.1.2 Name, Role, Value | A | Canvas role and label; buttons, inputs, tables and lists have names and states; the selected area exposes `aria-pressed`; each focusable area box exposes a name with its current geometry, `role="group"` and `aria-roledescription="adjustable area"`. The load confirmation is a native `<dialog>` with `aria-labelledby` and `aria-describedby`, so its role, name and description are exposed. The model download confirmation is the same pattern; the `<progress>` element has a visible label and an `aria-describedby` value text. | A |
+| 4.1.3 Status Messages | AA | Results use `role="status"` with `aria-live="polite"`; errors use `role="alert"`. A dedicated polite live region (`#area-announcements`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`, rendered in the initial HTML and visually hidden with the clip technique) announces every keyboard move and resize once after a 400 ms debounce as "Area X changed. Width W, height H, position x X0, y Y0.", and announces a delete with the remaining count. Applying a colour swatch announces "Area N colour set to #xxxxxx" through the same region. Saving the areas file announces "Saved N areas" and a confirmed load announces "Loaded N areas" through the same region. The focused box's `aria-label` is updated on the same debounce, so it does not double-announce, and it states the current geometry whenever the box receives focus. Identical text is not rewritten, so rapid renders do not repeat announcements and the debounced result is announced once. The Suggestions section has its own polite live region (`#suggestions-status`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`) that says "N suggestions found.", "No text found. This is not a pass. You can still add areas yourself." or the photographic warning. The text detection model panel has its own polite live region (`#detector-status`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`) rewritten on state changes and at 0, 25, 50, 75 and 100 percent, so a progress tick does not announce on every chunk. | A, M |
 
 ## Design notes
 
@@ -184,6 +193,19 @@ checked by the implementation, **M** = left for the manual audit.
   `<dialog>` with a heading, a description and Replace/Cancel buttons; focus
   moves to the heading, Escape cancels, and focus returns to the file input.
   Saving and a confirmed load announce through `#area-announcements`.
+- **Text detection model panel** (`web/detector-ui.js`): the status is a polite
+  `role="status"` live region. It is rewritten on state changes and at 0, 25,
+  50, 75 and 100 percent, so a progress tick does not announce on every chunk.
+  The `<progress>` element has a visible label and an `aria-describedby` value
+  text that updates on every tick. "Download text detection model" opens a
+  native `<dialog>` with a heading, a plain-language description and
+  Download/Cancel buttons; focus moves to the heading and returns to the
+  invoking button on close. While downloading, the panel shows the progress
+  element and a Cancel download button; cancel returns focus to the download
+  button and announces that nothing was stored. "Remove downloaded model" is
+  enabled only when the model is ready. The panel never claims a compressed
+  size it cannot know: it shows the raw total computed from the manifest and
+  says "usually about 4 MB with compression".
 
 ## Manual audit (project owner)
 
@@ -201,6 +223,10 @@ before making any conformance statement.
   step size, and delete with Delete and Backspace. Confirm focus returns to the
   Add area button after every delete and that the announcement fires once after
   a burst of key presses.
+- Tab to the Text detection model panel. Open the download dialog with Enter,
+  confirm with Download, and cancel a download with the Cancel download button.
+  Confirm focus moves to the dialog heading on open, returns to the invoking
+  button on close, and returns to the download button after a cancel.
 
 ### Screen reader (NVDA on Windows, Orca on Linux)
 
@@ -214,26 +240,32 @@ before making any conformance statement.
 - An overlap or invalid value announces immediately through the alert role.
 - Navigate the areas list and the failing-regions table: captions, column
   headers, rows and the selected state must be understandable.
+- In the Text detection model panel, confirm the status live region announces
+  "not downloaded", the download milestones, "ready" and errors once each, and
+  that the progress element's label and value text are read.
 
 ### 200% zoom
 
 - Set browser zoom to 200% at a 1280 CSS px window. All controls remain usable,
   text is not clipped, and there is no two-dimensional page scrolling. The image
   and the failing-regions tables may scroll inside their own regions if they are
-  larger than the viewport.
+  larger than the viewport. The model panel's progress element and buttons stay
+  usable.
 
 ### 320 CSS px reflow
 
 - At 320 CSS px width there is no horizontal page scrolling and no content is
   lost. Controls wrap instead of clipping. The image canvas and the
   failing-regions table wrappers may scroll inside their own regions; the table
-  wrapper is reached with Tab and shows the focus ring.
+  wrapper is reached with Tab and shows the focus ring. The model panel's
+  progress element and buttons wrap without horizontal scrolling.
 
 ### Forced colors
 
 - Enable Windows high contrast or Firefox forced colors. Borders, the selected
   area, focus rings and the status icon + text remain visible; no information
-  disappears because a background color was forced.
+  disappears because a background color was forced. The model progress element
+  and buttons keep a visible border.
 
 ### Light and dark themes
 
