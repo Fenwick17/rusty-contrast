@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "image": {
+    "name": "photo-contrast-people.jpg",
+    "width": 1280,
+    "height": 720
+  },
+  "areas": [
+    {
+      "x": 246,
+      "y": 142,
+      "width": 342,
+      "height": 114,
+      "colour": "#ffffff"
+    },
+    {
+      "x": 236,
+      "y": 265,
+      "width": 332,
+      "height": 90,
+      "colour": "#ffffff"
+    },
+    {
+      "x": 240,
+      "y": 384,
+      "width": 425,
+      "height": 93,
+      "colour": "#ffffff"
+    }
+  ],
+  "settings": {
+    "threshold": 4.5,
+    "text_tolerance": 12,
+    "edge_radius": 2,
+    "max_failing_pct": 5
+  }
+}
