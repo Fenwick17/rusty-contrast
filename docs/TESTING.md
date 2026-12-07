@@ -45,7 +45,8 @@ commands below; run the full list before merging.
   `cargo mutants --in-diff`. `cargo mutate --full` runs every mutant and
   `cargo mutate --file <path>` runs one file. It uses half the available cores,
   capped at 4, and lowers the count when free memory is short. Missed mutants
-  are printed at the end and the command exits non-zero.
+  and errors exit non-zero; timeouts are counted as caught and listed
+  separately.
 - `cargo test --workspace` uses the optimised test profile (see below), so the
   CLI binary the manifest suite runs is optimised too.
 
@@ -77,6 +78,27 @@ triples that cost; the unoptimised profile keeps the mutation run fast. The
   run-to-run noise; the default (one task per core) is kept.
 - `--in-place`: slower (141 s vs 34 s on the subset) and it leaves
   `proptest-regressions/` files in the source tree; rejected.
+
+### Timeouts count as caught
+
+`cargo mutate` exits non-zero only for missed mutants or errors. A mutant that
+makes the code hang is detected by the test suite: `cargo mutants` kills it at
+the test timeout and records it as a timeout, not a missed mutant. Treating a
+timeout as a failure would force an exclusion or a termination guard for a
+mutant the suite already catches, so timeouts are counted as caught. The
+command prints them by name in a separate list (`N timed out, counted as
+caught: ...`) and the summary line reports caught, timed out, unviable and
+missed separately.
+
+Two mutants in the `boxes_from_map` flood fill currently time out:
+
+- `crates/framecheck-core/src/text_model.rs:323:38: replace && with || in boxes_from_map`
+- `crates/framecheck-core/src/text_model.rs:323:41: delete ! in boxes_from_map`
+
+Both defeat the `!visited[neighbour]` guard that stops a visited pixel from
+being pushed again. The loop has no visited check when it pops, so the stack
+never empties and the mutant hangs until the test timeout. The unmutated code
+visits each pixel once.
 
 ### Measured times
 

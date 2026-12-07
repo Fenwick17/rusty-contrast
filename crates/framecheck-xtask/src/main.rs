@@ -400,6 +400,34 @@ fn mutants_args(mode: &MutateMode, jobs: usize, diff_path: Option<&Path>) -> Vec
     args
 }
 
+/// The counts from a mutation run, read from the `cargo mutants` output files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct MutationCounts {
+    caught: usize,
+    timed_out: usize,
+    unviable: usize,
+    missed: usize,
+}
+
+/// Whether a mutation run should fail the command.
+///
+/// Timeouts are counted as caught: a mutant that makes the code hang is
+/// detected by the test suite, so it is not a missed mutant. Only missed
+/// mutants and errors fail the run.
+fn mutation_failed(counts: MutationCounts, error: Option<&str>) -> bool {
+    error.is_some() || counts.missed > 0
+}
+
+/// Read one of the `cargo mutants` list files, one mutant name per line.
+fn read_mutant_list(path: &Path) -> Vec<String> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 fn mutate(root: &Path, args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let mode = parse_mutate_mode(args)?;
     require_mutants()?;
@@ -442,19 +470,50 @@ fn mutate(root: &Path, args: impl IntoIterator<Item = String>) -> Result<(), Str
         let _ = std::fs::remove_file(path);
     }
 
-    let missed = std::fs::read_to_string(&missed_path).unwrap_or_default();
-    let missed: Vec<&str> = missed.lines().filter(|line| !line.is_empty()).collect();
+    let output_dir = root.join("mutants.out");
+    let caught = read_mutant_list(&output_dir.join("caught.txt"));
+    let timed_out = read_mutant_list(&output_dir.join("timeout.txt"));
+    let unviable = read_mutant_list(&output_dir.join("unviable.txt"));
+    let missed = read_mutant_list(&output_dir.join("missed.txt"));
+    let counts = MutationCounts {
+        caught: caught.len(),
+        timed_out: timed_out.len(),
+        unviable: unviable.len(),
+        missed: missed.len(),
+    };
+
+    // cargo-mutants exits 0 on success, 2 when mutants were missed and 3 when
+    // tests timed out. Timeouts are counted as caught, so only those three
+    // codes are normal outcomes; anything else is an error.
+    let error = match status.code() {
+        Some(0 | 2 | 3) => None,
+        _ => Some(format!("cargo mutants exited with {status}")),
+    };
+
     if !missed.is_empty() {
         eprintln!("\nMissed mutants:");
         for line in &missed {
             eprintln!("  {line}");
         }
-        return Err(format!("{} mutant(s) were missed", missed.len()));
     }
-    if !status.success() {
-        return Err(format!("cargo mutants exited with {status}"));
+    if !timed_out.is_empty() {
+        eprintln!(
+            "\n{} timed out, counted as caught: {}",
+            timed_out.len(),
+            timed_out.join(", ")
+        );
     }
-    println!("No missed mutants.");
+    println!(
+        "{} caught, {} timed out, {} unviable, {} missed",
+        counts.caught, counts.timed_out, counts.unviable, counts.missed
+    );
+
+    if mutation_failed(counts, error.as_deref()) {
+        if let Some(error) = error {
+            return Err(error);
+        }
+        return Err(format!("{} mutant(s) were missed", counts.missed));
+    }
     Ok(())
 }
 
@@ -649,8 +708,8 @@ fn workspace_root() -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        MutateMode, Profile, changed_crates, choose_jobs, core_changed, mutants_args,
-        parse_mutate_mode, parse_profile,
+        MutateMode, MutationCounts, Profile, changed_crates, choose_jobs, core_changed,
+        mutants_args, mutation_failed, parse_mutate_mode, parse_profile,
     };
     use std::path::Path;
 
@@ -857,5 +916,41 @@ mod tests {
                 "crates/framecheck-core/src/detect.rs",
             ]
         );
+    }
+
+    #[test]
+    fn missed_mutants_fail_the_run() {
+        let counts = MutationCounts {
+            caught: 10,
+            timed_out: 0,
+            unviable: 2,
+            missed: 1,
+        };
+        assert!(mutation_failed(counts, None));
+    }
+
+    #[test]
+    fn timeouts_alone_do_not_fail_the_run() {
+        let counts = MutationCounts {
+            caught: 10,
+            timed_out: 2,
+            unviable: 2,
+            missed: 0,
+        };
+        assert!(!mutation_failed(counts, None));
+    }
+
+    #[test]
+    fn errors_fail_the_run() {
+        let counts = MutationCounts {
+            caught: 10,
+            timed_out: 0,
+            unviable: 0,
+            missed: 0,
+        };
+        assert!(mutation_failed(
+            counts,
+            Some("cargo mutants exited with exit status: 4")
+        ));
     }
 }
