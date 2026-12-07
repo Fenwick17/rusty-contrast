@@ -1,0 +1,1113 @@
+//! Post-processing for an external text-detection model.
+//!
+//! The browser runs the PP-OCRv6 tiny DBNet detector with `onnxruntime-web`
+//! in a Web Worker. JavaScript only runs the model; this module does everything
+//! else: it computes the model input size, prepares the NCHW tensor from RGBA8
+//! pixels, and turns the model's probability map into line boxes.
+//!
+//! Everything here is pure, deterministic and model-agnostic. There is no IO,
+//! no clock, no threads and no model file, so the module builds for
+//! `wasm32-unknown-unknown` and is unit-tested with hand-computed values.
+//!
+//! The post-process is a port of `tools/detector-eval/node/paddle_detect.mjs`
+//! (`dbPostProcess` plus `mergeLines`) with one deliberate change: the
+//! horizontal gap in the line merge is measured against the shorter box, not
+//! the taller one. See [`MERGE_HORIZONTAL_GAP_FACTOR`] and `docs/DECISIONS.md`.
+//!
+//! The parameters and the evidence for them are recorded in
+//! `docs/DETECTOR-EVAL.md` and `docs/DECISIONS.md`.
+
+use serde::{Deserialize, Serialize};
+
+/// The default cap for the longer image side before detection.
+///
+/// This is the cap used by the evaluation tool. It is also the size at which
+/// the model was measured in the browser.
+pub const DEFAULT_INPUT_CAP: u32 = 960;
+
+/// PP-OCRv6 requires input dimensions that are multiples of this value.
+pub const INPUT_MULTIPLE: u32 = 32;
+
+/// Default probability threshold for the DBNet binary mask.
+///
+/// PaddleOCR reference default, chosen in `docs/DETECTOR-EVAL.md` over the
+/// earlier Slice 5c.2-1 value of 0.2.
+pub const DEFAULT_PIXEL_THRESHOLD: f64 = 0.3;
+
+/// Default mean-probability threshold for keeping a connected component.
+///
+/// PaddleOCR reference default, chosen in `docs/DETECTOR-EVAL.md` over the
+/// earlier Slice 5c.2-1 value of 0.4.
+pub const DEFAULT_BOX_THRESHOLD: f64 = 0.6;
+
+/// Default DBNet unclip ratio.
+///
+/// PaddleOCR reference default, chosen in `docs/DETECTOR-EVAL.md` over the
+/// earlier Slice 5c.2-1 value of 1.4.
+pub const DEFAULT_UNCLIP_RATIO: f64 = 1.5;
+
+/// ImageNet mean, in RGB order. The model tensor is BGR, so the red channel
+/// uses index 0, green index 1 and blue index 2.
+pub const IMAGENET_MEAN_RGB: [f64; 3] = [0.485, 0.456, 0.406];
+
+/// ImageNet standard deviation, in RGB order.
+pub const IMAGENET_STD_RGB: [f64; 3] = [0.229, 0.224, 0.225];
+
+/// Minimum width and height of a connected component in the probability map,
+/// in map pixels. A one-pixel line is noise, not text.
+pub const MIN_COMPONENT_SIDE: u32 = 2;
+
+/// Minimum width and height of an output box, in original-image pixels. This
+/// matches the JavaScript prototype.
+pub const MIN_BOX_SIDE: f64 = 3.0;
+
+/// A box covering more than this share of the original image is a background
+/// detection, not a text line. Matches the JavaScript prototype.
+pub const MAX_BOX_AREA_SHARE: f64 = 0.9;
+
+/// Maximum width-to-height (or height-to-width) ratio of an output box.
+/// Matches the JavaScript prototype.
+pub const MAX_BOX_ASPECT: f64 = 50.0;
+
+/// Two boxes are candidates for a line merge when their vertical centre
+/// distance is at most this fraction of the taller box's height.
+pub const MERGE_VERTICAL_CENTRE_FRACTION: f64 = 0.5;
+
+/// Two boxes are candidates for a line merge when their horizontal gap is at
+/// most this multiple of the **shorter** box's height.
+///
+/// The prototype uses the taller box here. A tall vertical detection can then
+/// bridge several stacked lines: on `photo-contrast-7.jpg` a 341 px tall box
+/// reached across a 390 px gap to three line boxes and merged them into one.
+/// Measuring the gap against the shorter box keeps a legitimate merge between
+/// boxes of similar height while refusing to let a tall box swallow a much
+/// shorter one far away. The reasoning and the before/after scores are in
+/// `docs/DETECTOR-EVAL.md` and `docs/DECISIONS.md`.
+pub const MERGE_HORIZONTAL_GAP_FACTOR: f64 = 1.5;
+
+/// Tuning for the DBNet post-process.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct DetectorParams {
+    /// Probability threshold for the binary mask. A map value is set only when
+    /// it is strictly greater than this.
+    pub pixel_threshold: f64,
+    /// Minimum mean probability of a connected component. The comparison is
+    /// inclusive, matching the prototype.
+    pub box_threshold: f64,
+    /// DBNet unclip ratio. Zero disables the outward offset.
+    pub unclip_ratio: f64,
+}
+
+impl Default for DetectorParams {
+    fn default() -> Self {
+        Self {
+            pixel_threshold: DEFAULT_PIXEL_THRESHOLD,
+            box_threshold: DEFAULT_BOX_THRESHOLD,
+            unclip_ratio: DEFAULT_UNCLIP_RATIO,
+        }
+    }
+}
+
+/// One detected line box, in original-image pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ModelBox {
+    /// Left edge.
+    pub x: f64,
+    /// Top edge.
+    pub y: f64,
+    /// Width. Never negative; boxes with zero size are dropped.
+    pub width: f64,
+    /// Height. Never negative; boxes with zero size are dropped.
+    pub height: f64,
+    /// Mean probability of the component(s) that produced the box.
+    pub score: f64,
+}
+
+/// Why a model input or probability map could not be processed.
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+#[non_exhaustive]
+pub enum TextModelError {
+    /// The image width or height is zero.
+    #[error("image width and height must be non-zero")]
+    EmptyImage,
+    /// `width * height * 4` does not fit in `usize`.
+    #[error("image dimensions overflow the address space")]
+    TooLarge,
+    /// The RGBA buffer is the wrong length.
+    #[error("expected {expected} RGBA bytes, got {actual}")]
+    BufferSize { expected: usize, actual: usize },
+    /// The probability map width or height is zero.
+    #[error("probability map width and height must be non-zero")]
+    EmptyMap,
+    /// `map_width * map_height` does not fit in `usize`.
+    #[error("probability map dimensions overflow the address space")]
+    MapTooLarge,
+    /// The probability map is the wrong length.
+    #[error("expected {expected} probability values, got {actual}")]
+    MapSize { expected: usize, actual: usize },
+    /// The probability map contains NaN or an infinity.
+    #[error("probability map contains a non-finite value at index {index}")]
+    NonFiniteMap { index: usize },
+    /// A threshold or the unclip ratio is NaN or infinite.
+    #[error("detector thresholds and unclip ratio must be finite")]
+    NonFiniteParams,
+}
+
+/// Compute the model input size for an image.
+///
+/// The longer side is scaled to at most `cap` (use [`DEFAULT_INPUT_CAP`] for
+/// PP-OCRv6), the image is never upscaled, and each side is then rounded to
+/// the nearest multiple of [`INPUT_MULTIPLE`], with a minimum of
+/// [`INPUT_MULTIPLE`]. This matches the evaluation tool's resize rule, so
+/// 1280x720 with a 960 px cap becomes 960x544.
+///
+/// Rounding can make a side slightly larger than its scaled value (100x50
+/// becomes 96x64), which is intended: the model needs multiples of 32. A zero
+/// width or height returns `(0, 0)` because there is no image to size.
+#[must_use]
+pub fn detector_input_size(width: u32, height: u32, cap: u32) -> (u32, u32) {
+    if width == 0 || height == 0 {
+        return (0, 0);
+    }
+    let longer = width.max(height);
+    let scale = (f64::from(cap) / f64::from(longer)).min(1.0);
+    (
+        round_to_multiple(scaled_dimension(width, scale)),
+        round_to_multiple(scaled_dimension(height, scale)),
+    )
+}
+
+/// Convert RGBA8 pixels into the model's NCHW float32 tensor.
+///
+/// `rgba` must be exactly `width * height * 4` bytes and is expected to have
+/// been resized to [`detector_input_size`]. The alpha channel is ignored.
+/// The output is three planar channels in BGR order, scaled to `1/255` and
+/// normalised with [`IMAGENET_MEAN_RGB`] and [`IMAGENET_STD_RGB`], exactly as
+/// the evaluation tool does.
+///
+/// # Errors
+///
+/// Returns [`TextModelError::EmptyImage`] if either dimension is zero,
+/// [`TextModelError::TooLarge`] if the output length overflows `usize`, or
+/// [`TextModelError::BufferSize`] if `rgba` is not exactly
+/// `width * height * 4` bytes.
+pub fn prepare_input(rgba: &[u8], width: u32, height: u32) -> Result<Vec<f32>, TextModelError> {
+    if width == 0 || height == 0 {
+        return Err(TextModelError::EmptyImage);
+    }
+    let plane = (width as usize)
+        .checked_mul(height as usize)
+        .ok_or(TextModelError::TooLarge)?;
+    let expected = plane.checked_mul(4).ok_or(TextModelError::TooLarge)?;
+    if rgba.len() != expected {
+        return Err(TextModelError::BufferSize {
+            expected,
+            actual: rgba.len(),
+        });
+    }
+    let output_len = plane.checked_mul(3).ok_or(TextModelError::TooLarge)?;
+    let mut data = vec![0.0f32; output_len];
+    let width = width as usize;
+    for y in 0..height as usize {
+        for x in 0..width {
+            let source = (y * width + x) * 4;
+            let target = y * width + x;
+            // The prototype divides in JavaScript's double precision and
+            // stores into a Float32Array, so do the arithmetic in f64.
+            let red = f64::from(rgba[source]) / 255.0;
+            let green = f64::from(rgba[source + 1]) / 255.0;
+            let blue = f64::from(rgba[source + 2]) / 255.0;
+            data[target] = ((blue - IMAGENET_MEAN_RGB[2]) / IMAGENET_STD_RGB[2]) as f32;
+            data[plane + target] = ((green - IMAGENET_MEAN_RGB[1]) / IMAGENET_STD_RGB[1]) as f32;
+            data[2 * plane + target] = ((red - IMAGENET_MEAN_RGB[0]) / IMAGENET_STD_RGB[0]) as f32;
+        }
+    }
+    Ok(data)
+}
+
+/// Turn a DBNet probability map into line boxes in original-image pixels.
+///
+/// `map` is row-major, one probability per model pixel, and must be exactly
+/// `map_width * map_height` values. The boxes are scaled from the map to the
+/// original image, clamped to it, merged into lines, and sorted by `y` then
+/// `x`. The result is deterministic.
+///
+/// # Errors
+///
+/// Returns [`TextModelError::EmptyMap`] or [`TextModelError::EmptyImage`] for
+/// a zero dimension, [`TextModelError::MapSize`] if the map length does not
+/// match, [`TextModelError::NonFiniteMap`] for NaN or an infinity in the map,
+/// and [`TextModelError::NonFiniteParams`] for a non-finite threshold or
+/// unclip ratio. It never panics on bad input.
+pub fn boxes_from_map(
+    map: &[f32],
+    map_width: u32,
+    map_height: u32,
+    original_width: u32,
+    original_height: u32,
+    params: DetectorParams,
+) -> Result<Vec<ModelBox>, TextModelError> {
+    if map_width == 0 || map_height == 0 {
+        return Err(TextModelError::EmptyMap);
+    }
+    if original_width == 0 || original_height == 0 {
+        return Err(TextModelError::EmptyImage);
+    }
+    if !params.pixel_threshold.is_finite()
+        || !params.box_threshold.is_finite()
+        || !params.unclip_ratio.is_finite()
+    {
+        return Err(TextModelError::NonFiniteParams);
+    }
+    let map_width_usize = map_width as usize;
+    let map_height_usize = map_height as usize;
+    let map_len = map_width_usize
+        .checked_mul(map_height_usize)
+        .ok_or(TextModelError::MapTooLarge)?;
+    if map.len() != map_len {
+        return Err(TextModelError::MapSize {
+            expected: map_len,
+            actual: map.len(),
+        });
+    }
+
+    let mut binary = vec![false; map_len];
+    for (index, &value) in map.iter().enumerate() {
+        if !value.is_finite() {
+            return Err(TextModelError::NonFiniteMap { index });
+        }
+        binary[index] = f64::from(value) > params.pixel_threshold;
+    }
+
+    let mut visited = vec![false; map_len];
+    let mut stack: Vec<usize> = Vec::new();
+    let mut boxes = Vec::new();
+    let scale_x = f64::from(original_width) / f64::from(map_width);
+    let scale_y = f64::from(original_height) / f64::from(map_height);
+
+    for start in 0..map_len {
+        if !binary[start] || visited[start] {
+            continue;
+        }
+        visited[start] = true;
+        stack.push(start);
+        let mut min_x = map_width;
+        let mut min_y = map_height;
+        let mut max_x = 0;
+        let mut max_y = 0;
+        let mut sum = 0.0f64;
+        let mut count = 0usize;
+        while let Some(index) = stack.pop() {
+            let x = (index % map_width_usize) as u32;
+            let y = (index / map_width_usize) as u32;
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x);
+            max_y = max_y.max(y);
+            sum += f64::from(map[index]);
+            count += 1;
+            for (dx, dy) in NEIGHBOURS {
+                // `checked_add_signed` handles the negative offsets without
+                // signed casts, and returns `None` at the map edge.
+                let Some(nx) = x.checked_add_signed(dx) else {
+                    continue;
+                };
+                let Some(ny) = y.checked_add_signed(dy) else {
+                    continue;
+                };
+                if nx >= map_width || ny >= map_height {
+                    continue;
+                }
+                let neighbour = (ny as usize) * map_width_usize + (nx as usize);
+                if binary[neighbour] && !visited[neighbour] {
+                    visited[neighbour] = true;
+                    stack.push(neighbour);
+                }
+            }
+        }
+
+        let score = sum / count as f64;
+        if score < params.box_threshold {
+            continue;
+        }
+        let component_width = f64::from(max_x - min_x + 1);
+        let component_height = f64::from(max_y - min_y + 1);
+        if component_width < f64::from(MIN_COMPONENT_SIDE)
+            || component_height < f64::from(MIN_COMPONENT_SIDE)
+        {
+            continue;
+        }
+
+        let mut x0 = f64::from(min_x);
+        let mut y0 = f64::from(min_y);
+        let mut x1 = f64::from(max_x) + 1.0;
+        let mut y1 = f64::from(max_y) + 1.0;
+        let distance = (component_width * component_height * params.unclip_ratio)
+            / (2.0 * (component_width + component_height));
+        x0 = (x0 - distance).max(0.0);
+        y0 = (y0 - distance).max(0.0);
+        x1 = (x1 + distance).min(f64::from(map_width));
+        y1 = (y1 + distance).min(f64::from(map_height));
+
+        let candidate = ModelBox {
+            x: x0 * scale_x,
+            y: y0 * scale_y,
+            width: (x1 - x0) * scale_x,
+            height: (y1 - y0) * scale_y,
+            score,
+        };
+        if candidate.width < MIN_BOX_SIDE || candidate.height < MIN_BOX_SIDE {
+            continue;
+        }
+        if candidate.width * candidate.height
+            > MAX_BOX_AREA_SHARE * f64::from(original_width) * f64::from(original_height)
+        {
+            continue;
+        }
+        let aspect = candidate.width.max(candidate.height) / candidate.width.min(candidate.height);
+        if aspect > MAX_BOX_ASPECT {
+            continue;
+        }
+        boxes.push(candidate);
+    }
+
+    let mut merged = merge_lines(boxes);
+    merged.retain_mut(|candidate| {
+        let Some(clamped) = clamp_box(*candidate, original_width, original_height) else {
+            return false;
+        };
+        *candidate = clamped;
+        true
+    });
+    sort_boxes(&mut merged);
+    Ok(merged)
+}
+
+/// The eight 8-connected neighbours, in a fixed order.
+const NEIGHBOURS: [(i32, i32); 8] = [
+    (-1, -1),
+    (0, -1),
+    (1, -1),
+    (-1, 0),
+    (1, 0),
+    (-1, 1),
+    (0, 1),
+    (1, 1),
+];
+
+/// Scale a dimension, rounding to the nearest integer. Values below 1 become 0
+/// and are raised to the minimum multiple later.
+fn scaled_dimension(value: u32, scale: f64) -> u32 {
+    (f64::from(value) * scale).round() as u32
+}
+
+/// Round a value to the nearest multiple of [`INPUT_MULTIPLE`], at least one
+/// multiple. The intermediate arithmetic is in `u64` so a very large `u32`
+/// cannot overflow.
+fn round_to_multiple(value: u32) -> u32 {
+    let multiple = u64::from(INPUT_MULTIPLE);
+    let rounded = (u64::from(value) + multiple / 2) / multiple * multiple;
+    u32::try_from(rounded)
+        .unwrap_or(u32::MAX)
+        .max(INPUT_MULTIPLE)
+}
+
+/// Merge boxes that sit on the same line.
+///
+/// A box joins the first group whose vertical centres are within
+/// [`MERGE_VERTICAL_CENTRE_FRACTION`] of the taller box and whose horizontal
+/// gap is within [`MERGE_HORIZONTAL_GAP_FACTOR`] of the shorter box. The
+/// merged group is the bounding box and keeps the highest score. This mirrors
+/// the prototype's first-match, single-pass behaviour.
+fn merge_lines(boxes: Vec<ModelBox>) -> Vec<ModelBox> {
+    let mut groups: Vec<ModelBox> = Vec::new();
+    for box_ in boxes {
+        let mut merged = false;
+        for group in &mut groups {
+            let taller = group.height.max(box_.height);
+            let shorter = group.height.min(box_.height);
+            let centre_a = group.y + group.height / 2.0;
+            let centre_b = box_.y + box_.height / 2.0;
+            let vertical_gap = (centre_a - centre_b).abs();
+            let group_right = group.x + group.width;
+            let box_right = box_.x + box_.width;
+            // The gap is positive only when the boxes do not overlap; a
+            // negative difference is clamped to zero. Writing it as a pair of
+            // maxima avoids a strict comparison that has no observable effect
+            // at the touching edge.
+            let horizontal_gap = (box_.x - group_right).max(group.x - box_right).max(0.0);
+            if vertical_gap <= taller * MERGE_VERTICAL_CENTRE_FRACTION
+                && horizontal_gap <= shorter * MERGE_HORIZONTAL_GAP_FACTOR
+            {
+                let x0 = group.x.min(box_.x);
+                let y0 = group.y.min(box_.y);
+                let x1 = group_right.max(box_right);
+                let y1 = (group.y + group.height).max(box_.y + box_.height);
+                group.x = x0;
+                group.y = y0;
+                group.width = x1 - x0;
+                group.height = y1 - y0;
+                group.score = group.score.max(box_.score);
+                merged = true;
+                break;
+            }
+        }
+        if !merged {
+            groups.push(box_);
+        }
+    }
+    groups
+}
+
+/// Clip a box to the original image. A box with no area left is dropped.
+fn clamp_box(mut box_: ModelBox, original_width: u32, original_height: u32) -> Option<ModelBox> {
+    let max_x = f64::from(original_width);
+    let max_y = f64::from(original_height);
+    let x0 = box_.x.clamp(0.0, max_x);
+    let y0 = box_.y.clamp(0.0, max_y);
+    let x1 = (box_.x + box_.width).clamp(0.0, max_x);
+    let y1 = (box_.y + box_.height).clamp(0.0, max_y);
+    let width = (x1 - x0).max(0.0);
+    let height = (y1 - y0).max(0.0);
+    if width <= 0.0 || height <= 0.0 {
+        return None;
+    }
+    box_.x = x0;
+    box_.y = y0;
+    box_.width = width;
+    box_.height = height;
+    Some(box_)
+}
+
+/// Sort top to bottom, then left to right.
+fn sort_boxes(boxes: &mut [ModelBox]) {
+    boxes.sort_by(|a, b| a.y.total_cmp(&b.y).then_with(|| a.x.total_cmp(&b.x)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn map_with(width: u32, height: u32, blobs: &[(u32, u32, u32, u32, f32)]) -> Vec<f32> {
+        let mut map = vec![0.0f32; (width * height) as usize];
+        for &(x, y, blob_width, blob_height, value) in blobs {
+            for row in y..y + blob_height {
+                for column in x..x + blob_width {
+                    map[(row * width + column) as usize] = value;
+                }
+            }
+        }
+        map
+    }
+
+    fn box_(x: f64, y: f64, width: f64, height: f64, score: f64) -> ModelBox {
+        ModelBox {
+            x,
+            y,
+            width,
+            height,
+            score,
+        }
+    }
+
+    fn assert_box(actual: &ModelBox, x: f64, y: f64, width: f64, height: f64, score: f64) {
+        assert!((actual.x - x).abs() < 1e-12, "x {} != {x}", actual.x);
+        assert!((actual.y - y).abs() < 1e-12, "y {} != {y}", actual.y);
+        assert!(
+            (actual.width - width).abs() < 1e-12,
+            "width {} != {width}",
+            actual.width
+        );
+        assert!(
+            (actual.height - height).abs() < 1e-12,
+            "height {} != {height}",
+            actual.height
+        );
+        assert!(
+            (actual.score - score).abs() < 1e-12,
+            "score {} != {score}",
+            actual.score
+        );
+    }
+
+    fn default_params() -> DetectorParams {
+        DetectorParams::default()
+    }
+
+    #[test]
+    fn input_size_matches_the_eval_resize_rule() {
+        assert_eq!(detector_input_size(1280, 720, 960), (960, 544));
+        assert_eq!(detector_input_size(720, 1280, 960), (544, 960));
+        assert_eq!(detector_input_size(100, 50, 960), (96, 64));
+        assert_eq!(detector_input_size(960, 960, 960), (960, 960));
+        assert_eq!(detector_input_size(33, 33, 960), (32, 32));
+        assert_eq!(detector_input_size(1, 1, 960), (32, 32));
+        // 405 * 0.75 = 303.75 -> 304 -> 320. Truncating instead of rounding
+        // would give 303 -> 288.
+        assert_eq!(detector_input_size(1280, 405, 960), (960, 320));
+        // The cap is used: 360 -> 352.
+        assert_eq!(detector_input_size(1280, 720, 640), (640, 352));
+    }
+
+    #[test]
+    fn input_size_has_no_meaning_for_a_zero_dimension() {
+        assert_eq!(detector_input_size(0, 0, 960), (0, 0));
+        assert_eq!(detector_input_size(0, 5, 960), (0, 0));
+        assert_eq!(detector_input_size(5, 0, 960), (0, 0));
+    }
+
+    #[test]
+    fn prepare_input_is_nchw_bgr_with_imagenet_normalisation() {
+        // 2x1: red then green. Alpha is 255 and 128; it must be ignored.
+        let rgba = [255, 0, 0, 255, 0, 255, 0, 128];
+        let data = prepare_input(&rgba, 2, 1).expect("valid input");
+        assert_eq!(data.len(), 6);
+        let plane = 2;
+        // Pixel 0, red: B=0, G=0, R=1.
+        assert_eq!(data[0], ((0.0 - 0.406) / 0.225) as f32);
+        assert_eq!(data[plane], ((0.0 - 0.456) / 0.224) as f32);
+        assert_eq!(data[2 * plane], ((1.0 - 0.485) / 0.229) as f32);
+        // Pixel 1, green: B=0, G=1, R=0.
+        assert_eq!(data[1], ((0.0 - 0.406) / 0.225) as f32);
+        assert_eq!(data[plane + 1], ((1.0 - 0.456) / 0.224) as f32);
+        assert_eq!(data[2 * plane + 1], ((0.0 - 0.485) / 0.229) as f32);
+    }
+
+    #[test]
+    fn prepare_input_ignores_alpha() {
+        let opaque = prepare_input(&[10, 20, 30, 255], 1, 1).expect("valid input");
+        let translucent = prepare_input(&[10, 20, 30, 0], 1, 1).expect("valid input");
+        assert_eq!(opaque, translucent);
+    }
+
+    #[test]
+    fn prepare_input_handles_rows_and_a_nonzero_blue_channel() {
+        // 2x2: red, green on the first row; blue, white on the second.
+        let rgba = [
+            255, 0, 0, 255, // (0, 0) red
+            0, 255, 0, 255, // (1, 0) green
+            0, 0, 255, 255, // (0, 1) blue
+            255, 255, 255, 255, // (1, 1) white
+        ];
+        let data = prepare_input(&rgba, 2, 2).expect("valid input");
+        assert_eq!(data.len(), 12);
+        let plane = 4;
+        let blue_low = ((0.0 - 0.406) / 0.225) as f32;
+        let blue_high = ((1.0 - 0.406) / 0.225) as f32;
+        let green_low = ((0.0 - 0.456) / 0.224) as f32;
+        let green_high = ((1.0 - 0.456) / 0.224) as f32;
+        let red_low = ((0.0 - 0.485) / 0.229) as f32;
+        let red_high = ((1.0 - 0.485) / 0.229) as f32;
+        assert_eq!(&data[0..plane], &[blue_low, blue_low, blue_high, blue_high]);
+        assert_eq!(
+            &data[plane..2 * plane],
+            &[green_low, green_high, green_low, green_high]
+        );
+        assert_eq!(
+            &data[2 * plane..3 * plane],
+            &[red_high, red_low, red_low, red_high]
+        );
+    }
+
+    #[test]
+    fn prepare_input_rejects_bad_input() {
+        assert_eq!(
+            prepare_input(&[0, 0, 0, 255], 2, 1),
+            Err(TextModelError::BufferSize {
+                expected: 8,
+                actual: 4,
+            })
+        );
+        assert_eq!(prepare_input(&[], 0, 1), Err(TextModelError::EmptyImage));
+        assert_eq!(prepare_input(&[], 1, 0), Err(TextModelError::EmptyImage));
+    }
+
+    #[test]
+    fn one_blob_produces_the_hand_computed_box() {
+        // Component bbox 3x2 at (2, 1). Unclip distance is
+        // (3 * 2 * 1.5) / (2 * (3 + 2)) = 0.9, so the box is
+        // (1.1, 0.1) with size 4.8 x 3.8.
+        let map = map_with(8, 4, &[(2, 1, 3, 2, 0.75)]);
+        let boxes = boxes_from_map(&map, 8, 4, 8, 4, default_params()).expect("valid map");
+        assert_eq!(boxes.len(), 1);
+        assert_box(&boxes[0], 1.1, 0.1, 4.8, 3.8, 0.75);
+    }
+
+    #[test]
+    fn two_blobs_on_one_line_merge() {
+        // Two 3x3 blobs at rows 1..=3. The unclipped boxes are
+        // (0, 0, 4.125, 5.125) and (4.875, 0, 5.25, 5.125); the horizontal
+        // gap is 0.75, below 1.5 * the shorter height (7.6875).
+        let map = map_with(16, 6, &[(0, 1, 3, 3, 0.75), (6, 1, 3, 3, 0.875)]);
+        let boxes = boxes_from_map(&map, 16, 6, 16, 6, default_params()).expect("valid map");
+        assert_eq!(boxes.len(), 1);
+        assert_box(&boxes[0], 0.0, 0.0, 10.125, 5.125, 0.875);
+    }
+
+    #[test]
+    fn two_blobs_on_different_lines_do_not_merge() {
+        // Two 3x3 blobs, one at rows 0..=2 and one at rows 5..=7. The boxes
+        // are (0, 0, 5.125, 4.125) and (0, 3.875, 5.125, 4.125); the vertical
+        // centre distance is 3.875, above half the taller height.
+        let map = map_with(8, 8, &[(1, 0, 3, 3, 0.75), (1, 5, 3, 3, 0.875)]);
+        let boxes = boxes_from_map(&map, 8, 8, 8, 8, default_params()).expect("valid map");
+        assert_eq!(boxes.len(), 2);
+        assert_box(&boxes[0], 0.0, 0.0, 5.125, 4.125, 0.75);
+        assert_box(&boxes[1], 0.0, 3.875, 5.125, 4.125, 0.875);
+    }
+
+    #[test]
+    fn blob_below_the_box_threshold_is_dropped() {
+        let map = map_with(8, 4, &[(2, 1, 3, 2, 0.5)]);
+        let boxes = boxes_from_map(&map, 8, 4, 8, 4, default_params()).expect("valid map");
+        assert!(boxes.is_empty());
+    }
+
+    #[test]
+    fn all_zero_map_has_no_boxes() {
+        let map = vec![0.0f32; 8 * 4];
+        let boxes = boxes_from_map(&map, 8, 4, 8, 4, default_params()).expect("valid map");
+        assert!(boxes.is_empty());
+    }
+
+    #[test]
+    fn boxes_touching_each_edge_are_clamped() {
+        // Four 3x3 corner blobs on a 20x20 map. Unclip distance is 1.125, so
+        // each box is 4.125 x 4.125 and is clipped at the two edges it touches.
+        let map = map_with(
+            20,
+            20,
+            &[
+                (0, 0, 3, 3, 0.75),
+                (17, 0, 3, 3, 0.75),
+                (0, 17, 3, 3, 0.75),
+                (17, 17, 3, 3, 0.75),
+            ],
+        );
+        let boxes = boxes_from_map(&map, 20, 20, 20, 20, default_params()).expect("valid map");
+        assert_eq!(boxes.len(), 4);
+        assert_box(&boxes[0], 0.0, 0.0, 4.125, 4.125, 0.75);
+        assert_box(&boxes[1], 15.875, 0.0, 4.125, 4.125, 0.75);
+        assert_box(&boxes[2], 0.0, 15.875, 4.125, 4.125, 0.75);
+        assert_box(&boxes[3], 15.875, 15.875, 4.125, 4.125, 0.75);
+    }
+
+    #[test]
+    fn boxes_scale_to_the_original_image() {
+        // A 2x2 blob at (4, 2) becomes a 3.5 x 3.5 box in map pixels. The
+        // original is 24x18, so scale_x is 2 and scale_y is 3.
+        let map = map_with(12, 6, &[(4, 2, 2, 2, 0.75)]);
+        let boxes = boxes_from_map(&map, 12, 6, 24, 18, default_params()).expect("valid map");
+        assert_eq!(boxes.len(), 1);
+        assert_box(&boxes[0], 6.5, 3.75, 7.0, 10.5, 0.75);
+    }
+
+    #[test]
+    fn pixel_threshold_is_strictly_greater() {
+        // Three pixels are 0.9 and one is exactly 0.25. With a strict `>`,
+        // the 0.25 corner is excluded and the component score is 0.9. With
+        // `>=` it is included and the score is 0.7375.
+        let params = DetectorParams {
+            pixel_threshold: 0.25,
+            box_threshold: 0.5,
+            unclip_ratio: 1.5,
+        };
+        let mut map = map_with(8, 4, &[(2, 1, 2, 2, 0.75)]);
+        map[11] = 0.25;
+        let boxes = boxes_from_map(&map, 8, 4, 8, 4, params).expect("valid map");
+        assert_eq!(boxes.len(), 1);
+        assert_box(&boxes[0], 1.25, 0.25, 3.5, 3.5, 0.75);
+    }
+
+    #[test]
+    fn box_threshold_is_inclusive() {
+        // A 2x2 blob of exactly 0.5 has mean 0.5. The comparison is `<`, so
+        // it is kept; a `<=` mutant would drop it.
+        let params = DetectorParams {
+            pixel_threshold: 0.3,
+            box_threshold: 0.5,
+            unclip_ratio: 1.5,
+        };
+        let map = map_with(8, 4, &[(2, 1, 2, 2, 0.5)]);
+        let boxes = boxes_from_map(&map, 8, 4, 8, 4, params).expect("valid map");
+        assert_eq!(boxes.len(), 1);
+        assert_box(&boxes[0], 1.25, 0.25, 3.5, 3.5, 0.5);
+    }
+
+    #[test]
+    fn one_pixel_wide_or_tall_components_are_dropped() {
+        let map = map_with(8, 8, &[(1, 1, 1, 5, 0.75), (4, 6, 5, 1, 0.75)]);
+        let boxes = boxes_from_map(&map, 8, 8, 8, 8, default_params()).expect("valid map");
+        assert!(boxes.is_empty());
+    }
+
+    #[test]
+    fn one_pixel_components_are_dropped_even_with_a_large_unclip() {
+        // With an unclip ratio of 3 a 1x10 bar grows to a box about 3.7 x 12.7,
+        // which passes the later size filters. It must still be rejected by
+        // the component-side filter.
+        let params = DetectorParams {
+            pixel_threshold: 0.3,
+            box_threshold: 0.6,
+            unclip_ratio: 3.0,
+        };
+        let vertical = map_with(12, 12, &[(5, 1, 1, 10, 0.75)]);
+        assert!(
+            boxes_from_map(&vertical, 12, 12, 12, 12, params)
+                .expect("valid map")
+                .is_empty()
+        );
+        let horizontal = map_with(12, 12, &[(1, 5, 10, 1, 0.75)]);
+        assert!(
+            boxes_from_map(&horizontal, 12, 12, 12, 12, params)
+                .expect("valid map")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn boxes_smaller_than_three_pixels_are_dropped() {
+        let params = DetectorParams {
+            pixel_threshold: 0.3,
+            box_threshold: 0.6,
+            unclip_ratio: 0.0,
+        };
+        let small = map_with(8, 8, &[(1, 1, 2, 2, 0.75)]);
+        assert!(
+            boxes_from_map(&small, 8, 8, 8, 8, params)
+                .expect("valid map")
+                .is_empty()
+        );
+        let exact = map_with(8, 8, &[(1, 1, 3, 3, 0.75)]);
+        let boxes = boxes_from_map(&exact, 8, 8, 8, 8, params).expect("valid map");
+        assert_eq!(boxes.len(), 1);
+        assert_box(&boxes[0], 1.0, 1.0, 3.0, 3.0, 0.75);
+        // A box narrow in one dimension and tall in the other is also dropped.
+        let narrow = map_with(8, 8, &[(1, 1, 2, 5, 0.75)]);
+        assert!(
+            boxes_from_map(&narrow, 8, 8, 8, 8, params)
+                .expect("valid map")
+                .is_empty()
+        );
+        let short = map_with(8, 8, &[(1, 1, 5, 2, 0.75)]);
+        assert!(
+            boxes_from_map(&short, 8, 8, 8, 8, params)
+                .expect("valid map")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_box_covering_the_whole_image_is_dropped() {
+        let map = vec![0.75f32; 8 * 8];
+        let boxes = boxes_from_map(&map, 8, 8, 8, 8, default_params()).expect("valid map");
+        assert!(boxes.is_empty());
+    }
+
+    #[test]
+    fn box_area_share_boundary_is_exclusive() {
+        // A 9x10 box in a 10x10 image has area 90 = 0.9 * 100. The comparison
+        // is `>`, so the box is kept.
+        let params = DetectorParams {
+            pixel_threshold: 0.3,
+            box_threshold: 0.6,
+            unclip_ratio: 0.0,
+        };
+        let map = map_with(10, 10, &[(0, 0, 9, 10, 0.75)]);
+        let boxes = boxes_from_map(&map, 10, 10, 10, 10, params).expect("valid map");
+        assert_eq!(boxes.len(), 1);
+        assert_box(&boxes[0], 0.0, 0.0, 9.0, 10.0, 0.75);
+    }
+
+    #[test]
+    fn box_aspect_boundary_is_exclusive() {
+        // Map 10x100 with a 2x100 component. With a 1000x4 original the box
+        // is 200x4, aspect 50, and is kept. With 1020x4 it is 204x4, aspect
+        // 51, and is dropped.
+        let params = DetectorParams {
+            pixel_threshold: 0.3,
+            box_threshold: 0.6,
+            unclip_ratio: 0.0,
+        };
+        let map = map_with(10, 100, &[(0, 0, 2, 100, 0.75)]);
+        let kept = boxes_from_map(&map, 10, 100, 1000, 4, params).expect("valid map");
+        assert_eq!(kept.len(), 1);
+        assert_box(&kept[0], 0.0, 0.0, 200.0, 4.0, 0.75);
+        let dropped = boxes_from_map(&map, 10, 100, 1020, 4, params).expect("valid map");
+        assert!(dropped.is_empty());
+    }
+
+    #[test]
+    fn neighbours_are_the_eight_connected_offsets() {
+        assert_eq!(
+            NEIGHBOURS,
+            [
+                (-1, -1),
+                (0, -1),
+                (1, -1),
+                (-1, 0),
+                (1, 0),
+                (-1, 1),
+                (0, 1),
+                (1, 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn diagonal_pixels_form_one_component() {
+        // Two diagonal pixels are 8-connected, so the component bbox is 2x2
+        // and passes the minimum-size filter. Under 4-connectivity they would
+        // be two 1x1 components and both would be dropped.
+        let mut map = vec![0.0f32; 8 * 4];
+        map[9] = 0.75;
+        map[18] = 0.75;
+        let boxes = boxes_from_map(&map, 8, 4, 8, 4, default_params()).expect("valid map");
+        assert_eq!(boxes.len(), 1);
+        assert_box(&boxes[0], 0.25, 0.25, 3.5, 3.5, 0.75);
+    }
+
+    #[test]
+    fn boxes_from_map_rejects_bad_input() {
+        let params = default_params();
+        assert_eq!(
+            boxes_from_map(&[], 0, 4, 8, 4, params),
+            Err(TextModelError::EmptyMap)
+        );
+        assert_eq!(
+            boxes_from_map(&[], 8, 0, 8, 4, params),
+            Err(TextModelError::EmptyMap)
+        );
+        assert_eq!(
+            boxes_from_map(&[], 8, 4, 0, 4, params),
+            Err(TextModelError::EmptyImage)
+        );
+        assert_eq!(
+            boxes_from_map(&[], 8, 4, 8, 0, params),
+            Err(TextModelError::EmptyImage)
+        );
+        assert_eq!(
+            boxes_from_map(&[0.0; 31], 8, 4, 8, 4, params),
+            Err(TextModelError::MapSize {
+                expected: 32,
+                actual: 31,
+            })
+        );
+        let mut map = vec![0.0f32; 32];
+        map[7] = f32::NAN;
+        assert_eq!(
+            boxes_from_map(&map, 8, 4, 8, 4, params),
+            Err(TextModelError::NonFiniteMap { index: 7 })
+        );
+        for bad in [
+            DetectorParams {
+                pixel_threshold: f64::NAN,
+                ..params
+            },
+            DetectorParams {
+                box_threshold: f64::NAN,
+                ..params
+            },
+            DetectorParams {
+                unclip_ratio: f64::INFINITY,
+                ..params
+            },
+        ] {
+            assert_eq!(
+                boxes_from_map(&[0.0; 32], 8, 4, 8, 4, bad),
+                Err(TextModelError::NonFiniteParams)
+            );
+        }
+    }
+
+    #[test]
+    fn merge_uses_the_taller_box_for_vertical_tolerance() {
+        // Heights 10 and 4, centres 3 apart. The taller half-height (5)
+        // allows the merge; the shorter half-height (2) would not.
+        let merged = merge_lines(vec![
+            box_(0.0, 0.0, 20.0, 10.0, 0.9),
+            box_(25.0, 6.0, 20.0, 4.0, 0.8),
+        ]);
+        assert_eq!(merged.len(), 1);
+        assert_box(&merged[0], 0.0, 0.0, 45.0, 10.0, 0.9);
+    }
+
+    #[test]
+    fn merge_uses_the_shorter_box_for_the_horizontal_gap() {
+        // Heights 20 and 10, gap 20. The taller reference would allow 30 px,
+        // the shorter reference allows 15 px, so the boxes stay separate.
+        let separate = merge_lines(vec![
+            box_(0.0, 0.0, 20.0, 20.0, 0.9),
+            box_(40.0, 5.0, 20.0, 10.0, 0.8),
+        ]);
+        assert_eq!(separate.len(), 2);
+        // A gap of exactly 15 is allowed.
+        let merged = merge_lines(vec![
+            box_(0.0, 0.0, 20.0, 20.0, 0.9),
+            box_(35.0, 5.0, 20.0, 10.0, 0.8),
+        ]);
+        assert_eq!(merged.len(), 1);
+        assert_box(&merged[0], 0.0, 0.0, 55.0, 20.0, 0.9);
+    }
+
+    #[test]
+    fn merge_handles_a_box_to_the_left() {
+        let merged = merge_lines(vec![
+            box_(40.0, 0.0, 20.0, 20.0, 0.9),
+            box_(0.0, 0.0, 20.0, 20.0, 0.8),
+        ]);
+        assert_eq!(merged.len(), 1);
+        assert_box(&merged[0], 0.0, 0.0, 60.0, 20.0, 0.9);
+    }
+
+    #[test]
+    fn merge_does_not_join_a_far_box_to_the_left() {
+        // Heights 10 and a gap of 20: above the 15 px limit. This also pins
+        // the left-side gap arithmetic.
+        let separate = merge_lines(vec![
+            box_(40.0, 0.0, 20.0, 10.0, 0.9),
+            box_(0.0, 0.0, 20.0, 10.0, 0.8),
+        ]);
+        assert_eq!(separate.len(), 2);
+    }
+
+    #[test]
+    fn merge_updates_the_bounding_box() {
+        let merged = merge_lines(vec![
+            box_(5.0, 5.0, 20.0, 20.0, 0.9),
+            box_(30.0, 5.0, 20.0, 20.0, 0.8),
+        ]);
+        assert_eq!(merged.len(), 1);
+        assert_box(&merged[0], 5.0, 5.0, 45.0, 20.0, 0.9);
+    }
+
+    #[test]
+    fn merge_handles_overlapping_boxes() {
+        let merged = merge_lines(vec![
+            box_(0.0, 0.0, 20.0, 20.0, 0.9),
+            box_(10.0, 0.0, 20.0, 20.0, 0.8),
+        ]);
+        assert_eq!(merged.len(), 1);
+        assert_box(&merged[0], 0.0, 0.0, 30.0, 20.0, 0.9);
+    }
+
+    #[test]
+    fn merge_vertical_boundary_is_inclusive() {
+        // Centres exactly 10 apart, taller height 20: allowed.
+        let merged = merge_lines(vec![
+            box_(0.0, 0.0, 20.0, 20.0, 0.9),
+            box_(25.0, 10.0, 20.0, 20.0, 0.8),
+        ]);
+        assert_eq!(merged.len(), 1);
+        assert_box(&merged[0], 0.0, 0.0, 45.0, 30.0, 0.9);
+        // 10.5 apart: rejected.
+        let separate = merge_lines(vec![
+            box_(0.0, 0.0, 20.0, 20.0, 0.9),
+            box_(25.0, 10.5, 20.0, 20.0, 0.8),
+        ]);
+        assert_eq!(separate.len(), 2);
+    }
+
+    #[test]
+    fn merge_keeps_the_highest_score() {
+        let merged = merge_lines(vec![
+            box_(0.0, 0.0, 20.0, 20.0, 0.7),
+            box_(10.0, 0.0, 20.0, 20.0, 0.9),
+        ]);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].score, 0.9);
+    }
+
+    #[test]
+    fn a_box_merges_into_the_first_matching_group_only() {
+        // The third box is within reach of both tall groups. The prototype
+        // merges into the first and stops, leaving the second group alone.
+        let merged = merge_lines(vec![
+            box_(0.0, 0.0, 20.0, 100.0, 0.9),
+            box_(300.0, 0.0, 20.0, 100.0, 0.8),
+            box_(140.0, 0.0, 20.0, 100.0, 0.7),
+        ]);
+        assert_eq!(merged.len(), 2);
+        assert_box(&merged[0], 0.0, 0.0, 160.0, 100.0, 0.9);
+        assert_box(&merged[1], 300.0, 0.0, 20.0, 100.0, 0.8);
+    }
+
+    #[test]
+    fn clamp_box_clips_to_the_image_and_drops_empty_boxes() {
+        let clipped = clamp_box(box_(-5.0, -2.0, 10.0, 5.0, 0.9), 10, 10).expect("non-empty");
+        assert_box(&clipped, 0.0, 0.0, 5.0, 3.0, 0.9);
+        let clipped = clamp_box(box_(8.0, 8.0, 10.0, 10.0, 0.9), 10, 10).expect("non-empty");
+        assert_box(&clipped, 8.0, 8.0, 2.0, 2.0, 0.9);
+        assert!(clamp_box(box_(10.0, 0.0, 5.0, 5.0, 0.9), 10, 10).is_none());
+        assert!(clamp_box(box_(0.0, 10.0, 5.0, 5.0, 0.9), 10, 10).is_none());
+        assert!(clamp_box(box_(0.0, 0.0, 0.0, 5.0, 0.9), 10, 10).is_none());
+        assert!(clamp_box(box_(0.0, 0.0, 5.0, 0.0, 0.9), 10, 10).is_none());
+    }
+
+    #[test]
+    fn boxes_sort_by_y_then_x() {
+        let mut boxes = vec![
+            box_(5.0, 2.0, 1.0, 1.0, 0.9),
+            box_(1.0, 1.0, 1.0, 1.0, 0.9),
+            box_(3.0, 2.0, 1.0, 1.0, 0.9),
+            box_(0.0, 2.0, 1.0, 1.0, 0.9),
+        ];
+        sort_boxes(&mut boxes);
+        let coordinates: Vec<(f64, f64)> = boxes.iter().map(|b| (b.x, b.y)).collect();
+        assert_eq!(
+            coordinates,
+            vec![(1.0, 1.0), (0.0, 2.0), (3.0, 2.0), (5.0, 2.0)]
+        );
+    }
+
+    proptest! {
+        #[test]
+        fn boxes_stay_inside_the_image_and_are_deterministic(
+            (map_width, map_height, original_width, original_height, values) in
+                (1u32..=16, 1u32..=16, 1u32..=200, 1u32..=200).prop_flat_map(
+                    |(map_width, map_height, original_width, original_height)| {
+                        let len = (map_width as usize) * (map_height as usize);
+                        (
+                            Just(map_width),
+                            Just(map_height),
+                            Just(original_width),
+                            Just(original_height),
+                            prop::collection::vec(0.0f32..=1.0, len),
+                        )
+                    },
+                )
+        ) {
+            let params = default_params();
+            let first = boxes_from_map(
+                &values,
+                map_width,
+                map_height,
+                original_width,
+                original_height,
+                params,
+            ).expect("valid map");
+            let second = boxes_from_map(
+                &values,
+                map_width,
+                map_height,
+                original_width,
+                original_height,
+                params,
+            ).expect("valid map");
+            prop_assert_eq!(&first, &second);
+            for box_ in &first {
+                prop_assert!(box_.x >= 0.0);
+                prop_assert!(box_.y >= 0.0);
+                prop_assert!(box_.width >= 0.0);
+                prop_assert!(box_.height >= 0.0);
+                // `x + width` recomputes a value that was clamped to the
+                // image; allow a few ulps of floating-point round-trip.
+                prop_assert!(box_.x + box_.width <= f64::from(original_width) + 1e-9);
+                prop_assert!(box_.y + box_.height <= f64::from(original_height) + 1e-9);
+                prop_assert!(box_.score.is_finite());
+            }
+        }
+    }
+}

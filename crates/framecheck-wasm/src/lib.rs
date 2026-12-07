@@ -24,9 +24,11 @@
 //! Every field except `areas` is optional and defaults to the CLI value.
 
 use framecheck_core::{
-    DetectConfig, FlatArea, FlatConfig, Frame, Rgb8, analyse_flat as core_analyse_flat,
-    build_flat_report, dominant_colours as core_dominant_colours, hex_colour,
-    propose_text_areas as core_propose_text_areas, render_flat_heatmap as core_render_flat_heatmap,
+    DetectConfig, DetectorParams, FlatArea, FlatConfig, Frame, ModelBox, Rgb8,
+    analyse_flat as core_analyse_flat, boxes_from_map as core_boxes_from_map, build_flat_report,
+    detector_input_size as core_detector_input_size, dominant_colours as core_dominant_colours,
+    hex_colour, prepare_input as core_prepare_input, propose_text_areas as core_propose_text_areas,
+    render_flat_heatmap as core_render_flat_heatmap,
 };
 use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
@@ -329,6 +331,93 @@ fn propose_areas_impl(
     };
     serde_json::to_string(&json)
         .map_err(|error| format!("could not serialise suggestions: {error}"))
+}
+
+/// Compute the detector input size as `[width, height]`.
+///
+/// The longer side is capped at `cap` (use 960 for PP-OCRv6), the image is
+/// never upscaled, and both sides are rounded to the nearest multiple of 32
+/// (minimum 32). A zero width or height returns `[0, 0]`. This is a thin
+/// wrapper over `framecheck_core::detector_input_size`.
+#[wasm_bindgen]
+#[must_use]
+pub fn detector_input_size(width: u32, height: u32, cap: u32) -> Vec<u32> {
+    let (width, height) = core_detector_input_size(width, height, cap);
+    vec![width, height]
+}
+
+/// Prepare RGBA8 pixels for the detector as an NCHW float32 tensor.
+///
+/// `rgba` must be exactly `width * height * 4` bytes and already resized to
+/// [`detector_input_size`]. Alpha is ignored. The returned array is planar
+/// BGR, scaled to `1/255` and normalised with the ImageNet mean and standard
+/// deviation. Errors are returned as a [`JsError`] with a readable message;
+/// this function never panics on bad input.
+///
+/// # Errors
+///
+/// Returns an error if either dimension is zero or the buffer length does not
+/// match the dimensions.
+#[wasm_bindgen]
+pub fn prepare_detector_input(rgba: &[u8], width: u32, height: u32) -> Result<Vec<f32>, JsError> {
+    prepare_detector_input_impl(rgba, width, height).map_err(|message| JsError::new(&message))
+}
+
+fn prepare_detector_input_impl(rgba: &[u8], width: u32, height: u32) -> Result<Vec<f32>, String> {
+    core_prepare_input(rgba, width, height).map_err(|error| error.to_string())
+}
+
+/// The boxes returned by [`detector_boxes`].
+#[derive(Debug, Serialize)]
+struct DetectorBoxesJson {
+    boxes: Vec<ModelBox>,
+}
+
+/// Turn a detector probability map into line boxes and return them as JSON.
+///
+/// `map` is row-major and must be exactly `map_width * map_height` values.
+/// The post-process uses the PaddleOCR defaults chosen in
+/// `docs/DETECTOR-EVAL.md` (`pixel_threshold` 0.3, `box_threshold` 0.6,
+/// `unclip_ratio` 1.5). The JSON shape is
+/// `{ "boxes": [{ "x", "y", "width", "height", "score" }] }`, with boxes in
+/// original-image pixels, clamped to the image and sorted by `y` then `x`.
+/// Errors are returned as a [`JsError`] with a readable message; this function
+/// never panics on bad input.
+///
+/// # Errors
+///
+/// Returns an error if a dimension is zero, the map length does not match, or
+/// the map contains NaN or an infinity.
+#[wasm_bindgen]
+pub fn detector_boxes(
+    map: &[f32],
+    map_width: u32,
+    map_height: u32,
+    original_width: u32,
+    original_height: u32,
+) -> Result<String, JsError> {
+    detector_boxes_impl(map, map_width, map_height, original_width, original_height)
+        .map_err(|message| JsError::new(&message))
+}
+
+fn detector_boxes_impl(
+    map: &[f32],
+    map_width: u32,
+    map_height: u32,
+    original_width: u32,
+    original_height: u32,
+) -> Result<String, String> {
+    let boxes = core_boxes_from_map(
+        map,
+        map_width,
+        map_height,
+        original_width,
+        original_height,
+        DetectorParams::default(),
+    )
+    .map_err(|error| error.to_string())?;
+    serde_json::to_string(&DetectorBoxesJson { boxes })
+        .map_err(|error| format!("could not serialise boxes: {error}"))
 }
 
 /// Parse a hex colour with the core parser and return it as `#rrggbb`.
@@ -763,6 +852,71 @@ mod tests {
     fn propose_areas_rejects_a_length_mismatch() {
         let error = propose_areas_impl(&[0; 3], 1, 1, "").unwrap_err();
         assert!(error.contains("rgba length 3"), "{error}");
+    }
+
+    #[test]
+    fn detector_input_size_matches_the_eval_rule() {
+        assert_eq!(detector_input_size(1280, 720, 960), vec![960, 544]);
+        assert_eq!(detector_input_size(720, 1280, 960), vec![544, 960]);
+        assert_eq!(detector_input_size(1, 1, 960), vec![32, 32]);
+        assert_eq!(detector_input_size(0, 5, 960), vec![0, 0]);
+    }
+
+    #[test]
+    fn prepare_detector_input_returns_nchw() {
+        // 1x1 red pixel: B=0, G=0, R=1.
+        let data = prepare_detector_input_impl(&[255, 0, 0, 255], 1, 1).expect("valid input");
+        assert_eq!(data.len(), 3);
+        assert_eq!(data[0], ((0.0 - 0.406) / 0.225) as f32);
+        assert_eq!(data[1], ((0.0 - 0.456) / 0.224) as f32);
+        assert_eq!(data[2], ((1.0 - 0.485) / 0.229) as f32);
+    }
+
+    #[test]
+    fn prepare_detector_input_rejects_a_length_mismatch() {
+        let error = prepare_detector_input_impl(&[0; 3], 1, 1).unwrap_err();
+        assert!(error.contains("expected 4 RGBA bytes"), "{error}");
+    }
+
+    #[test]
+    fn detector_boxes_returns_hand_computed_json() {
+        // 8x4 map with a 3x2 blob at (2, 1), original size 8x4. The box is
+        // (1.1, 0.1) with size 4.8 x 3.8 and score 0.75.
+        let mut map = vec![0.0f32; 8 * 4];
+        for y in 1..3 {
+            for x in 2..5 {
+                map[(y * 8 + x) as usize] = 0.75;
+            }
+        }
+        let json = detector_boxes_impl(&map, 8, 4, 8, 4).expect("valid map");
+        let boxes: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+        let boxes = boxes["boxes"].as_array().expect("boxes array");
+        assert_eq!(boxes.len(), 1);
+        assert!((boxes[0]["x"].as_f64().expect("x") - 1.1).abs() < 1e-12);
+        assert!((boxes[0]["y"].as_f64().expect("y") - 0.1).abs() < 1e-12);
+        assert!((boxes[0]["width"].as_f64().expect("width") - 4.8).abs() < 1e-12);
+        assert!((boxes[0]["height"].as_f64().expect("height") - 3.8).abs() < 1e-12);
+        assert!((boxes[0]["score"].as_f64().expect("score") - 0.75).abs() < 1e-12);
+    }
+
+    #[test]
+    fn detector_boxes_uses_the_default_thresholds() {
+        // A 0.5 blob is below the default box threshold of 0.6.
+        let mut map = vec![0.0f32; 8 * 4];
+        for y in 1..3 {
+            for x in 2..5 {
+                map[(y * 8 + x) as usize] = 0.5;
+            }
+        }
+        let json = detector_boxes_impl(&map, 8, 4, 8, 4).expect("valid map");
+        let boxes: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+        assert_eq!(boxes["boxes"].as_array().expect("boxes array").len(), 0);
+    }
+
+    #[test]
+    fn detector_boxes_rejects_a_length_mismatch() {
+        let error = detector_boxes_impl(&[0.0; 31], 8, 4, 8, 4).unwrap_err();
+        assert!(error.contains("expected 32 probability values"), "{error}");
     }
 
     #[test]
