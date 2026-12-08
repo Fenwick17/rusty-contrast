@@ -18,6 +18,7 @@ pub mod heatmap;
 pub mod palette;
 pub mod regions;
 pub mod report;
+pub mod text_colour;
 pub mod text_model;
 
 pub use analyser::{Analyser, Finding};
@@ -52,6 +53,12 @@ pub use report::{
     AreaBox, BandCount, BandCounts, FlatAreaReport, FlatReport, FlatReportSettings, MODE_FLAT,
     MODE_TEXT_LAYER, MODEL_WCAG2, Report, ReportResult, ReportSettings, SCHEMA_VERSION,
     build_flat_report,
+};
+pub use text_colour::{
+    TEXT_COLOUR_BUCKET_BITS, TEXT_COLOUR_HIGH_MARGIN, TEXT_COLOUR_HIGH_SCORE,
+    TEXT_COLOUR_MAX_CANDIDATES, TEXT_COLOUR_RING_FRACTION, TEXT_COLOUR_RING_MIN,
+    TEXT_COLOUR_TOLERANCE, TextColourConfidence, TextColourError, TextColourEstimate,
+    estimate_text_colour,
 };
 pub use text_model::{
     DEFAULT_BOX_THRESHOLD, DEFAULT_INPUT_CAP, DEFAULT_PIXEL_THRESHOLD, DEFAULT_UNCLIP_RATIO,

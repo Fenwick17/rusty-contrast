@@ -136,6 +136,7 @@ pub fn threshold_comparison(images: &[CorpusImage], paths: &EvalPaths) -> Thresh
                 cap: paddle::LONG_SIDE_CAP,
                 thresholds,
                 prob_dir: None,
+                prob_raw_dir: None,
             };
             match paddle::run_with(
                 images, &model, candidate, paths, &options, &input_dir, &out_path,
@@ -324,6 +325,7 @@ pub fn diagnosis(images: &[CorpusImage], paths: &EvalPaths) -> Diagnosis {
                 } else {
                     None
                 },
+                prob_raw_dir: None,
             };
             match paddle::run_with(
                 single, &model, candidate, paths, &options, &input_dir, &out_path,
@@ -432,6 +434,7 @@ pub fn diagnosis(images: &[CorpusImage], paths: &EvalPaths) -> Diagnosis {
                 cap: paddle::LONG_SIDE_CAP,
                 thresholds,
                 prob_dir: None,
+                prob_raw_dir: None,
             };
             match paddle::run_with(
                 single, &model, candidate, paths, &options, &input_dir, &out_path,

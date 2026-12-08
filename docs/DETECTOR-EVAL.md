@@ -22,9 +22,14 @@ results and writes:
 
 - `target/detector-eval/index.html` — the visual contact-sheet report;
 - `target/detector-eval/results.json` — the same numbers as JSON;
-- `target/detector-eval/experiments/prob/` — raw probability maps;
+- `target/detector-eval/colour-estimate.json` — the text-colour evaluation,
+  including every line and model-box match;
+- `target/detector-eval/experiments/prob/` — 8-bit probability maps;
 - `target/detector-eval/browser-runtime.json` — browser timing, when the browser
   measurement has been run.
+
+`cargo eval-detect --colour-only` regenerates only the colour evaluation and its
+paddle-tiny probability maps.
 
 The Node side needs its dependencies once:
 
@@ -73,7 +78,7 @@ experiments do the same.
 
 ### Real images
 
-`tests/corpus/real/` contains twelve of the author's own 1280x720 JPEGs, each
+`tests/corpus/real/` contains fourteen of the author's own 1280x720 JPEGs, each
 with a `<image>.areas.json` file in the app's saved-areas format
 (`schema_version` 1). Each area is a hand-drawn tight box around one line of
 overlay text. `tests/corpus/corpus.toml` lists the tags and the `scene_text`
@@ -81,18 +86,29 @@ flag. `scene_text = true` means the photo itself contains real text (signs,
 shop fronts) that is intentionally not labelled; detections there are reported
 as unlabelled, not as false boxes.
 
+`tests/corpus/colours.toml` records the text fill colour, and the outline
+colour where there is one, for every labelled real image. The values were
+sampled with an eyedropper from the exported JPEGs, so a value can be a few
+units off the colour originally chosen; the 16-per-channel correctness rule
+allows for that, but they are not exact and must not be treated as such.
+
 The real tags are:
 
 | Tag | Real images |
 | --- | --- |
-| `photo` | `photo-contrast-1.jpg`, `photo-contrast-2.jpg`, `photo-contrast-3.jpg`, `photo-contrast-small.jpg`, `photo-contrast-outline.jpg`, `photo-contrast-4.jpg`, `photo-contrast-5.jpg`, `photo-contrast-6.jpg`, `photo-contrast-7.jpg` |
-| `busy` | `photo-contrast-1.jpg`, `photo-contrast-small.jpg`, `photo-contrast-outline.jpg`, `photo-contrast-4.jpg`, `photo-contrast-5.jpg` |
+| `photo` | `photo-contrast-1.jpg`, `photo-contrast-2.jpg`, `photo-contrast-3.jpg`, `photo-contrast-small.jpg`, `photo-contrast-outline.jpg`, `photo-contrast-4.jpg`, `photo-contrast-5.jpg`, `photo-contrast-6.jpg`, `photo-contrast-7.jpg`, `photo-contrast-people.jpg`, `photo-contrast-people-outline.jpg` |
+| `busy` | `photo-contrast-1.jpg`, `photo-contrast-small.jpg`, `photo-contrast-outline.jpg`, `photo-contrast-4.jpg`, `photo-contrast-5.jpg`, `photo-contrast-people.jpg`, `photo-contrast-people-outline.jpg` |
 | `small` | `photo-contrast-small.jpg` |
-| `outline` | `photo-contrast-outline.jpg`, `flat-contrast-outline-1.jpg` |
+| `outline` | `photo-contrast-outline.jpg`, `photo-contrast-small.jpg`, `flat-contrast-outline-1.jpg`, `photo-contrast-people-outline.jpg` |
 | `flat` | `flat-contrast-1.jpg`, `flat-contrast-2.jpg`, `flat-contrast-outline-1.jpg` |
-| `large` | `photo-contrast-4.jpg`, `photo-contrast-5.jpg`, `photo-contrast-6.jpg`, `photo-contrast-7.jpg` |
+| `large` | `photo-contrast-4.jpg`, `photo-contrast-5.jpg`, `photo-contrast-6.jpg`, `photo-contrast-7.jpg`, `photo-contrast-people.jpg`, `photo-contrast-people-outline.jpg` |
 
-**The real corpus is small: twelve images, four of them held out for the
+All fourteen labelled images are now listed in `corpus.toml`, including the two
+people images (`photo-contrast-people.jpg` and
+`photo-contrast-people-outline.jpg`). The colour evaluation therefore has no
+`untagged` group.
+
+**The real corpus is small: fourteen images, four of them held out for the
 large-text refinement, and three of them the same photo with different text
 treatments.** The four `large` images (`photo-contrast-4.jpg` to
 `photo-contrast-7.jpg`) were not used to develop the refinement. The
@@ -284,6 +300,14 @@ one run on this machine and vary by a few milliseconds.
 | `paddle-small` | 0.67 | 1.00 | 1.00 | 0.80 | 1.00 |
 
 Image counts: `busy` 3, `flat` 3, `outline` 2, `photo` 5, `small` 1.
+
+**Grouping change.** `photo-contrast-small.jpg` now carries the `outline` tag
+in `corpus.toml`, and the two people images
+(`photo-contrast-people.jpg` and `photo-contrast-people-outline.jpg`) are now
+listed too. The detector by-tag figures above predate both changes and cover
+the earlier twelve-image corpus; they have not been recomputed. The text
+colour evaluation reports outlined images as their own group and excludes them
+from the plain-text groups; see `docs/DECISIONS.md`.
 
 ### Recall@0.5 by tag, synthetic fixtures only
 
@@ -999,14 +1023,182 @@ show download progress and a visible size (the total, including the runtime),
 cache the model, make it clearable, and keep suggestions as suggestions. "No
 text found" must never be a pass.
 
-**Re-check before shipping.** The real corpus is now twelve images, four of them
+**Re-check before shipping.** The real corpus is now fourteen images, four of them
 held out (`photo-contrast-4.jpg` to `photo-contrast-7.jpg`). `paddle-tiny` is
 exact on `photo-contrast-4.jpg`, `photo-contrast-5.jpg` and
-`photo-contrast-6.jpg`, and fails on `photo-contrast-7.jpg`, where it emits one
-merged box over three lines. It also fails on the large-text image
+`photo-contrast-6.jpg`. With the evaluation prototype's taller-box merge rule it
+fails on `photo-contrast-7.jpg`, where it emits one merged box over three lines;
+the shipped core's shorter-box rule recovers the three lines (see the line-merge
+investigation above). It also fails on the large-text image
 (`photo-contrast-1.jpg`) and on the stripe fixture. The held-out set is four
 images, so it is indicative. A larger, more varied corpus should confirm the
 choice before the model is adopted.
+
+## Text colour estimation (Slice 5c.2-3a)
+
+The two estimators and the selection rule are pre-registered in
+`docs/DECISIONS.md`; no constant or rule changed after the truth colours were
+added. The truth is the `fill` colour in `tests/corpus/colours.toml`, not the
+all-white `colour` field in the areas files. The values were sampled with an
+eyedropper from the exported JPEGs, so a value can be a few units off the
+colour originally chosen; the 16-per-channel correctness rule allows for that,
+but they are not exact and must not be treated as such.
+
+**Grouping.** The four images with an `outline` colour in `colours.toml`
+(`flat-contrast-outline-1.jpg`, `photo-contrast-outline.jpg`,
+`photo-contrast-small.jpg` and `photo-contrast-people-outline.jpg`) are
+reported only under the `outline` group and are excluded from the `photo`,
+`flat`, `busy` and `small` groups. This keeps the outline treatment from
+hiding the plain-text result. The overall totals and the selection rule still
+include every labelled line.
+
+### Selection
+
+`palette-stroke` (Method A) is chosen. Both methods return a colour for all 34
+labelled lines, so both clear the 70 percent coverage floor; the higher
+exact-correct rate decides.
+
+| Method | Coverage | Exact-correct | High | High-correct | Low | Low-correct |
+| --- | --- | --- | --- | --- | --- | --- |
+| `palette-stroke` | 34 / 34 (100%) | 30 / 34 (88.2%) | 24 | 24 / 24 (100%) | 10 | 6 / 10 (60.0%) |
+| `two-clusters` | 34 / 34 (100%) | 16 / 34 (47.1%) | 33 | 15 / 33 (45.5%) | 1 | 1 / 1 (100%) |
+
+**Sample size.** The 24 High answers for `palette-stroke` come from 14 images
+and 34 labelled lines. That is a small sample; the rates are indicative, not
+statistically strong.
+
+### Model boxes: the app's case
+
+**This is the case the app will actually use.** The table above uses the
+hand-drawn label boxes. The app has no label box: it runs the estimator on the
+box `paddle-tiny` returns. This table re-runs Method A on the model's own box
+for each labelled line, using the shipped `boxes_from_map` post-process
+(shorter-box line merge) on the same probability maps. A line is **full** when
+the best-IoU model box is above 0.5, **partial** when a box overlaps but covers
+only part of the line, and **missing** when no box overlaps.
+
+| Image | Lines | Full | Partial | Missing | Returned | Coverage | Exact-correct | High-correct | Low-correct |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `flat-contrast-1.jpg` | 2 | 2 | 0 | 0 | 2 | 2 / 2 (100%) | 2 / 2 (100%) | 2 / 2 | 0 / 0 |
+| `flat-contrast-2.jpg` | 2 | 2 | 0 | 0 | 2 | 2 / 2 (100%) | 2 / 2 (100%) | 2 / 2 | 0 / 0 |
+| `flat-contrast-outline-1.jpg` | 2 | 2 | 0 | 0 | 2 | 2 / 2 (100%) | 2 / 2 (100%) | 1 / 1 | 1 / 1 |
+| `photo-contrast-1.jpg` | 2 | 0 | 2 | 0 | 2 | 2 / 2 (100%) | 0 / 2 (0%) | 0 / 0 | 0 / 2 |
+| `photo-contrast-2.jpg` | 2 | 2 | 0 | 0 | 2 | 2 / 2 (100%) | 1 / 2 (50.0%) | 1 / 1 | 0 / 1 |
+| `photo-contrast-3.jpg` | 2 | 2 | 0 | 0 | 2 | 2 / 2 (100%) | 2 / 2 (100%) | 2 / 2 | 0 / 0 |
+| `photo-contrast-4.jpg` | 3 | 3 | 0 | 0 | 3 | 3 / 3 (100%) | 2 / 3 (66.7%) | 2 / 2 | 0 / 1 |
+| `photo-contrast-5.jpg` | 3 | 3 | 0 | 0 | 3 | 3 / 3 (100%) | 3 / 3 (100%) | 2 / 2 | 1 / 1 |
+| `photo-contrast-6.jpg` | 3 | 3 | 0 | 0 | 3 | 3 / 3 (100%) | 2 / 3 (66.7%) | 1 / 1 | 1 / 2 |
+| `photo-contrast-7.jpg` | 3 | 3 | 0 | 0 | 3 | 3 / 3 (100%) | 3 / 3 (100%) | 3 / 3 | 0 / 0 |
+| `photo-contrast-outline.jpg` | 2 | 2 | 0 | 0 | 2 | 2 / 2 (100%) | 2 / 2 (100%) | 0 / 0 | 2 / 2 |
+| `photo-contrast-people-outline.jpg` | 3 | 3 | 0 | 0 | 3 | 3 / 3 (100%) | 3 / 3 (100%) | 1 / 1 | 2 / 2 |
+| `photo-contrast-people.jpg` | 3 | 3 | 0 | 0 | 3 | 3 / 3 (100%) | 3 / 3 (100%) | 2 / 2 | 1 / 1 |
+| `photo-contrast-small.jpg` | 2 | 2 | 0 | 0 | 2 | 2 / 2 (100%) | 0 / 2 (0%) | 0 / 0 | 0 / 2 |
+| **Overall (14 images)** | **34** | **32** | **2** | **0** | **34** | **34 / 34 (100%)** | **27 / 34 (79.4%)** | **19 / 19 (100%)** | **8 / 15 (53.3%)** |
+
+In the High-correct and Low-correct columns the denominator is the number of
+High or Low answers, not the number of lines. Coverage counts a returned colour
+from either a full or a partial model box, because the app will run the
+estimator on both.
+
+No labelled line on these fourteen images was completely missed. Two lines on
+`photo-contrast-1.jpg` were only partly covered: line 1 had IoU 0.44 and line 2
+had IoU 0.035, so line 2 is effectively a sliver. Both partial boxes produced a
+Low, wrong colour.
+
+**Before and after the two people images were added to `corpus.toml`.** The
+earlier table covered 12 images and 28 lines: 26 full, 2 partial, 28 returned,
+21 / 28 (75.0%) exact-correct, 16 / 16 High and 5 / 12 Low. With all fourteen
+images it covers 34 lines: 32 full, 2 partial, 34 returned, 27 / 34 (79.4%)
+exact-correct, 19 / 19 High and 8 / 15 Low. The six added lines are all full
+and all exact-correct. The model-box figures now cover the same 34 lines over
+14 images as the label-box figures.
+
+**Full boxes only.** If the two partial lines are excluded, full-box coverage is
+32 / 34 (94.1%) and 27 of 32 full boxes are exact-correct (84.4%), with 19 of
+19 High correct and 8 of 13 Low correct (61.5%). The app will still run the
+estimator on partial boxes, so the 34 / 34 coverage and 27 / 34 (79.4%)
+exact-correct figures are the ones that match the app's behaviour.
+
+Method A is wrong on seven model-box lines, all Low: the two partial lines on
+`photo-contrast-1.jpg`, line 1 on `photo-contrast-2.jpg` and line 1 on
+`photo-contrast-4.jpg`, line 2 on `photo-contrast-6.jpg`, and both lines on
+`photo-contrast-small.jpg`. The six people-image lines are all exact-correct.
+The model box changes the answer on `photo-contrast-6.jpg` line 2: the
+hand-drawn box gives `#fdfdfd` (correct, Low), but the model box includes more
+dark background and gives `#363235` (wrong, Low). This is the kind of
+difference the app will see.
+
+### Per-tag results, `palette-stroke`
+
+These figures use the hand-drawn label boxes, not the model boxes.
+
+| Tag | Images | Lines | Returned | Exact-correct | High | High-correct |
+| --- | --- | --- | --- | --- | --- | --- |
+| `busy` | 4 | 11 | 11 | 10 (90.9%) | 10 | 10 |
+| `flat` | 2 | 4 | 4 | 4 (100%) | 4 | 4 |
+| `large` | 5 | 15 | 15 | 14 (93.3%) | 12 | 12 |
+| `outline` | 4 | 9 | 9 | 7 (77.8%) | 3 | 3 |
+| `photo` | 8 | 21 | 21 | 19 (90.5%) | 17 | 17 |
+
+The `outline` group is the four outlined images. The `photo`, `flat` and
+`busy` groups exclude them, so their figures are the plain-text result. The two
+people images are now tagged: `photo-contrast-people.jpg` joins the `photo`,
+`busy` and `large` groups, and `photo-contrast-people-outline.jpg` joins only
+the `outline` group. There is no `untagged` row because all fourteen images are
+listed in `corpus.toml`. `photo-contrast-small.jpg` is the only image where
+`palette-stroke` returns a colour for both lines but neither is exact-correct;
+it is in the `outline` group, so it does not lower the plain-text `photo`
+figures. There is no `small` row because the only `small` image is also
+outlined.
+
+### Downstream `analyse_flat`
+
+For `palette-stroke`, 34 estimates were compared with the true colour on the
+same box and settings: 31 agree on status (91.2%), mean signed median
+difference -0.379, mean absolute 0.526, maximum absolute 5.613, no errors. The
+three disagreements are `photo-contrast-2.jpg` line 1 and
+`photo-contrast-small.jpg` lines 1 and 2. For `two-clusters`, 31 were compared
+(three errors), all 31 agree, mean signed -0.202, mean absolute 1.001, maximum
+absolute 4.602.
+
+### Wrong answers
+
+`palette-stroke` has no wrong High answer. It has four wrong answers, all Low:
+
+| Image | Line | Estimate | Truth | Confidence | Score |
+| --- | --- | --- | --- | --- | --- |
+| `photo-contrast-2.jpg` | 1 | `#6babe3` | `#1c1c1c` | Low | 0.290 |
+| `photo-contrast-4.jpg` | 1 | `#a8b8b8` | `#fe0003` | Low | 0.287 |
+| `photo-contrast-small.jpg` | 1 | `#030305` | `#fffdff` | Low | 0.134 |
+| `photo-contrast-small.jpg` | 2 | `#030305` | `#fffdff` | Low | 0.139 |
+
+`two-clusters` has 18 wrong answers, all High; the full image, line, estimate,
+truth and score list is in `target/detector-eval/colour-estimate.json`. Most are
+outlined or low-contrast text where the two-means split picks a blend of fill
+and outline or background. This is why Method A is chosen despite both methods
+returning a colour for every line.
+
+### Low-confidence lines
+
+All ten `palette-stroke` Low lines are listed below. Six are exact-correct and
+four are wrong; every wrong `palette-stroke` answer is Low, so a Low estimate is
+not a confident answer.
+
+| Image | Line | Estimate | Truth | Correct | Score |
+| --- | --- | --- | --- | --- | --- |
+| `flat-contrast-outline-1.jpg` | 1 | `#0107fc` | `#0006ff` | yes | 0.189 |
+| `photo-contrast-2.jpg` | 1 | `#6babe3` | `#1c1c1c` | no | 0.290 |
+| `photo-contrast-4.jpg` | 1 | `#a8b8b8` | `#fe0003` | no | 0.287 |
+| `photo-contrast-6.jpg` | 2 | `#fdfdfd` | `#fbfdfa` | yes | 0.213 |
+| `photo-contrast-6.jpg` | 3 | `#eff0f4` | `#fbfdfa` | yes | 0.334 |
+| `photo-contrast-outline.jpg` | 1 | `#0107fc` | `#0006ff` | yes | 0.183 |
+| `photo-contrast-people-outline.jpg` | 1 | `#fc0102` | `#ff0101` | yes | 0.153 |
+| `photo-contrast-people-outline.jpg` | 3 | `#fc0202` | `#ff0101` | yes | 0.218 |
+| `photo-contrast-small.jpg` | 1 | `#030305` | `#fffdff` | no | 0.134 |
+| `photo-contrast-small.jpg` | 2 | `#030305` | `#fffdff` | no | 0.139 |
+
+**Sample size.** The 24 High answers over 14 images are a small sample, and the
+Low list is only ten lines. The rates are indicative, not statistically strong.
 
 ## What is still unknown
 
@@ -1023,7 +1215,12 @@ choice before the model is adopted.
   the three lines (recall@0.5 0.00 -> 1.00) without changing any other real
   image or synthetic fixture. The tall false box remains. The rule has only
   been tested on this corpus; a larger corpus should confirm it.
-- **The real corpus is small and repetitive.** Twelve images, four held out,
+- **The app's own boxes are harder than the labels.** With the shipped
+  post-process, Method A is exact-correct on 27 of 34 model-box lines (79.4%),
+  not 30 of 34 (88.2%) on the hand-drawn labels. Two lines on
+  `photo-contrast-1.jpg` are only partly covered (IoU 0.44 and 0.035), and both
+  are Low and wrong. The model-box figures now cover all 14 images.
+- **The real corpus is small and repetitive.** Fourteen images, four held out,
   and three treatments of one photo. The per-tag figures are means over a few
   images. The held-out set is four images.
 - **Browser coverage is one machine and one browser.** The timings are headless
@@ -1046,6 +1243,12 @@ choice before the model is adopted.
   and the orchestrator.
 - `tools/detector-eval/crates/eval/src/refine.rs` — the pure large-text
   refinement prototype and its hand-computed unit tests.
+- `tools/detector-eval/crates/eval/src/colour_estimate.rs` — the Method B
+  prototype and the Method A wrapper that calls
+  `framecheck_core::estimate_text_colour`.
+- `tools/detector-eval/crates/eval/src/colour_eval.rs` — the label-box and
+  model-box colour evaluation and the `--colour-only` entry point.
+- `tests/corpus/colours.toml` — the sampled truth fill and outline colours.
 - `tools/detector-eval/crates/eval/src/bin/rten_compare.rs` — native RTen vs
   onnxruntime probability-map comparison.
 - `tools/detector-eval/crates/rten-wasm/` — the minimal wasm32 binary with the
@@ -1061,7 +1264,7 @@ choice before the model is adopted.
   the common format.
 - `target/detector-eval/experiments/prob/` — 8-bit probability maps.
 - `target/detector-eval/experiments/prob-raw/` — raw float32 probability maps
-  for the RTen comparison.
+  for the colour evaluation and the RTen comparison.
 - `target/detector-eval/browser-runtime.json` — onnxruntime-web timing output.
 - `target/detector-eval/rten-wasm-runtime.json` — RTen wasm timing and size.
 - `target/detector-eval/rten-compare.json` — RTen vs onnxruntime differences.
