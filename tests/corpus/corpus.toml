@@ -19,7 +19,7 @@ scene_text = false
 
 [[image]]
 file = "photo-contrast-small.jpg"
-tags = ["photo", "small", "busy"]
+tags = ["photo", "small", "busy", "outline"]
 scene_text = true
 
 [[image]]
@@ -61,3 +61,13 @@ scene_text = false
 file = "photo-contrast-7.jpg"
 tags = ["photo", "large"]
 scene_text = false
+
+[[image]]
+file = "photo-contrast-people.jpg"
+tags = ["photo", "busy", "large"]
+scene_text = true
+
+[[image]]
+file = "photo-contrast-people-outline.jpg"
+tags = ["photo", "busy", "large", "outline"]
+scene_text = true

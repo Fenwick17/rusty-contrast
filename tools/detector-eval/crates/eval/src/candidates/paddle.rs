@@ -16,6 +16,7 @@ use serde::Deserialize;
 use super::CandidateOutput;
 use super::EvalPaths;
 use super::ProbMap;
+use super::RawProbMap;
 
 /// The longer side is capped at this many pixels before detection.
 pub const LONG_SIDE_CAP: u32 = 960;
@@ -60,6 +61,10 @@ pub struct Options {
     /// When set, the Node script writes each raw probability map as an 8-bit
     /// grayscale file into this directory and returns its dimensions.
     pub prob_dir: Option<PathBuf>,
+    /// When set, the Node script writes each raw float32 probability map into
+    /// this directory. The shipped post-process reads these to reproduce the
+    /// exact boxes the app uses.
+    pub prob_raw_dir: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -68,6 +73,7 @@ impl Default for Options {
             cap: LONG_SIDE_CAP,
             thresholds: CHOSEN_THRESHOLDS,
             prob_dir: None,
+            prob_raw_dir: None,
         }
     }
 }
@@ -99,14 +105,18 @@ pub fn run(
         .output_dir
         .join("detections")
         .join(format!("{candidate}.json"));
+    // The colour evaluation reads the raw float32 maps with the shipped
+    // post-process. Keep them for paddle-tiny, the selected model, in the
+    // documented `experiments/prob-raw` directory. The 8-bit maps are useful
+    // for pictures and are kept per candidate so they do not overwrite.
+    let options = Options {
+        prob_dir: Some(paths.output_dir.join("experiments/prob").join(candidate)),
+        prob_raw_dir: (candidate == "paddle-tiny")
+            .then(|| paths.output_dir.join("experiments/prob-raw")),
+        ..Options::default()
+    };
     run_with(
-        images,
-        model_path,
-        candidate,
-        paths,
-        &Options::default(),
-        &input_dir,
-        &out_path,
+        images, model_path, candidate, paths, &options, &input_dir, &out_path,
     )
 }
 
@@ -139,6 +149,7 @@ pub fn run_with(
         .with_context(|| format!("creating {}", input_dir.display()))?;
 
     let mut manifest_images = Vec::with_capacity(images.len());
+    let mut raw_prob_maps = BTreeMap::new();
     for image in images {
         let rgb = decode_rgb(&image.path)
             .with_context(|| format!("decoding {}", image.path.display()))?;
@@ -147,6 +158,16 @@ pub fn run_with(
         let rgb_path = input_dir.join(format!("{}.rgb", safe_name(&image.name)));
         std::fs::write(&rgb_path, resized.as_raw())
             .with_context(|| format!("writing {}", rgb_path.display()))?;
+        if let Some(raw_dir) = &options.prob_raw_dir {
+            raw_prob_maps.insert(
+                image.name.clone(),
+                RawProbMap {
+                    width,
+                    height,
+                    path: raw_dir.join(format!("{}.f32", safe_name(&image.name))),
+                },
+            );
+        }
         manifest_images.push(serde_json::json!({
             "name": image.name,
             "rgb": rgb_path,
@@ -184,6 +205,9 @@ pub fn run_with(
         .arg(options.thresholds.unclip_ratio.to_string());
     if let Some(prob_dir) = &options.prob_dir {
         command.arg("--prob-dir").arg(prob_dir);
+    }
+    if let Some(prob_raw_dir) = &options.prob_raw_dir {
+        command.arg("--prob-raw-dir").arg(prob_raw_dir);
     }
 
     let process_start = std::time::Instant::now();
@@ -227,6 +251,7 @@ pub fn run_with(
         detections,
         times_ms,
         prob_maps,
+        raw_prob_maps,
         // The Node process includes model load and startup; subtract the
         // per-image inference time to report the load cost.
         load_ms: Some((process_ms - inference_ms).max(0.0)),

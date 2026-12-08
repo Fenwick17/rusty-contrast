@@ -990,13 +990,61 @@ cargo test -p framecheck-core --test text_model_parity
 cargo test -p framecheck-wasm
 ```
 
-`cargo mutate --full` tests 985 mutants: 946 caught, 37 unviable, 2 timeouts,
-0 missed. The new module alone (`cargo mutate --file
+`cargo mutate --full` tests 1119 mutants: 1075 caught, 42 unviable, 2
+timeouts, 0 missed. The `text_model` module alone (`cargo mutate --file
 crates/framecheck-core/src/text_model.rs`) is 241 mutants: 236 caught, 3
-unviable, 2 timeouts, 0 missed. The two timeouts are the `&&`/`!` mutants of
+unviable, 2 timeouts, 0 missed. The text-colour module alone is 111 mutants:
+107 caught, 4 unviable, 0 missed. The two timeouts are the `&&`/`!` mutants of
 the flood-fill push condition, which make the loop revisit visited pixels
 forever. They are not missed mutants, and no exclusion was added. The full
 `cargo mutate --full` run is the definition of done.
+
+## Text colour estimation tests (Slice 5c.2-3a)
+
+`framecheck-core::text_colour` is pure and WASM-safe. Its tests use
+hand-computed values and one property test.
+
+- **High confidence.** A 40x40 white frame with two black 4x12 glyphs and a
+  16x12 box: 96 black pixels of 192, a white ring, so the score is 0.5 and the
+  only valid candidate is High.
+- **Low confidence.** A 60x40 frame with a black row and a grey row in one
+  40x30 box: each colour has an inside share of 96 / 1200 = 0.08 and a ring
+  share of 0, so the margin is 1x and the lower packed colour (black) wins.
+- **No estimate.** A uniform box and a box with one glyph both fail the reused
+  `MIN_LINE_COMPONENTS` test, so the result has no colour and confidence None.
+- **Score floor.** A valid 96-pixel line in an 80x80 box scores 0.015, below
+  the 0.05 floor, so it is Low.
+- **Ring.** A box covering the whole image has an empty ring; a box at the edge
+  clips the ring; a black rectangle in the ring lowers the score to 1/3; a
+  200x200 frame with a 20x100 box and a 30 px pad has exactly 10,800 ring
+  pixels.
+- **Candidates.** The rounded bucket mean, the lower-bucket tie-break, and
+  hand-computed bucket indices and packed values.
+- **Confidence.** The label strings and the inclusive boundaries at exactly
+  0.05 and exactly 2x the runner-up, plus just-below and just-above cases.
+- **Typed errors.** Zero width and zero height return `EmptyArea`; an area past
+  the right or bottom edge, including a `u32` overflow, returns
+  `AreaOutsideFrame`; an area touching the right and bottom edges is allowed.
+- **Determinism.** The same frame and area return the same estimate.
+- **Property tests.** Estimates are deterministic; a returned colour always
+  has High or Low confidence; scores are finite; High meets both thresholds and
+  Low fails at least one; no colour always means None with zero scores. Area
+  validation matches the frame bounds for arbitrary coordinates.
+- **WASM.** `crates/framecheck-wasm` tests the `estimate_text_colour` export
+  with a hand-computed `{ colour: "#000000", confidence: "high", score: 0.5,
+  runner_up: 0 }`, a null colour for a uniform box, and the out-of-bounds,
+  zero-size and length-mismatch errors.
+- **Evaluation.** The detector evaluation's Method A now calls the core
+  function. The label-box figures match the pre-registered prototype (30 / 34
+  exact-correct, 24 / 24 High); the model-box figures use the shipped
+  post-process (27 / 34 exact-correct, 19 / 19 High, 8 / 15 Low).
+
+Run them with:
+
+```sh
+cargo test -p framecheck-core text_colour
+cargo test -p framecheck-wasm
+```
 
 ## Definition of done
 

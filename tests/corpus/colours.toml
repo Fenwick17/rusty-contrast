@@ -1,0 +1,70 @@
+# Text colour truth for the detector evaluation corpus (Slice 5c.2-3a).
+#
+# Sampled with an eyedropper from the exported JPEGs, so a value can be a few
+# units off the colour originally chosen. The correctness rule (every channel
+# within 16) already allows for that, but these values are not exact and must
+# not be treated as such.
+#
+# `fill` is the text fill colour and is the truth used by the evaluation.
+# `outline` is present only where the text has an outline. It is recorded for
+# grouping and documentation, not used as truth.
+
+[[image]]
+file = "flat-contrast-1.jpg"
+fill = "0006ff"
+
+[[image]]
+file = "flat-contrast-2.jpg"
+fill = "0006ff"
+
+[[image]]
+file = "flat-contrast-outline-1.jpg"
+fill = "0006ff"
+outline = "000000"
+
+[[image]]
+file = "photo-contrast-1.jpg"
+fill = "f1f0f5"
+
+[[image]]
+file = "photo-contrast-2.jpg"
+fill = "1c1c1c"
+
+[[image]]
+file = "photo-contrast-3.jpg"
+fill = "0007fe"
+
+[[image]]
+file = "photo-contrast-4.jpg"
+fill = "fe0003"
+
+[[image]]
+file = "photo-contrast-5.jpg"
+fill = "ffffff"
+
+[[image]]
+file = "photo-contrast-6.jpg"
+fill = "fbfdfa"
+
+[[image]]
+file = "photo-contrast-7.jpg"
+fill = "cfff09"
+
+[[image]]
+file = "photo-contrast-outline.jpg"
+fill = "0006ff"
+outline = "000000"
+
+[[image]]
+file = "photo-contrast-small.jpg"
+fill = "fffdff"
+outline = "000000"
+
+[[image]]
+file = "photo-contrast-people.jpg"
+fill = "ff0101"
+
+[[image]]
+file = "photo-contrast-people-outline.jpg"
+fill = "ff0101"
+outline = "000000"

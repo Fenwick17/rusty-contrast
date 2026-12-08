@@ -1,0 +1,1329 @@
+//! Dev-only evaluation of the two text-colour estimators (Slice 5c.2-3a).
+//!
+//! It reads every `*.areas.json` under `tests/corpus/real/` for the boxes and
+//! settings, and `tests/corpus/colours.toml` for the truth fill colour. It uses
+//! the labelled boxes (and the model boxes where the evaluation already
+//! produces them) and reports coverage, exact-correct rates and the downstream
+//! `analyse_flat` effect. Outlined images are reported only under the `outline`
+//! group so they do not hide the plain-text result. Nothing here is shipped.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+use detector_eval_corpus::{BoxRect, decode_rgb};
+use framecheck_core::report::AreaBox;
+use framecheck_core::{
+    DetectorParams, FlatArea, FlatConfig, Frame, Rgb8, analyse_flat, boxes_from_map, hex_colour,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::candidates::CandidateOutput;
+use crate::colour_estimate::{self, Confidence, Estimate, is_correct};
+
+/// The two methods, in report order.
+pub const METHODS: [&str; 2] = ["palette-stroke", "two-clusters"];
+
+/// A labelled area with its truth colour.
+#[derive(Debug, Clone, Copy)]
+struct Label {
+    area: AreaBox,
+    colour: Rgb8,
+}
+
+/// One image and its labels.
+#[derive(Debug, Clone)]
+struct ImageData {
+    name: String,
+    path: PathBuf,
+    width: u32,
+    height: u32,
+    tags: Vec<String>,
+    outlined: bool,
+    labels: Vec<Label>,
+    settings: Settings,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+struct Settings {
+    threshold: Option<f64>,
+    text_tolerance: Option<u8>,
+    edge_radius: Option<u32>,
+    max_failing_pct: Option<f64>,
+    max_text_share: Option<f64>,
+    region_gap: Option<u32>,
+}
+
+impl Settings {
+    fn config(self) -> FlatConfig {
+        let mut config = FlatConfig::default();
+        if let Some(value) = self.threshold {
+            config.threshold = value;
+        }
+        if let Some(value) = self.text_tolerance {
+            config.text_tolerance = value;
+        }
+        if let Some(value) = self.edge_radius {
+            config.edge_radius = value;
+        }
+        if let Some(value) = self.max_failing_pct {
+            config.max_failing_pct = value;
+        }
+        if let Some(value) = self.max_text_share {
+            config.max_text_share = value;
+        }
+        if let Some(value) = self.region_gap {
+            config.region_gap = value;
+        }
+        config
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct AreasFile {
+    schema_version: u32,
+    image: AreasImage,
+    areas: Vec<Area>,
+    #[serde(default)]
+    settings: Option<Settings>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AreasImage {
+    name: String,
+    width: u32,
+    height: u32,
+}
+
+#[derive(Debug, Deserialize)]
+struct Area {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+#[derive(Debug, Deserialize)]
+struct Manifest {
+    image: Vec<ManifestEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ManifestEntry {
+    file: String,
+    tags: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ColoursFile {
+    image: Vec<ColourEntry>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ColourEntry {
+    file: String,
+    fill: String,
+    #[serde(default)]
+    outline: Option<String>,
+}
+
+/// One estimate with its downstream comparison.
+#[derive(Debug, Clone, Serialize)]
+pub struct EstimateRecord {
+    pub colour: Option<String>,
+    pub confidence: String,
+    pub score: f64,
+    pub runner_up: f64,
+    pub correct: bool,
+    pub downstream: Option<DownstreamRecord>,
+}
+
+/// The `analyse_flat` comparison for one estimated colour.
+#[derive(Debug, Clone, Serialize)]
+pub struct DownstreamRecord {
+    pub estimated_status: Option<String>,
+    pub true_status: Option<String>,
+    pub agree: bool,
+    pub estimated_median: Option<f64>,
+    pub true_median: Option<f64>,
+    pub median_difference: Option<f64>,
+    pub error: Option<String>,
+}
+
+/// One labelled line and both methods' answers.
+#[derive(Debug, Clone, Serialize)]
+pub struct LineRecord {
+    pub image: String,
+    pub line: usize,
+    pub truth: String,
+    pub method_a: EstimateRecord,
+    pub method_b: EstimateRecord,
+}
+
+/// A wrong high-confidence answer, named.
+#[derive(Debug, Clone, Serialize)]
+pub struct WrongHigh {
+    pub image: String,
+    pub line: usize,
+    pub method: String,
+    pub estimate: String,
+    pub truth: String,
+    pub score: f64,
+}
+
+/// Counts for one method over a set of lines.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Counts {
+    pub lines: usize,
+    pub returned: usize,
+    pub correct: usize,
+    pub high: usize,
+    pub high_correct: usize,
+    pub low: usize,
+    pub low_correct: usize,
+    pub none: usize,
+}
+
+impl Counts {
+    fn add(&mut self, estimate: &Estimate, truth: Rgb8) {
+        self.lines += 1;
+        match estimate.colour {
+            None => self.none += 1,
+            Some(_) => {
+                self.returned += 1;
+                let correct = is_correct(estimate, truth);
+                if correct {
+                    self.correct += 1;
+                }
+                match estimate.confidence {
+                    Confidence::High => {
+                        self.high += 1;
+                        if correct {
+                            self.high_correct += 1;
+                        }
+                    }
+                    Confidence::Low => {
+                        self.low += 1;
+                        if correct {
+                            self.low_correct += 1;
+                        }
+                    }
+                    Confidence::None => {}
+                }
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn coverage(&self) -> f64 {
+        ratio(self.returned, self.lines)
+    }
+
+    #[must_use]
+    pub fn correct_rate(&self) -> f64 {
+        ratio(self.correct, self.returned)
+    }
+
+    #[must_use]
+    pub fn high_rate(&self) -> f64 {
+        ratio(self.high_correct, self.high)
+    }
+
+    #[must_use]
+    pub fn low_rate(&self) -> f64 {
+        ratio(self.low_correct, self.low)
+    }
+}
+
+fn ratio(numerator: usize, denominator: usize) -> f64 {
+    if denominator == 0 {
+        0.0
+    } else {
+        numerator as f64 / denominator as f64
+    }
+}
+
+/// Downstream agreement counts.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Downstream {
+    pub compared: usize,
+    pub agree: usize,
+    pub signed_difference_sum: f64,
+    pub absolute_difference_sum: f64,
+    pub max_absolute_difference: f64,
+    pub errors: usize,
+    pub disagreements: Vec<String>,
+}
+
+impl Downstream {
+    fn add(&mut self, record: &DownstreamRecord, label: &str) {
+        if record.error.is_some() {
+            self.errors += 1;
+            return;
+        }
+        self.compared += 1;
+        if record.agree {
+            self.agree += 1;
+        } else {
+            self.disagreements.push(label.to_string());
+        }
+        if let Some(difference) = record.median_difference {
+            self.signed_difference_sum += difference;
+            self.absolute_difference_sum += difference.abs();
+            self.max_absolute_difference = self.max_absolute_difference.max(difference.abs());
+        }
+    }
+
+    #[must_use]
+    pub fn agreement_rate(&self) -> f64 {
+        ratio(self.agree, self.compared)
+    }
+
+    #[must_use]
+    pub fn mean_signed_difference(&self) -> f64 {
+        if self.compared == 0 {
+            0.0
+        } else {
+            self.signed_difference_sum / self.compared as f64
+        }
+    }
+
+    #[must_use]
+    pub fn mean_absolute_difference(&self) -> f64 {
+        if self.compared == 0 {
+            0.0
+        } else {
+            self.absolute_difference_sum / self.compared as f64
+        }
+    }
+}
+
+/// Per-image result for one method.
+#[derive(Debug, Clone, Serialize)]
+pub struct ImageResult {
+    pub image: String,
+    pub tags: Vec<String>,
+    pub method: String,
+    pub counts: Counts,
+    pub downstream: Downstream,
+}
+
+/// Per-tag result for one method.
+#[derive(Debug, Clone, Serialize)]
+pub struct TagResult {
+    pub tag: String,
+    pub images: usize,
+    pub method: String,
+    pub counts: Counts,
+    pub downstream: Downstream,
+}
+
+/// Overall downstream figures for one method.
+#[derive(Debug, Clone, Serialize)]
+pub struct MethodDownstream {
+    pub method: String,
+    pub downstream: Downstream,
+}
+
+/// How a labelled line matched the model's own box.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ModelMatch {
+    /// The best-IoU box overlaps the line with IoU above 0.5.
+    Full,
+    /// A box overlaps the line, but only part of it (IoU at most 0.5).
+    Partial,
+    /// No model box overlaps the line.
+    Missing,
+}
+
+impl ModelMatch {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::Partial => "partial",
+            Self::Missing => "missing",
+        }
+    }
+}
+
+/// Counts for one method over the model's own boxes.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ModelCounts {
+    pub lines: usize,
+    pub full: usize,
+    pub partial: usize,
+    pub missing: usize,
+    pub returned: usize,
+    pub correct: usize,
+    pub high: usize,
+    pub high_correct: usize,
+    pub low: usize,
+    pub low_correct: usize,
+    pub none: usize,
+}
+
+impl ModelCounts {
+    fn add(&mut self, matched: ModelMatch, estimate: Option<&Estimate>, truth: Rgb8) {
+        self.lines += 1;
+        match matched {
+            ModelMatch::Full => self.full += 1,
+            ModelMatch::Partial => self.partial += 1,
+            ModelMatch::Missing => self.missing += 1,
+        }
+        let Some(estimate) = estimate else {
+            self.none += 1;
+            return;
+        };
+        if estimate.colour.is_none() {
+            self.none += 1;
+            return;
+        }
+        self.returned += 1;
+        let correct = is_correct(estimate, truth);
+        if correct {
+            self.correct += 1;
+        }
+        match estimate.confidence {
+            Confidence::High => {
+                self.high += 1;
+                if correct {
+                    self.high_correct += 1;
+                }
+            }
+            Confidence::Low => {
+                self.low += 1;
+                if correct {
+                    self.low_correct += 1;
+                }
+            }
+            Confidence::None => {}
+        }
+    }
+
+    #[must_use]
+    pub fn coverage(&self) -> f64 {
+        ratio(self.returned, self.lines)
+    }
+
+    #[must_use]
+    pub fn correct_rate(&self) -> f64 {
+        ratio(self.correct, self.returned)
+    }
+}
+
+/// One labelled line scored against the model's own box.
+#[derive(Debug, Clone, Serialize)]
+pub struct ModelLine {
+    pub image: String,
+    pub line: usize,
+    pub method: String,
+    pub truth: String,
+    pub matched: ModelMatch,
+    pub iou: f64,
+    pub area: Option<AreaBox>,
+    pub estimate: Option<EstimateRecord>,
+}
+
+/// Per-image model-box counts for one method.
+#[derive(Debug, Clone, Serialize)]
+pub struct ModelImage {
+    pub image: String,
+    pub tags: Vec<String>,
+    pub method: String,
+    pub counts: ModelCounts,
+}
+
+/// All model-box results for one method.
+#[derive(Debug, Clone, Serialize)]
+pub struct ModelMethod {
+    pub method: String,
+    pub images: Vec<ModelImage>,
+    pub overall: ModelCounts,
+    pub lines: Vec<ModelLine>,
+}
+
+/// The model-box evaluation, which is the case the app will use.
+#[derive(Debug, Clone, Serialize)]
+pub struct ModelBoxEvaluation {
+    pub note: String,
+    pub methods: Vec<ModelMethod>,
+}
+
+/// The selection decision.
+#[derive(Debug, Clone, Serialize)]
+pub struct Selection {
+    pub method_a: Counts,
+    pub method_b: Counts,
+    pub chosen: Option<String>,
+    pub reason: String,
+}
+
+/// The whole evaluation.
+#[derive(Debug, Clone, Serialize)]
+pub struct ColourEvaluation {
+    pub note: String,
+    pub lines: Vec<LineRecord>,
+    pub images: Vec<ImageResult>,
+    pub tags: Vec<TagResult>,
+    pub selection: Selection,
+    pub downstream: Vec<MethodDownstream>,
+    pub wrong_high: Vec<WrongHigh>,
+    pub model_boxes: Option<ModelBoxEvaluation>,
+}
+
+/// Run the evaluation over every labelled real image.
+///
+/// # Errors
+///
+/// Returns an error if the corpus cannot be read or decoded.
+pub fn run(repo_root: &Path, model: Option<&CandidateOutput>) -> Result<ColourEvaluation> {
+    let images = load_images(repo_root)?;
+    if images.is_empty() {
+        bail!("no labelled images found under tests/corpus/real");
+    }
+
+    let mut lines = Vec::new();
+    let mut totals: BTreeMap<&str, Counts> = METHODS
+        .iter()
+        .map(|method| (*method, Counts::default()))
+        .collect();
+    let mut downstreams: BTreeMap<&str, Downstream> = METHODS
+        .iter()
+        .map(|method| (*method, Downstream::default()))
+        .collect();
+    let mut per_image: Vec<ImageResult> = Vec::new();
+    let mut tag_counts: BTreeMap<(String, &str), (usize, Counts, Downstream)> = BTreeMap::new();
+    let mut wrong_high = Vec::new();
+
+    for image in &images {
+        let rgb = decode_rgb(&image.path)
+            .with_context(|| format!("decoding {}", image.path.display()))?;
+        let (width, height) = rgb.dimensions();
+        if width != image.width || height != image.height {
+            bail!(
+                "{}: areas file is {}x{} but the image is {}x{}",
+                image.name,
+                image.width,
+                image.height,
+                width,
+                height
+            );
+        }
+        let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+        for pixel in rgb.pixels() {
+            rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
+        }
+        let frame = Frame::new(width, height, &rgba, 0.0).context("building the frame")?;
+
+        let mut image_counts: BTreeMap<&str, Counts> = METHODS
+            .iter()
+            .map(|method| (*method, Counts::default()))
+            .collect();
+        let mut image_downstream: BTreeMap<&str, Downstream> = METHODS
+            .iter()
+            .map(|method| (*method, Downstream::default()))
+            .collect();
+
+        // Outlined images are reported only under `outline`, so the outline
+        // treatment cannot hide the plain-text result in the other groups.
+        let groups: Vec<String> = if image.outlined {
+            vec!["outline".to_string()]
+        } else {
+            image.tags.clone()
+        };
+        for group in &groups {
+            for method in METHODS {
+                let entry = tag_counts
+                    .entry((group.clone(), method))
+                    .or_insert_with(|| (0, Counts::default(), Downstream::default()));
+                entry.0 += 1;
+            }
+        }
+
+        for (index, label) in image.labels.iter().enumerate() {
+            let (estimate_a, method_a) =
+                estimate_with("palette-stroke", &frame, label, &image.settings);
+            let (estimate_b, method_b) =
+                estimate_with("two-clusters", &frame, label, &image.settings);
+            for (method, estimate, record) in [
+                ("palette-stroke", &estimate_a, &method_a),
+                ("two-clusters", &estimate_b, &method_b),
+            ] {
+                totals
+                    .get_mut(method)
+                    .expect("known method")
+                    .add(estimate, label.colour);
+                image_counts
+                    .get_mut(method)
+                    .expect("known method")
+                    .add(estimate, label.colour);
+                if let Some(downstream) = &record.downstream {
+                    let label_name = format!("{} line {}", image.name, index + 1);
+                    downstreams
+                        .get_mut(method)
+                        .expect("known method")
+                        .add(downstream, &label_name);
+                    image_downstream
+                        .get_mut(method)
+                        .expect("known method")
+                        .add(downstream, &label_name);
+                }
+                if estimate.confidence == Confidence::High && !is_correct(estimate, label.colour) {
+                    wrong_high.push(WrongHigh {
+                        image: image.name.clone(),
+                        line: index + 1,
+                        method: method.to_string(),
+                        estimate: estimate
+                            .colour
+                            .map_or_else(|| "none".to_string(), hex_colour),
+                        truth: hex_colour(label.colour),
+                        score: estimate.score,
+                    });
+                }
+                for group in &groups {
+                    let entry = tag_counts
+                        .entry((group.clone(), method))
+                        .or_insert_with(|| (0, Counts::default(), Downstream::default()));
+                    entry.1.add(estimate, label.colour);
+                    if let Some(downstream) = &record.downstream {
+                        entry
+                            .2
+                            .add(downstream, &format!("{} line {}", image.name, index + 1));
+                    }
+                }
+            }
+            lines.push(LineRecord {
+                image: image.name.clone(),
+                line: index + 1,
+                truth: hex_colour(label.colour),
+                method_a,
+                method_b,
+            });
+        }
+
+        for method in METHODS {
+            per_image.push(ImageResult {
+                image: image.name.clone(),
+                tags: image.tags.clone(),
+                method: method.to_string(),
+                counts: image_counts[method].clone(),
+                downstream: image_downstream[method].clone(),
+            });
+        }
+    }
+
+    let tags = tag_counts
+        .into_iter()
+        .map(|((tag, method), (images, counts, downstream))| TagResult {
+            tag,
+            images,
+            method: method.to_string(),
+            counts,
+            downstream,
+        })
+        .collect();
+
+    let selection = select(&totals);
+    let downstream = METHODS
+        .iter()
+        .map(|method| MethodDownstream {
+            method: (*method).to_string(),
+            downstream: downstreams[method].clone(),
+        })
+        .collect();
+    let model_boxes = model
+        .map(|output| evaluate_model_boxes(&images, output))
+        .transpose()?;
+
+    Ok(ColourEvaluation {
+        note: "The truth colours are sampled with an eyedropper from the exported JPEGs, so a value can be a few units off the colour originally chosen; the 16-per-channel correctness rule allows for that, but they are not exact. The corpus is small, so conclusions are indicative.".to_string(),
+        lines,
+        images: per_image,
+        tags,
+        selection,
+        downstream,
+        wrong_high,
+        model_boxes,
+    })
+}
+
+fn estimate_only(method: &str, frame: &Frame, label: &Label) -> Estimate {
+    match method {
+        "palette-stroke" => colour_estimate::method_a(frame, label.area),
+        "two-clusters" => colour_estimate::method_b(frame, label.area),
+        _ => unreachable!("only the two registered methods are scored"),
+    }
+}
+
+fn estimate_with(
+    method: &str,
+    frame: &Frame,
+    label: &Label,
+    settings: &Settings,
+) -> (Estimate, EstimateRecord) {
+    let estimate = estimate_only(method, frame, label);
+    let downstream = estimate
+        .colour
+        .map(|colour| downstream(frame, label, colour, settings));
+    let record = EstimateRecord {
+        colour: estimate.colour.map(hex_colour),
+        confidence: estimate.confidence.label().to_string(),
+        score: estimate.score,
+        runner_up: estimate.runner_up,
+        correct: is_correct(&estimate, label.colour),
+        downstream,
+    };
+    (estimate, record)
+}
+
+fn downstream(frame: &Frame, label: &Label, colour: Rgb8, settings: &Settings) -> DownstreamRecord {
+    let config = settings.config();
+    let area = FlatArea::new(
+        label.area.x,
+        label.area.y,
+        label.area.width,
+        label.area.height,
+        colour,
+    );
+    let estimated = analyse_flat(frame, &[area], &config);
+    let true_area = FlatArea::new(
+        label.area.x,
+        label.area.y,
+        label.area.width,
+        label.area.height,
+        label.colour,
+    );
+    let truth = analyse_flat(frame, &[true_area], &config);
+    match (estimated, truth) {
+        (Ok(estimated), Ok(truth)) => {
+            let estimated_status = estimated.areas[0].finding.status;
+            let true_status = truth.areas[0].finding.status;
+            let estimated_median = estimated.areas[0].finding.median_ratio;
+            let true_median = truth.areas[0].finding.median_ratio;
+            DownstreamRecord {
+                estimated_status: Some(estimated_status.label().to_string()),
+                true_status: Some(true_status.label().to_string()),
+                agree: estimated_status == true_status,
+                estimated_median: Some(estimated_median),
+                true_median: Some(true_median),
+                median_difference: Some(estimated_median - true_median),
+                error: None,
+            }
+        }
+        (estimated, truth) => DownstreamRecord {
+            estimated_status: None,
+            true_status: None,
+            agree: false,
+            estimated_median: None,
+            true_median: None,
+            median_difference: None,
+            error: Some(format!(
+                "estimated: {}; truth: {}",
+                estimated
+                    .err()
+                    .map_or_else(|| "ok".to_string(), |error| error.to_string()),
+                truth
+                    .err()
+                    .map_or_else(|| "ok".to_string(), |error| error.to_string()),
+            )),
+        },
+    }
+}
+
+fn select(totals: &BTreeMap<&str, Counts>) -> Selection {
+    let a = &totals["palette-stroke"];
+    let b = &totals["two-clusters"];
+    let a_ok = a.coverage() >= 0.70;
+    let b_ok = b.coverage() >= 0.70;
+    let (chosen, reason) = match (a_ok, b_ok) {
+        (false, false) => (
+            None,
+            format!(
+                "both methods fall below the 70 percent coverage floor (A {:.1}%, B {:.1}%); ship neither",
+                a.coverage() * 100.0,
+                b.coverage() * 100.0
+            ),
+        ),
+        (true, false) => (
+            Some("palette-stroke".to_string()),
+            format!(
+                "palette-stroke is the only method above the 70 percent coverage floor (A {:.1}%, B {:.1}%)",
+                a.coverage() * 100.0,
+                b.coverage() * 100.0
+            ),
+        ),
+        (false, true) => (
+            Some("two-clusters".to_string()),
+            format!(
+                "two-clusters is the only method above the 70 percent coverage floor (A {:.1}%, B {:.1}%)",
+                a.coverage() * 100.0,
+                b.coverage() * 100.0
+            ),
+        ),
+        (true, true) => {
+            if a.correct_rate() > b.correct_rate() {
+                (
+                    Some("palette-stroke".to_string()),
+                    format!(
+                        "palette-stroke has the higher exact-correct rate ({:.1}% vs {:.1}%)",
+                        a.correct_rate() * 100.0,
+                        b.correct_rate() * 100.0
+                    ),
+                )
+            } else if b.correct_rate() > a.correct_rate() {
+                (
+                    Some("two-clusters".to_string()),
+                    format!(
+                        "two-clusters has the higher exact-correct rate ({:.1}% vs {:.1}%)",
+                        b.correct_rate() * 100.0,
+                        a.correct_rate() * 100.0
+                    ),
+                )
+            } else {
+                (
+                    Some("palette-stroke".to_string()),
+                    format!(
+                        "the exact-correct rates tie at {:.1}%, so the simpler method (palette-stroke) wins",
+                        a.correct_rate() * 100.0
+                    ),
+                )
+            }
+        }
+    };
+    Selection {
+        method_a: a.clone(),
+        method_b: b.clone(),
+        chosen,
+        reason,
+    }
+}
+
+fn evaluate_model_boxes(
+    images: &[ImageData],
+    output: &CandidateOutput,
+) -> Result<ModelBoxEvaluation> {
+    let mut methods: BTreeMap<&str, ModelMethod> = METHODS
+        .iter()
+        .map(|method| {
+            (
+                *method,
+                ModelMethod {
+                    method: (*method).to_string(),
+                    images: Vec::new(),
+                    overall: ModelCounts::default(),
+                    lines: Vec::new(),
+                },
+            )
+        })
+        .collect();
+
+    for image in images {
+        let Some(boxes) = model_boxes(image, output)? else {
+            continue;
+        };
+        let rgb = decode_rgb(&image.path)
+            .with_context(|| format!("decoding {}", image.path.display()))?;
+        let (width, height) = rgb.dimensions();
+        let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+        for pixel in rgb.pixels() {
+            rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
+        }
+        let frame = Frame::new(width, height, &rgba, 0.0).context("building the frame")?;
+
+        let mut image_counts: BTreeMap<&str, ModelCounts> = METHODS
+            .iter()
+            .map(|method| (*method, ModelCounts::default()))
+            .collect();
+
+        for (index, label) in image.labels.iter().enumerate() {
+            let (matched, overlap, area) = best_model_match(&boxes, label.area, width, height);
+            for method in METHODS {
+                let estimate = area.map(|area| {
+                    estimate_only(
+                        method,
+                        &frame,
+                        &Label {
+                            area,
+                            colour: label.colour,
+                        },
+                    )
+                });
+                let record = estimate.as_ref().map(|estimate| EstimateRecord {
+                    colour: estimate.colour.map(hex_colour),
+                    confidence: estimate.confidence.label().to_string(),
+                    score: estimate.score,
+                    runner_up: estimate.runner_up,
+                    correct: is_correct(estimate, label.colour),
+                    downstream: None,
+                });
+                let entry = methods.get_mut(method).expect("known method");
+                entry.overall.add(matched, estimate.as_ref(), label.colour);
+                entry.lines.push(ModelLine {
+                    image: image.name.clone(),
+                    line: index + 1,
+                    method: method.to_string(),
+                    truth: hex_colour(label.colour),
+                    matched,
+                    iou: overlap,
+                    area,
+                    estimate: record,
+                });
+                image_counts.get_mut(method).expect("known method").add(
+                    matched,
+                    estimate.as_ref(),
+                    label.colour,
+                );
+            }
+        }
+
+        for method in METHODS {
+            methods
+                .get_mut(method)
+                .expect("known method")
+                .images
+                .push(ModelImage {
+                    image: image.name.clone(),
+                    tags: image.tags.clone(),
+                    method: method.to_string(),
+                    counts: image_counts[method].clone(),
+                });
+        }
+    }
+
+    Ok(ModelBoxEvaluation {
+        note: "Model boxes use paddle-tiny with the shipped boxes_from_map post-process \
+               (shorter-box line merge). A line is `full` when its best-IoU model box is \
+               above 0.5, `partial` when a box overlaps but only part of the line, and \
+               `missing` when no box overlaps."
+            .to_string(),
+        methods: methods.into_values().collect(),
+    })
+}
+
+/// Load the model's own boxes, using the shipped post-process on the raw
+/// probability map when it is available.
+fn model_boxes(image: &ImageData, output: &CandidateOutput) -> Result<Option<Vec<BoxRect>>> {
+    if let Some(raw) = output.raw_prob_maps.get(&image.name) {
+        let bytes =
+            std::fs::read(&raw.path).with_context(|| format!("reading {}", raw.path.display()))?;
+        let expected = raw.width as usize * raw.height as usize * 4;
+        if bytes.len() != expected {
+            bail!(
+                "{}: expected {expected} bytes of float32 probability, got {}",
+                raw.path.display(),
+                bytes.len()
+            );
+        }
+        let map: Vec<f32> = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|chunk| f32::from_le_bytes(*chunk))
+            .collect();
+        let boxes = boxes_from_map(
+            &map,
+            raw.width,
+            raw.height,
+            image.width,
+            image.height,
+            DetectorParams::default(),
+        )
+        .map_err(|error| anyhow::anyhow!("{}: {error}", image.name))?;
+        return Ok(Some(
+            boxes
+                .into_iter()
+                .map(|model| BoxRect {
+                    x: model.x,
+                    y: model.y,
+                    width: model.width,
+                    height: model.height,
+                    score: model.score,
+                })
+                .collect(),
+        ));
+    }
+    Ok(output.detections.get(&image.name).cloned())
+}
+
+fn best_model_match(
+    boxes: &[BoxRect],
+    label: AreaBox,
+    width: u32,
+    height: u32,
+) -> (ModelMatch, f64, Option<AreaBox>) {
+    let mut best: Option<(f64, AreaBox)> = None;
+    for box_rect in boxes {
+        let Some(area) = model_area(box_rect, width, height) else {
+            continue;
+        };
+        let overlap = iou(area, label);
+        if overlap <= 0.0 {
+            continue;
+        }
+        if best
+            .as_ref()
+            .is_none_or(|(best_iou, _)| overlap > *best_iou)
+        {
+            best = Some((overlap, area));
+        }
+    }
+    match best {
+        None => (ModelMatch::Missing, 0.0, None),
+        Some((overlap, area)) if overlap > 0.5 => (ModelMatch::Full, overlap, Some(area)),
+        Some((overlap, area)) => (ModelMatch::Partial, overlap, Some(area)),
+    }
+}
+
+fn model_area(box_rect: &BoxRect, width: u32, height: u32) -> Option<AreaBox> {
+    let left = box_rect.x.max(0.0).round() as u32;
+    let top = box_rect.y.max(0.0).round() as u32;
+    let right = box_rect.right().clamp(0.0, f64::from(width)).round() as u32;
+    let bottom = box_rect.bottom().clamp(0.0, f64::from(height)).round() as u32;
+    if right <= left || bottom <= top || left >= width || top >= height {
+        return None;
+    }
+    Some(AreaBox {
+        x: left,
+        y: top,
+        width: right - left,
+        height: bottom - top,
+    })
+}
+
+fn iou(a: AreaBox, b: AreaBox) -> f64 {
+    let ax2 = u64::from(a.x) + u64::from(a.width);
+    let ay2 = u64::from(a.y) + u64::from(a.height);
+    let bx2 = u64::from(b.x) + u64::from(b.width);
+    let by2 = u64::from(b.y) + u64::from(b.height);
+    let ix1 = u64::from(a.x).max(u64::from(b.x));
+    let iy1 = u64::from(a.y).max(u64::from(b.y));
+    let ix2 = ax2.min(bx2);
+    let iy2 = ay2.min(by2);
+    if ix2 <= ix1 || iy2 <= iy1 {
+        return 0.0;
+    }
+    let intersection = (ix2 - ix1) * (iy2 - iy1);
+    let area_a = u64::from(a.width) * u64::from(a.height);
+    let area_b = u64::from(b.width) * u64::from(b.height);
+    intersection as f64 / (area_a + area_b - intersection) as f64
+}
+
+fn load_images(repo_root: &Path) -> Result<Vec<ImageData>> {
+    let real_dir = repo_root.join("tests/corpus/real");
+    let tags = load_tags(repo_root)?;
+    let colours = load_colours(repo_root)?;
+    let mut entries: Vec<PathBuf> = std::fs::read_dir(&real_dir)
+        .with_context(|| format!("reading {}", real_dir.display()))?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<std::io::Result<Vec<_>>>()
+        .with_context(|| format!("listing {}", real_dir.display()))?
+        .into_iter()
+        .filter(|path| path.to_string_lossy().ends_with(".areas.json"))
+        .collect();
+    entries.sort();
+
+    let mut images = Vec::new();
+    for areas_path in entries {
+        let text = std::fs::read_to_string(&areas_path)
+            .with_context(|| format!("reading {}", areas_path.display()))?;
+        let file: AreasFile = serde_json::from_str(&text)
+            .with_context(|| format!("parsing {}", areas_path.display()))?;
+        if file.schema_version != 1 {
+            bail!(
+                "{}: unsupported schema_version {}",
+                areas_path.display(),
+                file.schema_version
+            );
+        }
+        let name = file.image.name.clone();
+        let path = real_dir.join(&name);
+        let entry = colours.get(&name).with_context(|| {
+            format!(
+                "{}: no entry in tests/corpus/colours.toml",
+                areas_path.display()
+            )
+        })?;
+        let fill = Rgb8::from_hex(&entry.fill)
+            .with_context(|| format!("parsing fill colour {} for {name}", entry.fill))?;
+        if let Some(outline) = &entry.outline {
+            Rgb8::from_hex(outline)
+                .with_context(|| format!("parsing outline colour {outline} for {name}"))?;
+        }
+        let outlined = entry.outline.is_some();
+        let mut labels = Vec::with_capacity(file.areas.len());
+        for area in &file.areas {
+            let right = u64::from(area.x) + u64::from(area.width);
+            let bottom = u64::from(area.y) + u64::from(area.height);
+            if area.width == 0
+                || area.height == 0
+                || right > u64::from(file.image.width)
+                || bottom > u64::from(file.image.height)
+            {
+                bail!("{}: area lies outside the image", areas_path.display());
+            }
+            labels.push(Label {
+                area: AreaBox {
+                    x: area.x,
+                    y: area.y,
+                    width: area.width,
+                    height: area.height,
+                },
+                colour: fill,
+            });
+        }
+        let mut image_tags = tags.get(&name).cloned().unwrap_or_default();
+        if image_tags.is_empty() {
+            image_tags.push("untagged".to_string());
+        }
+        images.push(ImageData {
+            name,
+            path,
+            width: file.image.width,
+            height: file.image.height,
+            tags: image_tags,
+            outlined,
+            labels,
+            settings: file.settings.unwrap_or_default(),
+        });
+    }
+    Ok(images)
+}
+
+fn load_tags(repo_root: &Path) -> Result<BTreeMap<String, Vec<String>>> {
+    let manifest_path = repo_root.join("tests/corpus/corpus.toml");
+    let text = std::fs::read_to_string(&manifest_path)
+        .with_context(|| format!("reading {}", manifest_path.display()))?;
+    let manifest: Manifest =
+        toml::from_str(&text).with_context(|| format!("parsing {}", manifest_path.display()))?;
+    Ok(manifest
+        .image
+        .into_iter()
+        .map(|entry| (entry.file, entry.tags))
+        .collect())
+}
+
+fn load_colours(repo_root: &Path) -> Result<BTreeMap<String, ColourEntry>> {
+    let path = repo_root.join("tests/corpus/colours.toml");
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+    let colours: ColoursFile =
+        toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
+    Ok(colours
+        .image
+        .into_iter()
+        .map(|entry| (entry.file.clone(), entry))
+        .collect())
+}
+
+/// Print the evaluation as plain-text tables.
+pub fn print(evaluation: &ColourEvaluation) {
+    println!("\n== text colour estimate ==");
+    println!("{}", evaluation.note);
+    println!(
+        "Outlined images are reported only under the 'outline' group so they do not hide the plain-text result."
+    );
+    for method in METHODS {
+        println!("\n{method}");
+        println!(
+            "  image                              lines ret  cov   high hi-c  hi%   low  lo-c lo%   all-c all%  down agree"
+        );
+        for image in evaluation
+            .images
+            .iter()
+            .filter(|image| image.method == method)
+        {
+            print_counts(
+                &format!("  {:<34}", image.image),
+                &image.counts,
+                Some(&image.downstream),
+            );
+        }
+        println!("\n{method} by tag");
+        for tag in evaluation.tags.iter().filter(|tag| tag.method == method) {
+            print_counts(
+                &format!("  {:<34}", format!("{} ({} images)", tag.tag, tag.images)),
+                &tag.counts,
+                Some(&tag.downstream),
+            );
+        }
+    }
+
+    println!("\nselection: {}", evaluation.selection.reason);
+    match &evaluation.selection.chosen {
+        Some(method) => println!("chosen: {method}"),
+        None => println!("chosen: neither"),
+    }
+    println!(
+        "A: coverage {:.1}%, exact-correct {:.1}% ({} of {}), high {:.1}% ({} of {})",
+        evaluation.selection.method_a.coverage() * 100.0,
+        evaluation.selection.method_a.correct_rate() * 100.0,
+        evaluation.selection.method_a.correct,
+        evaluation.selection.method_a.returned,
+        evaluation.selection.method_a.high_rate() * 100.0,
+        evaluation.selection.method_a.high_correct,
+        evaluation.selection.method_a.high,
+    );
+    println!(
+        "B: coverage {:.1}%, exact-correct {:.1}% ({} of {}), high {:.1}% ({} of {})",
+        evaluation.selection.method_b.coverage() * 100.0,
+        evaluation.selection.method_b.correct_rate() * 100.0,
+        evaluation.selection.method_b.correct,
+        evaluation.selection.method_b.returned,
+        evaluation.selection.method_b.high_rate() * 100.0,
+        evaluation.selection.method_b.high_correct,
+        evaluation.selection.method_b.high,
+    );
+
+    for method in &evaluation.downstream {
+        let downstream = &method.downstream;
+        println!(
+            "\n{} downstream: {} compared, {:.1}% agree, mean signed {:.3}, mean absolute {:.3}, max absolute {:.3}, {} errors",
+            method.method,
+            downstream.compared,
+            downstream.agreement_rate() * 100.0,
+            downstream.mean_signed_difference(),
+            downstream.mean_absolute_difference(),
+            downstream.max_absolute_difference,
+            downstream.errors,
+        );
+        for disagreement in &downstream.disagreements {
+            println!("  disagree: {disagreement}");
+        }
+    }
+
+    if evaluation.wrong_high.is_empty() {
+        println!("\nwrong high-confidence answers: none");
+    } else {
+        println!("\nwrong high-confidence answers:");
+        for wrong in &evaluation.wrong_high {
+            println!(
+                "  {} line {} [{}] estimated {} (truth {}, score {:.3})",
+                wrong.image, wrong.line, wrong.method, wrong.estimate, wrong.truth, wrong.score
+            );
+        }
+    }
+    println!("\npalette-stroke wrong answers:");
+    for line in evaluation
+        .lines
+        .iter()
+        .filter(|line| !line.method_a.correct)
+    {
+        println!(
+            "  {} line {}: estimated {} (truth {}, confidence {}, score {:.3})",
+            line.image,
+            line.line,
+            line.method_a.colour.as_deref().unwrap_or("none"),
+            line.truth,
+            line.method_a.confidence,
+            line.method_a.score,
+        );
+    }
+    println!("\npalette-stroke low-confidence lines:");
+    for line in evaluation
+        .lines
+        .iter()
+        .filter(|line| line.method_a.confidence == "low")
+    {
+        println!(
+            "  {} line {}: estimated {} (truth {}, correct {}, score {:.3})",
+            line.image,
+            line.line,
+            line.method_a.colour.as_deref().unwrap_or("none"),
+            line.truth,
+            line.method_a.correct,
+            line.method_a.score,
+        );
+    }
+
+    if let Some(model) = &evaluation.model_boxes {
+        println!("\nmodel boxes (the app's case): {}", model.note);
+        for method in &model.methods {
+            println!("\n{} on model boxes", method.method);
+            println!(
+                "  image                              lines full part miss ret  cov  corr cor% high hi-c  low lo-c"
+            );
+            for image in &method.images {
+                print_model_counts(&format!("  {:<34}", image.image), &image.counts);
+            }
+            print_model_counts("  overall", &method.overall);
+            println!("  partial or missing lines:");
+            for line in &method.lines {
+                if line.matched != ModelMatch::Full {
+                    let estimate = line.estimate.as_ref().map_or_else(
+                        || "none".to_string(),
+                        |estimate| {
+                            format!(
+                                "{} ({})",
+                                estimate.colour.as_deref().unwrap_or("none"),
+                                estimate.confidence
+                            )
+                        },
+                    );
+                    println!(
+                        "    {} line {}: {} IoU {:.3} estimate {}",
+                        line.image,
+                        line.line,
+                        line.matched.label(),
+                        line.iou,
+                        estimate,
+                    );
+                }
+            }
+        }
+    }
+}
+
+fn print_model_counts(prefix: &str, counts: &ModelCounts) {
+    println!(
+        "{prefix} {:>5} {:>4} {:>4} {:>4} {:>4} {:>5.1} {:>5} {:>5.1} {:>4} {:>4} {:>4} {:>4}",
+        counts.lines,
+        counts.full,
+        counts.partial,
+        counts.missing,
+        counts.returned,
+        counts.coverage() * 100.0,
+        counts.correct,
+        counts.correct_rate() * 100.0,
+        counts.high,
+        counts.high_correct,
+        counts.low,
+        counts.low_correct,
+    );
+}
+
+fn print_counts(prefix: &str, counts: &Counts, downstream: Option<&Downstream>) {
+    print!(
+        "{prefix} {:>5} {:>4} {:>5.1} {:>5} {:>4} {:>5.1} {:>4} {:>4} {:>5.1} {:>5} {:>5.1}",
+        counts.lines,
+        counts.returned,
+        counts.coverage() * 100.0,
+        counts.high,
+        counts.high_correct,
+        counts.high_rate() * 100.0,
+        counts.low,
+        counts.low_correct,
+        counts.low_rate() * 100.0,
+        counts.correct,
+        counts.correct_rate() * 100.0,
+    );
+    if let Some(downstream) = downstream {
+        print!(
+            " {:>5} {:>5.1}%",
+            downstream.compared,
+            downstream.agreement_rate() * 100.0
+        );
+    }
+    println!();
+}
+
+/// Write the full evaluation as JSON.
+///
+/// # Errors
+///
+/// Returns an error if the file cannot be written or serialised.
+pub fn write(path: &Path, evaluation: &ColourEvaluation) -> Result<()> {
+    let json = serde_json::to_string_pretty(evaluation)?;
+    std::fs::write(path, json).with_context(|| format!("writing {}", path.display()))
+}

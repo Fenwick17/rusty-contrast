@@ -24,10 +24,11 @@
 //! Every field except `areas` is optional and defaults to the CLI value.
 
 use framecheck_core::{
-    DetectConfig, DetectorParams, FlatArea, FlatConfig, Frame, ModelBox, Rgb8,
+    AreaBox, DetectConfig, DetectorParams, FlatArea, FlatConfig, Frame, ModelBox, Rgb8,
     analyse_flat as core_analyse_flat, boxes_from_map as core_boxes_from_map, build_flat_report,
     detector_input_size as core_detector_input_size, dominant_colours as core_dominant_colours,
-    hex_colour, prepare_input as core_prepare_input, propose_text_areas as core_propose_text_areas,
+    estimate_text_colour as core_estimate_text_colour, hex_colour,
+    prepare_input as core_prepare_input, propose_text_areas as core_propose_text_areas,
     render_flat_heatmap as core_render_flat_heatmap,
 };
 use serde::{Deserialize, Serialize};
@@ -420,6 +421,71 @@ fn detector_boxes_impl(
         .map_err(|error| format!("could not serialise boxes: {error}"))
 }
 
+/// The text colour estimate returned by [`estimate_text_colour`].
+#[derive(Debug, Serialize)]
+struct TextColourJson {
+    colour: Option<String>,
+    confidence: &'static str,
+    score: f64,
+    runner_up: f64,
+}
+
+/// Estimate the text colour inside one area and return it as JSON.
+///
+/// `rgba` must be exactly `width * height * 4` bytes. The area is given in
+/// image pixels and must be fully inside the image. The JSON shape is
+/// `{ "colour": "#rrggbb" | null, "confidence": "high" | "low" | "none",
+/// "score", "runner_up" }`. The estimate is Method A (palette and stroke)
+/// from `docs/DECISIONS.md`; it never guesses a colour when no candidate is
+/// valid. Errors are returned as a [`JsError`] with a readable message; this
+/// function never panics on bad input.
+///
+/// # Errors
+///
+/// Returns an error if the pixel buffer length does not match the dimensions,
+/// the area has zero width or height, or the area is not fully inside the
+/// image.
+#[wasm_bindgen]
+pub fn estimate_text_colour(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    x: u32,
+    y: u32,
+    area_width: u32,
+    area_height: u32,
+) -> Result<String, JsError> {
+    estimate_text_colour_impl(rgba, width, height, x, y, area_width, area_height)
+        .map_err(|message| JsError::new(&message))
+}
+
+fn estimate_text_colour_impl(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    x: u32,
+    y: u32,
+    area_width: u32,
+    area_height: u32,
+) -> Result<String, String> {
+    let frame = make_frame(rgba, width, height)?;
+    let area = AreaBox {
+        x,
+        y,
+        width: area_width,
+        height: area_height,
+    };
+    let estimate = core_estimate_text_colour(&frame, area).map_err(|error| error.to_string())?;
+    let json = TextColourJson {
+        colour: estimate.colour.map(hex_colour),
+        confidence: estimate.confidence.label(),
+        score: estimate.score,
+        runner_up: estimate.runner_up,
+    };
+    serde_json::to_string(&json)
+        .map_err(|error| format!("could not serialise text colour: {error}"))
+}
+
 /// Parse a hex colour with the core parser and return it as `#rrggbb`.
 ///
 /// Accepts 3 or 6 hex digits, with or without a leading `#`, exactly like the
@@ -561,6 +627,61 @@ mod tests {
         let json = r#"{"areas":[{"x":0,"y":0,"width":1,"height":1,"colour":"ffffff"}]}"#;
         let parsed = parse_request(json).expect("valid request");
         assert_eq!(parsed.areas[0].colour, Rgb8::WHITE);
+    }
+
+    fn glyph_row_image() -> Vec<u8> {
+        let mut rgba = Vec::with_capacity(40 * 40 * 4);
+        for y in 0..40 {
+            for x in 0..40 {
+                let black =
+                    ((10..14).contains(&x) || (22..26).contains(&x)) && (10..22).contains(&y);
+                let value = if black { 0 } else { 255 };
+                rgba.extend_from_slice(&[value, value, value, 255]);
+            }
+        }
+        rgba
+    }
+
+    #[test]
+    fn text_colour_returns_hand_computed_json() {
+        let rgba = glyph_row_image();
+        let json =
+            estimate_text_colour_impl(&rgba, 40, 40, 10, 10, 16, 12).expect("valid estimate");
+        let value: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+        assert_eq!(value["colour"], "#000000");
+        assert_eq!(value["confidence"], "high");
+        assert_eq!(value["score"], 0.5);
+        assert_eq!(value["runner_up"], 0.0);
+    }
+
+    #[test]
+    fn text_colour_without_a_valid_candidate_returns_null() {
+        let rgba = image(40, 40, [255, 255, 255], (10, 10, 20, 20), [255, 255, 255]);
+        let json =
+            estimate_text_colour_impl(&rgba, 40, 40, 10, 10, 20, 20).expect("valid estimate");
+        let value: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+        assert_eq!(value["colour"], serde_json::Value::Null);
+        assert_eq!(value["confidence"], "none");
+    }
+
+    #[test]
+    fn text_colour_rejects_an_area_outside_the_image() {
+        let rgba = glyph_row_image();
+        let error = estimate_text_colour_impl(&rgba, 40, 40, 35, 10, 10, 12).unwrap_err();
+        assert!(error.contains("outside"), "{error}");
+    }
+
+    #[test]
+    fn text_colour_rejects_a_zero_sized_area() {
+        let rgba = glyph_row_image();
+        let error = estimate_text_colour_impl(&rgba, 40, 40, 10, 10, 0, 12).unwrap_err();
+        assert!(error.contains("zero width or height"), "{error}");
+    }
+
+    #[test]
+    fn text_colour_rejects_a_length_mismatch() {
+        let error = estimate_text_colour_impl(&[0; 3], 10, 10, 0, 0, 1, 1).unwrap_err();
+        assert!(error.contains("rgba length 3"), "{error}");
     }
 
     #[test]

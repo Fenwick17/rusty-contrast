@@ -9,6 +9,8 @@
 //! candidate is integrated here.
 
 mod candidates;
+mod colour_estimate;
+mod colour_eval;
 mod experiments;
 mod refine;
 mod report;
@@ -48,6 +50,12 @@ struct ImageResult {
 fn main() -> Result<()> {
     let repo_root = repo_root()?;
     let paths = EvalPaths::new(repo_root.clone());
+
+    // `--colour-only` regenerates only the text-colour evaluation and its
+    // paddle-tiny probability maps. The full run still does everything.
+    if std::env::args().any(|arg| arg == "--colour-only") {
+        return colour_only(&repo_root, &paths);
+    }
 
     generate_synthetic(&repo_root).context("generating the synthetic corpus")?;
     let mut images = load_real_corpus(&repo_root).context("loading the real corpus")?;
@@ -172,6 +180,15 @@ fn main() -> Result<()> {
     let unlabelled = experiments::unlabelled(&outputs, &images);
     let refinement = experiments::refinement(&outputs, &images);
 
+    // Slice 5c.2-3a: text colour estimation. This reads the labelled real
+    // images directly. Model boxes are used when the model candidates ran.
+    let colour = colour_eval::run(&repo_root, outputs.get("paddle-tiny"))
+        .context("evaluating text colour estimates")?;
+    colour_eval::print(&colour);
+    std::fs::create_dir_all(&paths.output_dir)
+        .with_context(|| format!("creating {}", paths.output_dir.display()))?;
+    colour_eval::write(&paths.output_dir.join("colour-estimate.json"), &colour)?;
+
     let results = Results {
         corpus: CorpusSummary {
             real_images: real_count,
@@ -193,9 +210,28 @@ fn main() -> Result<()> {
     report::write(&results, &images, &paths.output_dir)?;
     print_summary(&results);
     println!(
-        "\nwrote {} and {}",
+        "\nwrote {}, {} and {}",
         paths.output_dir.join("index.html").display(),
-        paths.output_dir.join("results.json").display()
+        paths.output_dir.join("results.json").display(),
+        paths.output_dir.join("colour-estimate.json").display()
+    );
+    Ok(())
+}
+
+fn colour_only(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
+    let images = load_real_corpus(repo_root).context("loading the real corpus")?;
+    println!("colour-only: {} real images", images.len());
+    let output = candidates::run("paddle-tiny", &images, paths)
+        .context("running paddle-tiny for the colour evaluation")?;
+    let colour =
+        colour_eval::run(repo_root, Some(&output)).context("evaluating text colour estimates")?;
+    colour_eval::print(&colour);
+    std::fs::create_dir_all(&paths.output_dir)
+        .with_context(|| format!("creating {}", paths.output_dir.display()))?;
+    colour_eval::write(&paths.output_dir.join("colour-estimate.json"), &colour)?;
+    println!(
+        "\nwrote {}",
+        paths.output_dir.join("colour-estimate.json").display()
     );
     Ok(())
 }

@@ -419,15 +419,53 @@ fn candidate_lines(
     colour: Rgb8,
     tolerance: u8,
 ) -> Result<Vec<Line>, CandidateError> {
+    candidate_lines_in_region(
+        frame,
+        crate::report::AreaBox {
+            x: 0,
+            y: 0,
+            width: frame.width(),
+            height: frame.height(),
+        },
+        colour,
+        tolerance,
+    )
+}
+
+/// Find the accepted lines for one candidate colour inside `area`.
+///
+/// This is the shared implementation behind [`candidate_lines`] and the text
+/// colour estimator. The mask is restricted to `area`, but the component
+/// height cap stays relative to the full image, exactly as the flat-graphic
+/// proposer applies it. An area that is not fully inside the frame returns no
+/// lines instead of panicking.
+fn candidate_lines_in_region(
+    frame: &Frame,
+    area: crate::report::AreaBox,
+    colour: Rgb8,
+    tolerance: u8,
+) -> Result<Vec<Line>, CandidateError> {
     let width = frame.width() as usize;
     let height = frame.height() as usize;
+    let right = u64::from(area.x) + u64::from(area.width);
+    let bottom = u64::from(area.y) + u64::from(area.height);
+    // A zero-width or zero-height area loops no times and returns no lines,
+    // so only the frame bounds need an explicit guard. The estimator rejects
+    // zero-size areas with a typed error before calling this helper.
+    if right > u64::from(frame.width()) || bottom > u64::from(frame.height()) {
+        return Ok(Vec::new());
+    }
     let (pixels, remainder) = frame.rgba().as_chunks::<4>();
     debug_assert!(remainder.is_empty());
 
     let mut mask = vec![false; width * height];
-    for (index, pixel) in pixels.iter().enumerate() {
-        if within(pixel[0], pixel[1], pixel[2], colour, tolerance) {
-            mask[index] = true;
+    for y in area.y..area.y + area.height {
+        for x in area.x..area.x + area.width {
+            let index = y as usize * width + x as usize;
+            let pixel = pixels[index];
+            if within(pixel[0], pixel[1], pixel[2], colour, tolerance) {
+                mask[index] = true;
+            }
         }
     }
 
@@ -684,6 +722,23 @@ fn touch(
     a_min_x <= b_max_x && b_min_x <= a_max_x && a_min_y <= b_max_y && b_min_y <= a_max_y
 }
 
+/// Whether `area` contains at least one accepted text line in `colour`.
+///
+/// This is the component and fill-ratio test used by the text colour
+/// estimator. It calls the same implementation as [`candidate_lines`], so the
+/// two cannot drift apart.
+pub(crate) fn region_has_accepted_line(
+    frame: &Frame,
+    area: crate::report::AreaBox,
+    colour: Rgb8,
+    tolerance: u8,
+) -> bool {
+    matches!(
+        candidate_lines_in_region(frame, area, colour, tolerance),
+        Ok(lines) if !lines.is_empty()
+    )
+}
+
 /// The most common exact colour among the line's mask pixels.
 fn line_colour(
     frame: &Frame,
@@ -719,7 +774,7 @@ fn line_colour(
 }
 
 /// Whether a pixel is within `tolerance` of `colour` on every channel.
-fn within(r: u8, g: u8, b: u8, colour: Rgb8, tolerance: u8) -> bool {
+pub(crate) fn within(r: u8, g: u8, b: u8, colour: Rgb8, tolerance: u8) -> bool {
     r.abs_diff(colour.r) <= tolerance
         && g.abs_diff(colour.g) <= tolerance
         && b.abs_diff(colour.b) <= tolerance
@@ -792,6 +847,45 @@ mod tests {
         (0..count)
             .map(|index| (x + index * (12 + gap), y, 12, 24, colour))
             .collect()
+    }
+
+    #[test]
+    fn an_area_outside_the_frame_has_no_accepted_line() {
+        let buffer = frame_with(40, 40, Rgb8::WHITE, &[]);
+        let frame = Frame::new(40, 40, &buffer, 0.0).expect("valid frame");
+        for area in [
+            crate::report::AreaBox {
+                x: 30,
+                y: 10,
+                width: 20,
+                height: 10,
+            },
+            crate::report::AreaBox {
+                x: 10,
+                y: 30,
+                width: 10,
+                height: 20,
+            },
+            crate::report::AreaBox {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 10,
+            },
+            crate::report::AreaBox {
+                x: 0,
+                y: 0,
+                width: 10,
+                height: 0,
+            },
+        ] {
+            assert!(!region_has_accepted_line(
+                &frame,
+                area,
+                Rgb8::WHITE,
+                DEFAULT_TEXT_TOLERANCE
+            ));
+        }
     }
 
     #[test]

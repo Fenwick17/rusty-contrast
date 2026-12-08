@@ -22,8 +22,18 @@ pub struct CandidateOutput {
     pub times_ms: BTreeMap<String, f64>,
     /// Raw probability maps, when a candidate was asked to keep them.
     pub prob_maps: BTreeMap<String, ProbMap>,
+    /// Raw float32 probability maps, when a candidate was asked to keep them.
+    pub raw_prob_maps: BTreeMap<String, RawProbMap>,
     /// Model load time, when the candidate has a model.
     pub load_ms: Option<f64>,
+}
+
+/// A raw float32 probability map written by the Node detector.
+#[derive(Debug, Clone)]
+pub struct RawProbMap {
+    pub width: u32,
+    pub height: u32,
+    pub path: PathBuf,
 }
 
 /// A raw 8-bit grayscale probability map written by the Node detector.

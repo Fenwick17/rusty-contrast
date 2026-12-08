@@ -29,6 +29,7 @@ pub fn run(images: &[detector_eval_corpus::CorpusImage]) -> anyhow::Result<Candi
         detections,
         times_ms,
         prob_maps: BTreeMap::new(),
+        raw_prob_maps: BTreeMap::new(),
         load_ms: None,
     })
 }
