@@ -40,6 +40,15 @@ async function addThreeAreas(page) {
   }
   await expect(page.locator('#area-list li')).toHaveCount(3);
   await waitForReportAreas(page, 3);
+  // An area with no matching text pixels now gets an unverified report entry,
+  // so the third area exists in the report before its colour is applied. Wait
+  // for the final colours, not just the area count.
+  await expect
+    .poll(async () => {
+      const report = await readReport(page);
+      return report.areas.map((area) => area.colour);
+    })
+    .toEqual(AREAS.map((area) => area.colour));
 }
 
 async function loadBuffer(page, name, content) {

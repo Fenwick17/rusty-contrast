@@ -9,7 +9,9 @@ Supported input formats: PNG and JPEG. Heatmap output is PNG.
 - Load a PNG or JPEG and draw one or more area boxes over the text, with the
   mouse or the keyboard.
 - Check each area's background against its text colour with the same core
-  analysis as the CLI, and see a heatmap and a failing-regions table.
+  analysis as the CLI, and see a heatmap and a failing-regions table. An area
+  with no pixels matching its text colour is shown as unverified with a message
+  that names the colour and tolerance; the other areas are still measured.
 - Find text automatically. On a flat graphic the classical detector suggests
   text lines. On a photo, the optional text detection model can suggest text
   lines on this device. A second button, Find text with the text detection

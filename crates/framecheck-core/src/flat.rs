@@ -115,6 +115,34 @@ impl Status {
     }
 }
 
+/// Machine-readable reason an area could not be verified.
+///
+/// A measured area has no reason. An area that could not be measured carries
+/// one, and the report also carries the matching human-readable message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum AreaReason {
+    /// No pixel in the area matched the text colour within tolerance.
+    NoTextPixels,
+}
+
+impl AreaReason {
+    /// The human-readable message for this reason.
+    ///
+    /// The message names the text colour and the active tolerance so the user
+    /// can check the colour or raise the tolerance.
+    #[must_use]
+    pub fn message(self, colour: Rgb8, tolerance: u8) -> String {
+        match self {
+            Self::NoTextPixels => format!(
+                "No pixels in this area match the text colour {} within tolerance {tolerance}. Check the colour, or raise the text tolerance.",
+                hex_colour(colour)
+            ),
+        }
+    }
+}
+
 /// A user-supplied area and the solid colour of the text inside it.
 ///
 /// Coordinates are in pixels, top-left origin. `width` and `height` must be
@@ -266,6 +294,8 @@ pub struct FlatAreaFinding {
     pub status: Status,
     /// Whether this area failed (`failing_pct > max_failing_pct`).
     pub failed: bool,
+    /// Why this area could not be verified, when it could not be measured.
+    pub reason: Option<AreaReason>,
 }
 
 /// One area's finding plus its regions and band counts.
@@ -325,6 +355,10 @@ pub enum FlatError {
     #[error("areas {first} and {second} overlap; areas must not overlap")]
     OverlappingAreas { first: usize, second: usize },
     /// No pixel in an area matches the text colour.
+    ///
+    /// [`analyse_flat`] no longer returns this: an area with no text pixels is
+    /// reported as [`Status::Unverified`] with [`AreaReason::NoTextPixels`]. The
+    /// CLI constructs this variant to keep its documented exit-2 behaviour.
     #[error(
         "no pixels in area {index} match text colour {colour} within tolerance {tolerance}; check the colour or raise --text-tolerance"
     )]
@@ -345,8 +379,9 @@ pub enum FlatError {
 /// # Errors
 ///
 /// Returns [`FlatError`] if an area is empty, out of bounds or overlaps another
-/// area, if no pixel in an area matches the text colour, or if no background
-/// pixel remains to measure in an area.
+/// area, or if no background pixel remains to measure in an area. An area with
+/// no text pixels is not an error: it is reported as [`Status::Unverified`] with
+/// [`AreaReason::NoTextPixels`], so the other areas are still measured.
 ///
 /// # Panics
 ///
@@ -371,11 +406,28 @@ pub fn analyse_flat(
         let masks = classify_area(frame, area, config.text_tolerance, config.edge_radius);
         let text_pixel_count = masks.text.iter().filter(|&&is_text| is_text).count();
         if text_pixel_count == 0 {
-            return Err(FlatError::NoTextPixels {
-                index: index + 1,
-                colour: hex_colour(area.colour),
-                tolerance: config.text_tolerance,
+            // An area with no text pixels is not measured and never passes or
+            // fails. It still gets a report entry so one empty area cannot
+            // blank the results for the other areas.
+            area_results.push(FlatAreaResult {
+                finding: FlatAreaFinding {
+                    area: *area,
+                    worst_ratio: 0.0,
+                    p05_ratio: 0.0,
+                    median_ratio: 0.0,
+                    failing_pct: 0.0,
+                    text_pixel_count: 0,
+                    background_pixel_count: 0,
+                    text_share: 0.0,
+                    reliability: Reliability::Ok,
+                    status: Status::Unverified,
+                    failed: false,
+                    reason: Some(AreaReason::NoTextPixels),
+                },
+                regions: Vec::new(),
+                bands: BandCounts::from_counts(0, 0, 0, 0),
             });
+            continue;
         }
 
         let mut ratios = Vec::new();
@@ -476,6 +528,7 @@ pub fn analyse_flat(
                 reliability,
                 status,
                 failed,
+                reason: None,
             },
             regions,
             bands,
@@ -1135,7 +1188,7 @@ mod tests {
         .expect("analysis");
         assert_eq!(result.areas[0].finding.text_pixel_count, 1);
 
-        let error = analyse_flat(
+        let result = analyse_flat(
             &image,
             &[area],
             &FlatConfig {
@@ -1144,8 +1197,11 @@ mod tests {
                 ..FlatConfig::default()
             },
         )
-        .expect_err("no text pixels");
-        assert!(matches!(error, FlatError::NoTextPixels { index: 1, .. }));
+        .expect("analysis");
+        let finding = result.areas[0].finding;
+        assert_eq!(finding.text_pixel_count, 0);
+        assert_eq!(finding.status, Status::Unverified);
+        assert_eq!(finding.reason, Some(AreaReason::NoTextPixels));
     }
 
     #[test]
@@ -1233,14 +1289,229 @@ mod tests {
     }
 
     #[test]
-    fn no_text_colour_in_area_is_an_error() {
+    fn no_text_colour_in_area_is_unverified() {
         let pixels = vec![Rgba8::new(0, 0, 0, 255); 4];
         let bytes = buffer(2, 2, &pixels);
         let image = frame(2, 2, &bytes);
         let area = FlatArea::new(0, 0, 2, 2, Rgb8::WHITE);
-        let error = analyse_flat(&image, &[area], &FlatConfig::default()).unwrap_err();
-        assert!(matches!(error, FlatError::NoTextPixels { index: 1, .. }));
-        assert!(error.to_string().contains("#ffffff"));
+        let result = analyse_flat(&image, &[area], &FlatConfig::default()).expect("analysis");
+        let finding = result.areas[0].finding;
+        assert_eq!(finding.status, Status::Unverified);
+        assert_eq!(finding.reason, Some(AreaReason::NoTextPixels));
+        assert_eq!(finding.text_pixel_count, 0);
+        assert_eq!(finding.background_pixel_count, 0);
+        assert_eq!(finding.worst_ratio, 0.0);
+        assert_eq!(finding.p05_ratio, 0.0);
+        assert_eq!(finding.median_ratio, 0.0);
+        assert_eq!(finding.failing_pct, 0.0);
+        assert_eq!(finding.text_share, 0.0);
+        assert_eq!(finding.reliability, Reliability::Ok);
+        assert!(!finding.failed);
+        assert_eq!(result.status, Status::Unverified);
+        assert!(!result.failed);
+        assert!(result.warnings.is_empty());
+        assert_eq!(result.areas[0].bands, BandCounts::from_counts(0, 0, 0, 0));
+        assert!(result.areas[0].regions.is_empty());
+        assert_eq!(
+            AreaReason::NoTextPixels.message(Rgb8::WHITE, 12),
+            "No pixels in this area match the text colour #ffffff within tolerance 12. Check the colour, or raise the text tolerance."
+        );
+    }
+
+    #[test]
+    fn one_empty_and_one_valid_area_are_both_reported() {
+        // 8x1: the left area has one white text pixel and three black
+        // background pixels; the right area is all black, so it has no text.
+        let pixels = [
+            Rgba8::new(255, 255, 255, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(0, 0, 0, 255),
+            Rgba8::new(0, 0, 0, 255),
+        ];
+        let bytes = buffer(8, 1, &pixels);
+        let image = frame(8, 1, &bytes);
+        let areas = [
+            FlatArea::new(0, 0, 4, 1, Rgb8::WHITE),
+            FlatArea::new(4, 0, 4, 1, Rgb8::WHITE),
+        ];
+        let config = FlatConfig {
+            text_tolerance: 0,
+            edge_radius: 0,
+            ..FlatConfig::default()
+        };
+
+        let result = analyse_flat(&image, &areas, &config).expect("analysis");
+        assert_eq!(result.areas.len(), 2);
+
+        let valid = result.areas[0].finding;
+        assert_eq!(valid.status, Status::Pass);
+        assert_eq!(valid.reason, None);
+        assert_eq!(valid.text_pixel_count, 1);
+        assert_eq!(valid.background_pixel_count, 3);
+        assert!((valid.worst_ratio - 21.0).abs() < 1e-9);
+        assert!((valid.p05_ratio - 21.0).abs() < 1e-9);
+        assert!((valid.median_ratio - 21.0).abs() < 1e-9);
+        assert!(valid.failing_pct.abs() < 1e-12);
+        assert!(!valid.failed);
+
+        let empty = result.areas[1].finding;
+        assert_eq!(empty.status, Status::Unverified);
+        assert_eq!(empty.reason, Some(AreaReason::NoTextPixels));
+        assert_eq!(empty.text_pixel_count, 0);
+        assert_eq!(empty.background_pixel_count, 0);
+        assert_eq!(empty.worst_ratio, 0.0);
+        assert_eq!(empty.median_ratio, 0.0);
+        assert!(!empty.failed);
+
+        assert_eq!(result.status, Status::Unverified);
+        assert!(!result.failed);
+        assert!(result.warnings.is_empty());
+    }
+
+    #[test]
+    fn all_empty_areas_are_unverified() {
+        let pixels = vec![Rgba8::new(0, 0, 0, 255); 8];
+        let bytes = buffer(8, 1, &pixels);
+        let image = frame(8, 1, &bytes);
+        let areas = [
+            FlatArea::new(0, 0, 4, 1, Rgb8::WHITE),
+            FlatArea::new(4, 0, 4, 1, Rgb8::WHITE),
+        ];
+        let config = FlatConfig {
+            text_tolerance: 0,
+            edge_radius: 0,
+            ..FlatConfig::default()
+        };
+
+        let result = analyse_flat(&image, &areas, &config).expect("analysis");
+        assert_eq!(result.areas.len(), 2);
+        for area in &result.areas {
+            assert_eq!(area.finding.status, Status::Unverified);
+            assert_eq!(area.finding.reason, Some(AreaReason::NoTextPixels));
+            assert_eq!(area.finding.background_pixel_count, 0);
+            assert!(!area.finding.failed);
+        }
+        assert_eq!(result.status, Status::Unverified);
+        assert!(!result.failed);
+    }
+
+    #[test]
+    fn two_empty_areas_do_not_hide_the_valid_area() {
+        // 12x1: the first area has text and background; the other two are all
+        // black and have no text.
+        let mut pixels = vec![Rgba8::new(0, 0, 0, 255); 12];
+        pixels[0] = Rgba8::new(255, 255, 255, 255);
+        let bytes = buffer(12, 1, &pixels);
+        let image = frame(12, 1, &bytes);
+        let areas = [
+            FlatArea::new(0, 0, 4, 1, Rgb8::WHITE),
+            FlatArea::new(4, 0, 4, 1, Rgb8::WHITE),
+            FlatArea::new(8, 0, 4, 1, Rgb8::WHITE),
+        ];
+        let config = FlatConfig {
+            text_tolerance: 0,
+            edge_radius: 0,
+            ..FlatConfig::default()
+        };
+
+        let result = analyse_flat(&image, &areas, &config).expect("analysis");
+        assert_eq!(result.areas.len(), 3);
+        assert_eq!(result.areas[0].finding.status, Status::Pass);
+        assert_eq!(result.areas[0].finding.background_pixel_count, 3);
+        assert_eq!(result.areas[1].finding.status, Status::Unverified);
+        assert_eq!(result.areas[2].finding.status, Status::Unverified);
+        assert_eq!(result.status, Status::Unverified);
+        assert!(!result.failed);
+    }
+
+    #[test]
+    fn area_order_does_not_change_the_results() {
+        let mut pixels = vec![Rgba8::new(0, 0, 0, 255); 8];
+        pixels[0] = Rgba8::new(255, 255, 255, 255);
+        let bytes = buffer(8, 1, &pixels);
+        let image = frame(8, 1, &bytes);
+        let valid = FlatArea::new(0, 0, 4, 1, Rgb8::WHITE);
+        let empty = FlatArea::new(4, 0, 4, 1, Rgb8::WHITE);
+        let config = FlatConfig {
+            text_tolerance: 0,
+            edge_radius: 0,
+            ..FlatConfig::default()
+        };
+
+        let forward = analyse_flat(&image, &[valid, empty], &config).expect("analysis");
+        let reverse = analyse_flat(&image, &[empty, valid], &config).expect("analysis");
+
+        assert_eq!(forward.status, reverse.status);
+        assert_eq!(forward.failed, reverse.failed);
+        assert_eq!(forward.areas.len(), reverse.areas.len());
+
+        // Match by box, not by position.
+        for area in [valid, empty] {
+            let forward_area = forward
+                .areas
+                .iter()
+                .find(|result| result.finding.area == area)
+                .expect("area in forward report");
+            let reverse_area = reverse
+                .areas
+                .iter()
+                .find(|result| result.finding.area == area)
+                .expect("area in reverse report");
+            assert_eq!(forward_area.finding.status, reverse_area.finding.status);
+            assert_eq!(forward_area.finding.reason, reverse_area.finding.reason);
+            assert_eq!(
+                forward_area.finding.background_pixel_count,
+                reverse_area.finding.background_pixel_count
+            );
+            assert_eq!(
+                forward_area.finding.median_ratio,
+                reverse_area.finding.median_ratio
+            );
+        }
+    }
+
+    #[test]
+    fn a_pixel_at_exactly_the_tolerance_is_text() {
+        // 3x1: white text, a pixel exactly 12 away on the blue channel, and
+        // black. At tolerance 12 the near pixel is text; at 11 it is not.
+        let pixels = [
+            Rgba8::new(255, 255, 255, 255),
+            Rgba8::new(255, 255, 243, 255),
+            Rgba8::new(0, 0, 0, 255),
+        ];
+        let bytes = buffer(3, 1, &pixels);
+        let image = frame(3, 1, &bytes);
+        let area = FlatArea::new(0, 0, 3, 1, Rgb8::WHITE);
+
+        let at_tolerance = analyse_flat(
+            &image,
+            &[area],
+            &FlatConfig {
+                text_tolerance: 12,
+                edge_radius: 0,
+                ..FlatConfig::default()
+            },
+        )
+        .expect("analysis");
+        assert_eq!(at_tolerance.areas[0].finding.text_pixel_count, 2);
+        assert_eq!(at_tolerance.areas[0].finding.background_pixel_count, 1);
+
+        let below_tolerance = analyse_flat(
+            &image,
+            &[area],
+            &FlatConfig {
+                text_tolerance: 11,
+                edge_radius: 0,
+                ..FlatConfig::default()
+            },
+        )
+        .expect("analysis");
+        assert_eq!(below_tolerance.areas[0].finding.text_pixel_count, 1);
+        assert_eq!(below_tolerance.areas[0].finding.background_pixel_count, 2);
     }
 
     #[test]
@@ -1427,8 +1698,11 @@ mod tests {
             ..FlatConfig::default()
         };
 
-        let error = analyse_flat(&image, &[area], &config).expect_err("no text pixels");
-        assert!(matches!(error, FlatError::NoTextPixels { index: 1, .. }));
+        let result = analyse_flat(&image, &[area], &config).expect("analysis");
+        let finding = result.areas[0].finding;
+        assert_eq!(finding.text_pixel_count, 0);
+        assert_eq!(finding.status, Status::Unverified);
+        assert_eq!(finding.reason, Some(AreaReason::NoTextPixels));
     }
 
     #[test]
@@ -1669,6 +1943,45 @@ mod tests {
                     },
                 ).expect("analysis");
                 prop_assert_eq!(result.areas[0].finding.background_pixel_count, measured);
+            }
+        }
+
+        #[test]
+        fn every_area_gets_one_report_entry(
+            area_count in 1usize..8,
+            text in prop::array::uniform3(any::<u8>()),
+            empty_flags in prop::collection::vec(any::<bool>(), 1..8),
+        ) {
+            prop_assume!(text != [0, 0, 0]);
+            let width = (area_count * 2) as u32;
+            let mut pixels = Vec::with_capacity(width as usize);
+            let mut areas = Vec::with_capacity(area_count);
+            for index in 0..area_count {
+                let empty = empty_flags[index % empty_flags.len()];
+                let first = if empty { [0, 0, 0] } else { text };
+                pixels.push(Rgba8::new(first[0], first[1], first[2], 255));
+                pixels.push(Rgba8::new(0, 0, 0, 255));
+                areas.push(FlatArea::new(
+                    (index * 2) as u32,
+                    0,
+                    2,
+                    1,
+                    Rgb8::new(text[0], text[1], text[2]),
+                ));
+            }
+            let bytes = buffer(width, 1, &pixels);
+            let image = frame(width, 1, &bytes);
+            let config = FlatConfig {
+                text_tolerance: 0,
+                edge_radius: 0,
+                ..FlatConfig::default()
+            };
+
+            let result = analyse_flat(&image, &areas, &config)
+                .expect("each area has a background pixel");
+            prop_assert_eq!(result.areas.len(), areas.len());
+            for (area, area_result) in areas.iter().zip(&result.areas) {
+                prop_assert_eq!(area_result.finding.area, *area);
             }
         }
 

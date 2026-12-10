@@ -37,7 +37,7 @@ pub use detect::{
     PADDING_MIN, PHOTOGRAPHIC_WARNING, Proposal, VERTICAL_EXPAND_FRACTION, propose_text_areas,
 };
 pub use flat::{
-    CLASS_BACKGROUND, CLASS_EDGE, CLASS_OUTSIDE, CLASS_TEXT, DEFAULT_MAX_TEXT_SHARE,
+    AreaReason, CLASS_BACKGROUND, CLASS_EDGE, CLASS_OUTSIDE, CLASS_TEXT, DEFAULT_MAX_TEXT_SHARE,
     DEFAULT_TEXT_TOLERANCE, FlatArea, FlatAreaFinding, FlatAreaResult, FlatConfig, FlatConfigError,
     FlatError, FlatResult, NEAR_TEXT_TOLERANCE, Reliability, Status, analyse_flat, area_status,
     hex_colour, overall_status, reliability, text_share,

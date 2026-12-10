@@ -90,12 +90,59 @@ test('flat mode matches the CLI for the parity fixture', async ({ page }) => {
   expect(await readReport(page)).toEqual(rightReport);
 });
 
-async function setArea(page, area) {
-  const item = page.locator('#area-list li').first();
-  await item.locator('[data-field="x"]').fill(String(area.x));
-  await item.locator('[data-field="y"]').fill(String(area.y));
+test('a no-text area is unverified in the page and an error in the CLI', async ({
+  page,
+}) => {
+  await page.goto('/');
+  await page.setInputFiles('#file', fixturePath);
+  await expect(page.locator('#image-status')).toContainText('Loaded 400x200');
+  await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
+
+  // Area 1: a colour that appears nowhere in the left half.
+  await page.getByRole('button', { name: 'Add area' }).click();
+  await setArea(
+    page,
+    { x: 0, y: 0, width: 200, height: 200, colour: '#ff0000' },
+    0,
+  );
+  // Area 2: the right half, white on pale, which fails.
+  await page.getByRole('button', { name: 'Add area' }).click();
+  await setArea(
+    page,
+    { x: 200, y: 0, width: 200, height: 200, colour: '#ffffff' },
+    1,
+  );
+
+  await expect(page.locator('#status-badge')).toContainText('FAIL');
+  const report = await readReport(page);
+  expect(report.areas).toHaveLength(2);
+  expect(report.areas[0].status).toBe('unverified');
+  expect(report.areas[0].reason).toBe('no_text_pixels');
+  expect(report.areas[0].message).toContain('#ff0000');
+  expect(report.areas[0].text_pixel_count).toBe(0);
+  expect(report.areas[1].status).toBe('fail');
+  expect(Math.abs(report.areas[1].median_ratio - 2.01)).toBeLessThan(0.05);
+
+  // The CLI keeps its documented behaviour: zero text pixels is exit 2.
+  const cliError = runCliRaw('0,0,200,200,#ff0000');
+  expect(cliError.status).toBe(2);
+  expect(cliError.stderr).toContain(
+    'no pixels in area 1 match text colour #ff0000',
+  );
+
+  // The measured area still matches the CLI exactly.
+  const rightCli = runCli('200,0,200,200,#ffffff');
+  expect(report.areas[1]).toEqual(rightCli.report.areas[0]);
+});
+
+async function setArea(page, area, index = 0) {
+  const item = page.locator('#area-list li').nth(index);
+  // Set the size before the position: a full-image default area has no room to
+  // move until its width has been reduced.
   await item.locator('[data-field="width"]').fill(String(area.width));
   await item.locator('[data-field="height"]').fill(String(area.height));
+  await item.locator('[data-field="x"]').fill(String(area.x));
+  await item.locator('[data-field="y"]').fill(String(area.y));
   await item.locator('[data-field="colour"]').fill(area.colour);
 }
 
@@ -168,4 +215,26 @@ function runCli(area) {
     report: JSON.parse(result.stdout),
     heatmapPath,
   };
+}
+
+function runCliRaw(area) {
+  const result = spawnSync(
+    'cargo',
+    [
+      'run',
+      '-q',
+      '-p',
+      'framecheck-cli',
+      '--',
+      'contrast',
+      '--image',
+      fixturePath,
+      '--area',
+      area,
+      '--format',
+      'json',
+    ],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+  return { status: result.status, stderr: result.stderr ?? '' };
 }

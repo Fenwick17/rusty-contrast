@@ -10,9 +10,9 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use framecheck_core::{
-    BandCounts, ContrastAnalyser, ContrastConfig, Frame, MODE_TEXT_LAYER, MODEL_WCAG2, Report,
-    ReportResult, ReportSettings, SCHEMA_VERSION, Status, analyse_flat, build_flat_report,
-    render_flat_heatmap, render_heatmap,
+    AreaReason, BandCounts, ContrastAnalyser, ContrastConfig, FlatError, Frame, MODE_TEXT_LAYER,
+    MODEL_WCAG2, Report, ReportResult, ReportSettings, SCHEMA_VERSION, Status, analyse_flat,
+    build_flat_report, hex_colour, render_flat_heatmap, render_heatmap,
 };
 
 use crate::args::{Cli, Command, ContrastArgs, OutputFormat};
@@ -176,6 +176,22 @@ fn run_flat(args: ContrastArgs) -> Result<ExitCode, CliError> {
 
     let config = args.flat_config();
     let result = analyse_flat(&image, &args.area, &config)?;
+
+    // The documented CLI behaviour is unchanged: zero text pixels in any area
+    // is a usage error (exit 2), even though the core now reports the area as
+    // unverified so the other areas can still be measured.
+    if let Some(index) = result
+        .areas
+        .iter()
+        .position(|area_result| area_result.finding.reason == Some(AreaReason::NoTextPixels))
+    {
+        let area = result.areas[index].finding.area;
+        return Err(CliError::Flat(FlatError::NoTextPixels {
+            index: index + 1,
+            colour: hex_colour(area.colour),
+            tolerance: config.text_tolerance,
+        }));
+    }
 
     if let Some(heatmap_path) = &args.heatmap {
         let buffer = render_flat_heatmap(&image, &result.band_map)?;
