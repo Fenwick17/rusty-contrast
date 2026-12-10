@@ -27,9 +27,21 @@ test('UI text colours pass our own flat-mode check at 4.5:1', async ({
     await loadFixture(page);
 
     const left = await addArea(page);
-    await setAreaFields(left, { x: 0, y: 0, width: 200, height: 200 });
+    await setAreaFields(left, {
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 200,
+      colour: '#ffffff',
+    });
     const right = await addArea(page);
-    await setAreaFields(right, { x: 200, y: 0, width: 200, height: 200 });
+    await setAreaFields(right, {
+      x: 200,
+      y: 0,
+      width: 200,
+      height: 200,
+      colour: '#ffffff',
+    });
     await expect(page.locator('#status-badge')).toContainText('FAIL');
     await expect(page.locator('#area-list li').nth(0).locator('.badge')).toContainText(
       'PASS',

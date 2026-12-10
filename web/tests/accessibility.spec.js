@@ -52,9 +52,21 @@ async function loadTwoAreaState(page, colorScheme = 'light') {
   await loadFixture(page);
 
   const left = await addArea(page);
-  await setAreaFields(left, { x: 0, y: 0, width: 200, height: 200 });
+  await setAreaFields(left, {
+    x: 0,
+    y: 0,
+    width: 200,
+    height: 200,
+    colour: '#ffffff',
+  });
   const right = await addArea(page);
-  await setAreaFields(right, { x: 200, y: 0, width: 200, height: 200 });
+  await setAreaFields(right, {
+    x: 200,
+    y: 0,
+    width: 200,
+    height: 200,
+    colour: '#ffffff',
+  });
 
   await expect
     .poll(async () => (await page.locator('#area-list li').count()))
@@ -199,10 +211,19 @@ test('an error state has no accessibility violations', async ({ page }) => {
   await loadFixture(page);
 
   const first = await addArea(page);
-  await setAreaFields(first, { x: 0, y: 0, width: 200, height: 200 });
+  await setAreaFields(first, {
+    x: 0,
+    y: 0,
+    width: 200,
+    height: 200,
+    colour: '#ffffff',
+  });
   await expect(first.locator('.badge')).toContainText('PASS');
 
-  await addArea(page);
+  // The second full-image area needs a colour to join the analysis request,
+  // where the overlap is detected.
+  const second = await addArea(page);
+  await setAreaFields(second, { colour: '#ffffff' });
   await expect(page.getByRole('alert')).toContainText(/overlap/i);
   await expect(page.locator('#stale-note')).toBeVisible();
 

@@ -145,7 +145,13 @@ test('handles and controls are at least 24x24 CSS px', async ({ page }) => {
   await loadFixture(page);
 
   const item = await addArea(page);
-  await setAreaFields(item, { x: 0, y: 0, width: 200, height: 200 });
+  await setAreaFields(item, {
+    x: 0,
+    y: 0,
+    width: 200,
+    height: 200,
+    colour: '#ffffff',
+  });
   await expect(item.locator('.badge')).toContainText('PASS');
 
   const targets = await page.evaluate(() =>
@@ -181,7 +187,13 @@ test('every interactive element shows a focus indicator', async ({ page }) => {
   await loadFixture(page);
 
   const item = await addArea(page);
-  await setAreaFields(item, { x: 0, y: 0, width: 200, height: 200 });
+  await setAreaFields(item, {
+    x: 0,
+    y: 0,
+    width: 200,
+    height: 200,
+    colour: '#ffffff',
+  });
   await expect(item.locator('.badge')).toContainText('PASS');
 
   const focusStyles = await page.evaluate(() => {
@@ -235,10 +247,25 @@ test('the failing-regions table keeps words whole at 320px and the default width
   await loadFixture(page);
 
   const left = await addArea(page);
-  await setAreaFields(left, { x: 0, y: 0, width: 200, height: 200 });
+  await setAreaFields(left, {
+    x: 0,
+    y: 0,
+    width: 200,
+    height: 200,
+    colour: '#ffffff',
+  });
   const right = await addArea(page);
-  await setAreaFields(right, { x: 200, y: 0, width: 200, height: 200 });
+  await setAreaFields(right, {
+    x: 200,
+    y: 0,
+    width: 200,
+    height: 200,
+    colour: '#ffffff',
+  });
 
+  // Focusing the scroll wrapper blurs the last field, which fires a change
+  // event and re-renders the area result. The result is updated in place, so
+  // the wrapper keeps focus.
   await expect(areaItem(page, 0).locator('.badge')).toContainText('PASS');
   await expect(areaItem(page, 1).locator('.badge')).toContainText('FAIL');
   await expect(page.locator('.regions tbody tr').first()).toBeVisible();
@@ -282,7 +309,13 @@ test('a 320 CSS px viewport does not scroll horizontally', async ({ page }) => {
   await loadFixture(page);
 
   const item = await addArea(page);
-  await setAreaFields(item, { x: 0, y: 0, width: 200, height: 200 });
+  await setAreaFields(item, {
+    x: 0,
+    y: 0,
+    width: 200,
+    height: 200,
+    colour: '#ffffff',
+  });
   await expect(item.locator('.badge')).toContainText('PASS');
 
   const overflow = await page.evaluate(() => {

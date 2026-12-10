@@ -84,8 +84,15 @@ test('flat mode matches the CLI for the parity fixture', async ({ page }) => {
   });
 
   // An invalid request (overlapping areas) must surface as a readable alert,
-  // not a panic, and must keep the last good result on screen.
+  // not a panic, and must keep the last good result on screen. The new
+  // full-image area needs a colour to join the analysis request, where the
+  // overlap is detected.
   await page.getByRole('button', { name: 'Add area' }).click();
+  await page
+    .locator('#area-list li')
+    .nth(1)
+    .locator('[data-field="colour"]')
+    .fill('#ffffff');
   await expect(page.getByRole('alert')).toContainText(/overlap/i);
   expect(await readReport(page)).toEqual(rightReport);
 });

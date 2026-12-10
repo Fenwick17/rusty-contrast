@@ -6,7 +6,6 @@ import init, {
   propose_areas,
 } from './pkg/framecheck_wasm.js';
 import {
-  DEFAULT_COLOUR,
   HANDLES,
   adjustAreaForKey,
   clampArea,
@@ -35,6 +34,13 @@ import {
 
 const ANALYSIS_DEBOUNCE_MS = 150;
 const ANNOUNCE_DEBOUNCE_MS = 400;
+const ESTIMATE_DEBOUNCE_MS = 600;
+// A pending estimate can finish just after a delete or another user action.
+// Writing it immediately would replace that announcement before a screen reader
+// has spoken it. A short announcement such as "Area 1 deleted. 2 areas
+// remaining." takes about two seconds at a typical screen-reader rate, so the
+// estimate waits two seconds after the last user action before it is written.
+const ESTIMATE_ANNOUNCE_DELAY_MS = 2000;
 const MAX_SWATCHES = 8;
 
 const fileInput = document.getElementById('file');
@@ -140,7 +146,12 @@ let analysisTimer = null;
 let announceTimer = null;
 let pendingAnnouncement = null;
 let pendingAnnounce = null;
+let lastUserActionAt = 0;
+let estimateAnnounceTimer = null;
+let pendingEstimateAnnouncement = null;
+let pendingEstimateAfter = null;
 let handlesAreaId = null;
+const estimateTimers = new Map();
 
 const HANDLE_NAMES = {
   nw: 'top left',
@@ -168,6 +179,7 @@ const controller = createCanvasController({
     state.areas = state.areas.map((current) =>
       current.id === area.id ? area : current,
     );
+    scheduleEstimate(area.id);
   },
   onAddArea: (rect) => {
     addArea(rect);
@@ -274,6 +286,7 @@ function applyLoadedSettings(settings) {
 
 /** Replace the current areas with a validated file and re-run the analysis. */
 function applyLoadedAreas(result) {
+  cancelAllEstimates();
   state.areas = result.areas.map((area, index) => ({ id: index + 1, ...area }));
   state.nextId = nextAreaId(state.areas);
   state.selectedId = state.areas[0]?.id ?? null;
@@ -400,8 +413,14 @@ function currentStep() {
  *
  * Moves and resizes are debounced so holding a key announces the final
  * position once. A delete passes `immediate` so the result is not delayed.
+ * Every call is a user action: it records the time so a pending automatic
+ * estimate waits until this announcement has had time to be read.
  */
 function announce(message, { immediate = false, onAnnounce = null } = {}) {
+  lastUserActionAt = Date.now();
+  if (pendingEstimateAnnouncement !== null) {
+    scheduleEstimateAnnouncement();
+  }
   pendingAnnouncement = message;
   pendingAnnounce = onAnnounce;
   if (announceTimer !== null) {
@@ -430,6 +449,44 @@ function announce(message, { immediate = false, onAnnounce = null } = {}) {
     }
     after?.();
   }, ANNOUNCE_DEBOUNCE_MS);
+}
+
+/**
+ * Queue an automatic estimate announcement behind any user-action one.
+ *
+ * The estimate is held for `ESTIMATE_ANNOUNCE_DELAY_MS` after the last user
+ * action, so a delete or other user announcement is spoken first. A later user
+ * action reschedules the pending estimate, so the user action always wins.
+ */
+function announceEstimate(message, { onAnnounce = null } = {}) {
+  pendingEstimateAnnouncement = message;
+  pendingEstimateAfter = onAnnounce;
+  scheduleEstimateAnnouncement();
+}
+
+function scheduleEstimateAnnouncement() {
+  if (estimateAnnounceTimer !== null) {
+    clearTimeout(estimateAnnounceTimer);
+    estimateAnnounceTimer = null;
+  }
+  if (pendingEstimateAnnouncement === null) {
+    return;
+  }
+  const wait = Math.max(
+    0,
+    lastUserActionAt + ESTIMATE_ANNOUNCE_DELAY_MS - Date.now(),
+  );
+  estimateAnnounceTimer = setTimeout(() => {
+    estimateAnnounceTimer = null;
+    const text = pendingEstimateAnnouncement;
+    const after = pendingEstimateAfter;
+    pendingEstimateAnnouncement = null;
+    pendingEstimateAfter = null;
+    if (text && announcementRegion.textContent !== text) {
+      announcementRegion.textContent = text;
+    }
+    after?.();
+  }, wait);
 }
 
 /** The accessible name for an area box, stating its current geometry. */
@@ -614,6 +671,7 @@ function handleBoxKeydown(event, id) {
   }
   event.preventDefault();
   updateArea(adjustment.area);
+  scheduleEstimate(adjustment.area.id);
   render({ skipBoxLabels: true });
   scheduleAnalysis();
   announceAreaChange(
@@ -779,6 +837,7 @@ function applySwatch(colour) {
     return;
   }
   const index = state.areas.findIndex((current) => current.id === area.id);
+  cancelEstimate(area.id);
   updateArea({ ...area, colour, colourEstimated: false });
   render();
   scheduleAnalysis();
@@ -819,6 +878,120 @@ function estimateForBox(box) {
     return JSON.parse(json);
   } catch {
     return { colour: null, confidence: 'none', score: 0, runner_up: 0 };
+  }
+}
+
+/** Cancel a pending automatic colour estimate for one area. */
+function cancelEstimate(areaId) {
+  const timer = estimateTimers.get(areaId);
+  if (timer !== undefined) {
+    clearTimeout(timer);
+    estimateTimers.delete(areaId);
+  }
+}
+
+/** Cancel every pending automatic colour estimate. */
+function cancelAllEstimates() {
+  for (const timer of estimateTimers.values()) {
+    clearTimeout(timer);
+  }
+  estimateTimers.clear();
+}
+
+/**
+ * Schedule an automatic colour estimate for an area whose box just changed.
+ *
+ * The estimate runs only after the box has been unchanged for
+ * `ESTIMATE_DEBOUNCE_MS`, so a drag or a burst of key presses estimates the
+ * final box once. A later change cancels the pending run.
+ */
+function scheduleEstimate(areaId) {
+  if (
+    !state.image ||
+    !state.wasmReady ||
+    areaId === null ||
+    areaId === undefined
+  ) {
+    return;
+  }
+  cancelEstimate(areaId);
+  estimateTimers.set(
+    areaId,
+    setTimeout(() => {
+      estimateTimers.delete(areaId);
+      runEstimate(areaId, { explicit: false });
+    }, ESTIMATE_DEBOUNCE_MS),
+  );
+}
+
+/**
+ * Estimate one area's text colour and apply the result.
+ *
+ * The same rules as a model suggestion: a High estimate sets the colour and
+ * the estimated marker; Low or None leaves the colour not set (and clears an
+ * old estimate). A colour the user entered is never changed by the automatic
+ * run. The explicit button may replace a user colour, and says so.
+ */
+function runEstimate(areaId, { explicit = false } = {}) {
+  const area = areaById(areaId);
+  const index = state.areas.findIndex((current) => current.id === areaId);
+  if (!area || index < 0 || !state.image) {
+    return;
+  }
+  const name = `Area ${index + 1}`;
+  const userColour = hasTextColour(area) && !area.colourEstimated;
+  if (!explicit && userColour) {
+    return;
+  }
+  const estimate = estimateForBox(area);
+  const high =
+    estimate.confidence === 'high' && typeof estimate.colour === 'string';
+
+  if (high) {
+    const nextColour = estimate.colour;
+    const changed = area.colour !== nextColour || area.colourEstimated !== true;
+    if (changed) {
+      updateArea({ ...area, colour: nextColour, colourEstimated: true });
+      render();
+      scheduleAnalysis();
+    }
+    if (explicit && userColour) {
+      announce(`${name}: replaced ${area.colour} with estimated ${nextColour}.`, {
+        immediate: true,
+      });
+    } else if (explicit) {
+      announce(`${name}: text colour estimated ${nextColour}.`, {
+        immediate: true,
+      });
+    } else if (changed) {
+      announceEstimate(`${name}: text colour estimated ${nextColour}.`);
+    }
+    return;
+  }
+
+  // Low or None. A user colour is never changed, even by the explicit button.
+  if (userColour) {
+    if (explicit) {
+      announce(`${name}: could not estimate the text colour. Set it yourself.`, {
+        immediate: true,
+      });
+    }
+    return;
+  }
+  const changed = area.colour !== null || area.colourEstimated === true;
+  if (changed) {
+    updateArea({ ...area, colour: null, colourEstimated: false });
+    render();
+    scheduleAnalysis();
+  }
+  if (explicit) {
+    announce(`${name}: could not estimate the text colour. Set it yourself.`, {
+      immediate: true,
+    });
+  } else if (changed) {
+    announceEstimate(
+      `${name}: could not estimate the text colour. Set it yourself.`,
+    );
   }
 }
 
@@ -1340,7 +1513,9 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
   if (errorBox.textContent !== error) {
     errorBox.textContent = error;
   }
-  errorBox.hidden = error === '';
+  // The element stays in the layout so showing or clearing a message never
+  // shifts the canvas. CSS hides it visually while it is empty.
+  errorBox.hidden = false;
 }
 
 function rebuildList() {
@@ -1433,6 +1608,17 @@ function rebuildList() {
     colourWrap.append(colourLabel, colourInput, picker, marker);
     controls.append(colourWrap);
 
+    const estimate = document.createElement('button');
+    estimate.type = 'button';
+    estimate.className = 'estimate-colour';
+    estimate.dataset.action = 'estimate';
+    estimate.textContent = 'Estimate text colour';
+    estimate.setAttribute(
+      'aria-label',
+      `Estimate text colour for Area ${index + 1}`,
+    );
+    controls.append(estimate);
+
     const result = document.createElement('div');
     result.className = 'area-result';
     result.dataset.role = 'result';
@@ -1511,9 +1697,10 @@ function addArea(rect) {
     {
       id: state.nextId,
       ...rect,
-      // `null` is the "text colour not set" state and must survive; only an
-      // omitted colour gets the default white.
-      colour: rect.colour === undefined ? DEFAULT_COLOUR : rect.colour,
+      // A hand-drawn or Add area box starts with no text colour; the estimator
+      // fills it in after the box settles. An explicit colour (a suggestion)
+      // is kept as given.
+      colour: rect.colour === undefined ? null : rect.colour,
     },
     image.width,
     image.height,
@@ -1522,6 +1709,9 @@ function addArea(rect) {
   state.areas = [...state.areas, area];
   state.selectedId = area.id;
   rebuildList();
+  if (rect.colour === undefined) {
+    scheduleEstimate(area.id);
+  }
   return area.id;
 }
 
@@ -1530,6 +1720,7 @@ function deleteArea(id) {
   if (index < 0) {
     return;
   }
+  cancelEstimate(id);
   const name = `Area ${index + 1}`;
   state.areas = state.areas.filter((area) => area.id !== id);
   if (state.selectedId === id) {
@@ -1662,9 +1853,6 @@ function runAnalysis() {
     );
     try {
       const report = JSON.parse(output.report_json);
-      const noTextArea = report.areas.find(
-        (area) => area.reason === 'no_text_pixels',
-      );
       const pixels = output.take_heatmap_rgba();
       const imageData = new ImageData(
         new Uint8ClampedArray(pixels),
@@ -1674,10 +1862,10 @@ function runAnalysis() {
       state.report = report;
       state.heatmap = imageData;
       state.stale = false;
-      // The per-area result is the primary place for the message. The existing
-      // page-level alert is still used for the first no-text area, so the old
-      // assertive warning remains reachable without blanking the report.
-      state.error = noTextArea?.message ?? null;
+      // The per-area result carries the no-text-pixels message. The page-level
+      // alert is reserved for genuine errors, so a no-text area no longer
+      // writes to it and the canvas does not shift when the message appears.
+      state.error = null;
       heatmapCanvas.width = output.width;
       heatmapCanvas.height = output.height;
       const context = heatmapCanvas.getContext('2d');
@@ -1711,6 +1899,9 @@ function handleAreaInput(event, commit) {
   }
 
   if (field === 'colour' || field === 'colour-picker') {
+    // Editing the colour makes it the user's, so any pending automatic
+    // estimate must not overwrite it.
+    cancelEstimate(area.id);
     // An empty text field means "text colour not set", not an invalid value.
     if (field === 'colour' && target.value.trim() === '') {
       target.removeAttribute('aria-invalid');
@@ -1749,6 +1940,7 @@ function handleAreaInput(event, commit) {
     state.image.height,
   );
   updateArea(next);
+  scheduleEstimate(area.id);
   render({ skipInput: commit ? null : target });
   scheduleAnalysis({ immediate: commit });
 }
@@ -1760,6 +1952,7 @@ fileInput.addEventListener('change', async () => {
   }
   findTextRunId += 1;
   findTextController?.abort();
+  cancelAllEstimates();
   try {
     const bitmap = await decodeImage(file);
     const canvas = document.createElement('canvas');
@@ -1919,6 +2112,9 @@ areaList.addEventListener('click', (event) => {
     selectArea(id);
   } else if (button.dataset.action === 'delete') {
     deleteArea(id);
+  } else if (button.dataset.action === 'estimate') {
+    cancelEstimate(id);
+    runEstimate(id, { explicit: true });
   }
 });
 

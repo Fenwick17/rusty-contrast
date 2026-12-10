@@ -63,7 +63,13 @@ test('mouse and keyboard move and resize land on exact pixels', async ({ page })
   await constrainStage(page, 200);
 
   const item = await addArea(page);
-  await setAreaFields(item, { x: 150, y: 30, width: 80, height: 120 });
+  await setAreaFields(item, {
+    x: 150,
+    y: 30,
+    width: 80,
+    height: 120,
+    colour: '#ffffff',
+  });
   await waitForReportAreas(page, 1);
 
   await page.locator('#interactive').scrollIntoViewIfNeeded();
@@ -154,9 +160,21 @@ test('deleting an area removes its result', async ({ page }) => {
   await loadFixture(page);
 
   const left = await addArea(page);
-  await setAreaFields(left, { x: 0, y: 0, width: 200, height: 200 });
+  await setAreaFields(left, {
+    x: 0,
+    y: 0,
+    width: 200,
+    height: 200,
+    colour: '#ffffff',
+  });
   const right = await addArea(page);
-  await setAreaFields(right, { x: 200, y: 0, width: 200, height: 200 });
+  await setAreaFields(right, {
+    x: 200,
+    y: 0,
+    width: 200,
+    height: 200,
+    colour: '#ffffff',
+  });
   await waitForReportAreas(page, 2);
 
   await left.getByRole('button', { name: 'Delete Area 1' }).click();
@@ -178,13 +196,21 @@ test('an overlapping area shows an alert and keeps the last good result', async 
   await loadFixture(page);
 
   const item = await addArea(page);
-  await setAreaFields(item, { x: 0, y: 0, width: 200, height: 200 });
+  await setAreaFields(item, {
+    x: 0,
+    y: 0,
+    width: 200,
+    height: 200,
+    colour: '#ffffff',
+  });
   await waitForReportAreas(page, 1);
   await expect(page.locator('#status-badge')).toContainText('PASS');
   const good = await readReport(page);
 
-  // A second full-image area overlaps the first one.
-  await addArea(page);
+  // A second full-image area overlaps the first one. It needs a colour to be
+  // part of the analysis request, where the overlap is detected.
+  const overlap = await addArea(page);
+  await setAreaFields(overlap, { colour: '#ffffff' });
   await expect(page.getByRole('alert')).toContainText(/overlap/i);
 
   expect(await readReport(page)).toEqual(good);
@@ -203,7 +229,13 @@ test('number inputs and the canvas stay in sync both ways', async ({ page }) => 
   await constrainStage(page, 200);
 
   const item = await addArea(page);
-  await setAreaFields(item, { x: 150, y: 30, width: 80, height: 120 });
+  await setAreaFields(item, {
+    x: 150,
+    y: 30,
+    width: 80,
+    height: 120,
+    colour: '#ffffff',
+  });
   await waitForReportAreas(page, 1);
 
   // Inputs -> state -> canvas.
