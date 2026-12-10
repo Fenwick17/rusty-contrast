@@ -1,0 +1,278 @@
+Method C per-line candidates and removal decisions
+image line truth ring_median chosen conf score
+
+flat-contrast-1.jpg line 1 truth #0006ff ring_median #ffffff chosen #0208fc high score 0.181
+  #1 #0208fc score 0.181 background_like no blend no
+
+flat-contrast-1.jpg line 2 truth #0006ff ring_median #000000 chosen #0107fc high score 0.199
+  #1 #0107fc score 0.199 background_like no blend no
+
+flat-contrast-2.jpg line 1 truth #0006ff ring_median #5b5afe chosen #0208fd high score 0.181
+  #1 #0208fd score 0.181 background_like no blend no
+  #2 #2c2ffd score 0.010 background_like no blend yes
+
+flat-contrast-2.jpg line 2 truth #0006ff ring_median #000000 chosen #0107fc high score 0.199
+  #1 #0107fc score 0.199 background_like no blend no
+
+flat-contrast-outline-1.jpg line 1 truth #0006ff ring_median #5b5afe chosen #0107fc low score 0.139
+  #1 #0107fc score 0.139 background_like no blend no
+  #2 #020206 score 0.071 background_like no blend no
+  #3 #4a4ad1 score 0.033 background_like no blend yes
+  #4 #14154f score 0.012 background_like no blend yes
+  #5 #5a59fb score -0.446 background_like yes blend no
+
+flat-contrast-outline-1.jpg line 2 truth #0006ff ring_median #000000 chosen #0107fc high score 0.178
+  #1 #0107fc score 0.178 background_like no blend no
+  #2 #28286f score 0.003 background_like no blend no
+  #3 #32328f score -0.002 background_like no blend no
+  #4 #4b4ad1 score -0.011 background_like no blend no
+  #5 #000001 score -0.093 background_like yes blend no
+
+photo-contrast-1.jpg line 1 truth #f1f0f5 ring_median #3866b5 chosen #f0f0f0 high score 0.148
+  #1 #3867c2 score 0.162 background_like yes blend no
+  #2 #f0f0f0 score 0.148 background_like no blend no
+  #3 #345eb4 score 0.037 background_like yes blend no
+  #4 #3764b9 score 0.014 background_like yes blend no
+  #5 #456dbb score -0.001 background_like yes blend no
+  #6 #b18f6e score -0.002 background_like no blend no
+  #7 #cfaf90 score -0.007 background_like no blend no
+  #8 #4872c2 score -0.011 background_like yes blend no
+
+photo-contrast-1.jpg line 2 truth #f1f0f5 ring_median #396cc5 chosen none none score 0.000
+  #1 #376bc6 score -0.186 background_like yes blend no
+  #2 #376abc score -0.205 background_like yes blend no
+
+photo-contrast-2.jpg line 1 truth #1c1c1c ring_median #67a5dc chosen #1b1b1b high score 0.145
+  #1 #6aabe3 score 0.337 background_like yes blend no
+  #2 #70aadb score 0.191 background_like yes blend no
+  #3 #1b1b1b score 0.145 background_like no blend no
+  #4 #191d22 score 0.138 background_like no blend yes
+  #5 #5ca3e1 score 0.032 background_like yes blend no
+  #6 #5ba2dd score -0.011 background_like yes blend no
+  #7 #82b2dd score -0.170 background_like no blend no
+  #8 #559ddc score -0.203 background_like yes blend no
+
+photo-contrast-2.jpg line 2 truth #1c1c1c ring_median #6b9ba0 chosen #1b1b1b high score 0.162
+  #1 #1b1b1b score 0.162 background_like no blend no
+  #2 #87add3 score 0.070 background_like no blend no
+  #3 #1b3e68 score 0.064 background_like no blend no
+  #4 #2c2c31 score 0.022 background_like no blend yes
+  #5 #6f9ccb score 0.016 background_like no blend no
+  #6 #244874 score -0.044 background_like no blend yes
+  #7 #79a7d1 score -0.054 background_like no blend yes
+
+photo-contrast-3.jpg line 1 truth #0007fe ring_median #313131 chosen #0107fc high score 0.183
+  #1 #0107fc score 0.183 background_like no blend no
+  #2 #363647 score 0.013 background_like yes blend no
+  #3 #25271b score 0.002 background_like yes blend no
+  #4 #303030 score -0.006 background_like yes blend no
+  #5 #4f4f4f score -0.016 background_like no blend no
+  #6 #888888 score -0.034 background_like no blend no
+  #7 #6c6c6c score -0.043 background_like no blend yes
+  #8 #121212 score -0.046 background_like no blend no
+
+photo-contrast-3.jpg line 2 truth #0007fe ring_median #222224 chosen #0107fc high score 0.166
+  #1 #0107fc score 0.166 background_like no blend no
+  #2 #8a8a8a score 0.014 background_like no blend no
+  #3 #343649 score 0.010 background_like no blend no
+  #4 #4d4d4d score 0.008 background_like no blend yes
+  #5 #6f6f6f score -0.003 background_like no blend yes
+  #6 #2f2f2f score -0.093 background_like yes blend no
+  #7 #0d0d0e score -0.146 background_like yes blend no
+
+photo-contrast-4.jpg line 1 truth #fe0003 ring_median #a7b7b7 chosen #fc0202 high score 0.149
+  #1 #a8b8b8 score 0.253 background_like yes blend no
+  #2 #aebcc3 score 0.250 background_like yes blend no
+  #3 #afc2bd score 0.181 background_like yes blend no
+  #4 #fc0202 score 0.149 background_like no blend no
+  #5 #98acab score 0.007 background_like yes blend no
+  #6 #b6c5c5 score -0.050 background_like yes blend no
+
+photo-contrast-4.jpg line 2 truth #fe0003 ring_median #92a5a4 chosen #fc0202 high score 0.176
+  #1 #fc0202 score 0.176 background_like no blend no
+  #2 #879b99 score 0.086 background_like yes blend no
+  #3 #798f8b score 0.047 background_like no blend no
+  #4 #68776f score 0.017 background_like no blend no
+  #5 #8ca19e score -0.036 background_like yes blend no
+  #6 #485450 score -0.044 background_like no blend no
+  #7 #3c4946 score -0.085 background_like no blend no
+  #8 #96aaa9 score -0.167 background_like yes blend no
+
+photo-contrast-4.jpg line 3 truth #fe0003 ring_median #272e2d chosen #fb0102 high score 0.183
+  #1 #fb0102 score 0.183 background_like no blend no
+  #2 #2b3433 score 0.090 background_like yes blend no
+  #3 #35433b score 0.067 background_like yes blend no
+  #4 #3a4643 score 0.018 background_like yes blend no
+  #5 #48554f score -0.050 background_like no blend no
+  #6 #24291b score -0.076 background_like yes blend no
+  #7 #131716 score -0.125 background_like yes blend no
+  #8 #1b2319 score -0.128 background_like yes blend no
+
+photo-contrast-5.jpg line 1 truth #ffffff ring_median #d6d8de chosen #f4f5f7 high score 0.129
+  #1 #f4f5f7 score 0.129 background_like no blend no
+  #2 #ced1d8 score 0.071 background_like yes blend no
+  #3 #dadce2 score -0.034 background_like yes blend no
+  #4 #bec2ca score -0.075 background_like yes blend no
+  #5 #dee0e5 score -0.150 background_like yes blend no
+  #6 #e0dfe5 score -0.169 background_like yes blend no
+
+photo-contrast-5.jpg line 2 truth #ffffff ring_median #aeb6c3 chosen #fafafa high score 0.202
+  #1 #fafafa score 0.202 background_like no blend no
+  #2 #a7aeb9 score 0.056 background_like yes blend no
+  #3 #dbdde2 score 0.031 background_like no blend yes
+  #4 #4b546d score 0.022 background_like no blend no
+  #5 #4e482b score -0.001 background_like no blend no
+  #6 #cdd1d7 score -0.006 background_like no blend yes
+  #7 #b3bac5 score -0.018 background_like yes blend no
+  #8 #bcc3cc score -0.034 background_like yes blend no
+
+photo-contrast-5.jpg line 3 truth #ffffff ring_median #4d5460 chosen #fefefd high score 0.170
+  #1 #fefefd score 0.170 background_like no blend no
+  #2 #597ba4 score 0.051 background_like no blend no
+  #3 #353525 score 0.043 background_like no blend no
+  #4 #546b89 score 0.038 background_like no blend yes
+  #5 #2c2e19 score 0.006 background_like no blend no
+  #6 #a8b3bb score -0.000 background_like no blend yes
+  #7 #adb9c4 score -0.054 background_like no blend yes
+
+photo-contrast-6.jpg line 1 truth #fbfdfa ring_median #c3ccdf chosen #fcfdfd high score 0.169
+  #1 #fcfdfd score 0.169 background_like no blend no
+  #2 #b5bed2 score 0.079 background_like yes blend no
+
+photo-contrast-6.jpg line 2 truth #fbfdfa ring_median #c6cfe4 chosen #363235 low score 0.133
+  #1 #363235 score 0.133 background_like no blend no
+  #2 #443b39 score 0.122 background_like no blend yes
+  #3 #8a9ac4 score 0.101 background_like no blend no
+  #4 #98a6c7 score 0.096 background_like no blend yes
+  #5 #fdfdfd score 0.060 background_like no blend no
+  #6 #4c494e score 0.057 background_like no blend yes
+  #7 #aab4cd score 0.051 background_like no blend yes
+  #8 #ced5e6 score -0.181 background_like yes blend no
+
+photo-contrast-6.jpg line 3 truth #fbfdfa ring_median #7082ae chosen #eff0f4 high score 0.417
+  #1 #eff0f4 score 0.417 background_like no blend no
+  #2 #dde2ec score 0.257 background_like no blend yes
+  #3 #7384af score -0.244 background_like yes blend no
+  #4 #6c7ea9 score -0.249 background_like yes blend no
+
+photo-contrast-7.jpg line 1 truth #cfff09 ring_median #163787 chosen #cbfe02 high score 0.172
+  #1 #cbfe02 score 0.172 background_like no blend no
+  #2 #114279 score -0.025 background_like yes blend no
+  #3 #24357a score -0.058 background_like yes blend no
+  #4 #24348a score -0.063 background_like yes blend no
+  #5 #10428a score -0.083 background_like yes blend no
+  #6 #14367a score -0.125 background_like yes blend no
+  #7 #15378a score -0.127 background_like yes blend no
+
+photo-contrast-7.jpg line 2 truth #cfff09 ring_median #173680 chosen #cbfe02 high score 0.186
+  #1 #cbfe02 score 0.186 background_like no blend no
+  #2 #124277 score -0.030 background_like yes blend no
+  #3 #243487 score -0.043 background_like yes blend no
+  #4 #114286 score -0.063 background_like yes blend no
+  #5 #243379 score -0.080 background_like yes blend no
+  #6 #163687 score -0.100 background_like yes blend no
+  #7 #153579 score -0.147 background_like yes blend no
+
+photo-contrast-7.jpg line 3 truth #cfff09 ring_median #183985 chosen #cbfe02 high score 0.185
+  #1 #cbfe02 score 0.185 background_like no blend no
+  #2 #b9ef0d score 0.010 background_like no blend yes
+  #3 #24357a score -0.079 background_like yes blend no
+  #4 #134279 score -0.080 background_like yes blend no
+  #5 #12428b score -0.081 background_like yes blend no
+  #6 #243689 score -0.098 background_like yes blend no
+  #7 #16398b score -0.131 background_like yes blend no
+  #8 #16387a score -0.133 background_like yes blend no
+
+photo-contrast-outline.jpg line 1 truth #0006ff ring_median #4e6db0 chosen #0107fc low score 0.148
+  #1 #0107fc score 0.148 background_like no blend no
+  #2 #040406 score 0.074 background_like no blend no
+  #3 #cdb091 score -0.003 background_like no blend no
+  #4 #af9170 score -0.003 background_like no blend no
+  #5 #ebd2b5 score -0.005 background_like no blend no
+  #6 #f6e6d0 score -0.044 background_like no blend no
+  #7 #335cb1 score -0.096 background_like no blend no
+  #8 #3763b8 score -0.170 background_like yes blend no
+
+photo-contrast-outline.jpg line 2 truth #0006ff ring_median #3d6da5 chosen #0107fc low score 0.041
+  #1 #0107fc score 0.041 background_like no blend no
+  #2 #f6e6cf score 0.028 background_like no blend no
+  #3 #040406 score 0.017 background_like no blend no
+  #4 #ead1b4 score 0.014 background_like no blend no
+  #5 #3665bb score 0.011 background_like yes blend no
+  #6 #ceb192 score 0.008 background_like no blend no
+  #7 #af9171 score 0.006 background_like no blend no
+
+photo-contrast-people-outline.jpg line 1 truth #ff0101 ring_median #7e6359 chosen #fc0102 low score 0.093
+  #1 #fc0102 score 0.093 background_like no blend no
+  #2 #efebfe score 0.066 background_like no blend no
+  #3 #050404 score 0.051 background_like no blend no
+  #4 #ab7967 score 0.023 background_like no blend no
+  #5 #8f746d score 0.013 background_like yes blend no
+  #6 #6b5851 score -0.008 background_like yes blend no
+  #7 #554f48 score -0.015 background_like no blend yes
+  #8 #35322b score -0.016 background_like no blend yes
+
+photo-contrast-people-outline.jpg line 2 truth #ff0101 ring_median #af696e chosen #fc0202 low score 0.060
+  #1 #fc0202 score 0.060 background_like no blend no
+  #2 #afb4f2 score 0.031 background_like no blend no
+  #3 #95a9f5 score 0.027 background_like no blend no
+  #4 #cdcbfa score 0.021 background_like no blend no
+  #5 #050304 score 0.018 background_like no blend no
+  #6 #f6d4d3 score 0.005 background_like no blend no
+  #7 #70554f score -0.021 background_like no blend no
+  #8 #f8ebf6 score -0.075 background_like no blend no
+
+photo-contrast-people-outline.jpg line 3 truth #ff0101 ring_median #cf9395 chosen #fc0202 high score 0.144
+  #1 #fc0202 score 0.144 background_like no blend no
+  #2 #070405 score 0.072 background_like no blend no
+  #3 #fcebef score 0.018 background_like no blend no
+  #4 #6b5254 score 0.011 background_like no blend yes
+  #5 #f4d1d0 score 0.010 background_like no blend yes
+  #6 #facab7 score 0.004 background_like no blend no
+  #7 #55484e score -0.000 background_like no blend no
+  #8 #32292d score -0.003 background_like no blend yes
+
+photo-contrast-people.jpg line 1 truth #ff0101 ring_median #846a5f chosen #fc0202 low score 0.123
+  #1 #fc0202 score 0.123 background_like no blend no
+  #2 #efebfe score 0.086 background_like no blend no
+  #3 #776a66 score 0.025 background_like yes blend no
+  #4 #8e746e score 0.020 background_like yes blend no
+  #5 #ac7967 score 0.016 background_like no blend no
+  #6 #6b5952 score -0.008 background_like no blend no
+  #7 #564f48 score -0.011 background_like no blend no
+  #8 #35322b score -0.016 background_like no blend no
+
+photo-contrast-people.jpg line 2 truth #ff0101 ring_median #c78989 chosen #fc0202 high score 0.110
+  #1 #fc0202 score 0.110 background_like no blend no
+  #2 #afb4f3 score 0.042 background_like no blend no
+  #3 #fde3da score 0.036 background_like no blend no
+  #4 #95aaf5 score 0.035 background_like no blend no
+  #5 #cccbfa score 0.021 background_like no blend no
+  #6 #8d8fd2 score 0.016 background_like no blend no
+  #7 #f7d4d2 score -0.001 background_like no blend yes
+  #8 #f8e9f4 score -0.113 background_like no blend no
+
+photo-contrast-people.jpg line 3 truth #ff0101 ring_median #d0989a chosen #fc0202 high score 0.179
+  #1 #fc0202 score 0.179 background_like no blend no
+  #2 #facab7 score 0.019 background_like no blend no
+  #3 #6a5255 score 0.019 background_like no blend no
+  #4 #fbebef score 0.018 background_like no blend no
+  #5 #f4d1d0 score 0.010 background_like no blend yes
+  #6 #55484e score 0.006 background_like no blend no
+  #7 #8d6f71 score 0.000 background_like no blend yes
+  #8 #31292e score -0.002 background_like no blend no
+
+photo-contrast-small.jpg line 1 truth #fffdff ring_median #3056a7 chosen #030305 low score 0.188
+  #1 #030305 score 0.188 background_like no blend no
+  #2 #fcfcfb score 0.096 background_like no blend no
+  #3 #27437b score 0.086 background_like no blend yes
+  #4 #2a4b90 score 0.079 background_like yes blend no
+  #5 #243c73 score 0.052 background_like no blend yes
+
+photo-contrast-small.jpg line 2 truth #fffdff ring_median #345db0 chosen #2e5094 low score 0.119
+  #1 #2e5094 score 0.119 background_like no blend no
+  #2 #030305 score 0.100 background_like no blend no
+  #3 #fbfbfa score 0.065 background_like no blend no
+  #4 #2d4777 score -0.003 background_like no blend yes
+  #5 #3258a8 score -0.069 background_like yes blend no
+  #6 #3c62ab score -0.302 background_like yes blend no

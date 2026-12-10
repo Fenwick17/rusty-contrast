@@ -11,6 +11,8 @@
 mod candidates;
 mod colour_estimate;
 mod colour_eval;
+mod colour_method_b;
+mod colour_method_c;
 mod experiments;
 mod refine;
 mod report;
@@ -55,6 +57,14 @@ fn main() -> Result<()> {
     // paddle-tiny probability maps. The full run still does everything.
     if std::env::args().any(|arg| arg == "--colour-only") {
         return colour_only(&repo_root, &paths);
+    }
+
+    if std::env::args().any(|arg| arg == "--colour-method-b") {
+        return colour_method_b(&repo_root, &paths);
+    }
+
+    if std::env::args().any(|arg| arg == "--colour-method-c") {
+        return colour_method_c(&repo_root, &paths);
     }
 
     generate_synthetic(&repo_root).context("generating the synthetic corpus")?;
@@ -214,6 +224,46 @@ fn main() -> Result<()> {
         paths.output_dir.join("index.html").display(),
         paths.output_dir.join("results.json").display(),
         paths.output_dir.join("colour-estimate.json").display()
+    );
+    Ok(())
+}
+
+fn colour_method_b(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
+    let images = load_real_corpus(repo_root).context("loading the real corpus")?;
+    println!("method-b: {} real images", images.len());
+    let output = candidates::run("paddle-tiny", &images, paths)
+        .context("running paddle-tiny for the Method B experiment")?;
+    let evaluation =
+        colour_eval::run_method_b(repo_root, Some(&output)).context("evaluating Method B")?;
+    colour_eval::print_method_b(&evaluation);
+    std::fs::create_dir_all(&paths.output_dir)
+        .with_context(|| format!("creating {}", paths.output_dir.display()))?;
+    colour_eval::write_method_b(&paths.output_dir.join("colour-method-b.json"), &evaluation)?;
+    let diagnostic = colour_eval::write_method_b_diagnostic(repo_root, &evaluation)?;
+    println!(
+        "\nwrote {} and {}",
+        paths.output_dir.join("colour-method-b.json").display(),
+        diagnostic.display()
+    );
+    Ok(())
+}
+
+fn colour_method_c(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
+    let images = load_real_corpus(repo_root).context("loading the real corpus")?;
+    println!("method-c: {} real images", images.len());
+    let output = candidates::run("paddle-tiny", &images, paths)
+        .context("running paddle-tiny for the Method C experiment")?;
+    let evaluation =
+        colour_eval::run_method_c(repo_root, Some(&output)).context("evaluating Method C")?;
+    colour_eval::print_method_c(&evaluation);
+    std::fs::create_dir_all(&paths.output_dir)
+        .with_context(|| format!("creating {}", paths.output_dir.display()))?;
+    colour_eval::write_method_c(&paths.output_dir.join("colour-method-c.json"), &evaluation)?;
+    let diagnostic = colour_eval::write_method_c_diagnostic(repo_root, &evaluation)?;
+    println!(
+        "\nwrote {} and {}",
+        paths.output_dir.join("colour-method-c.json").display(),
+        diagnostic.display()
     );
     Ok(())
 }
