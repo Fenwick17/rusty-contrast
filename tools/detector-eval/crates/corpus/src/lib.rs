@@ -118,7 +118,7 @@ struct Area {
     y: i64,
     width: i64,
     height: i64,
-    colour: String,
+    colour: Option<String>,
 }
 
 /// Load the real corpus from `tests/corpus/corpus.toml` and

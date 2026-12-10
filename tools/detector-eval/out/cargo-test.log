@@ -1,0 +1,503 @@
+    Finished `test` profile [optimized + debuginfo] target(s) in 0.07s
+     Running unittests src/main.rs (target/debug/build/framecheck-cli/392a77201d4dbec7/out/framecheck-392a77201d4dbec7)
+
+running 5 tests
+test area::tests::propagates_a_bad_hex_colour ... ok
+test area::tests::parses_six_digit_hex_with_hash ... ok
+test area::tests::rejects_zero_size ... ok
+test area::tests::rejects_wrong_part_count ... ok
+test area::tests::rejects_non_numeric_coordinates ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/cli.rs (target/debug/build/framecheck-cli/70fa46cf5088c17a/out/cli-70fa46cf5088c17a)
+
+running 8 tests
+test no_heatmap_file_after_error ... ok
+test threshold_conflicts_with_large_text ... ok
+test unsupported_heatmap_extension_is_an_error ... ok
+test heatmap_path_equal_to_input_is_an_error ... ok
+test threshold_out_of_range_is_an_error ... ok
+test heatmap_is_written_on_pass_and_fail ... ok
+test threshold_override_changes_pass_fail ... ok
+test exit_codes_cover_pass_fail_and_error ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/contrast_matrix.rs (target/debug/build/framecheck-cli/481d049132ac8d10/out/contrast_matrix-481d049132ac8d10)
+
+running 7 tests
+test ratio_exactly_at_threshold_passes ... ok
+test small_anti_aliased_glyph_still_passes ... ok
+test max_failing_pct_boundary_is_strict ... ok
+test translucent_layer_reports_solid_opacity_and_ratio ... ok
+test large_text_and_threshold_override_change_verdict ... ok
+test solid_rectangle_matches_wcag_reference_values ... ok
+test anti_aliased_glyph_passes_at_21_for_all_cutoffs ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/detect.rs (target/debug/build/framecheck-cli/43cfbde862942a23/out/detect-43cfbde862942a23)
+
+running 10 tests
+test the_blind_spot_yields_no_proposals ... ok
+test the_mixed_fixture_has_high_and_low_confidence ... ok
+test text_rows_png_has_three_high_confidence_proposals ... ok
+test mixed_sizes_are_two_proposals_with_their_own_padding ... ok
+test text_rows_jpeg_matches_the_png_within_tolerance ... ok
+test negative_fixtures_yield_no_proposals ... ok
+test the_real_image_has_three_proposals_that_contain_the_text ... ok
+test a_small_caption_below_the_palette_cut_off_is_still_found ... ok
+test the_new_fixtures_are_deterministic_and_do_not_overlap ... ok
+test the_real_image_proposals_fail_in_the_pale_half ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.16s
+
+     Running tests/errors.rs (target/debug/build/framecheck-cli/e47921063c41c5d0/out/errors-e47921063c41c5d0)
+
+running 8 tests
+test threshold_with_large_text_is_exit_2 ... ok
+test heatmap_jpg_extension_is_exit_2 ... ok
+test missing_file_is_exit_2 ... ok
+test fully_transparent_text_is_exit_2 ... ok
+test corrupt_png_is_exit_2 ... ok
+test dimension_mismatch_is_exit_2_with_both_sizes ... ok
+test threshold_out_of_range_is_exit_2 ... ok
+test heatmap_path_equal_to_input_is_exit_2 ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/formats.rs (target/debug/build/framecheck-cli/e16594cfc42e2d19/out/formats-e16594cfc42e2d19)
+
+running 2 tests
+test text_layer_without_alpha_treats_every_pixel_as_text ... ok
+test grayscale_and_rgb_backgrounds_match_rgba ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/golden.rs (target/debug/build/framecheck-cli/12f48f1106736376/out/golden-12f48f1106736376)
+
+running 1 test
+test golden_real_text_fixture ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/heatmap.rs (target/debug/build/framecheck-cli/2489198b3fad6434/out/heatmap-2489198b3fad6434)
+
+running 3 tests
+test failing_check_keeps_passing_text_pixels_unchanged ... ok
+test passing_check_heatmap_has_no_red_tint ... ok
+test heatmap_matches_input_dimensions_and_tints_only_failures ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/json.rs (target/debug/build/framecheck-cli/824db1c8fa1147db/out/json-824db1c8fa1147db)
+
+running 4 tests
+test json_heatmap_is_still_written ... ok
+test json_truncates_regions_to_max_regions ... ok
+test json_output_parses_and_has_expected_fields ... ok
+test json_and_text_exit_codes_match ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/manifest.rs (target/debug/build/framecheck-cli/336eac27ce5699a5/out/manifest-336eac27ce5699a5)
+
+running 5 tests
+test runner_reports_a_wrong_expectation_as_failed ... ok
+test gradient_fixture_matches_hand_computed_values ... ok
+test every_case_has_provenance_and_expectation ... ok
+test generated_fixtures_match_generator ... ok
+test manifest_cases ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.75s
+
+     Running tests/regions.rs (target/debug/build/framecheck-cli/035b2f5b5cafbe57/out/regions-035b2f5b5cafbe57)
+
+running 2 tests
+test text_output_includes_band_breakdown_and_regions ... ok
+test text_output_states_omitted_regions ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/visual_check.rs (target/debug/build/framecheck-cli/7d4f77feb017d7e4/out/visual_check-7d4f77feb017d7e4)
+
+running 9 tests
+test area::tests::parses_six_digit_hex_with_hash ... ok
+test area::tests::propagates_a_bad_hex_colour ... ok
+test area::tests::rejects_non_numeric_coordinates ... ok
+test area::tests::rejects_zero_size ... ok
+test area::tests::rejects_wrong_part_count ... ok
+test tests::dominant_colours_quantise_and_rank_by_share ... ok
+test tests::overlay_is_inline_svg_with_an_image_and_no_svg_img ... ok
+test tests::sweep_row_with_no_text_pixels_is_unverified ... ok
+test tests::sweep_rows_and_table_show_hand_derived_values ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/framecheck-core/617e7fbd245b1ef1/out/framecheck_core-617e7fbd245b1ef1)
+
+running 264 tests
+test bands::tests::band_and_label_round_trip ... ok
+test bands::tests::band_bytes_are_distinct_and_stable ... ok
+test bands::tests::default_threshold_boundaries ... ok
+test bands::tests::custom_threshold_boundaries ... ok
+test bands::tests::large_text_threshold_boundaries ... ok
+test color::tests::a_colour_against_itself_is_1 ... ok
+test color::tests::black_on_white_is_21 ... ok
+test color::tests::compositing_rounds_to_nearest ... ok
+test color::tests::from_hex_accepts_uppercase_digits ... ok
+test color::tests::from_hex_error_names_the_input ... ok
+test color::tests::from_hex_expands_three_digits ... ok
+test color::tests::from_hex_parses_six_digits_with_hash ... ok
+test color::tests::from_hex_parses_six_digits_without_hash ... ok
+test color::tests::from_hex_rejects_bad_lengths ... ok
+test color::tests::from_hex_rejects_non_hex_digits ... ok
+test color::tests::fully_opaque_overlay_replaces_background ... ok
+test color::tests::fully_transparent_overlay_keeps_background ... ok
+test color::tests::gray_767676_on_white_is_about_4_54 ... ok
+test color::tests::gray_777_on_white_is_about_4_48 ... ok
+test color::tests::gray_949494_on_white_is_about_3_03 ... ok
+test color::tests::half_transparent_black_over_white_is_127 ... ok
+test color::tests::linear_segment_matches_srgb_transfer_function ... ok
+test color::tests::luminance_endpoints ... ok
+test color::tests::white_on_black_is_21 ... ok
+test contrast::tests::alpha_below_relative_cutoff_is_not_text ... ok
+test contrast::tests::alpha_exactly_at_cutoff_is_text ... ok
+test contrast::tests::analyser_accumulates_findings_and_returns_band_data ... ok
+test contrast::tests::anti_aliased_glyph_reports_21 ... ok
+test color::tests::ratio_is_always_in_range ... ok
+test contrast::tests::band_map_covers_every_pixel_of_a_non_square_frame ... ok
+test color::tests::ratio_is_symmetric ... ok
+test contrast::tests::black_text_on_white_passes_at_21 ... ok
+test contrast::tests::failing_percentage_boundary_is_strict ... ok
+test contrast::tests::failing_pixel_coordinates_are_correct_in_a_non_square_frame ... ok
+test contrast::tests::gray_767676_text_on_white_passes ... ok
+test contrast::tests::gray_777_text_on_white_fails ... ok
+test contrast::tests::half_transparent_text_changes_the_result ... ok
+test contrast::tests::large_text_uses_the_three_to_one_threshold ... ok
+test contrast::tests::mismatched_sizes_is_an_error ... ok
+test contrast::tests::no_text_pixels_is_an_error ... ok
+test contrast::tests::percentile_interpolates ... ok
+test contrast::tests::process_returns_a_finding ... ok
+test contrast::tests::ratio_exactly_at_threshold_passes ... ok
+test contrast::tests::ratios_are_finite ... ok
+test contrast::tests::ratios_are_stable_across_alpha_cutoffs ... ok
+test contrast::tests::severe_band_is_used_below_two_thirds_of_the_threshold ... ok
+test contrast::tests::single_dimension_mismatch_is_an_error ... ok
+test contrast::tests::uniform_80_percent_alpha_is_measured_at_80_percent ... ok
+test detect::tests::a_component_at_the_left_edge_is_not_pruned_before_grouping ... ok
+test detect::tests::a_line_of_exactly_six_pixels_is_accepted ... ok
+test detect::tests::a_pi_shape_is_one_component_not_text ... ok
+test detect::tests::a_vertical_line_stays_one_component ... ok
+test detect::tests::an_area_outside_the_frame_has_no_accepted_line ... ok
+test detect::tests::a_u_shape_is_one_component_not_text ... ok
+test detect::tests::area_is_width_times_height ... ok
+test detect::tests::component_height_is_inclusive ... ok
+test detect::tests::a_narrow_row_at_the_left_edge_stays_high_confidence ... ok
+test detect::tests::confidence_labels_are_stable ... ok
+test contrast::tests::solid_opacity_result_is_stable_across_cutoffs ... ok
+test detect::tests::a_dense_row_is_rejected_by_the_fill_bound ... ok
+test detect::tests::confidence_boundaries_are_inclusive ... ok
+test detect::tests::confidence_rank_puts_high_first ... ok
+test detect::tests::a_row_at_the_top_edge_keeps_its_glyph_count ... ok
+test detect::tests::grouping_keeps_small_components_far_apart_separate ... ok
+test detect::tests::a_narrow_row_at_the_top_edge_stays_low_confidence ... ok
+test detect::tests::grouping_uses_each_component_own_margin ... ok
+test detect::tests::grouping_uses_the_vertical_expansion ... ok
+test detect::tests::grouping_uses_the_horizontal_expansion ... ok
+test detect::tests::a_tall_component_is_not_text ... ok
+test detect::tests::padding_uses_the_median_component_height ... ok
+test detect::tests::overlaps_detects_shared_pixels_and_allows_touching ... ok
+test detect::tests::a_thin_line_is_not_text ... ok
+test detect::tests::padding_follows_the_line_median_height ... ok
+test detect::tests::a_single_solid_rectangle_is_not_text ... ok
+test detect::tests::a_row_at_the_left_edge_keeps_its_glyph_count ... ok
+test detect::tests::a_row_of_glyphs_is_one_high_confidence_proposal ... ok
+test detect::tests::touch_expands_each_box_by_its_own_margin ... ok
+test detect::tests::a_single_glyph_is_not_text ... ok
+test detect::tests::touch_is_symmetric_for_boxes_apart ... ok
+test detect::tests::touch_is_symmetric_for_boxes_separated_vertically ... ok
+test detect::tests::touch_is_symmetric_for_boxes_that_touch ... ok
+test detect::tests::touch_uses_subtraction_for_the_right_box ... ok
+test detect::tests::within_requires_every_channel ... ok
+test flat::tests::a_background_near_the_text_colour_is_low_reliability ... ok
+test flat::tests::a_failing_area_is_always_fail ... ok
+test flat::tests::area_fitting_exactly_to_the_edge_is_valid ... ok
+test flat::tests::a_soft_edge_inside_the_radius_is_excluded ... ok
+test flat::tests::all_empty_areas_are_unverified ... ok
+test detect::tests::components_of_different_heights_group_into_one_line ... ok
+test flat::tests::area_order_does_not_change_the_results ... ok
+test flat::tests::areas_are_independent ... ok
+test flat::tests::areas_that_only_touch_do_not_overlap ... ok
+test flat::tests::a_pixel_at_exactly_the_tolerance_is_text ... ok
+test detect::tests::an_overlapping_padded_box_retries_with_no_padding ... ok
+test flat::tests::band_counts_cover_all_three_bands ... ok
+test flat::tests::band_map_covers_the_whole_frame_and_marks_only_background ... ok
+test flat::tests::classification_map_agrees_with_the_band_map ... ok
+test flat::tests::classification_map_handles_multiple_areas ... ok
+test flat::tests::classification_map_marks_pixels_outside_areas_as_outside ... ok
+test detect::tests::the_blind_spot_yields_no_proposals ... ok
+test flat::tests::classification_map_marks_text_edge_and_background ... ok
+test flat::tests::colour_is_formatted_as_hex ... ok
+test flat::tests::empty_area_is_an_error ... ok
+test flat::tests::config_errors_keep_the_cli_messages ... ok
+test flat::tests::every_channel_must_be_within_tolerance ... ok
+test flat::tests::high_text_share_marks_a_passing_area_unverified ... ok
+test flat::tests::no_background_pixels_is_an_error ... ok
+test flat::tests::no_text_colour_in_area_is_unverified ... ok
+test detect::tests::two_glyphs_are_low_confidence ... ok
+test flat::tests::one_empty_and_one_valid_area_are_both_reported ... ok
+test flat::tests::out_of_bounds_area_is_an_error ... ok
+test flat::tests::overall_status_prioritises_fail_then_unverified ... ok
+test flat::tests::large_text_config_uses_the_three_to_one_threshold ... ok
+test detect::tests::the_most_common_exact_colour_wins ... ok
+test flat::tests::overlapping_areas_are_an_error ... ok
+test flat::tests::reliability_is_low_when_text_share_exceeds_the_limit ... ok
+test detect::tests::max_proposals_limits_the_output ... ok
+test flat::tests::reliability_is_low_when_the_background_is_near_the_text_colour ... ok
+test flat::tests::reliability_labels_are_stable ... ok
+test flat::tests::edge_marks_only_non_text_pixels_inside_the_area ... ok
+test flat::tests::status_labels_are_stable ... ok
+test flat::tests::text_share_is_text_pixels_over_box_pixels ... ok
+test flat::tests::status_table_covers_pass_fail_and_reliability ... ok
+test flat::tests::two_empty_areas_do_not_hide_the_valid_area ... ok
+test flat::tests::validate_accepts_every_boundary ... ok
+test flat::tests::validate_accepts_just_inside_each_boundary ... ok
+test flat::tests::validate_rejects_max_failing_pct_just_outside ... ok
+test detect::tests::two_rows_are_two_proposals_sorted_top_to_bottom ... ok
+test flat::tests::validate_rejects_max_text_share_just_outside ... ok
+test flat::tests::touching_areas_do_not_overlap_in_any_direction ... ok
+test flat::tests::every_area_gets_one_report_entry ... ok
+test flat::tests::failing_pct_exactly_at_the_limit_passes ... ok
+test flat::tests::validate_rejects_threshold_just_outside ... ok
+test flat::tests::text_tolerance_admits_nearby_colours ... ok
+test detect::tests::proposals_are_deterministic ... ok
+test flat::tests::the_dominant_background_colour_is_counted ... ok
+test flat::tests::every_area_pixel_is_text_edge_or_background ... ok
+test flat::tests::validate_rejects_zero_region_gap ... ok
+test flat::tests::text_share_is_between_zero_and_one ... ok
+test flat::tests::warning_omits_the_text_share_reason_at_the_limit ... ok
+test flat::tests::white_text_on_777_background_fails ... ok
+test flat::tests::white_text_on_black_passes_at_21 ... ok
+test frame::tests::constructs_and_reads_pixels ... ok
+test frame::tests::out_of_bounds_pixel_is_none ... ok
+test frame::tests::pixel_indexes_a_non_square_frame ... ok
+test frame::tests::rejects_wrong_buffer_size ... ok
+test frame::tests::rejects_zero_dimensions ... ok
+test heatmap::tests::band_map_length_mismatch_is_an_error ... ok
+test heatmap::tests::dimension_mismatch_is_an_error ... ok
+test heatmap::tests::fail_and_severe_tints_differ ... ok
+test heatmap::tests::failing_pixels_are_red_tinted ... ok
+test heatmap::tests::flat_heatmap_band_map_length_mismatch_is_an_error ... ok
+test heatmap::tests::flat_heatmap_expects_width_times_height_pixels ... ok
+test heatmap::tests::flat_heatmap_ignores_alpha_and_leaves_non_failing_pixels_untouched ... ok
+test heatmap::tests::flat_heatmap_severe_uses_the_stronger_tint ... ok
+test heatmap::tests::flat_heatmap_tints_failing_background_pixels ... ok
+test heatmap::tests::heatmap_handles_a_non_square_frame ... ok
+test heatmap::tests::heatmap_has_same_dimensions ... ok
+test heatmap::tests::passing_check_has_no_red_tinted_pixels ... ok
+test heatmap::tests::passing_pixels_are_byte_identical_to_composited_frame ... ok
+test heatmap::tests::severe_pixels_are_strongly_tinted ... ok
+test heatmap::tests::tint_fail_blends_known_colour_toward_pure_red ... ok
+test heatmap::tests::tint_severe_blends_known_colour_toward_pure_red ... ok
+test palette::tests::a_bucket_representative_breaks_ties_by_colour_value ... ok
+test palette::tests::a_heavier_bucket_absorbs_a_lower_neighbour ... ok
+test palette::tests::a_single_colour_covers_the_whole_image ... ok
+test palette::tests::adjacent_buckets_merge_into_the_heavier_bucket ... ok
+test palette::tests::an_axis_aligned_neighbour_merges ... ok
+test palette::tests::distant_buckets_do_not_merge ... ok
+test palette::tests::equal_count_neighbours_merge_into_the_lower_bucket ... ok
+test palette::tests::a_lower_min_share_keeps_smaller_colours ... ok
+test palette::tests::equal_counts_are_ordered_by_colour_value ... ok
+test palette::tests::max_colours_limits_the_result ... ok
+test palette::tests::colours_below_one_tenth_of_a_percent_are_dropped ... ok
+test palette::tests::the_same_input_gives_the_same_output ... ok
+test palette::tests::two_blocks_have_hand_computed_shares ... ok
+test palette::tests::the_green_channel_selects_a_different_bucket ... ok
+test regions::tests::diagonal_cells_are_connected ... ok
+test palette::tests::zero_max_colours_returns_no_colours_but_still_classifies ... ok
+test regions::tests::find_follows_parent_links_to_the_root ... ok
+test regions::tests::median_ratio_is_reported ... ok
+test regions::tests::no_failing_pixels_gives_an_empty_list ... ok
+test palette::tests::a_spread_of_buckets_is_not_a_flat_graphic ... ok
+test regions::tests::non_square_image_regions_away_from_origin ... ok
+test regions::tests::output_is_deterministic ... ok
+test regions::tests::rectangles_closer_than_gap_merge ... ok
+test regions::tests::rectangles_further_than_gap_stay_separate ... ok
+test regions::tests::two_separated_rectangles_are_two_regions ... ok
+test regions::tests::union_by_rank_keeps_trees_shallow ... ok
+test regions::tests::vertical_cells_are_connected ... ok
+test regions::tests::zero_gap_is_treated_as_one_pixel ... ok
+test report::tests::band_counts_ignore_non_text_pixels ... ok
+test report::tests::band_counts_with_zero_text_pixels_are_zero_percent ... ok
+test report::tests::build_flat_report_carries_the_no_text_reason_and_message ... ok
+test report::tests::build_flat_report_handles_no_areas ... ok
+test report::tests::build_flat_report_maps_every_field_and_truncates_regions ... ok
+test report::tests::build_flat_report_keeps_all_regions_when_the_limit_is_exact ... ok
+test report::tests::build_flat_report_keeps_all_regions_when_under_the_limit ... ok
+test text_colour::tests::a_box_covering_the_whole_image_has_an_empty_ring ... ok
+test text_colour::tests::a_box_at_the_edge_clips_the_ring ... ok
+test text_colour::tests::a_uniform_box_has_no_estimate ... ok
+test text_colour::tests::areas_outside_the_frame_are_errors ... ok
+test text_colour::tests::candidate_ties_keep_the_lower_bucket ... ok
+test text_colour::tests::an_area_touching_the_right_and_bottom_edges_is_allowed ... ok
+test text_colour::tests::candidates_use_the_rounded_bucket_mean ... ok
+test report::tests::band_counts_from_counts_use_the_measured_denominator ... ok
+test text_colour::tests::confidence_labels_are_stable ... ok
+test text_colour::tests::confidence_boundaries_are_inclusive ... ok
+test text_colour::tests::area_validation_matches_the_frame_bounds ... ok
+test text_colour::tests::one_glyph_is_not_a_text_line ... ok
+test text_colour::tests::bucket_index_is_hand_computed ... ok
+test text_colour::tests::a_valid_candidate_below_the_score_floor_is_low_confidence ... ok
+test text_colour::tests::one_dominant_candidate_is_high_confidence ... ok
+test text_colour::tests::pack_is_hand_computed ... ok
+test text_colour::tests::text_colour_in_the_ring_lowers_the_score ... ok
+test text_model::tests::a_box_merges_into_the_first_matching_group_only ... ok
+test text_colour::tests::zero_sized_areas_are_errors ... ok
+test text_colour::tests::two_close_candidates_are_low_confidence ... ok
+test text_model::tests::a_box_covering_the_whole_image_is_dropped ... ok
+test text_model::tests::box_area_share_boundary_is_exclusive ... ok
+test text_model::tests::box_aspect_boundary_is_exclusive ... ok
+test text_model::tests::all_zero_map_has_no_boxes ... ok
+test text_model::tests::boxes_from_map_rejects_bad_input ... ok
+test text_model::tests::blob_below_the_box_threshold_is_dropped ... ok
+test text_model::tests::boxes_smaller_than_three_pixels_are_dropped ... ok
+test text_model::tests::boxes_scale_to_the_original_image ... ok
+test text_model::tests::boxes_sort_by_y_then_x ... ok
+test text_model::tests::boxes_touching_each_edge_are_clamped ... ok
+test text_model::tests::clamp_box_clips_to_the_image_and_drops_empty_boxes ... ok
+test text_model::tests::input_size_has_no_meaning_for_a_zero_dimension ... ok
+test text_model::tests::diagonal_pixels_form_one_component ... ok
+test text_colour::tests::ring_padding_uses_the_box_height ... ok
+test text_colour::tests::the_estimate_is_deterministic ... ok
+test text_model::tests::box_threshold_is_inclusive ... ok
+test text_model::tests::merge_handles_overlapping_boxes ... ok
+test text_model::tests::merge_keeps_the_highest_score ... ok
+test text_model::tests::merge_updates_the_bounding_box ... ok
+test text_model::tests::merge_uses_the_shorter_box_for_the_horizontal_gap ... ok
+test text_model::tests::merge_uses_the_taller_box_for_vertical_tolerance ... ok
+test text_model::tests::merge_vertical_boundary_is_inclusive ... ok
+test text_model::tests::neighbours_are_the_eight_connected_offsets ... ok
+test text_model::tests::one_blob_produces_the_hand_computed_box ... ok
+test text_model::tests::one_pixel_components_are_dropped_even_with_a_large_unclip ... ok
+test text_model::tests::one_pixel_wide_or_tall_components_are_dropped ... ok
+test text_model::tests::prepare_input_ignores_alpha ... ok
+test text_model::tests::pixel_threshold_is_strictly_greater ... ok
+test text_model::tests::prepare_input_handles_rows_and_a_nonzero_blue_channel ... ok
+test text_model::tests::input_size_matches_the_eval_resize_rule ... ok
+test text_model::tests::prepare_input_is_nchw_bgr_with_imagenet_normalisation ... ok
+test text_model::tests::merge_does_not_join_a_far_box_to_the_left ... ok
+test text_model::tests::prepare_input_rejects_bad_input ... ok
+test text_model::tests::two_blobs_on_one_line_merge ... ok
+test text_model::tests::merge_handles_a_box_to_the_left ... ok
+test text_model::tests::two_blobs_on_different_lines_do_not_merge ... ok
+test flat::tests::regions_only_contain_background_pixels_of_their_area ... ok
+test text_model::tests::boxes_stay_inside_the_image_and_are_deterministic ... ok
+test regions::tests::every_pixel_belongs_to_exactly_one_region ... ok
+test regions::tests::bounding_box_contains_all_region_pixels ... ok
+test regions::tests::region_pixel_counts_sum_to_total ... ok
+test text_colour::tests::estimates_are_consistent ... ok
+test detect::tests::a_photographic_image_returns_no_proposals_and_a_warning ... ok
+test palette::tests::palette_invariants ... ok
+test detect::tests::the_dev_entry_point_ignores_the_flatness_gate ... ok
+test detect::tests::proposals_stay_inside_the_image_and_do_not_overlap ... ok
+
+test result: ok. 264 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+
+     Running tests/text_model_parity.rs (target/debug/build/framecheck-core/a08f1dbfc9a629d1/out/text_model_parity-a08f1dbfc9a629d1)
+
+running 1 test
+test matches_the_javascript_prototype_on_a_real_crop ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/lib.rs (target/debug/build/framecheck-wasm/ccff9864b2b9d89c/out/framecheck_wasm-ccff9864b2b9d89c)
+
+running 42 tests
+test tests::bad_colour_is_rejected ... ok
+test tests::defaults_match_the_cli ... ok
+test tests::detector_boxes_returns_hand_computed_json ... ok
+test tests::detector_boxes_uses_the_default_thresholds ... ok
+test tests::detector_boxes_rejects_a_length_mismatch ... ok
+test tests::detector_input_size_matches_the_eval_rule ... ok
+test tests::empty_areas_is_rejected ... ok
+test tests::explicit_options_override_defaults ... ok
+test tests::heatmap_buffer_is_taken_once ... ok
+test tests::failing_report_has_fail_status ... ok
+test tests::heatmap_matches_the_original_when_everything_passes ... ok
+test tests::hex_without_hash_is_accepted ... ok
+test tests::missing_areas_is_rejected ... ok
+test tests::heatmap_tints_failing_background_pixels ... ok
+test tests::out_of_bounds_area_is_reported ... ok
+test tests::no_text_pixels_is_unverified_in_the_report ... ok
+test tests::overlapping_areas_are_reported ... ok
+test tests::palette_rejects_a_length_mismatch ... ok
+test tests::palette_json_reports_hand_computed_shares ... ok
+test tests::palette_rejects_zero_dimensions ... ok
+test tests::parse_colour_rejects_bad_values ... ok
+test tests::palette_respects_max_colours ... ok
+test tests::parse_colour_returns_normalised_hex ... ok
+test tests::prepare_detector_input_rejects_a_length_mismatch ... ok
+test tests::prepare_detector_input_returns_nchw ... ok
+test tests::propose_areas_rejects_a_length_mismatch ... ok
+test tests::rgba_length_mismatch_is_rejected ... ok
+test tests::report_matches_the_cli_schema ... ok
+test tests::text_colour_rejects_a_length_mismatch ... ok
+test tests::text_colour_rejects_a_zero_sized_area ... ok
+test tests::text_colour_rejects_an_area_outside_the_image ... ok
+test tests::text_colour_returns_hand_computed_json ... ok
+test tests::text_colour_without_a_valid_candidate_returns_null ... ok
+test tests::three_digit_hex_is_expanded ... ok
+test tests::unknown_field_is_rejected ... ok
+test tests::zero_dimensions_are_rejected ... ok
+test tests::zero_max_regions_is_rejected ... ok
+test tests::propose_areas_rejects_unknown_fields ... ok
+test tests::propose_areas_rejects_zero_max_proposals ... ok
+test tests::propose_areas_reports_hand_computed_proposals ... ok
+test tests::propose_areas_accepts_explicit_options ... ok
+test tests::propose_areas_returns_the_photographic_warning ... ok
+
+test result: ok. 42 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running unittests src/main.rs (target/debug/build/framecheck-xtask/8c261f79df77fbb5/out/xtask-8c261f79df77fbb5)
+
+running 23 tests
+test tests::a_root_config_file_selects_every_crate ... ok
+test tests::changed_crates_maps_paths_to_crates ... ok
+test tests::conflicting_flags_are_rejected ... ok
+test tests::core_changed_matches_only_core_paths ... ok
+test tests::dev_flag_selects_dev ... ok
+test tests::errors_fail_the_run ... ok
+test tests::file_flag_carries_the_path ... ok
+test tests::file_flag_needs_a_path ... ok
+test tests::full_and_file_conflict ... ok
+test tests::full_flag_selects_full ... ok
+test tests::jobs_are_lowered_when_memory_is_short ... ok
+test tests::jobs_use_half_the_cores_capped_at_four ... ok
+test tests::missed_mutants_fail_the_run ... ok
+test tests::mutants_args_for_changed_mode_use_the_diff ... ok
+test tests::mutants_args_for_file_mode_name_the_file ... ok
+test tests::mutants_args_for_full_mode_have_no_filter ... ok
+test tests::mutate_defaults_to_changed ... ok
+test tests::release_flag_selects_release ... ok
+test tests::timeouts_alone_do_not_fail_the_run ... ok
+test tests::unknown_flags_are_rejected ... ok
+test tests::unknown_mutate_flags_are_rejected ... ok
+test tests::web_defaults_to_release ... ok
+test tests::web_test_defaults_to_dev ... ok
+
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests framecheck_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Doc-tests framecheck_wasm
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

@@ -276,3 +276,27 @@ photo-contrast-small.jpg line 2 truth #fffdff ring_median #345db0 chosen #2e5094
   #4 #2d4777 score -0.003 background_like no blend yes
   #5 #3258a8 score -0.069 background_like yes blend no
   #6 #3c62ab score -0.302 background_like yes blend no
+
+photo-text-cyan.jpg line 1 truth #00d6ff ring_median #8cbdd8 chosen #c8d1da low score 0.169
+  #1 #c8d1da score 0.169 background_like no blend no
+  #2 #d1d7e2 score 0.104 background_like no blend no
+  #3 #b3c7d9 score 0.092 background_like no blend yes
+  #4 #03d6fd score 0.041 background_like no blend no
+  #5 #77a4cc score 0.038 background_like no blend no
+  #6 #7099c4 score 0.024 background_like no blend no
+  #7 #8caed0 score -0.003 background_like yes blend no
+  #8 #6c93bd score -0.011 background_like no blend yes
+
+photo-text-cyan.jpg line 2 truth #00d6ff ring_median #4b91ba chosen #02d6fd low score 0.146
+  #1 #02d6fd score 0.146 background_like no blend no
+  #2 #6e9ac4 score 0.095 background_like no blend no
+  #3 #73a4ca score 0.092 background_like no blend no
+  #4 #56a6ca score 0.035 background_like yes blend no
+  #5 #527bab score 0.025 background_like yes blend no
+  #6 #6790ba score 0.010 background_like no blend yes
+  #7 #88adce score -0.042 background_like no blend no
+  #8 #4d8eb7 score -0.109 background_like yes blend no
+
+photo-text-cyan.jpg line 3 truth #00d6ff ring_median #408eb5 chosen #02d5fd high score 0.102
+  #1 #02d5fd score 0.102 background_like no blend no
+  #2 #4692c5 score -0.048 background_like yes blend no

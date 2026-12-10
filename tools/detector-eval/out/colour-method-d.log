@@ -1,0 +1,73 @@
+   Compiling detector-eval v0.1.0 (/home/adam/Development/image-rust-app/tools/detector-eval/crates/eval)
+    Finished `release` profile [optimized] target(s) in 10.31s
+     Running `target/release/detector-eval --colour-method-d`
+method-d: 15 real images
+
+== Method D: ring clean-up, edge crispness and enclosure (pre-registered) ==
+Method D is the pre-registered ring clean-up, edge crispness and enclosure experiment. It is evaluation-only and is not integrated into the app.
+
+Method D results: plain images
+  image                              ln truth    A                    C                    D1                   D2                   D3                   D1+D2+D3            
+  flat-contrast-1.jpg                 1 #0006ff  #0208fc high Y       #0208fc high Y       #0208fc high Y       #0208fc high Y       #0208fc high Y       #0208fc high Y      
+  flat-contrast-1.jpg                 2 #0006ff  #0107fc high Y       #0107fc high Y       #0107fc high Y       #0107fc high Y       #0107fc high Y       #0107fc high Y      
+  flat-contrast-2.jpg                 1 #0006ff  #0208fd high Y       #0208fd high Y       #0208fd high Y       #0208fd high Y       #0208fd high Y       #0208fd high Y      
+  flat-contrast-2.jpg                 2 #0006ff  #0107fc high Y       #0107fc high Y       #0107fc high Y       #0107fc high Y       #0107fc high Y       #0107fc high Y      
+  photo-contrast-1.jpg                1 #f1f0f5  #3867c2 low N        #f0f0f0 high Y       #f0f0f0 high Y       #f0f0f0 high Y       #f0f0f0 high Y       #f0f0f0 high Y      
+  photo-contrast-1.jpg                2 #f1f0f5  #376bc6 low N        none                 none                 none                 none                 none                
+  photo-contrast-2.jpg                1 #1c1c1c  #6aabe3 low N        #1b1b1b high Y       #1b1b1b high Y       #1b1b1b high Y       #1b1b1b high Y       #1b1b1b high Y      
+  photo-contrast-2.jpg                2 #1c1c1c  #1b1b1b high Y       #1b1b1b high Y       #1b1b1b low Y        #1b1b1b high Y       #1b1b1b high Y       #1b1b1b low Y       
+  photo-contrast-3.jpg                1 #0007fe  #0107fc high Y       #0107fc high Y       #0107fc high Y       #0107fc high Y       #0107fc high Y       #0107fc high Y      
+  photo-contrast-3.jpg                2 #0007fe  #0107fc high Y       #0107fc high Y       #0107fc high Y       #0107fc high Y       #0107fc high Y       #0107fc high Y      
+  photo-contrast-4.jpg                1 #fe0003  #a8b8b8 low N        #fc0202 high Y       #fc0202 high Y       #fc0202 high Y       #fc0202 high Y       #fc0202 high Y      
+  photo-contrast-4.jpg                2 #fe0003  #fc0202 high Y       #fc0202 high Y       #fc0202 high Y       #fc0202 high Y       #fc0202 high Y       #fc0202 high Y      
+  photo-contrast-4.jpg                3 #fe0003  #fb0102 high Y       #fb0102 high Y       #fb0102 high Y       #fb0102 high Y       #fb0102 high Y       #fb0102 high Y      
+  photo-contrast-5.jpg                1 #ffffff  #f4f5f7 low Y        #f4f5f7 high Y       #f4f5f7 high Y       #f4f5f7 high Y       #f4f5f7 high Y       #f4f5f7 high Y      
+  photo-contrast-5.jpg                2 #ffffff  #fafafa high Y       #fafafa high Y       #fafafa high Y       #fafafa high Y       #fafafa high Y       #fafafa high Y      
+  photo-contrast-5.jpg                3 #ffffff  #fefefd high Y       #fefefd high Y       #fefefd high Y       #fefefd high Y       #fefefd high Y       #fefefd high Y      
+  photo-contrast-6.jpg                1 #fbfdfa  #fcfdfd high Y       #fcfdfd high Y       #fcfdfd high Y       #fcfdfd high Y       #fcfdfd high Y       #fcfdfd high Y      
+  photo-contrast-6.jpg                2 #fbfdfa  #363235 low N        #363235 low N        #363235 low N        #363235 low N        #363235 low N        #363235 low N       
+  photo-contrast-6.jpg                3 #fbfdfa  #eff0f4 low Y        #eff0f4 high Y       #eff0f4 high Y       #eff0f4 high Y       #eff0f4 high Y       #eff0f4 high Y      
+  photo-contrast-7.jpg                1 #cfff09  #cbfe02 high Y       #cbfe02 high Y       #cbfe02 high Y       #cbfe02 high Y       #cbfe02 high Y       #cbfe02 high Y      
+  photo-contrast-7.jpg                2 #cfff09  #cbfe02 high Y       #cbfe02 high Y       #cbfe02 high Y       #cbfe02 high Y       #cbfe02 high Y       #cbfe02 high Y      
+  photo-contrast-7.jpg                3 #cfff09  #cbfe02 high Y       #cbfe02 high Y       #cbfe02 high Y       #cbfe02 high Y       #cbfe02 high Y       #cbfe02 high Y      
+  photo-contrast-people.jpg           1 #ff0101  #fc0202 low Y        #fc0202 low Y        #fc0202 high Y       #fc0202 low Y        #fc0202 low Y        #fc0202 high Y      
+  photo-contrast-people.jpg           2 #ff0101  #fc0202 high Y       #fc0202 high Y       #fc0202 high Y       #fc0202 high Y       #fc0202 high Y       #fc0202 high Y      
+  photo-contrast-people.jpg           3 #ff0101  #fc0202 high Y       #fc0202 high Y       #fc0202 high Y       #fc0202 high Y       #fc0202 high Y       #fc0202 high Y      
+  photo-text-cyan.jpg                 1 #00d6ff  #c8d1da low N        #c8d1da low N        #03d6fd low Y        #c8d1da low N        #c8d1da low N        #03d6fd low Y       
+  photo-text-cyan.jpg                 2 #00d6ff  #02d6fd low Y        #02d6fd low Y        #02d6fd high Y       #02d6fd low Y        #02d6fd low Y        #02d6fd high Y      
+  photo-text-cyan.jpg                 3 #00d6ff  #02d5fd high Y       #02d5fd high Y       #02d5fd high Y       #02d5fd high Y       #02d5fd high Y       #02d5fd high Y      
+
+Method D results: outline images
+  image                              ln truth    A                    C                    D1                   D2                   D3                   D1+D2+D3            
+  flat-contrast-outline-1.jpg         1 #0006ff  #0107fc low Y        #0107fc low Y        #0107fc low Y        #0107fc low Y        #0107fc low Y        #0107fc low Y       
+  flat-contrast-outline-1.jpg         2 #0006ff  #0107fc high Y       #0107fc high Y       #0107fc high Y       #0107fc high Y       #0107fc high Y       #0107fc high Y      
+  photo-contrast-outline.jpg          1 #0006ff  #0107fc low Y        #0107fc low Y        #0107fc low Y        #0107fc low Y        #0107fc low Y        #0107fc low Y       
+  photo-contrast-outline.jpg          2 #0006ff  #0107fc low Y        #0107fc low Y        #0107fc high Y       #0107fc low Y        #0107fc low Y        #0107fc high Y      
+  photo-contrast-people-outline.jpg   1 #ff0101  #fc0102 low Y        #fc0102 low Y        #fc0102 low Y        #fc0102 low Y        #fc0102 low Y        #fc0102 low Y       
+  photo-contrast-people-outline.jpg   2 #ff0101  #fc0202 low Y        #fc0202 low Y        #fc0202 high Y       #050304 low N        #fc0202 low Y        #050304 high N      
+  photo-contrast-people-outline.jpg   3 #ff0101  #fc0202 high Y       #fc0202 high Y       #fc0202 low Y        #fc0202 high Y       #fc0202 high Y       #fc0202 low Y       
+  photo-contrast-small.jpg            1 #fffdff  #030305 low N        #030305 low N        #030305 high N       #030305 low N        #030305 low N        #030305 high N      
+  photo-contrast-small.jpg            2 #fffdff  #2e5094 low N        #2e5094 low N        #030305 low N        #2e5094 low N        #2e5094 low N        #030305 low N       
+
+Totals (37 lines):
+  method      lines high high-ok low low-ok none exact-ok
+  A             37   20      20  17      9    0       29
+  C             37   25      25  11      7    1       32
+  D1            37   28      27   8      6    1       33
+  D2            37   25      25  11      6    1       31
+  D3            37   25      25  11      7    1       32
+  D1+D2+D3      37   28      26   8      6    1       32
+
+success: no wrong High false, keeps every Method C-correct High false, more correct High true (26 vs baseline 25)
+Method C high-correct on this run: 25
+Method D wrong High:
+  photo-contrast-people-outline.jpg line 2: #050304 (truth #ff0101)
+  photo-contrast-small.jpg line 1: #030305 (truth #fffdff)
+Method C-correct High lines lost by Method D:
+  photo-contrast-2.jpg line 2
+  photo-contrast-people-outline.jpg line 3
+D3 changed the High/not-High answer on 0 lines:
+D3 removed no candidate.
+Method D FAILED.
+
+wrote /home/adam/Development/image-rust-app/target/detector-eval/colour-method-d.json and /home/adam/Development/image-rust-app/tools/detector-eval/out/colour-method-d-diagnostic.txt
