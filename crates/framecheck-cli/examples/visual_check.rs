@@ -25,11 +25,10 @@ use std::path::{Path, PathBuf};
 
 use clap::Parser;
 use framecheck_core::{
-    AreaBox, BandCounts, CLASS_BACKGROUND, CLASS_EDGE, CLASS_TEXT, ContrastAnalyser, DetectConfig,
-    FlatArea, FlatAreaReport, FlatConfig, FlatError, FlatReport, FlatReportSettings, Frame,
-    MODE_FLAT, MODE_TEXT_LAYER, MODEL_WCAG2, Proposal, Reliability, Report, ReportResult,
-    ReportSettings, Rgb8, SCHEMA_VERSION, Status, analyse_flat, hex_colour, propose_text_areas,
-    render_flat_heatmap, render_heatmap,
+    BandCounts, CLASS_BACKGROUND, CLASS_EDGE, CLASS_TEXT, ContrastAnalyser, DetectConfig, FlatArea,
+    FlatConfig, FlatError, Frame, MODE_TEXT_LAYER, MODEL_WCAG2, Proposal, Reliability, Report,
+    ReportResult, ReportSettings, Rgb8, SCHEMA_VERSION, Status, analyse_flat, build_flat_report,
+    hex_colour, propose_text_areas, render_flat_heatmap, render_heatmap,
 };
 use image::{Rgba, RgbaImage, imageops::FilterType};
 
@@ -873,57 +872,7 @@ fn render_flat_section(input: FlatSection, out_dir: &Path) -> Result<String, Str
     write_area_overlay(&case_dir, input.name, width, height, input.areas)?;
     save_png(&case_dir.join("heatmap.png"), width, height, &heatmap)?;
 
-    let area_reports: Vec<FlatAreaReport> = result
-        .areas
-        .iter()
-        .map(|area_result| {
-            let finding = &area_result.finding;
-            let total = area_result.regions.len();
-            let shown = total.min(input.max_regions);
-            FlatAreaReport {
-                area: AreaBox {
-                    x: finding.area.x,
-                    y: finding.area.y,
-                    width: finding.area.width,
-                    height: finding.area.height,
-                },
-                colour: hex_colour(finding.area.colour),
-                text_pixel_count: finding.text_pixel_count,
-                background_pixel_count: finding.background_pixel_count,
-                worst_ratio: finding.worst_ratio,
-                p05_ratio: finding.p05_ratio,
-                median_ratio: finding.median_ratio,
-                failing_pct: finding.failing_pct,
-                failed: finding.failed,
-                text_share: finding.text_share,
-                reliability: finding.reliability,
-                status: finding.status,
-                bands: area_result.bands,
-                regions: area_result.regions[..shown].to_vec(),
-                regions_total: total,
-                regions_omitted: total - shown,
-            }
-        })
-        .collect();
-    let report = FlatReport {
-        schema_version: SCHEMA_VERSION,
-        model: MODEL_WCAG2,
-        mode: MODE_FLAT,
-        settings: FlatReportSettings {
-            threshold: input.config.threshold,
-            max_failing_pct: input.config.max_failing_pct,
-            region_gap: input.config.region_gap,
-            max_regions: input.max_regions,
-            text_tolerance: input.config.text_tolerance,
-            edge_radius: input.config.edge_radius,
-        },
-        width: result.width,
-        height: result.height,
-        failed: result.failed,
-        status: result.status,
-        warnings: result.warnings.clone(),
-        areas: area_reports,
-    };
+    let report = build_flat_report(&result, input.config, input.max_regions);
     let report_json = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
     fs::write(case_dir.join("report.json"), report_json).map_err(|e| e.to_string())?;
 
@@ -1679,7 +1628,7 @@ mod tests {
     }
 
     #[test]
-    fn sweep_row_with_no_text_pixels_reports_the_cli_error() {
+    fn sweep_row_with_no_text_pixels_is_unverified() {
         // A black frame with white text colour finds no text at any tolerance.
         let pixels = vec![[0u8, 0, 0, 255]; 4 * 4];
         let buffer = frame_from_pixels(4, 4, &pixels);
@@ -1692,15 +1641,14 @@ mod tests {
         let rows =
             sweep_rows(&frame, &area, 2, &config, &[4], dir.path(), "demo").expect("sweep rows");
         assert_eq!(rows.len(), 1);
-        let error = rows[0].error.as_deref().expect("error row");
-        assert!(error.starts_with("error: "), "{error}");
-        assert!(error.contains("area 2"), "{error}");
-        assert!(error.contains("within tolerance 4"), "{error}");
-        assert!(rows[0].map_path.is_none());
+        assert!(rows[0].error.is_none());
+        assert_eq!(rows[0].status, Status::Unverified);
+        assert_eq!(rows[0].background_pixels, 0);
+        assert!(rows[0].text_share.abs() < 1e-12);
+        assert!(rows[0].map_path.is_some());
 
         let html = render_sweep_table(2, &rows);
-        assert!(html.contains("error: "), "{html}");
-        assert!(html.contains("area 2"), "{html}");
+        assert!(html.contains("UNVERIFIED"), "{html}");
     }
 
     #[test]

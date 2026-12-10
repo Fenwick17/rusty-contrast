@@ -1662,6 +1662,9 @@ function runAnalysis() {
     );
     try {
       const report = JSON.parse(output.report_json);
+      const noTextArea = report.areas.find(
+        (area) => area.reason === 'no_text_pixels',
+      );
       const pixels = output.take_heatmap_rgba();
       const imageData = new ImageData(
         new Uint8ClampedArray(pixels),
@@ -1671,7 +1674,10 @@ function runAnalysis() {
       state.report = report;
       state.heatmap = imageData;
       state.stale = false;
-      state.error = null;
+      // The per-area result is the primary place for the message. The existing
+      // page-level alert is still used for the first no-text area, so the old
+      // assertive warning remains reachable without blanking the report.
+      state.error = noTextArea?.message ?? null;
       heatmapCanvas.width = output.width;
       heatmapCanvas.height = output.height;
       const context = heatmapCanvas.getContext('2d');

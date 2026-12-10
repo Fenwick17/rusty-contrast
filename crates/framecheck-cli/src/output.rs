@@ -192,7 +192,12 @@ fn print_area_summary(
     }
     println!("    status:       {}", finding.status.label());
     println!("    result:       {verdict}");
-    if finding.status == Status::Unverified {
+    if let Some(reason) = finding.reason {
+        println!(
+            "    note:         {}",
+            reason.message(area.colour, config.text_tolerance)
+        );
+    } else if finding.status == Status::Unverified {
         println!(
             "    note:         the measured result would pass, but the separation is unreliable; this area is unverified"
         );

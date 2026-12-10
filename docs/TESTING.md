@@ -199,7 +199,7 @@ After (`opt-level = 1`):
 | framecheck-wasm | `propose_areas_rejects_unknown_fields` | 0.010 s |
 | framecheck-wasm | `parse_colour_rejects_bad_values` | 0.010 s |
 | framecheck-wasm | `palette_rejects_zero_dimensions` | 0.010 s |
-| framecheck-wasm | `no_text_pixels_is_reported` | 0.010 s |
+| framecheck-wasm | `no_text_pixels_is_unverified_in_the_report` | 0.010 s |
 | framecheck-wasm | `propose_areas_reports_hand_computed_proposals` | 0.009 s |
 | framecheck-wasm | `propose_areas_rejects_zero_max_proposals` | 0.009 s |
 | framecheck-wasm | `propose_areas_rejects_a_length_mismatch` | 0.009 s |
@@ -447,7 +447,9 @@ left and right areas, and asserts:
   for field;
 - the heatmap pixels equal the CLI heatmap PNG pixels;
 - an invalid request (overlapping areas) shows an error in the `role="alert"`
-  element and keeps the last good report.
+  element and keeps the last good report;
+- a no-text area is unverified in the page while the measured area still matches
+  the CLI, and the CLI exits 2 with the existing message.
 
 `web/tests/interaction.spec.js` covers the interactive areas on the same
 fixture. The test pins `#stage` to 200 px, so the 400 px image is displayed at
@@ -1105,6 +1107,47 @@ Run the web tests with:
 ```sh
 cargo web-test
 ```
+
+## No text pixels in one area (Slice 5c.2-3c)
+
+An area with no text pixels is reported as unverified instead of failing the
+whole report. The tests are:
+
+- **Core, hand-computed.** `crates/framecheck-core/src/flat.rs` covers one empty
+  and one valid area (the valid area has one white text pixel and three black
+  background pixels, so its median is exactly 21:1 and it passes; the empty area
+  has zero counts and is unverified), all areas empty, two empty and one valid,
+  and area order independence (the same results when the areas are reversed).
+  The tolerance-boundary test uses a pixel exactly 12 away on one channel: it is
+  text at tolerance 12 and background at tolerance 11.
+- **Property test.** Every area gets exactly one report entry, whether it is
+  empty or valid, and the entry's box matches the input area.
+- **Report builder.** `crates/framecheck-core/src/report.rs` checks that the
+  unverified area carries `reason: "no_text_pixels"` and the exact message, and
+  that a measured area omits both fields.
+- **WASM.** `crates/framecheck-wasm` checks that a request whose area has no
+  matching text pixels returns a report with an unverified area, the reason and
+  the message, instead of an error. Bad colours, out-of-bounds areas and
+  overlapping areas still return errors.
+- **CLI.** The manifest case `error_flat_text_colour_absent` is unchanged: the
+  CLI still prints "no pixels in area 1 match text colour #ff0000" and exits 2.
+- **Browser.** `web/tests/hand-drawn-areas.spec.js` draws two areas on
+  `photo-contrast-4.jpg` at a 400 px stage. Both are unverified with the message
+  at the default `#ffffff`; typing `#fe0003` on the red-text area makes it fail
+  and leaves the other unverified. `web/tests/parity.spec.js` covers the same
+  case against the CLI: the page shows the unverified area and the measured
+  area, and the CLI exits 2 with the existing message. The page-level alert
+  shows the first no-text message.
+
+Run them with:
+
+```sh
+cargo test -p framecheck-core flat
+cargo test -p framecheck-wasm
+cargo web-test
+```
+
+`cargo mutate --full` is required because `framecheck-core` changed.
 
 ## Definition of done
 

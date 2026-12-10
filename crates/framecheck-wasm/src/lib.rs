@@ -755,11 +755,23 @@ mod tests {
     }
 
     #[test]
-    fn no_text_pixels_is_reported() {
+    fn no_text_pixels_is_unverified_in_the_report() {
         let rgba = image(10, 10, [0, 0, 0], (4, 4, 2, 2), [255, 255, 255]);
         let json = r##"{"areas":[{"x":0,"y":0,"width":10,"height":10,"colour":"#ff0000"}]}"##;
-        let error = analyse_flat_impl(&rgba, 10, 10, json).unwrap_err();
-        assert!(error.contains("no pixels in area 1"), "{error}");
+        let output = analyse_flat_impl(&rgba, 10, 10, json).expect("analysis succeeds");
+        let report: serde_json::Value =
+            serde_json::from_str(&output.report_json).expect("valid JSON");
+        assert_eq!(report["status"], "unverified");
+        assert_eq!(report["failed"], false);
+        assert_eq!(report["areas"][0]["status"], "unverified");
+        assert_eq!(report["areas"][0]["reason"], "no_text_pixels");
+        assert_eq!(report["areas"][0]["text_pixel_count"], 0);
+        assert_eq!(report["areas"][0]["background_pixel_count"], 0);
+        let message = report["areas"][0]["message"]
+            .as_str()
+            .expect("message is a string");
+        assert!(message.contains("#ff0000"), "{message}");
+        assert!(message.contains("tolerance 12"), "{message}");
     }
 
     #[test]

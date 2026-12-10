@@ -231,6 +231,23 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
   header.className = 'area-result-header';
   header.append(createBadge(areaResult.status));
 
+  if (areaResult.reason === 'no_text_pixels') {
+    container.append(header);
+    if (area.colourEstimated) {
+      const estimated = document.createElement('p');
+      estimated.className = 'area-estimated';
+      estimated.textContent = 'Colour estimated from the image.';
+      container.append(estimated);
+    }
+    const message = document.createElement('p');
+    message.className = 'area-empty';
+    message.textContent =
+      areaResult.message ??
+      'No pixels in this area match the text colour. Check the colour, or raise the text tolerance.';
+    container.append(message);
+    return;
+  }
+
   const list = document.createElement('dl');
   list.className = 'area-stats';
   list.append(

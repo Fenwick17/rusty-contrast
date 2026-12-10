@@ -206,9 +206,6 @@ test('number inputs and the canvas stay in sync both ways', async ({ page }) => 
   await setAreaFields(item, { x: 150, y: 30, width: 80, height: 120 });
   await waitForReportAreas(page, 1);
 
-  await page.locator('#interactive').scrollIntoViewIfNeeded();
-  const box = await canvasBox(page);
-
   // Inputs -> state -> canvas.
   await item.locator('[data-field="x"]').fill('140');
   await item.locator('[data-field="width"]').fill('100');
@@ -225,9 +222,13 @@ test('number inputs and the canvas stay in sync both ways', async ({ page }) => 
   expect(afterInput[0]).toMatchObject({ x: 140, y: 30, width: 100, height: 120 });
 
   // Canvas -> state -> inputs. The centre is image (190, 90) = CSS (95, 45).
-  await page.mouse.move(box.x + 95, box.y + 45);
+  // The report update above can clear a no-text alert and shift the page, so
+  // scroll and measure the canvas again before dragging.
+  await page.locator('#interactive').scrollIntoViewIfNeeded();
+  const dragBox = await canvasBox(page);
+  await page.mouse.move(dragBox.x + 95, dragBox.y + 45);
   await page.mouse.down();
-  await page.mouse.move(box.x + 105, box.y + 50, { steps: 5 });
+  await page.mouse.move(dragBox.x + 105, dragBox.y + 50, { steps: 5 });
   await page.mouse.up();
   await expect(item.locator('[data-field="x"]')).toHaveValue('160');
   await expect(item.locator('[data-field="y"]')).toHaveValue('40');

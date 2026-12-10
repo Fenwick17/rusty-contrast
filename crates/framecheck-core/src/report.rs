@@ -8,7 +8,7 @@
 use serde::Serialize;
 
 use crate::bands::{BAND_FAIL, BAND_PASS, BAND_SEVERE};
-use crate::flat::{FlatConfig, FlatResult, Reliability, Status, hex_colour};
+use crate::flat::{AreaReason, FlatConfig, FlatResult, Reliability, Status, hex_colour};
 use crate::regions::Region;
 
 /// Version of the JSON schema. Bump this when the shape changes incompatibly.
@@ -164,6 +164,13 @@ pub struct FlatAreaReport {
     pub text_share: f64,
     pub reliability: Reliability,
     pub status: Status,
+    /// Machine-readable reason the area could not be verified, when it could
+    /// not be measured. Omitted for a measured area.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<AreaReason>,
+    /// Human-readable message for `reason`. Omitted for a measured area.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
     pub bands: BandCounts,
     pub regions: Vec<Region>,
     pub regions_total: usize,
@@ -222,6 +229,10 @@ pub fn build_flat_report(
                 text_share: finding.text_share,
                 reliability: finding.reliability,
                 status: finding.status,
+                reason: finding.reason,
+                message: finding
+                    .reason
+                    .map(|reason| reason.message(finding.area.colour, config.text_tolerance)),
                 bands: area_result.bands,
                 regions: area_result.regions[..shown].to_vec(),
                 regions_total: total,
@@ -257,7 +268,8 @@ mod tests {
     use crate::bands::{BAND_FAIL, BAND_SEVERE, Severity};
     use crate::color::Rgb8;
     use crate::flat::{
-        FlatArea, FlatAreaFinding, FlatAreaResult, FlatConfig, FlatResult, Reliability, Status,
+        AreaReason, FlatArea, FlatAreaFinding, FlatAreaResult, FlatConfig, FlatResult, Reliability,
+        Status,
     };
     use crate::regions::Region;
 
@@ -327,6 +339,7 @@ mod tests {
                 reliability: Reliability::Low,
                 status,
                 failed,
+                reason: None,
             },
             regions,
             bands: BandCounts::from_counts(1, 2, 3, 6),
@@ -408,6 +421,8 @@ mod tests {
         assert!((area_report.text_share - 0.125).abs() < 1e-12);
         assert_eq!(area_report.reliability, Reliability::Low);
         assert_eq!(area_report.status, Status::Unverified);
+        assert_eq!(area_report.reason, None);
+        assert_eq!(area_report.message, None);
         assert_eq!(area_report.bands, BandCounts::from_counts(1, 2, 3, 6));
         assert_eq!(
             area_report.regions,
@@ -415,6 +430,48 @@ mod tests {
         );
         assert_eq!(area_report.regions_total, 3);
         assert_eq!(area_report.regions_omitted, 1);
+    }
+
+    #[test]
+    fn build_flat_report_carries_the_no_text_reason_and_message() {
+        let area = FlatArea::new(1, 2, 3, 4, Rgb8::new(0xfe, 0x00, 0x03));
+        let result = flat_result(vec![FlatAreaResult {
+            finding: FlatAreaFinding {
+                area,
+                worst_ratio: 0.0,
+                p05_ratio: 0.0,
+                median_ratio: 0.0,
+                failing_pct: 0.0,
+                text_pixel_count: 0,
+                background_pixel_count: 0,
+                text_share: 0.0,
+                reliability: Reliability::Ok,
+                status: Status::Unverified,
+                failed: false,
+                reason: Some(AreaReason::NoTextPixels),
+            },
+            regions: Vec::new(),
+            bands: BandCounts::from_counts(0, 0, 0, 0),
+        }]);
+        let config = FlatConfig {
+            text_tolerance: 12,
+            ..FlatConfig::default()
+        };
+
+        let report = build_flat_report(&result, &config, 10);
+
+        let area_report = &report.areas[0];
+        assert_eq!(area_report.status, Status::Unverified);
+        assert_eq!(area_report.reason, Some(AreaReason::NoTextPixels));
+        assert_eq!(
+            area_report.message.as_deref(),
+            Some(
+                "No pixels in this area match the text colour #fe0003 within tolerance 12. Check the colour, or raise the text tolerance."
+            )
+        );
+        assert_eq!(area_report.text_pixel_count, 0);
+        assert_eq!(area_report.background_pixel_count, 0);
+        assert!(!area_report.failed);
     }
 
     #[test]
