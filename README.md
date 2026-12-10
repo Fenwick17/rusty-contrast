@@ -16,8 +16,10 @@ Supported input formats: PNG and JPEG. Heatmap output is PNG.
   model, always uses the model, so it also works on a photo the classical
   check calls a flat graphic. The model is opt-in, downloads once with a
   visible size, is stored in the browser, and can be removed at any time.
-  Suggestions are a starting point, not a pass: nothing is measured until you
-  add an area.
+  When the model is confident about a line's text colour, the suggestion
+  pre-fills it and marks it as estimated; you can edit or clear it. An
+  estimate can be wrong, so check it. Suggestions are a starting point, not a
+  pass: nothing is measured until you add an area.
 - Save and load the area boxes and settings as a small JSON file. The file
   contains no image pixels, and no image data leaves the device.
 

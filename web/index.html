@@ -467,6 +467,18 @@
         width: 2.5rem;
       }
 
+      .colour-estimated-marker {
+        color: var(--muted);
+        flex-basis: 100%;
+        font-size: 0.9rem;
+      }
+
+      .area-estimated {
+        color: var(--muted);
+        font-size: 0.9rem;
+        margin: 0.25rem 0 0;
+      }
+
       .area-result {
         border-top: 1px solid var(--border);
         margin-top: 0.6rem;
@@ -722,7 +734,9 @@
         .area-warnings,
         .regions caption,
         .regions-omitted,
-        .swatch-share {
+        .swatch-share,
+        .colour-estimated-marker,
+        .area-estimated {
           color: CanvasText;
         }
 
@@ -1002,6 +1016,10 @@
           These suggestions are a starting point. They can miss text or cover
           only part of a long line, especially very large text. Check each one
           before relying on it.
+          <span id="suggestions-estimate-note" hidden>
+            Estimated colours can be wrong, especially for outlined, shadowed
+            or gradient text. Check them.
+          </span>
         </p>
         <div id="suggestions-warnings" class="suggestions-warnings"></div>
         <div id="suggestions-actions" class="suggestions-actions" hidden>

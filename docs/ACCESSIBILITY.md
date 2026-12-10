@@ -110,7 +110,18 @@ The Playwright suite in `web/tests/` also covers:
   areas and Load areas round-trip a not-set colour; the final message is
   announced once; and focus is not lost to the page body after Add, Dismiss or
   cancel. States that are hard to reach with the real model use a test-only
-  stub of `./detector.js` served through `page.route`.
+  stub of `./detector.js` served through `page.route`;
+- the estimated-colour states (`web/tests/estimate-ui.spec.js`): a High
+  estimate pre-fills the colour and shows the marker, Low and None leave the
+  colour not set and unverified, Add all mixes both, editing with the text field
+  or the picker removes the marker, clearing returns to not set, Save and Load
+  round-trip the marker and a user-set colour, the announcement's singular and
+  plural forms, axe in the estimated suggestion and area states, and a
+  keyboard-only run with focus never lost to the page body;
+- the crop equivalence finding (`web/tests/estimate-crop.spec.js`): the crop
+  matches the full frame on 32 of 34 labelled boxes and differs on two because
+  the estimator's component-height cap is relative to the frame height, which is
+  why the page uses the full frame.
 
 ## Checklist
 
@@ -122,7 +133,7 @@ checked by the implementation, **M** = left for the manual audit.
 | 1.1.1 Non-text Content | A | The canvas is `role="img"` with a label stating the image size, area count and overall result. The heatmap is decorative (`aria-hidden`) and its information is in the failing-regions tables. Status icons are `aria-hidden` because adjacent text carries the meaning. | A, D |
 | 1.3.1 Info and Relationships | A | `main`, headed sections, `fieldset`/`legend`, a real `ol` for areas, `dl` for numbers and a `table` with `caption`, `th scope="col"` for regions. The areas file controls are grouped in their own `fieldset` with a `legend`. | A |
 | 1.3.2 Meaningful Sequence | A | Source order is the visual order: settings, result, image, then the areas list. | M |
-| 1.4.1 Use of Colour | A | Status uses icon + text + line style (solid/dashed/dotted), never colour alone. The selected area has `aria-pressed`, bold text and the visible word "selected". Staleness has a text note and a dashed border. Warnings and errors are text. Each colour swatch shows a colour chip, the hex value as visible text and the share as a percentage, so colour is never the only cue. Each classical suggestion shows a colour chip (decorative), the hex value as text, the position and size as text and "High confidence" or "Low confidence: reason" as text. Each model suggestion shows its position and size as text and says it came from the text detection model, with no confidence number. Suggestions on the canvas use a dotted outline and an `S` label, distinct from area boxes. | D, M |
+| 1.4.1 Use of Colour | A | Status uses icon + text + line style (solid/dashed/dotted), never colour alone. The selected area has `aria-pressed`, bold text and the visible word "selected". Staleness has a text note and a dashed border. Warnings and errors are text. Each colour swatch shows a colour chip, the hex value as visible text and the share as a percentage, so colour is never the only cue. Each classical suggestion shows a colour chip (decorative), the hex value as text, the position and size as text and "High confidence" or "Low confidence: reason" as text. Each model suggestion shows its position and size as text and says it came from the text detection model, with no confidence number; a High estimate shows a colour chip plus "Estimated text colour #rrggbb" as text, and Low or None says "Text colour not estimated." An area with an estimated colour shows the visible text "Estimated from the image. Check it." next to the colour field and "Colour estimated from the image." in its result, so the marker is never colour alone. Suggestions on the canvas use a dotted outline and an `S` label, distinct from area boxes. | D, M |
 | 1.4.3 Contrast (Minimum) | AA | Text pairs are checked with axe in light and dark themes and cross-checked with our own CLI flat-mode check (4.5:1 or better for the overall badge, pass/fail badges, buttons, selected area button and summary text). | A |
 | 1.4.4 Resize Text | AA | Text uses relative units and the system font; the 200% zoom test requires no loss and no horizontal overflow. | A, M |
 | 1.4.10 Reflow | AA | Single-column layout below 900 CSS px, wrapping controls and tables, and no horizontal page overflow at 320 CSS px. The image canvas and each failing-regions table wrapper may scroll internally; the table wrapper is keyboard focusable, named and shows the focus ring. | A |
@@ -138,10 +149,10 @@ checked by the implementation, **M** = left for the manual audit.
 | 3.1.1 Language of Page | A | `<html lang="en">`. | A |
 | 3.2.1 On Focus | A | Focusing a control does not change context or submit anything. | M |
 | 3.3.1 Error Identification | A | Failures are in a `role="alert"` element and name the area or setting. A rejected areas file (malformed JSON, wrong schema version, wrong image size, a box outside the image, an invalid colour) uses the same element and says what is wrong. | A |
-| 3.3.2 Labels or Instructions | A | Every input has a visible label; related inputs are grouped with `fieldset`/`legend` or an ARIA group; help text is visible. Each classical suggestion names its number, colour, position, size and confidence; each model suggestion says it came from the text detection model and gives its position and size, with no confidence number. The Add as area and Dismiss buttons name the suggestion they act on. An area whose text colour is not set shows "Set the text colour for Area N to check it." and its colour field has the placeholder "Not set". The Load areas file input has a visible label and the Save areas button has visible text. | A |
+| 3.3.2 Labels or Instructions | A | Every input has a visible label; related inputs are grouped with `fieldset`/`legend` or an ARIA group; help text is visible. Each classical suggestion names its number, colour, position, size and confidence; each model suggestion says it came from the text detection model and gives its position and size, with no confidence number, and says either "Estimated text colour #rrggbb" or "Text colour not estimated." The Add as area and Dismiss buttons name the suggestion they act on. An area whose text colour is not set shows "Set the text colour for Area N to check it." and its colour field has the placeholder "Not set". An area with an estimated colour shows "Estimated from the image. Check it." next to the colour field, and the colour input's `aria-describedby` includes that marker so it is read with the field. The Load areas file input has a visible label and the Save areas button has visible text. | A |
 | 3.3.3 Error Suggestion | AA | Known core errors are mapped to actionable text, for example "Area 2 extends past the right edge of the image; reduce the width to 100 or less." Unit-tested. | A |
 | 4.1.2 Name, Role, Value | A | Canvas role and label; buttons, inputs, tables and lists have names and states; the selected area exposes `aria-pressed`; each focusable area box exposes a name with its current geometry, `role="group"` and `aria-roledescription="adjustable area"`. The load confirmation is a native `<dialog>` with `aria-labelledby` and `aria-describedby`, so its role, name and description are exposed. The model download confirmation is the same pattern; the `<progress>` element has a visible label and an `aria-describedby` value text. | A |
-| 4.1.3 Status Messages | AA | Results use `role="status"` with `aria-live="polite"`; errors use `role="alert"`. A dedicated polite live region (`#area-announcements`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`, rendered in the initial HTML and visually hidden with the clip technique) announces every keyboard move and resize once after a 400 ms debounce as "Area X changed. Width W, height H, position x X0, y Y0.", and announces a delete with the remaining count. Applying a colour swatch announces "Area N colour set to #xxxxxx" through the same region. Saving the areas file announces "Saved N areas" and a confirmed load announces "Loaded N areas" through the same region. The focused box's `aria-label` is updated on the same debounce, so it does not double-announce, and it states the current geometry whenever the box receives focus. Identical text is not rewritten, so rapid renders do not repeat announcements and the debounced result is announced once. The Suggestions section has its own polite live region (`#suggestions-status`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`) that says "N suggestions found.", "No text found. This is not a pass. You can still add areas yourself.", the photographic warning, "Found N possible text lines. They are listed under Suggestions." or "No text found. That does not mean the image passes: add areas yourself where there is text." The find-text model flow has its own polite live region (`#find-text-model-status`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`) for the inline photo prompt or the explicit model prompt, "Preparing image", "Looking for text on this device", "Detection cancelled. Nothing changed." and the specific errors. The final suggestions message is written only to `#suggestions-status`, so it is not announced twice. The text detection model panel has its own polite live region (`#detector-status`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`) rewritten on state changes and at 0, 25, 50, 75 and 100 percent, so a progress tick does not announce on every chunk. | A, M |
+| 4.1.3 Status Messages | AA | Results use `role="status"` with `aria-live="polite"`; errors use `role="alert"`. A dedicated polite live region (`#area-announcements`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`, rendered in the initial HTML and visually hidden with the clip technique) announces every keyboard move and resize once after a 400 ms debounce as "Area X changed. Width W, height H, position x X0, y Y0.", and announces a delete with the remaining count. Applying a colour swatch announces "Area N colour set to #xxxxxx" through the same region. Saving the areas file announces "Saved N areas" and a confirmed load announces "Loaded N areas" through the same region. The focused box's `aria-label` is updated on the same debounce, so it does not double-announce, and it states the current geometry whenever the box receives focus. Identical text is not rewritten, so rapid renders do not repeat announcements and the debounced result is announced once. The Suggestions section has its own polite live region (`#suggestions-status`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`) that says "N suggestions found.", "No text found. This is not a pass. You can still add areas yourself.", the photographic warning, "Found N possible text line(s). M has/have an estimated text colour." or "No text found. That does not mean the image passes: add areas yourself where there is text." Adding an area from a High estimate announces "Area N added. Text colour estimated from the image. Check it." and Add all announces "Added N area(s). M has/have an estimated text colour. Check it/them." through `#area-announcements`; the announcement does not move focus. The find-text model flow has its own polite live region (`#find-text-model-status`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`) for the inline photo prompt or the explicit model prompt, "Preparing image", "Looking for text on this device", "Detection cancelled. Nothing changed." and the specific errors. The final suggestions message is written only to `#suggestions-status`, so it is not announced twice. The text detection model panel has its own polite live region (`#detector-status`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`) rewritten on state changes and at 0, 25, 50, 75 and 100 percent, so a progress tick does not announce on every chunk. | A, M |
 
 ## Design notes
 
@@ -206,7 +217,22 @@ checked by the implementation, **M** = left for the manual audit.
   removed from the list and the canvas for that search; changing the image
   clears them. The search message is announced through `#suggestions-status`.
   When model suggestions are shown, a permanent note says they are a starting
-  point and can miss text or cover only part of a long line.
+  point and can miss text or cover only part of a long line. When any estimate
+  is shown, the note adds "Estimated colours can be wrong, especially for
+  outlined, shadowed or gradient text. Check them."
+- **Estimated text colour** (`web/main.js`, `web/results.js`): a High estimate
+  from `estimate_text_colour` pre-fills the area's colour and sets
+  `colourEstimated`. The area shows a visible text marker, "Estimated from the
+  image. Check it.", next to the colour field; the marker is text, not colour,
+  and the colour input's `aria-describedby` includes it so it is read with the
+  field. The area result says "Colour estimated from the image." Editing the
+  colour with the text field or the picker, or clearing it, removes the marker
+  and makes the colour the user's; clearing returns the area to "not set". The
+  marker is announced when the area is added, without moving focus. Low and
+  None estimates leave the colour not set and the area unverified. The page
+  passes the full frame to the estimator, not the crop, because the estimator's
+  component-height cap is relative to the frame height (see
+  `docs/DECISIONS.md`).
 - **Find text on photos** (`web/main.js`, `web/detector-ui.js`): the classical
   detector runs first. On a photo, an inline polite live region under the Find
   text button says the image looks like a photo and offers the model download,
@@ -274,6 +300,13 @@ before making any conformance statement.
   it with Cancel detection; confirm focus returns to Find text automatically.
   Add a model suggestion as an area and confirm the area shows UNVERIFIED and
   "Set the text colour for Area N to check it." until a colour is entered.
+- With the model ready, run it on a photo with a High estimate. Confirm the
+  suggestion shows "Estimated text colour #rrggbb" as text, the extra note
+  sentence is read, and adding it pre-fills the colour with the visible
+  "Estimated from the image. Check it." marker and the result line "Colour
+  estimated from the image." Edit the colour and confirm the marker disappears;
+  clear it and confirm the area returns to UNVERIFIED. Confirm the marker
+  announcement does not move focus.
 - On a flat graphic, press Find text with the text detection model. Confirm the
   explicit prompt appears, its download button opens the same dialog, and a
   successful download runs detection once. Confirm cancel returns focus to the
@@ -301,6 +334,10 @@ before making any conformance statement.
   text detection model and that the permanent note is read. On a flat graphic,
   confirm the explicit model prompt is read once and that the classical
   suggestions' note pointing to the explicit button is read.
+- On a High estimate, confirm the suggestion's "Estimated text colour #rrggbb"
+  is read as text, the extra note sentence is read, and the area's "Estimated
+  from the image. Check it." marker is read with the colour field. Confirm the
+  marker announcement is read once and does not move focus.
 
 ### 200% zoom
 
