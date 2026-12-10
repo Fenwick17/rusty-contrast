@@ -1,0 +1,56 @@
+   Compiling detector-eval v0.1.0 (/home/adam/Development/image-rust-app/tools/detector-eval/crates/eval)
+    Finished `release` profile [optimized] target(s) in 9.15s
+     Running `tools/detector-eval/target/release/detector-eval --colour-method-c`
+method-c: 14 real images
+
+== Method C: ring-median and blend removal (pre-registered) ==
+Method C is the pre-registered ring-median and blend-removal experiment. It is evaluation-only and is not integrated into the app.
+
+Method C results: plain images
+  image                              ln truth    A est    A conf A ok  C est    C conf C ok
+  flat-contrast-1.jpg                 1 #0006ff  #0208fc  high  yes  #0208fc  high  yes 
+  flat-contrast-1.jpg                 2 #0006ff  #0107fc  high  yes  #0107fc  high  yes 
+  flat-contrast-2.jpg                 1 #0006ff  #0208fd  high  yes  #0208fd  high  yes 
+  flat-contrast-2.jpg                 2 #0006ff  #0107fc  high  yes  #0107fc  high  yes 
+  photo-contrast-1.jpg                1 #f1f0f5  #3867c2  low   no   #f0f0f0  high  yes 
+  photo-contrast-1.jpg                2 #f1f0f5  #376bc6  low   no   none     none  no  
+  photo-contrast-2.jpg                1 #1c1c1c  #6aabe3  low   no   #1b1b1b  high  yes 
+  photo-contrast-2.jpg                2 #1c1c1c  #1b1b1b  high  yes  #1b1b1b  high  yes 
+  photo-contrast-3.jpg                1 #0007fe  #0107fc  high  yes  #0107fc  high  yes 
+  photo-contrast-3.jpg                2 #0007fe  #0107fc  high  yes  #0107fc  high  yes 
+  photo-contrast-4.jpg                1 #fe0003  #a8b8b8  low   no   #fc0202  high  yes 
+  photo-contrast-4.jpg                2 #fe0003  #fc0202  high  yes  #fc0202  high  yes 
+  photo-contrast-4.jpg                3 #fe0003  #fb0102  high  yes  #fb0102  high  yes 
+  photo-contrast-5.jpg                1 #ffffff  #f4f5f7  low   yes  #f4f5f7  high  yes 
+  photo-contrast-5.jpg                2 #ffffff  #fafafa  high  yes  #fafafa  high  yes 
+  photo-contrast-5.jpg                3 #ffffff  #fefefd  high  yes  #fefefd  high  yes 
+  photo-contrast-6.jpg                1 #fbfdfa  #fcfdfd  high  yes  #fcfdfd  high  yes 
+  photo-contrast-6.jpg                2 #fbfdfa  #363235  low   no   #363235  low   no  
+  photo-contrast-6.jpg                3 #fbfdfa  #eff0f4  low   yes  #eff0f4  high  yes 
+  photo-contrast-7.jpg                1 #cfff09  #cbfe02  high  yes  #cbfe02  high  yes 
+  photo-contrast-7.jpg                2 #cfff09  #cbfe02  high  yes  #cbfe02  high  yes 
+  photo-contrast-7.jpg                3 #cfff09  #cbfe02  high  yes  #cbfe02  high  yes 
+  photo-contrast-people.jpg           1 #ff0101  #fc0202  low   yes  #fc0202  low   yes 
+  photo-contrast-people.jpg           2 #ff0101  #fc0202  high  yes  #fc0202  high  yes 
+  photo-contrast-people.jpg           3 #ff0101  #fc0202  high  yes  #fc0202  high  yes 
+
+Method C results: outline images
+  image                              ln truth    A est    A conf A ok  C est    C conf C ok
+  flat-contrast-outline-1.jpg         1 #0006ff  #0107fc  low   yes  #0107fc  low   yes 
+  flat-contrast-outline-1.jpg         2 #0006ff  #0107fc  high  yes  #0107fc  high  yes 
+  photo-contrast-outline.jpg          1 #0006ff  #0107fc  low   yes  #0107fc  low   yes 
+  photo-contrast-outline.jpg          2 #0006ff  #0107fc  low   yes  #0107fc  low   yes 
+  photo-contrast-people-outline.jpg   1 #ff0101  #fc0102  low   yes  #fc0102  low   yes 
+  photo-contrast-people-outline.jpg   2 #ff0101  #fc0202  low   yes  #fc0202  low   yes 
+  photo-contrast-people-outline.jpg   3 #ff0101  #fc0202  high  yes  #fc0202  high  yes 
+  photo-contrast-small.jpg            1 #fffdff  #030305  low   no   #030305  low   no  
+  photo-contrast-small.jpg            2 #fffdff  #2e5094  low   no   #2e5094  low   no  
+
+Method A: 34 lines, 19 High (19 correct), 15 Low (8 correct), 0 None
+Method C: 34 lines, 24 High (24 correct), 9 Low (6 correct), 1 None
+success: no wrong High true, keeps every Method A-correct High true, more correct High true (24 vs 19)
+Method C wrong High: none
+Method A-correct High lines lost by Method C: none
+Method C PASSED.
+
+wrote /home/adam/Development/image-rust-app/target/detector-eval/colour-method-c.json and /home/adam/Development/image-rust-app/tools/detector-eval/out/colour-method-c-diagnostic.txt

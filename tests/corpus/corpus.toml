@@ -71,3 +71,8 @@ scene_text = true
 file = "photo-contrast-people-outline.jpg"
 tags = ["photo", "busy", "large", "outline"]
 scene_text = true
+
+[[image]]
+file = "photo-text-multicolour.jpg"
+tags = ["photo", "busy", "large", ]
+scene_text = true

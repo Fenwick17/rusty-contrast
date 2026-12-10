@@ -20,6 +20,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::candidates::CandidateOutput;
 use crate::colour_estimate::{self, Confidence, Estimate, is_correct};
+use crate::colour_method_b;
+use crate::colour_method_c;
 
 /// The two methods, in report order.
 pub const METHODS: [&str; 2] = ["palette-stroke", "two-clusters"];
@@ -449,6 +451,129 @@ pub struct ModelMethod {
 pub struct ModelBoxEvaluation {
     pub note: String,
     pub methods: Vec<ModelMethod>,
+}
+
+/// One line in the Method B experiment.
+#[derive(Debug, Clone, Serialize)]
+pub struct MethodBLine {
+    pub image: String,
+    pub line: usize,
+    pub truth: String,
+    pub tags: Vec<String>,
+    pub outlined: bool,
+    pub matched: ModelMatch,
+    pub iou: f64,
+    pub area: Option<AreaBox>,
+    pub method_a: EstimateRecord,
+    pub method_b: MethodBRecord,
+    pub method_a_correct: bool,
+    pub method_b_correct: bool,
+    pub diagnostic: Vec<CandidateDiagnosticRecord>,
+}
+
+/// Method B's answer and both variants' evidence.
+#[derive(Debug, Clone, Serialize)]
+pub struct MethodBRecord {
+    pub colour: Option<String>,
+    pub confidence: String,
+    pub correct: bool,
+    pub variants: Vec<VariantRecord>,
+}
+
+/// One Method B variant.
+#[derive(Debug, Clone, Serialize)]
+pub struct VariantRecord {
+    pub fraction: f64,
+    pub background: String,
+    pub candidate: Option<String>,
+    pub accepted: bool,
+    pub considered: usize,
+}
+
+/// One Method A candidate in the diagnostic.
+#[derive(Debug, Clone, Serialize)]
+pub struct CandidateDiagnosticRecord {
+    pub colour: String,
+    pub inside_share: f64,
+    pub ring_share: f64,
+    pub score: f64,
+    pub stroke_accepted: bool,
+    pub distance_to_truth: f64,
+    pub truth_match: bool,
+}
+
+/// The pre-registered success rule and its outcome.
+#[derive(Debug, Clone, Serialize)]
+pub struct MethodBSuccess {
+    pub more_high: bool,
+    pub no_wrong_high: bool,
+    pub keeps_method_a_correct: bool,
+    pub passed: bool,
+    pub method_a_wrong_high: Vec<WrongHigh>,
+    pub method_b_wrong_high: Vec<WrongHigh>,
+    pub lost_correct: Vec<String>,
+}
+
+/// The whole Method B experiment.
+#[derive(Debug, Clone, Serialize)]
+pub struct MethodBEvaluation {
+    pub note: String,
+    pub lines: Vec<MethodBLine>,
+    pub method_a: ModelCounts,
+    pub method_b: ModelCounts,
+    pub success: MethodBSuccess,
+}
+
+/// One line in the Method C experiment.
+#[derive(Debug, Clone, Serialize)]
+pub struct MethodCLine {
+    pub image: String,
+    pub line: usize,
+    pub truth: String,
+    pub tags: Vec<String>,
+    pub outlined: bool,
+    pub matched: ModelMatch,
+    pub iou: f64,
+    pub area: Option<AreaBox>,
+    pub method_a: EstimateRecord,
+    pub method_c: EstimateRecord,
+    pub method_a_correct: bool,
+    pub method_c_correct: bool,
+    pub ring_median: String,
+    pub candidates: Vec<CandidateRemovalRecord>,
+}
+
+/// One Method A candidate and Method C's removal decision.
+#[derive(Debug, Clone, Serialize)]
+pub struct CandidateRemovalRecord {
+    pub colour: String,
+    pub score: f64,
+    pub background_like: bool,
+    pub blend: bool,
+}
+
+/// The pre-registered Method C success rule and its outcome.
+#[derive(Debug, Clone, Serialize)]
+pub struct MethodCSuccess {
+    pub no_wrong_high: bool,
+    pub keeps_method_a_high: bool,
+    pub more_correct_high: bool,
+    pub passed: bool,
+    pub method_a_high_correct: usize,
+    pub method_c_high_correct: usize,
+    pub method_a_wrong_high: Vec<WrongHigh>,
+    pub method_c_wrong_high: Vec<WrongHigh>,
+    pub lost_high: Vec<String>,
+}
+
+/// The whole Method C experiment.
+#[derive(Debug, Clone, Serialize)]
+pub struct MethodCEvaluation {
+    pub note: String,
+    pub lines: Vec<MethodCLine>,
+    pub method_a: ModelCounts,
+    pub method_c: ModelCounts,
+    pub success: MethodCSuccess,
 }
 
 /// The selection decision.
@@ -902,6 +1027,369 @@ fn evaluate_model_boxes(
     })
 }
 
+/// Run the pre-registered Method B experiment on the model boxes.
+///
+/// # Errors
+///
+/// Returns an error if the corpus cannot be read or decoded, or if the model
+/// boxes are unavailable.
+pub fn run_method_b(
+    repo_root: &Path,
+    model: Option<&CandidateOutput>,
+) -> Result<MethodBEvaluation> {
+    let images = load_images(repo_root)?;
+    let Some(output) = model else {
+        bail!("Method B needs the paddle-tiny model boxes; run with the model available");
+    };
+    let mut lines = Vec::new();
+    let mut method_a_counts = ModelCounts::default();
+    let mut method_b_counts = ModelCounts::default();
+    let mut method_a_wrong_high = Vec::new();
+    let mut method_b_wrong_high = Vec::new();
+    let mut lost_correct = Vec::new();
+
+    for image in &images {
+        let Some(boxes) = model_boxes(image, output)? else {
+            continue;
+        };
+        let rgb = decode_rgb(&image.path)
+            .with_context(|| format!("decoding {}", image.path.display()))?;
+        let (width, height) = rgb.dimensions();
+        let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+        for pixel in rgb.pixels() {
+            rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
+        }
+        let frame = Frame::new(width, height, &rgba, 0.0).context("building the frame")?;
+
+        for (index, label) in image.labels.iter().enumerate() {
+            let (matched, overlap, area) = best_model_match(&boxes, label.area, width, height);
+            let Some(area) = area else {
+                method_a_counts.add(matched, None, label.colour);
+                method_b_counts.add(matched, None, label.colour);
+                lines.push(MethodBLine {
+                    image: image.name.clone(),
+                    line: index + 1,
+                    truth: hex_colour(label.colour),
+                    tags: image.tags.clone(),
+                    outlined: image.outlined,
+                    matched,
+                    iou: overlap,
+                    area: None,
+                    method_a: EstimateRecord {
+                        colour: None,
+                        confidence: "none".to_string(),
+                        score: 0.0,
+                        runner_up: 0.0,
+                        correct: false,
+                        downstream: None,
+                    },
+                    method_b: MethodBRecord {
+                        colour: None,
+                        confidence: "none".to_string(),
+                        correct: false,
+                        variants: Vec::new(),
+                    },
+                    method_a_correct: false,
+                    method_b_correct: false,
+                    diagnostic: Vec::new(),
+                });
+                continue;
+            };
+
+            let method_a = colour_estimate::method_a(&frame, area);
+            let method_b = colour_method_b::method_b(&frame, area);
+            let method_b_estimate = method_b.as_estimate();
+            method_a_counts.add(matched, Some(&method_a), label.colour);
+            method_b_counts.add(matched, Some(&method_b_estimate), label.colour);
+
+            let a_correct = is_correct(&method_a, label.colour);
+            let b_correct = is_correct(&method_b_estimate, label.colour);
+            if method_a.confidence == Confidence::High && !a_correct {
+                method_a_wrong_high.push(WrongHigh {
+                    image: image.name.clone(),
+                    line: index + 1,
+                    method: "palette-stroke".to_string(),
+                    estimate: method_a
+                        .colour
+                        .map_or_else(|| "none".to_string(), hex_colour),
+                    truth: hex_colour(label.colour),
+                    score: method_a.score,
+                });
+            }
+            if method_b.confidence == Confidence::High && !b_correct {
+                method_b_wrong_high.push(WrongHigh {
+                    image: image.name.clone(),
+                    line: index + 1,
+                    method: "distance-median".to_string(),
+                    estimate: method_b
+                        .colour
+                        .map_or_else(|| "none".to_string(), hex_colour),
+                    truth: hex_colour(label.colour),
+                    score: 0.0,
+                });
+            }
+            if a_correct && !b_correct {
+                lost_correct.push(format!("{} line {}", image.name, index + 1));
+            }
+
+            let diagnostic = if method_a.confidence == Confidence::High {
+                Vec::new()
+            } else {
+                colour_method_b::method_a_candidates(&frame, area, label.colour)
+                    .into_iter()
+                    .map(|candidate| CandidateDiagnosticRecord {
+                        colour: hex_colour(candidate.colour),
+                        inside_share: candidate.inside_share,
+                        ring_share: candidate.ring_share,
+                        score: candidate.score,
+                        stroke_accepted: candidate.stroke_accepted,
+                        distance_to_truth: candidate.distance_to_truth,
+                        truth_match: candidate.truth_match,
+                    })
+                    .collect()
+            };
+
+            lines.push(MethodBLine {
+                image: image.name.clone(),
+                line: index + 1,
+                truth: hex_colour(label.colour),
+                tags: image.tags.clone(),
+                outlined: image.outlined,
+                matched,
+                iou: overlap,
+                area: Some(area),
+                method_a: EstimateRecord {
+                    colour: method_a.colour.map(hex_colour),
+                    confidence: method_a.confidence.label().to_string(),
+                    score: method_a.score,
+                    runner_up: method_a.runner_up,
+                    correct: a_correct,
+                    downstream: None,
+                },
+                method_b: MethodBRecord {
+                    colour: method_b.colour.map(hex_colour),
+                    confidence: method_b.confidence.label().to_string(),
+                    correct: b_correct,
+                    variants: method_b
+                        .variants
+                        .iter()
+                        .map(|variant| VariantRecord {
+                            fraction: variant.fraction,
+                            background: hex_colour(variant.background),
+                            candidate: variant.candidate.map(hex_colour),
+                            accepted: variant.accepted,
+                            considered: variant.considered,
+                        })
+                        .collect(),
+                },
+                method_a_correct: a_correct,
+                method_b_correct: b_correct,
+                diagnostic,
+            });
+        }
+    }
+
+    let more_high = method_b_counts.high > method_a_counts.high;
+    let no_wrong_high = method_b_wrong_high.is_empty();
+    let keeps_method_a_correct = lost_correct.is_empty();
+    let passed = more_high && no_wrong_high && keeps_method_a_correct;
+
+    Ok(MethodBEvaluation {
+        note: "Method B is the pre-registered distance-median experiment. It is evaluation-only and is not integrated into the app.".to_string(),
+        lines,
+        method_a: method_a_counts,
+        method_b: method_b_counts,
+        success: MethodBSuccess {
+            more_high,
+            no_wrong_high,
+            keeps_method_a_correct,
+            passed,
+            method_a_wrong_high,
+            method_b_wrong_high,
+            lost_correct,
+        },
+    })
+}
+
+/// Run the pre-registered Method C on the model boxes.
+///
+/// # Errors
+///
+/// Returns an error if the corpus cannot be read or decoded, or the model boxes
+/// are unavailable.
+pub fn run_method_c(
+    repo_root: &Path,
+    model: Option<&CandidateOutput>,
+) -> Result<MethodCEvaluation> {
+    let images = load_images(repo_root)?;
+    let Some(output) = model else {
+        bail!("Method C needs the paddle-tiny model boxes; run with the model available");
+    };
+    let mut lines = Vec::new();
+    let mut method_a_counts = ModelCounts::default();
+    let mut method_c_counts = ModelCounts::default();
+    let mut method_a_wrong_high = Vec::new();
+    let mut method_c_wrong_high = Vec::new();
+    let mut lost_high = Vec::new();
+
+    for image in &images {
+        let Some(boxes) = model_boxes(image, output)? else {
+            continue;
+        };
+        let rgb = decode_rgb(&image.path)
+            .with_context(|| format!("decoding {}", image.path.display()))?;
+        let (width, height) = rgb.dimensions();
+        let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+        for pixel in rgb.pixels() {
+            rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
+        }
+        let frame = Frame::new(width, height, &rgba, 0.0).context("building the frame")?;
+
+        for (index, label) in image.labels.iter().enumerate() {
+            let (matched, overlap, area) = best_model_match(&boxes, label.area, width, height);
+            let Some(area) = area else {
+                method_a_counts.add(matched, None, label.colour);
+                method_c_counts.add(matched, None, label.colour);
+                lines.push(MethodCLine {
+                    image: image.name.clone(),
+                    line: index + 1,
+                    truth: hex_colour(label.colour),
+                    tags: image.tags.clone(),
+                    outlined: image.outlined,
+                    matched,
+                    iou: overlap,
+                    area: None,
+                    method_a: EstimateRecord {
+                        colour: None,
+                        confidence: "none".to_string(),
+                        score: 0.0,
+                        runner_up: 0.0,
+                        correct: false,
+                        downstream: None,
+                    },
+                    method_c: EstimateRecord {
+                        colour: None,
+                        confidence: "none".to_string(),
+                        score: 0.0,
+                        runner_up: 0.0,
+                        correct: false,
+                        downstream: None,
+                    },
+                    method_a_correct: false,
+                    method_c_correct: false,
+                    ring_median: "none".to_string(),
+                    candidates: Vec::new(),
+                });
+                continue;
+            };
+
+            let method_a = colour_estimate::method_a(&frame, area);
+            let method_c = colour_method_c::method_c(&frame, area);
+            let method_c_estimate = method_c.estimate;
+            method_a_counts.add(matched, Some(&method_a), label.colour);
+            method_c_counts.add(matched, Some(&method_c_estimate), label.colour);
+
+            let a_correct = is_correct(&method_a, label.colour);
+            let c_correct = is_correct(&method_c_estimate, label.colour);
+            if method_a.confidence == Confidence::High && !a_correct {
+                method_a_wrong_high.push(WrongHigh {
+                    image: image.name.clone(),
+                    line: index + 1,
+                    method: "palette-stroke".to_string(),
+                    estimate: method_a
+                        .colour
+                        .map_or_else(|| "none".to_string(), hex_colour),
+                    truth: hex_colour(label.colour),
+                    score: method_a.score,
+                });
+            }
+            if method_c_estimate.confidence == Confidence::High && !c_correct {
+                method_c_wrong_high.push(WrongHigh {
+                    image: image.name.clone(),
+                    line: index + 1,
+                    method: "ring-median-blend".to_string(),
+                    estimate: method_c_estimate
+                        .colour
+                        .map_or_else(|| "none".to_string(), hex_colour),
+                    truth: hex_colour(label.colour),
+                    score: method_c_estimate.score,
+                });
+            }
+            if method_a.confidence == Confidence::High
+                && a_correct
+                && !(method_c_estimate.confidence == Confidence::High && c_correct)
+            {
+                lost_high.push(format!("{} line {}", image.name, index + 1));
+            }
+
+            lines.push(MethodCLine {
+                image: image.name.clone(),
+                line: index + 1,
+                truth: hex_colour(label.colour),
+                tags: image.tags.clone(),
+                outlined: image.outlined,
+                matched,
+                iou: overlap,
+                area: Some(area),
+                method_a: EstimateRecord {
+                    colour: method_a.colour.map(hex_colour),
+                    confidence: method_a.confidence.label().to_string(),
+                    score: method_a.score,
+                    runner_up: method_a.runner_up,
+                    correct: a_correct,
+                    downstream: None,
+                },
+                method_c: EstimateRecord {
+                    colour: method_c_estimate.colour.map(hex_colour),
+                    confidence: method_c_estimate.confidence.label().to_string(),
+                    score: method_c_estimate.score,
+                    runner_up: method_c_estimate.runner_up,
+                    correct: c_correct,
+                    downstream: None,
+                },
+                method_a_correct: a_correct,
+                method_c_correct: c_correct,
+                ring_median: hex_colour(method_c.ring_median),
+                candidates: method_c
+                    .candidates
+                    .iter()
+                    .map(|candidate| CandidateRemovalRecord {
+                        colour: hex_colour(candidate.colour),
+                        score: candidate.score,
+                        background_like: candidate.background_like,
+                        blend: candidate.blend,
+                    })
+                    .collect(),
+            });
+        }
+    }
+
+    let method_a_high_correct = method_a_counts.high_correct;
+    let method_c_high_correct = method_c_counts.high_correct;
+    let no_wrong_high = method_c_wrong_high.is_empty();
+    let keeps_method_a_high = lost_high.is_empty();
+    let more_correct_high = method_c_high_correct > method_a_high_correct;
+    let passed = no_wrong_high && keeps_method_a_high && more_correct_high;
+
+    Ok(MethodCEvaluation {
+        note: "Method C is the pre-registered ring-median and blend-removal experiment. It is evaluation-only and is not integrated into the app.".to_string(),
+        lines,
+        method_a: method_a_counts,
+        method_c: method_c_counts,
+        success: MethodCSuccess {
+            no_wrong_high,
+            keeps_method_a_high,
+            more_correct_high,
+            passed,
+            method_a_high_correct,
+            method_c_high_correct,
+            method_a_wrong_high,
+            method_c_wrong_high,
+            lost_high,
+        },
+    })
+}
+
 /// Load the model's own boxes, using the shipped post-process on the raw
 /// probability map when it is available.
 fn model_boxes(image: &ImageData, output: &CandidateOutput) -> Result<Option<Vec<BoxRect>>> {
@@ -1326,4 +1814,411 @@ fn print_counts(prefix: &str, counts: &Counts, downstream: Option<&Downstream>) 
 pub fn write(path: &Path, evaluation: &ColourEvaluation) -> Result<()> {
     let json = serde_json::to_string_pretty(evaluation)?;
     std::fs::write(path, json).with_context(|| format!("writing {}", path.display()))
+}
+
+/// Print the Method B experiment.
+pub fn print_method_b(evaluation: &MethodBEvaluation) {
+    println!("\n== Method B: distance-median (pre-registered) ==");
+    println!("{}", evaluation.note);
+
+    println!("\nMethod A top-8 diagnostic for the Low/None model-box lines");
+    println!(
+        "  image                              ln truth    A est    conf  score  truth candidate / why not chosen"
+    );
+    for line in evaluation
+        .lines
+        .iter()
+        .filter(|line| line.method_a.confidence != "high")
+    {
+        println!(
+            "  {:<34} {:>2} {:<8} {:<8} {:<5} {:>6.3}  {}",
+            line.image,
+            line.line,
+            line.truth,
+            line.method_a.colour.as_deref().unwrap_or("none"),
+            line.method_a.confidence,
+            line.method_a.score,
+            truth_candidate_summary(line),
+        );
+    }
+
+    if let Some(sample) = evaluation
+        .lines
+        .iter()
+        .find(|line| line.method_a.confidence != "high")
+    {
+        println!(
+            "\nSample candidate table: {} line {}",
+            sample.image, sample.line
+        );
+        println!("  #  colour   inside  ring   score  stroke  dist  truth");
+        for (index, candidate) in sample.diagnostic.iter().enumerate() {
+            println!(
+                "  {:>2} {:<8} {:>6.3} {:>5.3} {:>6.3}  {:<6} {:>5.1}  {}",
+                index + 1,
+                candidate.colour,
+                candidate.inside_share,
+                candidate.ring_share,
+                candidate.score,
+                if candidate.stroke_accepted {
+                    "yes"
+                } else {
+                    "no"
+                },
+                candidate.distance_to_truth,
+                if candidate.truth_match { "yes" } else { "no" },
+            );
+        }
+    }
+
+    println!("\nMethod B results: plain images");
+    print_method_b_table(evaluation, false);
+    println!("\nMethod B results: outline images");
+    print_method_b_table(evaluation, true);
+    println!(
+        "\nNo image in tests/corpus/real is labelled as a shadow image; there is no shadow group to report."
+    );
+
+    let a = &evaluation.method_a;
+    let b = &evaluation.method_b;
+    println!(
+        "\nMethod A: {} lines, {} High ({} correct), {} Low ({} correct), {} None",
+        a.lines, a.high, a.high_correct, a.low, a.low_correct, a.none
+    );
+    println!(
+        "Method B: {} lines, {} High ({} correct), {} Low ({} correct), {} None",
+        b.lines, b.high, b.high_correct, b.low, b.low_correct, b.none
+    );
+    println!(
+        "success: more High {}, no wrong High {}, keeps every Method A-correct line {}",
+        evaluation.success.more_high,
+        evaluation.success.no_wrong_high,
+        evaluation.success.keeps_method_a_correct,
+    );
+    if evaluation.success.method_b_wrong_high.is_empty() {
+        println!("Method B wrong High: none");
+    } else {
+        println!("Method B wrong High:");
+        for wrong in &evaluation.success.method_b_wrong_high {
+            println!(
+                "  {} line {}: {} (truth {})",
+                wrong.image, wrong.line, wrong.estimate, wrong.truth
+            );
+        }
+    }
+    if evaluation.success.lost_correct.is_empty() {
+        println!("Method A-correct lines lost by Method B: none");
+    } else {
+        println!("Method A-correct lines lost by Method B:");
+        for lost in &evaluation.success.lost_correct {
+            println!("  {lost}");
+        }
+    }
+    println!(
+        "Method B {}.",
+        if evaluation.success.passed {
+            "PASSED"
+        } else {
+            "FAILED"
+        }
+    );
+}
+
+fn print_method_b_table(evaluation: &MethodBEvaluation, outlined: bool) {
+    println!(
+        "  image                              ln truth    A est    A conf A ok  B est    B conf B ok"
+    );
+    for line in evaluation
+        .lines
+        .iter()
+        .filter(|line| line.outlined == outlined)
+    {
+        println!(
+            "  {:<34} {:>2} {:<8} {:<8} {:<5} {:<4} {:<8} {:<5} {:<4}",
+            line.image,
+            line.line,
+            line.truth,
+            line.method_a.colour.as_deref().unwrap_or("none"),
+            line.method_a.confidence,
+            if line.method_a_correct { "yes" } else { "no" },
+            line.method_b.colour.as_deref().unwrap_or("none"),
+            line.method_b.confidence,
+            if line.method_b_correct { "yes" } else { "no" },
+        );
+    }
+}
+
+fn truth_candidate_summary(line: &MethodBLine) -> String {
+    let truth_matches: Vec<(usize, &CandidateDiagnosticRecord)> = line
+        .diagnostic
+        .iter()
+        .enumerate()
+        .filter(|(_, candidate)| candidate.truth_match)
+        .collect();
+    let chosen_index = line
+        .diagnostic
+        .iter()
+        .position(|candidate| Some(candidate.colour.as_str()) == line.method_a.colour.as_deref());
+    if line.method_a_correct {
+        let index = chosen_index.map_or_else(|| "?".to_string(), |index| (index + 1).to_string());
+        let score_ok = line.method_a.score >= 0.05;
+        let margin_ok = line.method_a.score >= 2.0 * line.method_a.runner_up;
+        let reason = match (score_ok, margin_ok) {
+            (false, false) => format!(
+                "score {:.3} < 0.05 and < 2x runner-up {:.3}",
+                line.method_a.score, line.method_a.runner_up
+            ),
+            (false, true) => format!("score {:.3} < 0.05", line.method_a.score),
+            (true, false) => format!(
+                "score {:.3} >= 0.05 but < 2x runner-up {:.3}",
+                line.method_a.score, line.method_a.runner_up
+            ),
+            (true, true) => "score and margin both pass (unexpected)".to_string(),
+        };
+        return format!("chosen #{index}; Low because {reason}");
+    }
+    if truth_matches.is_empty() {
+        return match line
+            .diagnostic
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| a.distance_to_truth.total_cmp(&b.distance_to_truth))
+        {
+            Some((index, candidate)) => format!(
+                "not in top 8; closest #{} {} distance {:.1}",
+                index + 1,
+                candidate.colour,
+                candidate.distance_to_truth
+            ),
+            None => "not in top 8; no candidates".to_string(),
+        };
+    }
+    let (index, candidate) = truth_matches
+        .iter()
+        .max_by(|(_, a), (_, b)| a.score.total_cmp(&b.score))
+        .expect("a non-empty truth-match list has a best candidate");
+    if !candidate.stroke_accepted {
+        return format!(
+            "candidate #{} {} but failed the stroke test (score {:.3}, distance {:.1})",
+            index + 1,
+            candidate.colour,
+            candidate.score,
+            candidate.distance_to_truth
+        );
+    }
+    match chosen_index {
+        Some(chosen) => format!(
+            "candidate #{} {} (score {:.3}) lost to chosen #{} {} (score {:.3})",
+            index + 1,
+            candidate.colour,
+            candidate.score,
+            chosen + 1,
+            line.diagnostic[chosen].colour,
+            line.diagnostic[chosen].score
+        ),
+        None => format!(
+            "candidate #{} {} (score {:.3}); chosen colour not in top 8",
+            index + 1,
+            candidate.colour,
+            candidate.score
+        ),
+    }
+}
+
+/// Write the Method B experiment as JSON.
+///
+/// # Errors
+///
+/// Returns an error if the file cannot be written or serialised.
+pub fn write_method_b(path: &Path, evaluation: &MethodBEvaluation) -> Result<()> {
+    let json = serde_json::to_string_pretty(evaluation)?;
+    std::fs::write(path, json).with_context(|| format!("writing {}", path.display()))
+}
+
+/// Write the full top-8 diagnostic to `tools/detector-eval/out/`.
+///
+/// # Errors
+///
+/// Returns an error if the directory or file cannot be written.
+pub fn write_method_b_diagnostic(
+    repo_root: &Path,
+    evaluation: &MethodBEvaluation,
+) -> Result<PathBuf> {
+    let dir = repo_root.join("tools/detector-eval/out");
+    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let path = dir.join("colour-method-b-diagnostic.txt");
+    let mut text = String::new();
+    text.push_str("Method A top-8 candidates for the Low/None model-box lines\n");
+    text.push_str("image line truth chosen conf score\n");
+    for line in evaluation
+        .lines
+        .iter()
+        .filter(|line| line.method_a.confidence != "high")
+    {
+        text.push_str(&format!(
+            "\n{} line {} truth {} chosen {} {} score {:.3}\n",
+            line.image,
+            line.line,
+            line.truth,
+            line.method_a.colour.as_deref().unwrap_or("none"),
+            line.method_a.confidence,
+            line.method_a.score
+        ));
+        for (index, candidate) in line.diagnostic.iter().enumerate() {
+            text.push_str(&format!(
+                "  #{} {} inside {:.3} ring {:.3} score {:.3} stroke {} dist {:.1} truth {}\n",
+                index + 1,
+                candidate.colour,
+                candidate.inside_share,
+                candidate.ring_share,
+                candidate.score,
+                if candidate.stroke_accepted {
+                    "yes"
+                } else {
+                    "no"
+                },
+                candidate.distance_to_truth,
+                if candidate.truth_match { "yes" } else { "no" }
+            ));
+        }
+        text.push_str(&format!("  why: {}\n", truth_candidate_summary(line)));
+    }
+    std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))?;
+    Ok(path)
+}
+
+/// Print the Method C experiment.
+pub fn print_method_c(evaluation: &MethodCEvaluation) {
+    println!("\n== Method C: ring-median and blend removal (pre-registered) ==");
+    println!("{}", evaluation.note);
+
+    println!("\nMethod C results: plain images");
+    print_method_c_table(evaluation, false);
+    println!("\nMethod C results: outline images");
+    print_method_c_table(evaluation, true);
+
+    let a = &evaluation.method_a;
+    let c = &evaluation.method_c;
+    println!(
+        "\nMethod A: {} lines, {} High ({} correct), {} Low ({} correct), {} None",
+        a.lines, a.high, a.high_correct, a.low, a.low_correct, a.none
+    );
+    println!(
+        "Method C: {} lines, {} High ({} correct), {} Low ({} correct), {} None",
+        c.lines, c.high, c.high_correct, c.low, c.low_correct, c.none
+    );
+    println!(
+        "success: no wrong High {}, keeps every Method A-correct High {}, more correct High {} ({} vs {})",
+        evaluation.success.no_wrong_high,
+        evaluation.success.keeps_method_a_high,
+        evaluation.success.more_correct_high,
+        evaluation.success.method_c_high_correct,
+        evaluation.success.method_a_high_correct,
+    );
+    if evaluation.success.method_c_wrong_high.is_empty() {
+        println!("Method C wrong High: none");
+    } else {
+        println!("Method C wrong High:");
+        for wrong in &evaluation.success.method_c_wrong_high {
+            println!(
+                "  {} line {}: {} (truth {})",
+                wrong.image, wrong.line, wrong.estimate, wrong.truth
+            );
+        }
+    }
+    if evaluation.success.lost_high.is_empty() {
+        println!("Method A-correct High lines lost by Method C: none");
+    } else {
+        println!("Method A-correct High lines lost by Method C:");
+        for lost in &evaluation.success.lost_high {
+            println!("  {lost}");
+        }
+    }
+    println!(
+        "Method C {}.",
+        if evaluation.success.passed {
+            "PASSED"
+        } else {
+            "FAILED"
+        }
+    );
+}
+
+fn print_method_c_table(evaluation: &MethodCEvaluation, outlined: bool) {
+    println!(
+        "  image                              ln truth    A est    A conf A ok  C est    C conf C ok"
+    );
+    for line in evaluation
+        .lines
+        .iter()
+        .filter(|line| line.outlined == outlined)
+    {
+        println!(
+            "  {:<34} {:>2} {:<8} {:<8} {:<5} {:<4} {:<8} {:<5} {:<4}",
+            line.image,
+            line.line,
+            line.truth,
+            line.method_a.colour.as_deref().unwrap_or("none"),
+            line.method_a.confidence,
+            if line.method_a_correct { "yes" } else { "no" },
+            line.method_c.colour.as_deref().unwrap_or("none"),
+            line.method_c.confidence,
+            if line.method_c_correct { "yes" } else { "no" },
+        );
+    }
+}
+
+/// Write the Method C experiment as JSON.
+///
+/// # Errors
+///
+/// Returns an error if the file cannot be written or serialised.
+pub fn write_method_c(path: &Path, evaluation: &MethodCEvaluation) -> Result<()> {
+    let json = serde_json::to_string_pretty(evaluation)?;
+    std::fs::write(path, json).with_context(|| format!("writing {}", path.display()))
+}
+
+/// Write the Method C candidate diagnostic to `tools/detector-eval/out/`.
+///
+/// # Errors
+///
+/// Returns an error if the directory or file cannot be written.
+pub fn write_method_c_diagnostic(
+    repo_root: &Path,
+    evaluation: &MethodCEvaluation,
+) -> Result<PathBuf> {
+    let dir = repo_root.join("tools/detector-eval/out");
+    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let path = dir.join("colour-method-c-diagnostic.txt");
+    let mut text = String::new();
+    text.push_str("Method C per-line candidates and removal decisions\n");
+    text.push_str("image line truth ring_median chosen conf score\n");
+    for line in &evaluation.lines {
+        text.push_str(&format!(
+            "\n{} line {} truth {} ring_median {} chosen {} {} score {:.3}\n",
+            line.image,
+            line.line,
+            line.truth,
+            line.ring_median,
+            line.method_c.colour.as_deref().unwrap_or("none"),
+            line.method_c.confidence,
+            line.method_c.score
+        ));
+        for (index, candidate) in line.candidates.iter().enumerate() {
+            text.push_str(&format!(
+                "  #{} {} score {:.3} background_like {} blend {}\n",
+                index + 1,
+                candidate.colour,
+                candidate.score,
+                if candidate.background_like {
+                    "yes"
+                } else {
+                    "no"
+                },
+                if candidate.blend { "yes" } else { "no" },
+            ));
+        }
+    }
+    std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))?;
+    Ok(path)
 }

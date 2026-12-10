@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "image": {
+    "name": "photo-text-multicolour.jpg",
+    "width": 1280,
+    "height": 720
+  },
+  "areas": [
+    {
+      "x": 735,
+      "y": 290,
+      "width": 374,
+      "height": 95,
+      "colour": null
+    },
+    {
+      "x": 743,
+      "y": 387,
+      "width": 430,
+      "height": 91,
+      "colour": "#02d6fd",
+      "colour_estimated": true
+    },
+    {
+      "x": 737,
+      "y": 480,
+      "width": 235,
+      "height": 88,
+      "colour": null
+    }
+  ],
+  "settings": {
+    "threshold": 4.5,
+    "text_tolerance": 12,
+    "edge_radius": 2,
+    "max_failing_pct": 5
+  }
+}

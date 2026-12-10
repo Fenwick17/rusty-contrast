@@ -90,7 +90,7 @@ const fn bucket_index(r: u8, g: u8, b: u8) -> usize {
         + (b >> BUCKET_BITS) as usize
 }
 
-fn box_pixels(frame: &Frame, area: AreaBox) -> Vec<[u8; 3]> {
+pub(crate) fn box_pixels(frame: &Frame, area: AreaBox) -> Vec<[u8; 3]> {
     let mut pixels = Vec::with_capacity(area.width as usize * area.height as usize);
     for y in area.y..area.y + area.height {
         for x in area.x..area.x + area.width {
@@ -101,7 +101,7 @@ fn box_pixels(frame: &Frame, area: AreaBox) -> Vec<[u8; 3]> {
     pixels
 }
 
-fn ring_pixels(frame: &Frame, area: AreaBox) -> Vec<[u8; 3]> {
+pub(crate) fn ring_pixels(frame: &Frame, area: AreaBox) -> Vec<[u8; 3]> {
     let pad = ((RING_FRACTION * f64::from(area.height)).round() as u32).max(RING_MIN);
     let left = area.x.saturating_sub(pad);
     let top = area.y.saturating_sub(pad);
@@ -123,7 +123,7 @@ fn ring_pixels(frame: &Frame, area: AreaBox) -> Vec<[u8; 3]> {
 }
 
 /// The top 8 colours on a 5-bit grid, with no neighbour merging.
-fn candidates(pixels: &[[u8; 3]]) -> Vec<Rgb8> {
+pub(crate) fn candidates(pixels: &[[u8; 3]]) -> Vec<Rgb8> {
     let mut buckets: BTreeMap<usize, (u64, u64, u64, u64)> = BTreeMap::new();
     for pixel in pixels {
         let entry = buckets
@@ -167,7 +167,7 @@ fn squared_distance(a: Rgb8, b: Rgb8) -> u32 {
     (dr * dr + dg * dg + db * db) as u32
 }
 
-fn distance(a: Rgb8, b: Rgb8) -> f64 {
+pub(crate) fn distance(a: Rgb8, b: Rgb8) -> f64 {
     f64::from(squared_distance(a, b)).sqrt()
 }
 

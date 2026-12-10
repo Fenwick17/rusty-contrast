@@ -1200,6 +1200,282 @@ not a confident answer.
 **Sample size.** The 24 High answers over 14 images are a small sample, and the
 Low list is only ten lines. The rates are indicative, not statistically strong.
 
+## Method B experiment: distance-median (pre-registered 2026-12-10)
+
+This experiment is evaluation-only. It does not change `framecheck-core` or the
+web app. It uses only the fourteen images in `tests/corpus/real/`. The method
+and the success rule below were written down before the experiment was run; no
+threshold, fraction, tolerance or rule was changed after seeing a result.
+
+### Fixed method
+
+- **Background.** The per-channel median of the ring pixels, with the ring
+defined exactly as Method A: padding `max(4, round(0.3 * box height))` pixels on
+every side, clipped to the frame, excluding the box. For an even count the
+median is the average of the two middle values, rounded half up.
+- **Distance.** For every pixel in the box, the squared Euclidean RGB distance
+to the background.
+- **Ranking.** Box pixels are sorted by distance descending; ties break on the
+packed RGB value ascending.
+- **Variants.** Two variants are fixed now: the top 3% and the top 10% of the
+ranked pixels, with `k = max(1, round(fraction * n))` and `n` the number of box
+pixels.
+- **Candidate.** The per-channel median of the selected pixels (same median
+definition).
+- **Acceptance.** A variant is accepted only when its candidate passes the same
+component and fill-ratio test as Method A,
+`region_has_accepted_line(frame, area, candidate, TEXT_COLOUR_TOLERANCE)`. The
+core function is crate-private, so the eval crate carries a copy of the test;
+the copy uses the public core constants and is not used by the app.
+- **Confidence.**
+  - Neither variant accepted: no colour, `None`.
+  - Exactly one variant accepted: that candidate, `Low`.
+  - Both accepted and every channel differs by at most 16 (the correctness
+tolerance): the 3% candidate, `High`.
+  - Both accepted but any channel differs by more than 16: the 3% candidate,
+`Low`.
+
+### Success rule
+
+Method B succeeds only if all three hold on the 34 model-box lines:
+
+1. it produces strictly more `High` answers than Method A's 19;
+2. it has zero wrong `High` answers;
+3. it is exact-correct on every line where Method A is exact-correct.
+
+If it fails, it is rejected. No threshold, fraction, tolerance or rule is
+changed after the result is seen.
+
+### Result (2026-12-10)
+
+Method B failed the pre-registered rule. It produced more High answers, but it
+also produced wrong High answers and lost lines Method A got right. No
+threshold, fraction, tolerance or rule was changed after this result.
+
+| Method | Lines | High | High-correct | Low | Low-correct | None | Exact-correct |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Method A (`palette-stroke`) | 34 | 19 | 19 | 15 | 8 | 0 | 27 / 34 (79.4%) |
+| Method B (`distance-median`) | 34 | 30 | 21 | 1 | 0 | 3 | 21 / 34 (61.8%) |
+
+- **More High: yes.** 30 against 19.
+- **No wrong High: no.** Nine wrong High answers:
+  - `flat-contrast-outline-1.jpg` line 1: `#000100` (truth `#0006ff`)
+  - `photo-contrast-5.jpg` line 2: `#2e2c1e` (truth `#ffffff`)
+  - `photo-contrast-6.jpg` line 2: `#242222` (truth `#fbfdfa`)
+  - `photo-contrast-outline.jpg` line 1: `#010100` (truth `#0006ff`)
+  - `photo-contrast-outline.jpg` line 2: `#fbecd8` (truth `#0006ff`)
+  - `photo-contrast-people-outline.jpg` line 1: `#f5f1ff` (truth `#ff0101`)
+  - `photo-contrast-people-outline.jpg` line 2: `#000100` (truth `#ff0101`)
+  - `photo-contrast-people-outline.jpg` line 3: `#000100` (truth `#ff0101`)
+  - `photo-contrast-people.jpg` line 1: `#f5f1ff` (truth `#ff0101`)
+- **Keeps every Method A-correct line: no.** Eleven lines Method A got right
+  are not correct under Method B: `flat-contrast-2.jpg` line 2,
+  `flat-contrast-outline-1.jpg` lines 1 and 2, `photo-contrast-5.jpg` line 2,
+  `photo-contrast-outline.jpg` lines 1 and 2,
+  `photo-contrast-people-outline.jpg` lines 1, 2 and 3, and
+  `photo-contrast-people.jpg` lines 1 and 3.
+
+The failure is concentrated in outlined text: the furthest-from-background
+pixels are the outline, so the 3% and 10% medians pick the outline or a blend
+of outline and fill. It also fails on some plain lines where the furthest
+pixels are a dark background region rather than the text.
+
+#### Per-line results, plain images
+
+| Image | Line | Truth | Method A | Method B | A correct | B correct |
+| --- | --- | --- | --- | --- | --- | --- |
+| `flat-contrast-1.jpg` | 1 | `#0006ff` | `#0208fc` (high) | `#0003fb` (high) | yes | yes |
+| `flat-contrast-1.jpg` | 2 | `#0006ff` | `#0107fc` (high) | `#0009ff` (high) | yes | yes |
+| `flat-contrast-2.jpg` | 1 | `#0006ff` | `#0208fd` (high) | `#0004fd` (high) | yes | yes |
+| `flat-contrast-2.jpg` | 2 | `#0006ff` | `#0107fc` (high) | `none` (none) | yes | no |
+| `photo-contrast-1.jpg` | 1 | `#f1f0f5` | `#3867c2` (low) | `#f4f3f4` (high) | no | yes |
+| `photo-contrast-1.jpg` | 2 | `#f1f0f5` | `#376bc6` (low) | `none` (none) | no | no |
+| `photo-contrast-2.jpg` | 1 | `#1c1c1c` | `#6aabe3` (low) | `#1a1916` (high) | no | yes |
+| `photo-contrast-2.jpg` | 2 | `#1c1c1c` | `#1b1b1b` (high) | `#191917` (high) | yes | yes |
+| `photo-contrast-3.jpg` | 1 | `#0007fe` | `#0107fc` (high) | `#0006ff` (high) | yes | yes |
+| `photo-contrast-3.jpg` | 2 | `#0007fe` | `#0107fc` (high) | `#0006ff` (high) | yes | yes |
+| `photo-contrast-4.jpg` | 1 | `#fe0003` | `#a8b8b8` (low) | `#fe0000` (high) | no | yes |
+| `photo-contrast-4.jpg` | 2 | `#fe0003` | `#fc0202` (high) | `#fe0000` (high) | yes | yes |
+| `photo-contrast-4.jpg` | 3 | `#fe0003` | `#fb0102` (high) | `#ff0100` (high) | yes | yes |
+| `photo-contrast-5.jpg` | 1 | `#ffffff` | `#f4f5f7` (low) | `#ffffff` (high) | yes | yes |
+| `photo-contrast-5.jpg` | 2 | `#ffffff` | `#fafafa` (high) | `#2e2c1e` (high) | yes | no |
+| `photo-contrast-5.jpg` | 3 | `#ffffff` | `#fefefd` (high) | `#ffffff` (high) | yes | yes |
+| `photo-contrast-6.jpg` | 1 | `#fbfdfa` | `#fcfdfd` (high) | `#ffffff` (high) | yes | yes |
+| `photo-contrast-6.jpg` | 2 | `#fbfdfa` | `#363235` (low) | `#242222` (high) | no | no |
+| `photo-contrast-6.jpg` | 3 | `#fbfdfa` | `#eff0f4` (low) | `#ffffff` (high) | yes | yes |
+| `photo-contrast-7.jpg` | 1 | `#cfff09` | `#cbfe02` (high) | `#cfff00` (high) | yes | yes |
+| `photo-contrast-7.jpg` | 2 | `#cfff09` | `#cbfe02` (high) | `#cfff00` (high) | yes | yes |
+| `photo-contrast-7.jpg` | 3 | `#cfff09` | `#cbfe02` (high) | `#cfff00` (high) | yes | yes |
+| `photo-contrast-people.jpg` | 1 | `#ff0101` | `#fc0202` (low) | `#f5f1ff` (high) | yes | no |
+| `photo-contrast-people.jpg` | 2 | `#ff0101` | `#fc0202` (high) | `#fe0000` (high) | yes | yes |
+| `photo-contrast-people.jpg` | 3 | `#ff0101` | `#fc0202` (high) | `#211c20` (low) | yes | no |
+
+#### Per-line results, outline images
+
+| Image | Line | Truth | Method A | Method B | A correct | B correct |
+| --- | --- | --- | --- | --- | --- | --- |
+| `flat-contrast-outline-1.jpg` | 1 | `#0006ff` | `#0107fc` (low) | `#000100` (high) | yes | no |
+| `flat-contrast-outline-1.jpg` | 2 | `#0006ff` | `#0107fc` (high) | `none` (none) | yes | no |
+| `photo-contrast-outline.jpg` | 1 | `#0006ff` | `#0107fc` (low) | `#010100` (high) | yes | no |
+| `photo-contrast-outline.jpg` | 2 | `#0006ff` | `#0107fc` (low) | `#fbecd8` (high) | yes | no |
+| `photo-contrast-people-outline.jpg` | 1 | `#ff0101` | `#fc0102` (low) | `#f5f1ff` (high) | yes | no |
+| `photo-contrast-people-outline.jpg` | 2 | `#ff0101` | `#fc0202` (low) | `#000100` (high) | yes | no |
+| `photo-contrast-people-outline.jpg` | 3 | `#ff0101` | `#fc0202` (high) | `#000100` (high) | yes | no |
+| `photo-contrast-small.jpg` | 1 | `#fffdff` | `#030305` (low) | `#ffffff` (high) | no | yes |
+| `photo-contrast-small.jpg` | 2 | `#fffdff` | `#2e5094` (low) | `#ffffff` (high) | no | yes |
+
+No image in `tests/corpus/real/` is labelled as a shadow image, so there is no
+shadow group to report.
+
+## Method C experiment: ring-median and blend removal (pre-registered 2026-12-10)
+
+This experiment is evaluation-only. It does not change `framecheck-core` or the
+web app. It uses only the fourteen images in `tests/corpus/real/`. The method,
+the chosen constants and the success rule below were written down before the
+experiment was run; no threshold, distance or rule was changed after seeing a
+result.
+
+### Fixed method
+
+- **Candidates, scores and stroke test.** Exactly as Method A. The candidates
+  are the top 8 colours on the 5-bit grid; a candidate is kept only when
+  `region_has_accepted_line(frame, area, candidate, TEXT_COLOUR_TOLERANCE)`
+  passes; its score is `inside share - ring share`, with the ring defined
+  exactly as Method A: padding `max(4, round(0.3 * box height))` pixels on every
+  side, clipped to the frame, excluding the box.
+- **Ring median.** The per-channel median of the ring pixels. For an even count
+  the median is the average of the two middle values, rounded half up. This is
+  the same median definition Method B uses.
+- **Removal, before ranking.** Two removals are applied to the valid candidates:
+  1. **Background-like.** Remove any candidate whose red, green and blue
+     channels are each within `T = 24` of the ring median (at most 24 per
+     channel).
+  2. **Blend.** Process the remaining candidates in descending score order
+     (ties by packed RGB ascending). For each candidate, if it lies within the
+     blend distance `D = 12` of the line segment between the ring median and a
+     stronger candidate that is still remaining, remove it. The distance is the
+     Euclidean RGB distance from the candidate to its nearest point on the
+     segment; a candidate beyond either end of the segment is not a blend. A
+     stronger candidate is one with a strictly higher score, so the candidates
+     already kept in this pass.
+- **Ranking and confidence.** The remaining candidates are ranked exactly as
+  Method A: highest score first, an exact tie keeping the lower packed colour.
+  The best candidate is `High` when its score is at least `0.05` and at least
+  `2.0` times the runner-up, otherwise `Low`. With no candidate remaining the
+  result is no colour, `None`.
+
+### Why `T = 24` and `D = 12`
+
+Both choices are the smaller of the two options, and both are chosen to protect
+the two safety conditions of the success rule (no wrong High, and every
+Method A-correct High kept).
+
+- **`T = 24`.** The correctness tolerance is 16 per channel. A candidate within
+  16 of the ring median is within the correctness tolerance of the background,
+  so it cannot be reliably told apart from background; JPEG noise can move a
+  colour by several units, so the threshold needs a margin above 16. 24 is 16
+  plus an 8-unit noise margin. 32 would remove genuine low-contrast text that is
+  24-32 units from the background, which risks losing a correct High or turning
+  a correct Low into a wrong High.
+- **`D = 12`.** A blend of background and text lies on the line between them, so
+  its perpendicular distance is near zero; 12 is enough to catch it. 16 equals
+  the correctness tolerance, so it could remove a genuine distinct colour that
+  happens to lie within 16 of the line. 12 is the tighter, safer choice.
+
+### Success rule
+
+Method C succeeds only if all three hold on the 34 model-box lines:
+
+1. it has zero wrong `High` answers;
+2. every line where Method A is `High` and correct is still `High` and correct;
+3. it produces strictly more correct `High` answers than Method A's 19.
+
+If it fails, it is rejected. No threshold, distance or rule is changed after the
+result is seen.
+
+### Result (2026-12-10)
+
+Method C passed the pre-registered rule. No threshold, distance or rule was
+changed after this result.
+
+| Method | Lines | High | High-correct | Low | Low-correct | None | Exact-correct |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Method A (`palette-stroke`) | 34 | 19 | 19 | 15 | 8 | 0 | 27 / 34 (79.4%) |
+| Method C (`ring-median-blend`) | 34 | 24 | 24 | 9 | 6 | 1 | 30 / 34 (88.2%) |
+
+- **No wrong High: yes.** Method C has no wrong High answer.
+- **Keeps every Method A-correct High: yes.** All 19 Method A High answers stay
+  High and correct.
+- **More correct High: yes.** 24 against 19. The five new correct High answers
+  are `photo-contrast-1.jpg` line 1, `photo-contrast-2.jpg` line 1,
+  `photo-contrast-4.jpg` line 1, `photo-contrast-5.jpg` line 1 and
+  `photo-contrast-6.jpg` line 3.
+
+The five gains are all plain-text lines where Method A's runner-up was a
+background-like colour or a blend. Removing it left the true fill as the only
+strong candidate. For example, on `photo-contrast-1.jpg` line 1 the ring median
+is `#3866b5` and the wrong `#3867c2` is within 24 per channel of it, so it is
+removed and the true `#f0f0f0` wins. On `photo-contrast-6.jpg` line 3 the
+runner-up `#dde2ec` lies on the line between the ring median `#7082ae` and the
+true `#eff0f4`, so it is removed as a blend.
+
+One Method A wrong Low became `None`: `photo-contrast-1.jpg` line 2. Both of its
+candidates are background-like blue, so all are removed. This is not a wrong
+High and does not affect the rule.
+
+The three remaining wrong Low answers are unchanged: `photo-contrast-6.jpg`
+line 2 and `photo-contrast-small.jpg` lines 1 and 2. Their strongest candidate
+is a dark region or the black outline, which is neither within 24 of the ring
+median nor a blend, so it is kept. The outlined Low-but-correct lines also stay
+Low because their runner-up is the genuine black outline, not a blend.
+
+#### Per-line results, plain images
+
+| Image | Line | Truth | Method A | Method C | A correct | C correct |
+| --- | --- | --- | --- | --- | --- | --- |
+| `flat-contrast-1.jpg` | 1 | `#0006ff` | `#0208fc` (high) | `#0208fc` (high) | yes | yes |
+| `flat-contrast-1.jpg` | 2 | `#0006ff` | `#0107fc` (high) | `#0107fc` (high) | yes | yes |
+| `flat-contrast-2.jpg` | 1 | `#0006ff` | `#0208fd` (high) | `#0208fd` (high) | yes | yes |
+| `flat-contrast-2.jpg` | 2 | `#0006ff` | `#0107fc` (high) | `#0107fc` (high) | yes | yes |
+| `photo-contrast-1.jpg` | 1 | `#f1f0f5` | `#3867c2` (low) | `#f0f0f0` (high) | no | yes |
+| `photo-contrast-1.jpg` | 2 | `#f1f0f5` | `#376bc6` (low) | `none` (none) | no | no |
+| `photo-contrast-2.jpg` | 1 | `#1c1c1c` | `#6aabe3` (low) | `#1b1b1b` (high) | no | yes |
+| `photo-contrast-2.jpg` | 2 | `#1c1c1c` | `#1b1b1b` (high) | `#1b1b1b` (high) | yes | yes |
+| `photo-contrast-3.jpg` | 1 | `#0007fe` | `#0107fc` (high) | `#0107fc` (high) | yes | yes |
+| `photo-contrast-3.jpg` | 2 | `#0007fe` | `#0107fc` (high) | `#0107fc` (high) | yes | yes |
+| `photo-contrast-4.jpg` | 1 | `#fe0003` | `#a8b8b8` (low) | `#fc0202` (high) | no | yes |
+| `photo-contrast-4.jpg` | 2 | `#fe0003` | `#fc0202` (high) | `#fc0202` (high) | yes | yes |
+| `photo-contrast-4.jpg` | 3 | `#fe0003` | `#fb0102` (high) | `#fb0102` (high) | yes | yes |
+| `photo-contrast-5.jpg` | 1 | `#ffffff` | `#f4f5f7` (low) | `#f4f5f7` (high) | yes | yes |
+| `photo-contrast-5.jpg` | 2 | `#ffffff` | `#fafafa` (high) | `#fafafa` (high) | yes | yes |
+| `photo-contrast-5.jpg` | 3 | `#ffffff` | `#fefefd` (high) | `#fefefd` (high) | yes | yes |
+| `photo-contrast-6.jpg` | 1 | `#fbfdfa` | `#fcfdfd` (high) | `#fcfdfd` (high) | yes | yes |
+| `photo-contrast-6.jpg` | 2 | `#fbfdfa` | `#363235` (low) | `#363235` (low) | no | no |
+| `photo-contrast-6.jpg` | 3 | `#fbfdfa` | `#eff0f4` (low) | `#eff0f4` (high) | yes | yes |
+| `photo-contrast-7.jpg` | 1 | `#cfff09` | `#cbfe02` (high) | `#cbfe02` (high) | yes | yes |
+| `photo-contrast-7.jpg` | 2 | `#cfff09` | `#cbfe02` (high) | `#cbfe02` (high) | yes | yes |
+| `photo-contrast-7.jpg` | 3 | `#cfff09` | `#cbfe02` (high) | `#cbfe02` (high) | yes | yes |
+| `photo-contrast-people.jpg` | 1 | `#ff0101` | `#fc0202` (low) | `#fc0202` (low) | yes | yes |
+| `photo-contrast-people.jpg` | 2 | `#ff0101` | `#fc0202` (high) | `#fc0202` (high) | yes | yes |
+| `photo-contrast-people.jpg` | 3 | `#ff0101` | `#fc0202` (high) | `#fc0202` (high) | yes | yes |
+
+#### Per-line results, outline images
+
+| Image | Line | Truth | Method A | Method C | A correct | C correct |
+| --- | --- | --- | --- | --- | --- | --- |
+| `flat-contrast-outline-1.jpg` | 1 | `#0006ff` | `#0107fc` (low) | `#0107fc` (low) | yes | yes |
+| `flat-contrast-outline-1.jpg` | 2 | `#0006ff` | `#0107fc` (high) | `#0107fc` (high) | yes | yes |
+| `photo-contrast-outline.jpg` | 1 | `#0006ff` | `#0107fc` (low) | `#0107fc` (low) | yes | yes |
+| `photo-contrast-outline.jpg` | 2 | `#0006ff` | `#0107fc` (low) | `#0107fc` (low) | yes | yes |
+| `photo-contrast-people-outline.jpg` | 1 | `#ff0101` | `#fc0102` (low) | `#fc0102` (low) | yes | yes |
+| `photo-contrast-people-outline.jpg` | 2 | `#ff0101` | `#fc0202` (low) | `#fc0202` (low) | yes | yes |
+| `photo-contrast-people-outline.jpg` | 3 | `#ff0101` | `#fc0202` (high) | `#fc0202` (high) | yes | yes |
+| `photo-contrast-small.jpg` | 1 | `#fffdff` | `#030305` (low) | `#030305` (low) | no | no |
+| `photo-contrast-small.jpg` | 2 | `#fffdff` | `#2e5094` (low) | `#2e5094` (low) | no | no |
+
+No image in `tests/corpus/real/` is labelled as a shadow image, so there is no
+shadow group to report.
+
 ## What is still unknown
 
 - **The large-text failure.** No tested general fix (640/960/1280 caps,
