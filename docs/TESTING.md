@@ -308,10 +308,12 @@ integer rounding and dropping non-finite settings), and every load rejection
 (malformed JSON, a non-object, an unknown `schema_version`, a missing or invalid
 image block, a different image size, a missing areas list, a non-object area,
 non-integer geometry, a zero-size box, a box outside the image and an invalid
-colour). Colour parsing is injected; the tests pass a hand-written stand-in for
-the core parser and assert hand-written messages. The real core parser is used
-through WASM by the page and is covered by the Rust tests and the Playwright
-round trip.
+colour). It also covers the optional estimated marker: it is written only when
+set, a missing field or `false` loads as user-set, `true` restores the marker, a
+non-boolean is rejected, and `true` with no colour is rejected. Colour parsing
+is injected; the tests pass a hand-written stand-in for the core parser and
+assert hand-written messages. The real core parser is used through WASM by the
+page and is covered by the Rust tests and the Playwright round trip.
 
 ### Areas JSON file
 
@@ -328,6 +330,11 @@ JSON file. The format is documented in `docs/DECISIONS.md`; in short:
   "settings": { "threshold": 4.5 }
 }
 ```
+
+An area whose colour was estimated from the image adds the optional
+`"colour_estimated": true`. A missing field loads as a user-set colour, so
+older files are unchanged; `schema_version` stays `1`. A present field must be
+a boolean, and `true` with `colour: null` is rejected as contradictory.
 
 There is no image data in the file. Saving downloads `<image name>.areas.json`
 with a `Blob` and an object URL; loading reads the file input. Neither path makes
@@ -404,14 +411,18 @@ file is requested before the dialog is confirmed, confirm the download, and wait
 for the run to finish. The explicit-button test asserts that suggestions appear,
 the permanent note is visible, the items say "from the text detection model",
 and at least one box overlaps a labelled `.areas.json` line with IoU at least
-0.5; it does not require every line to be found. The remaining tests serve a
-test-only stub of `./detector.js` through `page.route` (see
-`web/tests/detector-stub.js`) so cancel, a second press, no text found, missing
-files, an unsupported browser, a worker failure and an image too small can be
-exercised without a 16 MB download. They also cover the explicit button on a
-flat graphic, its download-then-run-once path, Add as area, the not-set colour
-state, setting a colour, Add all, Dismiss, a keyboard-only run, and a Save areas
-/ Load areas round trip of `"colour": null`.
+0.5; it does not require every line to be found. A real end-to-end estimate test
+runs the downloaded model on `photo-contrast-4.jpg` and `photo-contrast-2.jpg`,
+reads the truth `fill` colours from `tests/corpus/colours.toml` (not hard-coded),
+and requires at least one High suggestion's estimate to be within 16 per channel
+of the truth; it does not require every line to be found or every line to be
+High. The remaining tests serve a test-only stub of `./detector.js` through
+`page.route` (see `web/tests/detector-stub.js`) so cancel, a second press, no
+text found, missing files, an unsupported browser, a worker failure and an image
+too small can be exercised without a 16 MB download. They also cover the
+explicit button on a flat graphic, its download-then-run-once path, Add as area,
+the not-set colour state, setting a colour, Add all, Dismiss, a keyboard-only
+run, and a Save areas / Load areas round trip of `"colour": null`.
 
 `web/tests/find-text-model-accessibility.spec.js` runs axe in the inline
 prompt, running, model-suggestions, no-text, missing-files and unsupported
@@ -1044,6 +1055,55 @@ Run them with:
 ```sh
 cargo test -p framecheck-core text_colour
 cargo test -p framecheck-wasm
+```
+
+## Text colour estimate in the interface (Slice 5c.2-3b)
+
+This slice is web-only; `framecheck-core` and `framecheck-wasm` are unchanged,
+so no mutation run is required.
+
+- **Crop helper.** `web/estimate-crop.js` computes the crop rectangle the slice
+  asked for: the box expanded by `max(4, round(0.3 x box height))` on every
+  side, clipped to the image, with the area offset moved into the crop.
+  `web/tests/unit/estimate-crop.test.js` uses hand-computed rectangles for a box
+  in the middle, at each edge and corner, a box covering the whole image, a
+  1x1 box and a tiny image, and checks that the crop always contains the area.
+- **The crop is not equivalent, so the page uses the full frame.**
+  `web/tests/estimate-crop.spec.js` loads every labelled image in
+  `tests/corpus/real/`, runs the WASM estimator on the full frame and on the
+  crop for each labelled box, and records the result: 32 of 34 boxes match. The
+  two that differ are `photo-contrast-1.jpg` line 1 (same colour and confidence,
+  different runner-up) and `photo-contrast-6.jpg` line 2 (same colour, High in
+  the full frame and Low in the crop). The cause is the estimator's
+  `MAX_COMPONENT_HEIGHT_PERCENT` cap, which is relative to the frame height, so
+  the smaller crop can reject a component the full frame keeps. The page
+  therefore passes the full frame. If the corpus changes and this test fails,
+  re-check the crop before changing the page.
+- **Stubbed UI states.** `web/tests/estimate-ui.spec.js` serves the test-only
+  detector stub with boxes over `text_rows_400x200.png` chosen so the estimator
+  is deterministic: the first white line is High, a box over the second white
+  and orange lines is Low, and a blank navy box is None. It covers a High
+  estimate pre-filling the colour with the marker, Low and None leaving the
+  colour not set and unverified, Add all mixing both, editing with the text
+  field or the picker removing the marker, clearing returning to not set, Save
+  and Load round-tripping the marker and a user-set colour, the announcement's
+  singular and plural forms, axe in the estimated suggestion and area states,
+  and a keyboard-only run with focus never lost to the page body.
+- **Real end-to-end.** The test in `web/tests/find-text-model.spec.js` downloads
+  the model, runs it on `photo-contrast-4.jpg` and `photo-contrast-2.jpg`, reads
+  the truth colours from `tests/corpus/colours.toml`, and requires at least one
+  High estimate within 16 per channel of the truth. It does not assert that
+  every line is found or that every line is High.
+- **Areas file.** `web/tests/unit/areas-file.test.js` covers the optional
+  `colour_estimated` field: written only when set, missing or `false` loads as
+  user-set, `true` restores the marker, a non-boolean is rejected, and `true`
+  with no colour is rejected. `web/tests/estimate-ui.spec.js` covers the browser
+  save/load round trip of the marker and a user-set colour.
+
+Run the web tests with:
+
+```sh
+cargo web-test
 ```
 
 ## Definition of done

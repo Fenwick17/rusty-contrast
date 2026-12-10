@@ -38,8 +38,11 @@ export function areasFileName(imageName) {
  *
  * `areas` are `{ x, y, width, height, colour }` in integer image pixels.
  * `colour` may be `null` for an area whose text colour is not set; that state
- * round-trips unchanged. `settings` is the analysis request without the areas;
- * only finite numbers are kept, so the file stays small and deterministic.
+ * round-trips unchanged. An area whose colour was estimated from the image
+ * carries `colourEstimated: true`, written as the optional additive
+ * `colour_estimated: true`. `settings` is the analysis request without the
+ * areas; only finite numbers are kept, so the file stays small and
+ * deterministic.
  */
 export function buildAreasFile({
   imageName,
@@ -61,13 +64,21 @@ export function buildAreasFile({
       width: Math.round(imageWidth),
       height: Math.round(imageHeight),
     },
-    areas: areas.map(({ x, y, width, height, colour }) => ({
-      x: Math.round(x),
-      y: Math.round(y),
-      width: Math.round(width),
-      height: Math.round(height),
-      colour,
-    })),
+    areas: areas.map(({ x, y, width, height, colour, colourEstimated }) => {
+      const area = {
+        x: Math.round(x),
+        y: Math.round(y),
+        width: Math.round(width),
+        height: Math.round(height),
+        colour,
+      };
+      // The marker is additive and optional: omit it for a user-set colour so
+      // older readers and existing files are unchanged.
+      if (colourEstimated === true) {
+        area.colour_estimated = true;
+      }
+      return area;
+    }),
     settings: cleanSettings,
   };
 }
@@ -135,6 +146,7 @@ export function parseAreasFile(text, { imageWidth, imageHeight, parseColour }) {
       return { ok: false, error: `${label} is not an object.` };
     }
     const { x, y, width: boxWidth, height: boxHeight, colour } = raw;
+    const colourEstimatedRaw = raw.colour_estimated;
     if (![x, y, boxWidth, boxHeight].every(isInteger)) {
       return {
         ok: false,
@@ -179,13 +191,40 @@ export function parseAreasFile(text, { imageWidth, imageHeight, parseColour }) {
         };
       }
     }
-    areas.push({
+
+    // The estimated marker is optional and additive. A missing field means the
+    // colour is the user's; a present field must be a boolean. An estimated
+    // colour with no colour is contradictory and rejected.
+    let colourEstimated = false;
+    if (colourEstimatedRaw !== undefined) {
+      if (typeof colourEstimatedRaw !== 'boolean') {
+        return {
+          ok: false,
+          error:
+            `${label} has an invalid colour_estimated value ` +
+            `${JSON.stringify(colourEstimatedRaw)}. Use true or false.`,
+        };
+      }
+      colourEstimated = colourEstimatedRaw;
+    }
+    if (colourEstimated && normalised === null) {
+      return {
+        ok: false,
+        error: `${label} says its colour is estimated but has no colour.`,
+      };
+    }
+
+    const area = {
       x,
       y,
       width: boxWidth,
       height: boxHeight,
       colour: normalised,
-    });
+    };
+    if (colourEstimated) {
+      area.colourEstimated = true;
+    }
+    areas.push(area);
   }
 
   return {

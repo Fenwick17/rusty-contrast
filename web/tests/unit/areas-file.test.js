@@ -79,6 +79,25 @@ test('buildAreasFile writes a not-set colour as null', () => {
   ]);
 });
 
+test('buildAreasFile writes the estimated marker only when it is set', () => {
+  const built = buildAreasFile({
+    imageName: 'photo.png',
+    imageWidth: 400,
+    imageHeight: 200,
+    areas: [
+      { x: 1, y: 2, width: 10, height: 20, colour: '#fe0003', colourEstimated: true },
+      { x: 3, y: 4, width: 10, height: 20, colour: '#ffffff', colourEstimated: false },
+      { x: 5, y: 6, width: 10, height: 20, colour: '#ffffff' },
+    ],
+    settings: {},
+  });
+  assert.deepEqual(built.areas, [
+    { x: 1, y: 2, width: 10, height: 20, colour: '#fe0003', colour_estimated: true },
+    { x: 3, y: 4, width: 10, height: 20, colour: '#ffffff' },
+    { x: 5, y: 6, width: 10, height: 20, colour: '#ffffff' },
+  ]);
+});
+
 test('buildAreasFile keeps an empty areas list and empty settings', () => {
   assert.deepEqual(
     buildAreasFile({
@@ -135,6 +154,123 @@ test('parseAreasFile accepts a null colour as not set', () => {
     ],
     settings: { threshold: 4.5 },
   });
+});
+
+test('parseAreasFile restores the estimated marker', () => {
+  const result = parse(
+    file({
+      areas: [
+        {
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          colour: '#fe0003',
+          colour_estimated: true,
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(result, {
+    ok: true,
+    imageName: 'photo.png',
+    areas: [
+      {
+        x: 0,
+        y: 0,
+        width: 10,
+        height: 10,
+        colour: '#fe0003',
+        colourEstimated: true,
+      },
+    ],
+    settings: { threshold: 4.5 },
+  });
+});
+
+test('parseAreasFile treats colour_estimated false as user-set', () => {
+  const result = parse(
+    file({
+      areas: [
+        {
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          colour: '#ffffff',
+          colour_estimated: false,
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(result, {
+    ok: true,
+    imageName: 'photo.png',
+    areas: [{ x: 0, y: 0, width: 10, height: 10, colour: '#ffffff' }],
+    settings: { threshold: 4.5 },
+  });
+});
+
+test('parseAreasFile treats a missing colour_estimated as user-set', () => {
+  const result = parse(
+    file({
+      areas: [{ x: 0, y: 0, width: 10, height: 10, colour: '#ffffff' }],
+    }),
+  );
+  assert.deepEqual(result.areas, [
+    { x: 0, y: 0, width: 10, height: 10, colour: '#ffffff' },
+  ]);
+});
+
+test('parseAreasFile rejects a non-boolean colour_estimated', () => {
+  for (const value of ['yes', 1, null, {}]) {
+    assert.deepEqual(
+      parse(
+        file({
+          areas: [
+            {
+              x: 0,
+              y: 0,
+              width: 10,
+              height: 10,
+              colour: '#ffffff',
+              colour_estimated: value,
+            },
+          ],
+        }),
+      ),
+      {
+        ok: false,
+        error:
+          `Area 1 has an invalid colour_estimated value ${JSON.stringify(
+            value,
+          )}. Use true or false.`,
+      },
+    );
+  }
+});
+
+test('parseAreasFile rejects an estimated colour with no colour', () => {
+  assert.deepEqual(
+    parse(
+      file({
+        areas: [
+          {
+            x: 0,
+            y: 0,
+            width: 10,
+            height: 10,
+            colour: null,
+            colour_estimated: true,
+          },
+        ],
+      }),
+    ),
+    {
+      ok: false,
+      error: 'Area 1 says its colour is estimated but has no colour.',
+    },
+  );
 });
 
 test('parseAreasFile still rejects a missing colour', () => {

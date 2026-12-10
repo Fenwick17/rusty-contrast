@@ -32,6 +32,50 @@ function intersectionOverUnion(a, b) {
   return union > 0 ? intersection / union : 0;
 }
 
+/** Read the `fill` truth colours from `tests/corpus/colours.toml`. */
+function readTruthColours(text) {
+  const colours = {};
+  let file = null;
+  for (const line of text.split('\n')) {
+    const fileMatch = line.match(/^file\s*=\s*"([^"]+)"/);
+    if (fileMatch) {
+      file = fileMatch[1];
+      continue;
+    }
+    const fillMatch = line.match(/^fill\s*=\s*"([0-9a-fA-F]{6})"/);
+    if (fillMatch && file) {
+      colours[file] = fillMatch[1].toLowerCase();
+    }
+  }
+  return colours;
+}
+
+function hexToRgb(hex) {
+  const value = hex.replace(/^#/, '');
+  return [
+    Number.parseInt(value.slice(0, 2), 16),
+    Number.parseInt(value.slice(2, 4), 16),
+    Number.parseInt(value.slice(4, 6), 16),
+  ];
+}
+
+/** Download the model through the panel if it is not already stored. */
+async function ensureModelReady(page) {
+  await expect(page.locator('#detector-status')).toContainText(
+    /not downloaded|ready/,
+    { timeout: 30_000 },
+  );
+  const status = await page.locator('#detector-status').textContent();
+  if (status.includes('not downloaded')) {
+    await page.locator('#detector-download').click();
+    await expect(page.getByRole('dialog')).toBeVisible();
+    await page.getByRole('button', { name: 'Download', exact: true }).click();
+    await expect(page.locator('#detector-status')).toContainText('ready', {
+      timeout: 120_000,
+    });
+  }
+}
+
 // The real model's IoU on photo-contrast-2 is covered by detector.spec.js and
 // by the explicit-button test below. The automatic flow is exercised on the
 // photographic fixture, and the hard-to-reach states use a stub.
@@ -206,6 +250,65 @@ test.describe('the real model through the find flow', () => {
     );
     expect(best).toBeGreaterThanOrEqual(0.5);
   });
+
+  test('the real model estimates a High suggestion within 16 per channel of the truth', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000);
+    const truth = readTruthColours(
+      fs.readFileSync(path.join(repoRoot, 'tests/corpus/colours.toml'), 'utf8'),
+    );
+
+    for (const name of ['photo-contrast-4.jpg', 'photo-contrast-2.jpg']) {
+      const imagePath = path.join(repoRoot, 'tests/corpus/real', name);
+      await page.setViewportSize({ width: 1000, height: 900 });
+      await page.goto('/');
+      await page.setInputFiles('#file', imagePath);
+      await expect(page.locator('#image-status')).toContainText(
+        'Loaded 1280x720',
+      );
+      await ensureModelReady(page);
+
+      await page
+        .getByRole('button', {
+          name: 'Find text with the text detection model',
+        })
+        .click();
+      await expect(page.locator('#suggestions-status')).toContainText(
+        /Found|No text found/,
+        { timeout: 120_000 },
+      );
+
+      const items = suggestionItems(page);
+      const count = await items.count();
+      expect(count).toBeGreaterThan(0);
+
+      const truthRgb = hexToRgb(truth[name]);
+      let highCount = 0;
+      let matched = false;
+      for (let index = 0; index < count; index += 1) {
+        const text = await items.nth(index).textContent();
+        const match = text.match(/Estimated text colour (#[0-9a-f]{6})/i);
+        if (!match) {
+          continue;
+        }
+        highCount += 1;
+        const estimate = hexToRgb(match[1]);
+        const within = estimate.every(
+          (channel, channelIndex) =>
+            Math.abs(channel - truthRgb[channelIndex]) <= 16,
+        );
+        if (within) {
+          matched = true;
+        }
+      }
+
+      // Do not require every line to be found or every line to be High. At
+      // least one High estimate must be within 16 per channel of the truth.
+      expect(highCount).toBeGreaterThan(0);
+      expect(matched).toBe(true);
+    }
+  });
 });
 
 test.describe('the explicit model button with a stubbed detector', () => {
@@ -223,7 +326,7 @@ test.describe('the explicit model button with a stubbed detector', () => {
       .click();
 
     await expect(page.locator('#suggestions-status')).toHaveText(
-      'Found 2 possible text lines. They are listed under Suggestions.',
+      'Found 2 possible text lines. 1 has an estimated text colour.',
     );
     await expect(page.locator('#suggestions-model-note')).toBeVisible();
     await expect(page.locator('#suggestions-classical-note')).toBeHidden();
@@ -236,8 +339,13 @@ test.describe('the explicit model button with a stubbed detector', () => {
       .getByRole('button', { name: 'Add Suggestion 1 as an area' })
       .click();
     const area = page.locator('#area-list li').first();
-    await expect(area.locator('[data-field="colour"]')).toHaveValue('');
-    await expect(area.locator('[data-role="result"]')).toContainText(
+    // The first half of `text_rows` contains the white text lines, so the
+    // estimator returns a High white estimate and the area is pre-filled with
+    // the estimated marker. This is the new 5c.2-3b behaviour; the not-set
+    // state is covered by the photo fixture in the find-flow tests below.
+    await expect(area.locator('[data-field="colour"]')).toHaveValue('#ffffff');
+    await expect(area.locator('[data-role="colour-estimated"]')).toBeVisible();
+    await expect(area.locator('[data-role="result"]')).not.toContainText(
       'UNVERIFIED',
     );
   });
@@ -263,7 +371,7 @@ test.describe('the explicit model button with a stubbed detector', () => {
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.getByRole('button', { name: 'Download', exact: true }).click();
     await expect(page.locator('#suggestions-status')).toHaveText(
-      'Found 2 possible text lines. They are listed under Suggestions.',
+      'Found 2 possible text lines. 1 has an estimated text colour.',
     );
     expect(await page.evaluate(() => window.__detectorStub.calls)).toBe(1);
   });
@@ -322,7 +430,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await findAllText(page);
 
     await expect(page.locator('#suggestions-status')).toHaveText(
-      'Found 2 possible text lines. They are listed under Suggestions.',
+      'Found 2 possible text lines. 0 have an estimated text colour.',
     );
     await expect(page.locator('#suggestions-model-note')).toBeVisible();
     const items = suggestionItems(page);
@@ -397,7 +505,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await page.keyboard.press('Enter');
     await expect(page.locator('#suggestions-heading')).toBeFocused();
     await expect(page.locator('#suggestions-status')).toHaveText(
-      'Found 2 possible text lines. They are listed under Suggestions.',
+      'Found 2 possible text lines. 0 have an estimated text colour.',
     );
 
     await tabUntil(

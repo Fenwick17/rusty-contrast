@@ -1,6 +1,7 @@
 import init, {
   analyse_flat,
   dominant_colours,
+  estimate_text_colour,
   parse_colour,
   propose_areas,
 } from './pkg/framecheck_wasm.js';
@@ -77,6 +78,9 @@ const suggestionsPanel = document.getElementById('suggestions-panel');
 const suggestionsHeading = document.getElementById('suggestions-heading');
 const suggestionsStatus = document.getElementById('suggestions-status');
 const suggestionsModelNote = document.getElementById('suggestions-model-note');
+const suggestionsEstimateNote = document.getElementById(
+  'suggestions-estimate-note',
+);
 const suggestionsClassicalNote = document.getElementById(
   'suggestions-classical-note',
 );
@@ -775,10 +779,47 @@ function applySwatch(colour) {
     return;
   }
   const index = state.areas.findIndex((current) => current.id === area.id);
-  updateArea({ ...area, colour });
+  updateArea({ ...area, colour, colourEstimated: false });
   render();
   scheduleAnalysis();
   announce(`Area ${index + 1} colour set to ${colour}`, { immediate: true });
+}
+
+/** True when a model suggestion carries a High-confidence colour estimate. */
+function hasEstimatedColour(suggestion) {
+  return (
+    suggestion?.source === 'model' &&
+    suggestion.estimate?.confidence === 'high' &&
+    typeof suggestion.estimate.colour === 'string'
+  );
+}
+
+/**
+ * Estimate the text colour for one model box.
+ *
+ * The full frame is passed, not a crop. The estimator's component-height cap
+ * is relative to the frame height, so a crop can reject components the full
+ * frame keeps and change the confidence. The equivalence test in
+ * `web/tests/estimate-crop.spec.js` records the difference; see
+ * `docs/DECISIONS.md`. A box is clamped to the image before this is called, so
+ * an error here is unexpected; it is treated as "not estimated" rather than
+ * guessing a colour.
+ */
+function estimateForBox(box) {
+  try {
+    const json = estimate_text_colour(
+      state.image.rgba,
+      state.image.width,
+      state.image.height,
+      box.x,
+      box.y,
+      box.width,
+      box.height,
+    );
+    return JSON.parse(json);
+  } catch {
+    return { colour: null, confidence: 'none', score: 0, runner_up: 0 };
+  }
 }
 
 /** The message for one detection result, shown in the polite live region. */
@@ -963,17 +1004,21 @@ async function runModelDetection() {
       ...box,
       id: index + 1,
       source: 'model',
+      estimate: estimateForBox(box),
     }));
     state.suggestionsSource = 'model';
     state.suggestionsSearched = true;
     state.suggestionsWarnings = [];
+    const estimated = state.suggestions.filter(hasEstimatedColour).length;
     state.suggestionsMessage =
       boxes.length === 0
         ? 'No text found. That does not mean the image passes: add areas ' +
           'yourself where there is text.'
         : `Found ${boxes.length} possible text line${
             boxes.length === 1 ? '' : 's'
-          }. They are listed under Suggestions.`;
+          }. ${estimated} ${
+            estimated === 1 ? 'has' : 'have'
+          } an estimated text colour.`;
     render();
     suggestionsHeading.focus();
     hideFindTextModel();
@@ -1050,6 +1095,9 @@ function renderSuggestions() {
   suggestionsClassicalNote.hidden = !(
     state.suggestionsSource === 'classical' && state.suggestions.length > 0
   );
+  // The extra honesty sentence is shown only when a suggestion actually shows
+  // an estimated colour. Low and None show "not estimated" instead.
+  suggestionsEstimateNote.hidden = !state.suggestions.some(hasEstimatedColour);
 
   suggestionsWarnings.replaceChildren();
   for (const warning of state.suggestionsWarnings) {
@@ -1075,14 +1123,33 @@ function renderSuggestions() {
     number.textContent = `Suggestion ${index + 1}:`;
     if (suggestion.source === 'model') {
       // No probability or confidence number: it would be false precision. The
-      // box is a starting point, and the permanent note says so.
+      // box is a starting point, and the permanent note says so. A High
+      // estimate shows the hex as text, never colour alone; Low and None say
+      // the colour was not estimated.
       text.append(
         number,
         document.createTextNode(
           ` from the text detection model, x ${suggestion.x}, y ${suggestion.y}, ` +
-            `${suggestion.width} by ${suggestion.height}.`,
+            `${suggestion.width} by ${suggestion.height}. `,
         ),
       );
+      if (hasEstimatedColour(suggestion)) {
+        const chip = document.createElement('span');
+        chip.className = 'suggestion-chip';
+        chip.style.backgroundColor = suggestion.estimate.colour;
+        chip.setAttribute('aria-hidden', 'true');
+        const hex = document.createElement('span');
+        hex.className = 'suggestion-hex';
+        hex.textContent = suggestion.estimate.colour;
+        text.append(
+          document.createTextNode('Estimated text colour '),
+          chip,
+          hex,
+          document.createTextNode('.'),
+        );
+      } else {
+        text.append(document.createTextNode('Text colour not estimated.'));
+      }
     } else {
       const chip = document.createElement('span');
       chip.className = 'suggestion-chip';
@@ -1147,18 +1214,32 @@ function addSuggestion(index) {
   if (!suggestion) {
     return;
   }
-  addArea({
+  const estimated = hasEstimatedColour(suggestion);
+  const id = addArea({
     x: suggestion.x,
     y: suggestion.y,
     width: suggestion.width,
     height: suggestion.height,
-    colour: suggestion.source === 'model' ? null : suggestion.colour,
+    colour:
+      suggestion.source === 'model'
+        ? estimated
+          ? suggestion.estimate.colour
+          : null
+        : suggestion.colour,
+    colourEstimated: estimated,
   });
   state.suggestions = state.suggestions.filter(
     (_, current) => current !== index,
   );
   render();
   scheduleAnalysis();
+  if (estimated) {
+    const areaIndex = state.areas.findIndex((area) => area.id === id);
+    announce(
+      `Area ${areaIndex + 1} added. Text colour estimated from the image. Check it.`,
+      { immediate: true },
+    );
+  }
   focusSuggestionOrButton(index);
 }
 
@@ -1179,18 +1260,38 @@ function addAllSuggestions() {
   if (state.suggestions.length === 0) {
     return;
   }
+  const count = state.suggestions.length;
+  let estimated = 0;
   for (const suggestion of state.suggestions) {
+    const high = hasEstimatedColour(suggestion);
+    if (high) {
+      estimated += 1;
+    }
     addArea({
       x: suggestion.x,
       y: suggestion.y,
       width: suggestion.width,
       height: suggestion.height,
-      colour: suggestion.source === 'model' ? null : suggestion.colour,
+      colour:
+        suggestion.source === 'model'
+          ? high
+            ? suggestion.estimate.colour
+            : null
+          : suggestion.colour,
+      colourEstimated: high,
     });
   }
   state.suggestions = [];
   render();
   scheduleAnalysis();
+  if (estimated > 0) {
+    announce(
+      `Added ${count} area${count === 1 ? '' : 's'}. ${estimated} ${
+        estimated === 1 ? 'has' : 'have'
+      } an estimated text colour. Check ${estimated === 1 ? 'it' : 'them'}.`,
+      { immediate: true },
+    );
+  }
   findTextButton.focus();
 }
 
@@ -1310,13 +1411,26 @@ function rebuildList() {
     colourInput.autocomplete = 'off';
     colourInput.placeholder = 'Not set';
     colourInput.setAttribute('aria-label', `Area ${index + 1} text colour (hex)`);
-    colourInput.setAttribute('aria-describedby', 'colour-help');
+    colourInput.setAttribute(
+      'aria-describedby',
+      area.colourEstimated
+        ? `colour-help area-${area.id}-colour-estimated`
+        : 'colour-help',
+    );
     const picker = document.createElement('input');
     picker.type = 'color';
     picker.id = `area-${area.id}-colour-picker`;
     picker.dataset.field = 'colour-picker';
     picker.setAttribute('aria-label', `Area ${index + 1} text colour picker`);
-    colourWrap.append(colourLabel, colourInput, picker);
+    // A visible text marker, never colour alone. It is hidden for a user-set
+    // colour and shown again when a loaded file restores the estimate.
+    const marker = document.createElement('span');
+    marker.className = 'colour-estimated-marker';
+    marker.dataset.role = 'colour-estimated';
+    marker.id = `area-${area.id}-colour-estimated`;
+    marker.textContent = 'Estimated from the image. Check it.';
+    marker.hidden = !area.colourEstimated;
+    colourWrap.append(colourLabel, colourInput, picker, marker);
     controls.append(colourWrap);
 
     const result = document.createElement('div');
@@ -1356,6 +1470,18 @@ function syncList(skipInput) {
     if (colourInput && colourInput !== skipInput) {
       colourInput.value = hasTextColour(area) ? area.colour : '';
       colourInput.removeAttribute('aria-invalid');
+    }
+    const marker = item.querySelector('[data-role="colour-estimated"]');
+    if (marker) {
+      marker.hidden = !area.colourEstimated;
+    }
+    if (colourInput) {
+      colourInput.setAttribute(
+        'aria-describedby',
+        area.colourEstimated && marker
+          ? `colour-help ${marker.id}`
+          : 'colour-help',
+      );
     }
     const picker = item.querySelector('[data-field="colour-picker"]');
     if (picker && picker !== skipInput) {
@@ -1582,7 +1708,7 @@ function handleAreaInput(event, commit) {
     // An empty text field means "text colour not set", not an invalid value.
     if (field === 'colour' && target.value.trim() === '') {
       target.removeAttribute('aria-invalid');
-      updateArea({ ...area, colour: null });
+      updateArea({ ...area, colour: null, colourEstimated: false });
       render({ skipInput: target });
       scheduleAnalysis({ immediate: commit });
       return;
@@ -1596,7 +1722,8 @@ function handleAreaInput(event, commit) {
       return;
     }
     target.removeAttribute('aria-invalid');
-    updateArea({ ...area, colour });
+    // Any edit makes the colour the user's, so the estimated marker goes away.
+    updateArea({ ...area, colour, colourEstimated: false });
     render({ skipInput: target });
     scheduleAnalysis({ immediate: commit });
     return;

@@ -241,7 +241,14 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     ...definition('Reliability', areaResult.reliability),
   );
 
-  container.append(header, list);
+  container.append(header);
+  if (area.colourEstimated) {
+    const estimated = document.createElement('p');
+    estimated.className = 'area-estimated';
+    estimated.textContent = 'Colour estimated from the image.';
+    container.append(estimated);
+  }
+  container.append(list);
 
   if (areaResult.regions.length > 0) {
     container.append(regionsTable(areaResult, index, areaNumber));

@@ -158,7 +158,7 @@ test('the final model message is announced once', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Find text automatically' }).click();
   const finalMessage =
-    'Found 2 possible text lines. They are listed under Suggestions.';
+    'Found 2 possible text lines. 0 have an estimated text colour.';
   await expect(page.locator('#suggestions-status')).toHaveText(finalMessage);
 
   const announcements = await page.evaluate(() => window.__announcements);
