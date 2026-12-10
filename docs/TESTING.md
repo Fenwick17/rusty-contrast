@@ -543,6 +543,17 @@ the page body after Add, Dismiss or cancel, and Save areas / Load areas
 round-trips a `null` colour. axe runs in the inline prompt, the explicit prompt,
 running, model suggestions, no text, missing files and unsupported states.
 
+`web/tests/estimate-areas.spec.js` covers hand-drawn colour estimation on the
+real `photo-contrast-4.jpg`. It draws a box around the labelled "Contrast"
+line and requires the estimated colour within 16 per channel of
+`tests/corpus/colours.toml` with the estimated marker; a box over empty sky
+stays not set with the per-area message; a typed colour survives a box move;
+the Estimate button replaces a typed colour and announces it; a box moved from
+a High line to empty sky clears the old estimate; the estimate is announced
+once per settled change and not per drag step; the flow works with the keyboard
+only with focus never lost; and axe runs in the estimated, not-set, user-colour
+and cleared states.
+
 `web/tests/corpus-classification.spec.js` loads every image in
 `tests/corpus/real/` and `tests/corpus/synthetic/` through the page's file input
 and calls the same `propose_areas` entry point as "Find text automatically". It
@@ -1133,11 +1144,12 @@ whole report. The tests are:
   CLI still prints "no pixels in area 1 match text colour #ff0000" and exits 2.
 - **Browser.** `web/tests/hand-drawn-areas.spec.js` draws two areas on
   `photo-contrast-4.jpg` at a 400 px stage. Both are unverified with the message
-  at the default `#ffffff`; typing `#fe0003` on the red-text area makes it fail
-  and leaves the other unverified. `web/tests/parity.spec.js` covers the same
-  case against the CLI: the page shows the unverified area and the measured
-  area, and the CLI exits 2 with the existing message. The page-level alert
-  shows the first no-text message.
+  at an explicitly typed `#ffffff`; typing `#fe0003` on the red-text area makes
+  it fail and leaves the other unverified. `web/tests/parity.spec.js` covers the
+  same case against the CLI: the page shows the unverified area and the measured
+  area, and the CLI exits 2 with the existing message. The per-area result
+  carries the no-text message; the page-level alert is reserved for genuine
+  errors (Slice 5c.2-3d).
 
 Run them with:
 
@@ -1148,6 +1160,67 @@ cargo web-test
 ```
 
 `cargo mutate --full` is required because `framecheck-core` changed.
+
+## Hand-drawn areas estimate their colour (Slice 5c.2-3d)
+
+This slice is web-only; `framecheck-core` and `framecheck-wasm` are unchanged,
+so no mutation run is required.
+
+- **New areas start not set.** A drawn box or an Add area box starts with
+  `colour: null`. The area is unverified with "Set the text colour for Area N to
+  check it." and is left out of the analysis request. Loading an areas file
+  restores its colours and markers and does not run an estimate.
+- **Automatic estimate.** After the box is unchanged for 600 ms, the page runs
+  the WASM estimator on the full frame. A High estimate sets the colour and the
+  marker; Low or None leaves or returns the colour to not set. A user-entered
+  colour is never changed. The timer is per area and resets on every geometry
+  change; colour edits, swatch clicks, deletes and loads cancel it.
+- **Announcements.** The estimate writes at most once per settled change to
+  `#area-announcements`, and only when the colour state changes:
+  "Area N: text colour estimated #rrggbb." or "Area N: could not estimate the
+  text colour. Set it yourself." A box that stays not set does not announce.
+  An automatic estimate is held for 2000 ms after the last user action, so a
+  delete or other user announcement is spoken first; a later user action
+  reschedules it. The explicit Estimate button announces immediately.
+- **Focus.** The areas panel is updated in place and the focusable
+  failing-regions wrapper is reused, so an estimate finishing for another area
+  does not move focus from the Delete button, colour field, Estimate button,
+  regions wrapper or Add area button.
+- **Estimate button.** Each area has an "Estimate text colour" button named
+  "Estimate text colour for Area N". It runs immediately. A High estimate
+  replaces a user colour and announces "Area N: replaced #xxxxxx with estimated
+  #yyyyyy."; Low or None changes nothing and announces the failure. The button
+  is keyboard operable, has the global focus ring and a 24x24 CSS px target.
+- **No-text alert removed.** The per-area result already carries the message, so
+  the page-level `role="alert"` no longer copies it. The alert is reserved for
+  genuine errors. `#error` reserves a minimum height and is hidden with
+  `visibility: hidden` while empty, so showing or clearing a one-line message
+  does not shift the canvas; a longer error can still grow.
+- **Tests.** `web/tests/estimate-areas.spec.js` uses the real
+  `photo-contrast-4.jpg` and the labelled boxes in
+  `tests/corpus/real/photo-contrast-4.jpg.areas.json`, with the truth colour
+  from `tests/corpus/colours.toml`. It covers a drawn box around the "Contrast"
+  line (colour within 16 per channel and the marker shown), an empty-sky box
+  that stays not set with the per-area message, a typed colour surviving a box
+  move, the Estimate button replacing a typed colour with the "replaced"
+  announcement, a box moved from a High line to empty sky clearing the old
+  estimate, one estimate announcement per settled change and none per drag step,
+  a keyboard-only run with focus never lost, and axe in the estimated, not-set,
+  user-colour and cleared states. Five focus tests put focus on the Delete
+  button, colour field, Estimate button, failing-regions scroll wrapper and Add
+  area button while another area's estimate finishes and re-renders the panel,
+  and require the same element to still be `document.activeElement`. A
+  pending-estimate test deletes another area immediately and requires the delete
+  announcement to survive past the estimate debounce until the estimate
+  announcement is written after the 2000 ms read delay. Existing tests that
+  assumed the old `#ffffff` default now type the colour explicitly where the
+  default was incidental.
+
+Run the web tests with:
+
+```sh
+cargo web-test
+```
 
 ## Definition of done
 

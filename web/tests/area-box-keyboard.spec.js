@@ -87,7 +87,13 @@ test('Tab from the areas list reaches the selected area box with a visible focus
   await constrainStage(page, 200);
 
   const item = await addArea(page);
-  await setAreaFields(item, { x: 100, y: 40, width: 80, height: 60 });
+  await setAreaFields(item, {
+    x: 100,
+    y: 40,
+    width: 80,
+    height: 60,
+    colour: '#ffffff',
+  });
   await waitForReportAreas(page, 1);
 
   // Start in the areas list. The selected area's box is the only box with
@@ -122,9 +128,21 @@ test('focusing a box selects it and keeps the list in sync', async ({ page }) =>
   await constrainStage(page, 200);
 
   const first = await addArea(page);
-  await setAreaFields(first, { x: 0, y: 0, width: 200, height: 200 });
+  await setAreaFields(first, {
+    x: 0,
+    y: 0,
+    width: 200,
+    height: 200,
+    colour: '#ffffff',
+  });
   const second = await addArea(page);
-  await setAreaFields(second, { x: 200, y: 0, width: 200, height: 200 });
+  await setAreaFields(second, {
+    x: 200,
+    y: 0,
+    width: 200,
+    height: 200,
+    colour: '#ffffff',
+  });
   await waitForReportAreas(page, 2);
 
   // The second area is selected after it is added, so only its box is in the tab order.
@@ -150,7 +168,13 @@ test('plain and Ctrl arrows move by the step size and clamp to the image', async
   await constrainStage(page, 200);
 
   const item = await addArea(page);
-  await setAreaFields(item, { x: 100, y: 40, width: 80, height: 60 });
+  await setAreaFields(item, {
+    x: 100,
+    y: 40,
+    width: 80,
+    height: 60,
+    colour: '#ffffff',
+  });
   await waitForReportAreas(page, 1);
 
   const box = firstBox(page);
@@ -222,7 +246,13 @@ test('Shift and Shift+Alt arrows resize to exact hand-computed rectangles', asyn
   await constrainStage(page, 200);
 
   const item = await addArea(page);
-  await setAreaFields(item, { x: 100, y: 50, width: 100, height: 50 });
+  await setAreaFields(item, {
+    x: 100,
+    y: 50,
+    width: 100,
+    height: 50,
+    colour: '#ffffff',
+  });
   await waitForReportAreas(page, 1);
 
   const box = firstBox(page);
@@ -280,7 +310,13 @@ test('resizing stops at a minimum of 1x1', async ({ page }) => {
   await constrainStage(page, 200);
 
   const item = await addArea(page);
-  await setAreaFields(item, { x: 100, y: 50, width: 80, height: 60 });
+  await setAreaFields(item, {
+    x: 100,
+    y: 50,
+    width: 80,
+    height: 60,
+    colour: '#ffffff',
+  });
   await waitForReportAreas(page, 1);
 
   const box = firstBox(page);
@@ -314,7 +350,13 @@ test('arrow keys in a number input keep normal text editing', async ({ page }) =
   await constrainStage(page, 200);
 
   const item = await addArea(page);
-  await setAreaFields(item, { x: 100, y: 40, width: 80, height: 60 });
+  await setAreaFields(item, {
+    x: 100,
+    y: 40,
+    width: 80,
+    height: 60,
+    colour: '#ffffff',
+  });
   await waitForReportAreas(page, 1);
 
   const xInput = item.locator('[data-field="x"]');
@@ -337,7 +379,13 @@ test('keyboard adjustments announce one standard message after the debounce', as
   await constrainStage(page, 200);
 
   const item = await addArea(page);
-  await setAreaFields(item, { x: 100, y: 40, width: 80, height: 60 });
+  await setAreaFields(item, {
+    x: 100,
+    y: 40,
+    width: 80,
+    height: 60,
+    colour: '#ffffff',
+  });
   await waitForReportAreas(page, 1);
 
   const box = firstBox(page);
@@ -397,7 +445,13 @@ test('the box aria-label updates on the debounce, not on every key press', async
   await constrainStage(page, 200);
 
   const item = await addArea(page);
-  await setAreaFields(item, { x: 100, y: 40, width: 80, height: 60 });
+  await setAreaFields(item, {
+    x: 100,
+    y: 40,
+    width: 80,
+    height: 60,
+    colour: '#ffffff',
+  });
   await waitForReportAreas(page, 1);
 
   const box = firstBox(page);
@@ -421,7 +475,13 @@ test('an adjustment blocked by the image edge or minimum size says why', async (
   await constrainStage(page, 200);
 
   const item = await addArea(page);
-  await setAreaFields(item, { x: 100, y: 40, width: 80, height: 60 });
+  await setAreaFields(item, {
+    x: 100,
+    y: 40,
+    width: 80,
+    height: 60,
+    colour: '#ffffff',
+  });
   await waitForReportAreas(page, 1);
 
   const box = firstBox(page);
@@ -460,7 +520,12 @@ test('a delete announces the correct singular and plural remaining count', async
   // Three areas: deleting one leaves two (plural).
   for (let index = 0; index < 3; index += 1) {
     const item = await addArea(page);
-    await setAreaFields(item, { x: index * 50, y: 0, width: 40, height: 40 });
+    await setAreaFields(item, {
+      x: index * 50,
+      y: 0,
+      width: 40,
+      height: 40,
+    });
   }
   await expect(page.locator('#area-list li')).toHaveCount(3);
 
@@ -493,9 +558,21 @@ test('Delete, Backspace and the list Delete button remove an area and focus Add 
   await constrainStage(page, 200);
 
   const first = await addArea(page);
-  await setAreaFields(first, { x: 0, y: 0, width: 200, height: 200 });
+  await setAreaFields(first, {
+    x: 0,
+    y: 0,
+    width: 200,
+    height: 200,
+    colour: '#ffffff',
+  });
   const second = await addArea(page);
-  await setAreaFields(second, { x: 200, y: 0, width: 200, height: 200 });
+  await setAreaFields(second, {
+    x: 200,
+    y: 0,
+    width: 200,
+    height: 200,
+    colour: '#ffffff',
+  });
   await waitForReportAreas(page, 2);
 
   // Delete the first area with Delete while its box is focused; another remains.
@@ -518,9 +595,21 @@ test('Delete, Backspace and the list Delete button remove an area and focus Add 
 
   // The list Delete button follows the same rule.
   const third = await addArea(page);
-  await setAreaFields(third, { x: 0, y: 0, width: 200, height: 200 });
+  await setAreaFields(third, {
+    x: 0,
+    y: 0,
+    width: 200,
+    height: 200,
+    colour: '#ffffff',
+  });
   const fourth = await addArea(page);
-  await setAreaFields(fourth, { x: 200, y: 0, width: 200, height: 200 });
+  await setAreaFields(fourth, {
+    x: 200,
+    y: 0,
+    width: 200,
+    height: 200,
+    colour: '#ffffff',
+  });
   await waitForReportAreas(page, 2);
   await page.getByRole('button', { name: 'Delete Area 1' }).click();
   await expect(page.locator('#area-list li')).toHaveCount(1);

@@ -139,13 +139,20 @@ export function renderOverall(elements, { report, areaCount, stale }) {
   }
 }
 
-/** Build the text alternative for the heatmap: one table row per region. */
-function regionsTable(area, index, areaNumber) {
+/**
+ * Build the text alternative for the heatmap: one table row per region.
+ *
+ * `existing` is the wrapper from the previous render, when there was one. The
+ * wrapper is focusable, so it is reused and its table is replaced in place;
+ * replacing the wrapper itself would move focus to the page body.
+ */
+function regionsTable(area, index, areaNumber, existing = null) {
+  const captionText = `Failing regions in Area ${areaNumber ?? index + 1}`;
   const table = document.createElement('table');
   table.className = 'regions';
 
   const caption = document.createElement('caption');
-  caption.textContent = `Failing regions in Area ${areaNumber ?? index + 1}`;
+  caption.textContent = captionText;
   table.append(caption);
 
   const head = document.createElement('thead');
@@ -196,18 +203,44 @@ function regionsTable(area, index, areaNumber) {
   // A narrow panel must not break words mid-word or push the page sideways.
   // Let this wrapper scroll horizontally instead; it is focusable so keyboard
   // users can reach the scrollbar, and its accessible name says what it holds.
-  const scroll = document.createElement('div');
-  scroll.className = 'regions-scroll';
-  scroll.tabIndex = 0;
-  scroll.setAttribute('role', 'region');
-  scroll.setAttribute('aria-label', caption.textContent);
-  scroll.append(table);
+  const scroll = existing ?? document.createElement('div');
+  if (!existing) {
+    scroll.className = 'regions-scroll';
+    scroll.tabIndex = 0;
+    scroll.setAttribute('role', 'region');
+  }
+  scroll.setAttribute('aria-label', captionText);
+  scroll.replaceChildren(table);
   return scroll;
+}
+
+/**
+ * Put `nodes` into `container` in order, keeping any node that is already a
+ * child. A focused node that stays a child is not detached, so focus survives.
+ */
+function reconcileChildren(container, nodes) {
+  const wanted = new Set(nodes);
+  for (const child of Array.from(container.children)) {
+    if (!wanted.has(child)) {
+      child.remove();
+    }
+  }
+  let reference = container.firstChild;
+  for (const node of nodes) {
+    if (node === reference) {
+      reference = reference.nextSibling;
+    } else {
+      container.insertBefore(node, reference);
+    }
+  }
 }
 
 /** Render one area's status badge, numbers, regions, reliability and warnings. */
 export function renderAreaResult(container, { report, index, area, areaNumber }) {
-  container.replaceChildren();
+  // Keep the focusable regions wrapper across renders. It is the only
+  // focusable element in this panel, so reusing it keeps focus where it was.
+  const existingScroll = container.querySelector(':scope > .regions-scroll');
+  const nodes = [];
   if (area && !hasTextColour(area)) {
     const header = document.createElement('p');
     header.className = 'area-result-header';
@@ -215,7 +248,8 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     const message = document.createElement('p');
     message.className = 'area-empty';
     message.textContent = `Set the text colour for Area ${areaNumber ?? index + 1} to check it.`;
-    container.append(header, message);
+    nodes.push(header, message);
+    reconcileChildren(container, nodes);
     return;
   }
   const areaResult = report?.areas?.[index];
@@ -223,28 +257,30 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     const empty = document.createElement('p');
     empty.className = 'area-empty';
     empty.textContent = 'No result yet.';
-    container.append(createBadge('none'), empty);
+    nodes.push(createBadge('none'), empty);
+    reconcileChildren(container, nodes);
     return;
   }
 
   const header = document.createElement('p');
   header.className = 'area-result-header';
   header.append(createBadge(areaResult.status));
+  nodes.push(header);
 
   if (areaResult.reason === 'no_text_pixels') {
-    container.append(header);
     if (area.colourEstimated) {
       const estimated = document.createElement('p');
       estimated.className = 'area-estimated';
       estimated.textContent = 'Colour estimated from the image.';
-      container.append(estimated);
+      nodes.push(estimated);
     }
     const message = document.createElement('p');
     message.className = 'area-empty';
     message.textContent =
       areaResult.message ??
       'No pixels in this area match the text colour. Check the colour, or raise the text tolerance.';
-    container.append(message);
+    nodes.push(message);
+    reconcileChildren(container, nodes);
     return;
   }
 
@@ -258,17 +294,16 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     ...definition('Reliability', areaResult.reliability),
   );
 
-  container.append(header);
   if (area.colourEstimated) {
     const estimated = document.createElement('p');
     estimated.className = 'area-estimated';
     estimated.textContent = 'Colour estimated from the image.';
-    container.append(estimated);
+    nodes.push(estimated);
   }
-  container.append(list);
+  nodes.push(list);
 
   if (areaResult.regions.length > 0) {
-    container.append(regionsTable(areaResult, index, areaNumber));
+    nodes.push(regionsTable(areaResult, index, areaNumber, existingScroll));
     if (areaResult.regions_omitted > 0) {
       const omitted = document.createElement('p');
       omitted.className = 'regions-omitted';
@@ -276,14 +311,15 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
         `${areaResult.regions_omitted} more failing region` +
         `${areaResult.regions_omitted === 1 ? '' : 's'} not listed ` +
         `(raise Max regions in Advanced settings to see them).`;
-      container.append(omitted);
+      nodes.push(omitted);
     }
   }
 
   const warnings = areaWarnings(report, index);
   if (warnings.length > 0) {
-    container.append(warningList(warnings));
+    nodes.push(warningList(warnings));
   }
+  reconcileChildren(container, nodes);
 }
 
 /** Put the full report JSON into the collapsed details block. */

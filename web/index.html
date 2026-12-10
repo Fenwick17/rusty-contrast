@@ -222,11 +222,16 @@
       #error {
         border-left: 4px solid var(--fail-border);
         margin: 0 0 1rem;
+        /* Reserve room for one line so showing or clearing a one-line message
+           does not shift the canvas below. */
+        min-height: 2.75rem;
         padding: 0.5rem 0.75rem;
       }
 
+      /* Keep the element in the layout while it is empty; hide it visually
+         and from assistive technology. */
       #error:empty {
-        display: none;
+        visibility: hidden;
       }
 
       #status {
@@ -984,6 +989,7 @@
                   <li>Shift+Alt plus an arrow key resizes from the bottom-right corner.</li>
                   <li>Delete or Backspace removes the focused area and moves focus to the Add area button.</li>
                   <li>The number inputs edit the same position and size without dragging.</li>
+                  <li>Estimate text colour fills the colour from the image. It replaces a colour you typed.</li>
                 </ul>
                 <p class="help">
                   The heatmap is decorative; the failing regions table lists its information as text.

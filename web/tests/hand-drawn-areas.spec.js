@@ -39,13 +39,22 @@ async function drawBox(page, from, to) {
   await page.mouse.up();
 }
 
-/** Draw two separated boxes, both with the default white text colour. */
+/**
+ * Draw two separated boxes and give both an explicit white text colour.
+ *
+ * A hand-drawn area now starts with no colour, so the colour is typed here to
+ * keep this test about the no-text-pixels result rather than the estimator.
+ */
 async function drawTwoSeparatedAreas(page) {
   await page.locator('#interactive').scrollIntoViewIfNeeded();
   for (const [from, to] of RED_TEXT_BOXES) {
     await drawBox(page, from, to);
   }
   await expect(page.locator('#area-list li')).toHaveCount(2);
+  const items = page.locator('#area-list li');
+  for (let index = 0; index < 2; index += 1) {
+    await items.nth(index).locator('[data-field="colour"]').fill('#ffffff');
+  }
 }
 
 test.afterEach(async ({ page }, testInfo) => {
@@ -70,8 +79,9 @@ test('two hand-drawn areas on photo-contrast-4 are unverified, not blank', async
     await expect(result).toContainText(NO_TEXT_MESSAGE);
   }
 
-  // The existing page-level alert is still reachable for this case.
-  await expect(page.getByRole('alert')).toContainText(NO_TEXT_MESSAGE);
+  // The per-area result carries the message. The page-level alert is reserved
+  // for genuine errors, so it stays empty and the canvas does not shift.
+  await expect(page.locator('#error')).toBeEmpty();
 
   const report = await readReport(page);
   expect(report.status).toBe('unverified');
