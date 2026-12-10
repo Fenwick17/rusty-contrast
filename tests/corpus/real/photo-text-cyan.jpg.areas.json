@@ -1,0 +1,37 @@
+{
+  "schema_version": 1,
+  "image": {
+    "name": "photo-text-cyan.jpg",
+    "width": 1280,
+    "height": 720
+  },
+  "areas": [
+    {
+      "x": 736,
+      "y": 289,
+      "width": 326,
+      "height": 114,
+      "colour": null
+    },
+    {
+      "x": 732,
+      "y": 383,
+      "width": 451,
+      "height": 103,
+      "colour": null
+    },
+    {
+      "x": 733,
+      "y": 479,
+      "width": 247,
+      "height": 102,
+      "colour": null
+    }
+  ],
+  "settings": {
+    "threshold": 4.5,
+    "text_tolerance": 12,
+    "edge_radius": 2,
+    "max_failing_pct": 5
+  }
+}

@@ -68,3 +68,7 @@ fill = "ff0101"
 file = "photo-contrast-people-outline.jpg"
 fill = "ff0101"
 outline = "000000"
+
+[[image]]
+file = "photo-text-cyan.jpg"
+fill = "00d6ff"
