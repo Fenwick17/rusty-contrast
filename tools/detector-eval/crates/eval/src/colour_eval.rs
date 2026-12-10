@@ -23,6 +23,7 @@ use crate::colour_estimate::{self, Confidence, Estimate, is_correct};
 use crate::colour_method_b;
 use crate::colour_method_c;
 use crate::colour_method_d;
+use crate::colour_method_e;
 
 /// The two methods, in report order.
 pub const METHODS: [&str; 2] = ["palette-stroke", "two-clusters"];
@@ -650,6 +651,86 @@ pub struct MethodDEvaluation {
     pub d3_high_changes: usize,
     pub d3_high_changed_lines: Vec<String>,
     pub d3_removed_lines: Vec<String>,
+}
+
+/// One line in the Method E experiment.
+#[derive(Debug, Clone, Serialize)]
+pub struct MethodELine {
+    pub image: String,
+    pub line: usize,
+    pub truth: String,
+    pub tags: Vec<String>,
+    pub outlined: bool,
+    pub matched: ModelMatch,
+    pub iou: f64,
+    pub area: Option<AreaBox>,
+    pub method_a: EstimateRecord,
+    pub method_c: EstimateRecord,
+    pub method_d1: EstimateRecord,
+    pub method_d3_prime: EstimateRecord,
+    pub method_e: EstimateRecord,
+    pub method_a_correct: bool,
+    pub method_c_correct: bool,
+    pub method_d1_correct: bool,
+    pub method_d3_prime_correct: bool,
+    pub method_e_correct: bool,
+    pub ring_median: String,
+    pub candidates: Vec<MethodECandidateRecord>,
+    pub d3_prime_removed: Vec<String>,
+    pub d3_prime_only_removed: Vec<String>,
+}
+
+/// One Method E candidate and its removal decisions.
+#[derive(Debug, Clone, Serialize)]
+pub struct MethodECandidateRecord {
+    pub colour: String,
+    pub score: f64,
+    pub background_like: bool,
+    pub blend: bool,
+    pub outline: bool,
+}
+
+/// The pre-registered Method E success rule and its outcome.
+#[derive(Debug, Clone, Serialize)]
+pub struct MethodESuccess {
+    pub no_wrong_high: bool,
+    pub keeps_method_c_high: bool,
+    pub more_correct_high: bool,
+    pub passed: bool,
+    pub method_c_high_correct: usize,
+    pub method_e_high_correct: usize,
+    pub baseline_high: usize,
+    pub method_e_wrong_high: Vec<WrongHigh>,
+    pub lost_high: Vec<String>,
+}
+
+/// One row of the enclosure diagnostic. Explanation only.
+#[derive(Debug, Clone, Serialize)]
+pub struct EnclosureDiagnosticRow {
+    pub image: String,
+    pub line: usize,
+    pub truth: String,
+    pub candidate: String,
+    pub outline: Option<String>,
+    pub enclosure_d3: f64,
+    pub enclosure_d3_prime: f64,
+    pub neither_d3_prime: f64,
+}
+
+/// The whole Method E experiment.
+#[derive(Debug, Clone, Serialize)]
+pub struct MethodEEvaluation {
+    pub note: String,
+    pub lines: Vec<MethodELine>,
+    pub method_a: ModelCounts,
+    pub method_c: ModelCounts,
+    pub method_d1: ModelCounts,
+    pub method_d3_prime: ModelCounts,
+    pub method_e: ModelCounts,
+    pub success: MethodESuccess,
+    pub d3_prime_fired_lines: Vec<String>,
+    pub d3_prime_confidence_changes: Vec<String>,
+    pub diagnostic: Vec<EnclosureDiagnosticRow>,
 }
 
 /// The selection decision.
@@ -1710,6 +1791,285 @@ pub fn run_method_d(
     })
 }
 
+/// Run the pre-registered Method E on the model boxes.
+///
+/// # Errors
+///
+/// Returns an error if the corpus cannot be loaded, the model output is
+/// missing, or an image cannot be decoded.
+pub fn run_method_e(
+    repo_root: &Path,
+    model: Option<&CandidateOutput>,
+) -> Result<MethodEEvaluation> {
+    let images = load_images(repo_root)?;
+    let Some(output) = model else {
+        bail!("Method E needs the paddle-tiny model boxes; run with the model available");
+    };
+    let mut lines = Vec::new();
+    let mut method_a_counts = ModelCounts::default();
+    let mut method_c_counts = ModelCounts::default();
+    let mut method_d1_counts = ModelCounts::default();
+    let mut method_d3_prime_counts = ModelCounts::default();
+    let mut method_e_counts = ModelCounts::default();
+    let mut method_e_wrong_high = Vec::new();
+    let mut lost_high = Vec::new();
+    let mut d3_prime_fired_lines = Vec::new();
+    let mut d3_prime_confidence_changes = Vec::new();
+    let mut diagnostic = Vec::new();
+
+    for image in &images {
+        let Some(boxes) = model_boxes(image, output)? else {
+            continue;
+        };
+        let rgb = decode_rgb(&image.path)
+            .with_context(|| format!("decoding {}", image.path.display()))?;
+        let (width, height) = rgb.dimensions();
+        let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
+        for pixel in rgb.pixels() {
+            rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
+        }
+        let frame = Frame::new(width, height, &rgba, 0.0).context("building the frame")?;
+
+        for (index, label) in image.labels.iter().enumerate() {
+            let (matched, overlap, area) = best_model_match(&boxes, label.area, width, height);
+            let Some(area) = area else {
+                method_a_counts.add(matched, None, label.colour);
+                method_c_counts.add(matched, None, label.colour);
+                method_d1_counts.add(matched, None, label.colour);
+                method_d3_prime_counts.add(matched, None, label.colour);
+                method_e_counts.add(matched, None, label.colour);
+                lines.push(MethodELine {
+                    image: image.name.clone(),
+                    line: index + 1,
+                    truth: hex_colour(label.colour),
+                    tags: image.tags.clone(),
+                    outlined: image.outlined,
+                    matched,
+                    iou: overlap,
+                    area: None,
+                    method_a: none_record(),
+                    method_c: none_record(),
+                    method_d1: none_record(),
+                    method_d3_prime: none_record(),
+                    method_e: none_record(),
+                    method_a_correct: false,
+                    method_c_correct: false,
+                    method_d1_correct: false,
+                    method_d3_prime_correct: false,
+                    method_e_correct: false,
+                    ring_median: "none".to_string(),
+                    candidates: Vec::new(),
+                    d3_prime_removed: Vec::new(),
+                    d3_prime_only_removed: Vec::new(),
+                });
+                continue;
+            };
+
+            let other_boxes: Vec<AreaBox> = boxes
+                .iter()
+                .filter_map(|box_rect| model_area(box_rect, width, height))
+                .filter(|other| *other != area)
+                .collect();
+
+            let method_a = colour_estimate::method_a(&frame, area);
+            let method_c = colour_method_c::method_c(&frame, area);
+            let d1 =
+                colour_method_e::method_e(&frame, area, &other_boxes, colour_method_e::Variant::D1);
+            let d3_prime = colour_method_e::method_e(
+                &frame,
+                area,
+                &other_boxes,
+                colour_method_e::Variant::D3_PRIME,
+            );
+            let e =
+                colour_method_e::method_e(&frame, area, &other_boxes, colour_method_e::Variant::E);
+
+            let a_correct = is_correct(&method_a, label.colour);
+            let c_correct = is_correct(&method_c.estimate, label.colour);
+            let d1_correct = is_correct(&d1.estimate, label.colour);
+            let d3_prime_correct = is_correct(&d3_prime.estimate, label.colour);
+            let e_correct = is_correct(&e.estimate, label.colour);
+
+            method_a_counts.add(matched, Some(&method_a), label.colour);
+            method_c_counts.add(matched, Some(&method_c.estimate), label.colour);
+            method_d1_counts.add(matched, Some(&d1.estimate), label.colour);
+            method_d3_prime_counts.add(matched, Some(&d3_prime.estimate), label.colour);
+            method_e_counts.add(matched, Some(&e.estimate), label.colour);
+
+            if e.estimate.confidence == Confidence::High && !e_correct {
+                method_e_wrong_high.push(WrongHigh {
+                    image: image.name.clone(),
+                    line: index + 1,
+                    method: "method-e".to_string(),
+                    estimate: e
+                        .estimate
+                        .colour
+                        .map_or_else(|| "none".to_string(), hex_colour),
+                    truth: hex_colour(label.colour),
+                    score: e.estimate.score,
+                });
+            }
+            if method_c.estimate.confidence == Confidence::High
+                && c_correct
+                && !(e.estimate.confidence == Confidence::High && e_correct)
+            {
+                lost_high.push(format!("{} line {}", image.name, index + 1));
+            }
+
+            if !d3_prime.removed_by_d3_prime.is_empty() {
+                d3_prime_fired_lines.push(format!(
+                    "{} line {}: D3'-only removed {}",
+                    image.name,
+                    index + 1,
+                    d3_prime
+                        .removed_by_d3_prime
+                        .iter()
+                        .map(|colour| hex_colour(*colour))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+                d3_prime_confidence_changes.push(format!(
+                    "{} line {}: C {} {} -> D3' {} {}",
+                    image.name,
+                    index + 1,
+                    method_c
+                        .estimate
+                        .colour
+                        .map_or_else(|| "none".to_string(), hex_colour),
+                    method_c.estimate.confidence.label(),
+                    d3_prime
+                        .estimate
+                        .colour
+                        .map_or_else(|| "none".to_string(), hex_colour),
+                    d3_prime.estimate.confidence.label()
+                ));
+            }
+            if !e.removed_by_d3_prime.is_empty() {
+                d3_prime_fired_lines.push(format!(
+                    "{} line {}: E removed {}",
+                    image.name,
+                    index + 1,
+                    e.removed_by_d3_prime
+                        .iter()
+                        .map(|colour| hex_colour(*colour))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+                d3_prime_confidence_changes.push(format!(
+                    "{} line {}: D1 {} {} -> E {} {}",
+                    image.name,
+                    index + 1,
+                    d1.estimate
+                        .colour
+                        .map_or_else(|| "none".to_string(), hex_colour),
+                    d1.estimate.confidence.label(),
+                    e.estimate
+                        .colour
+                        .map_or_else(|| "none".to_string(), hex_colour),
+                    e.estimate.confidence.label()
+                ));
+            }
+
+            if image.outlined || image.name == "photo-contrast-small.jpg" {
+                let kept_c: Vec<Rgb8> = method_c
+                    .candidates
+                    .iter()
+                    .filter(|candidate| !candidate.background_like && !candidate.blend)
+                    .map(|candidate| candidate.colour)
+                    .collect();
+                if let Some(row) =
+                    colour_method_e::enclosure_diagnostic(&frame, area, &kept_c, label.colour)
+                {
+                    diagnostic.push(EnclosureDiagnosticRow {
+                        image: image.name.clone(),
+                        line: index + 1,
+                        truth: hex_colour(label.colour),
+                        candidate: hex_colour(row.candidate),
+                        outline: row.outline.map(hex_colour),
+                        enclosure_d3: row.enclosure_d3,
+                        enclosure_d3_prime: row.enclosure_d3_prime,
+                        neither_d3_prime: row.neither_d3_prime,
+                    });
+                }
+            }
+
+            lines.push(MethodELine {
+                image: image.name.clone(),
+                line: index + 1,
+                truth: hex_colour(label.colour),
+                tags: image.tags.clone(),
+                outlined: image.outlined,
+                matched,
+                iou: overlap,
+                area: Some(area),
+                method_a: estimate_record(&method_a, label.colour),
+                method_c: estimate_record(&method_c.estimate, label.colour),
+                method_d1: estimate_record(&d1.estimate, label.colour),
+                method_d3_prime: estimate_record(&d3_prime.estimate, label.colour),
+                method_e: estimate_record(&e.estimate, label.colour),
+                method_a_correct: a_correct,
+                method_c_correct: c_correct,
+                method_d1_correct: d1_correct,
+                method_d3_prime_correct: d3_prime_correct,
+                method_e_correct: e_correct,
+                ring_median: hex_colour(e.ring_median),
+                candidates: e
+                    .candidates
+                    .iter()
+                    .map(|candidate| MethodECandidateRecord {
+                        colour: hex_colour(candidate.colour),
+                        score: candidate.score,
+                        background_like: candidate.background_like,
+                        blend: candidate.blend,
+                        outline: candidate.outline,
+                    })
+                    .collect(),
+                d3_prime_removed: e
+                    .removed_by_d3_prime
+                    .iter()
+                    .map(|colour| hex_colour(*colour))
+                    .collect(),
+                d3_prime_only_removed: d3_prime
+                    .removed_by_d3_prime
+                    .iter()
+                    .map(|colour| hex_colour(*colour))
+                    .collect(),
+            });
+        }
+    }
+
+    let method_c_high_correct = method_c_counts.high_correct;
+    let method_e_high_correct = method_e_counts.high_correct;
+    let no_wrong_high = method_e_wrong_high.is_empty();
+    let keeps_method_c_high = lost_high.is_empty();
+    let more_correct_high = method_e_high_correct > METHOD_C_BASELINE_HIGH;
+    let passed = no_wrong_high && keeps_method_c_high && more_correct_high;
+
+    Ok(MethodEEvaluation {
+        note: "Method E is the pre-registered Method C + D1 + D3' experiment. It is evaluation-only and is not integrated into the app.".to_string(),
+        lines,
+        method_a: method_a_counts,
+        method_c: method_c_counts,
+        method_d1: method_d1_counts,
+        method_d3_prime: method_d3_prime_counts,
+        method_e: method_e_counts,
+        success: MethodESuccess {
+            no_wrong_high,
+            keeps_method_c_high,
+            more_correct_high,
+            passed,
+            method_c_high_correct,
+            method_e_high_correct,
+            baseline_high: METHOD_C_BASELINE_HIGH,
+            method_e_wrong_high,
+            lost_high,
+        },
+        d3_prime_fired_lines,
+        d3_prime_confidence_changes,
+        diagnostic,
+    })
+}
+
 fn estimate_record(estimate: &Estimate, truth: Rgb8) -> EstimateRecord {
     EstimateRecord {
         colour: estimate.colour.map(hex_colour),
@@ -2754,6 +3114,215 @@ pub fn write_method_d_diagnostic(
                 line.d3_only_removed.join(", ")
             ));
         }
+    }
+    std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))?;
+    Ok(path)
+}
+
+/// Print the Method E experiment.
+pub fn print_method_e(evaluation: &MethodEEvaluation) {
+    println!("\n== Method E: Method C + D1 + D3' (pre-registered) ==");
+    println!("{}", evaluation.note);
+
+    println!("\nMethod E results: plain images");
+    print_method_e_table(evaluation, false);
+    println!("\nMethod E results: outline images");
+    print_method_e_table(evaluation, true);
+
+    println!("\nTotals (37 lines):");
+    println!("  method      lines high high-ok low low-ok none exact-ok");
+    for (name, counts) in [
+        ("A", &evaluation.method_a),
+        ("C", &evaluation.method_c),
+        ("D1", &evaluation.method_d1),
+        ("D3'", &evaluation.method_d3_prime),
+        ("E", &evaluation.method_e),
+    ] {
+        println!(
+            "  {:<10} {:>5} {:>4} {:>7} {:>3} {:>6} {:>4} {:>8}",
+            name,
+            counts.lines,
+            counts.high,
+            counts.high_correct,
+            counts.low,
+            counts.low_correct,
+            counts.none,
+            counts.correct
+        );
+    }
+
+    let success = &evaluation.success;
+    println!(
+        "\nsuccess: no wrong High {}, keeps every Method C-correct High {}, more correct High {} ({} vs baseline {})",
+        success.no_wrong_high,
+        success.keeps_method_c_high,
+        success.more_correct_high,
+        success.method_e_high_correct,
+        success.baseline_high,
+    );
+    println!(
+        "Method C high-correct on this run: {}",
+        success.method_c_high_correct
+    );
+    if success.method_e_wrong_high.is_empty() {
+        println!("Method E wrong High: none");
+    } else {
+        println!("Method E wrong High:");
+        for wrong in &success.method_e_wrong_high {
+            println!(
+                "  {} line {}: {} (truth {})",
+                wrong.image, wrong.line, wrong.estimate, wrong.truth
+            );
+        }
+    }
+    if success.lost_high.is_empty() {
+        println!("Method C-correct High lines lost by Method E: none");
+    } else {
+        println!("Method C-correct High lines lost by Method E:");
+        for lost in &success.lost_high {
+            println!("  {lost}");
+        }
+    }
+    if evaluation.d3_prime_fired_lines.is_empty() {
+        println!("D3' fired on no line.");
+    } else {
+        println!("D3' fired on these lines:");
+        for line in &evaluation.d3_prime_fired_lines {
+            println!("  {line}");
+        }
+    }
+    if !evaluation.d3_prime_confidence_changes.is_empty() {
+        println!("Winning candidate confidence before and after D3':");
+        for line in &evaluation.d3_prime_confidence_changes {
+            println!("  {line}");
+        }
+    }
+    println!(
+        "Method E {}.",
+        if success.passed { "PASSED" } else { "FAILED" }
+    );
+
+    println!("\nEnclosure diagnostic (explanation only):");
+    println!(
+        "  {:<34} {:>2} {:<8} {:<8} {:<8} {:>8} {:>8} {:>8}",
+        "image", "ln", "truth", "cand", "outline", "D3 enc", "D3' enc", "neither"
+    );
+    for row in &evaluation.diagnostic {
+        println!(
+            "  {:<34} {:>2} {:<8} {:<8} {:<8} {:>8.3} {:>8.3} {:>8.3}",
+            row.image,
+            row.line,
+            row.truth,
+            row.candidate,
+            row.outline.as_deref().unwrap_or("none"),
+            row.enclosure_d3,
+            row.enclosure_d3_prime,
+            row.neither_d3_prime,
+        );
+    }
+}
+
+fn print_method_e_table(evaluation: &MethodEEvaluation, outlined: bool) {
+    println!(
+        "  {:<34} {:>2} {:<8} {:<20} {:<20} {:<20} {:<20}",
+        "image", "ln", "truth", "C", "D1", "D3'", "E"
+    );
+    for line in evaluation
+        .lines
+        .iter()
+        .filter(|line| line.outlined == outlined)
+    {
+        println!(
+            "  {:<34} {:>2} {:<8} {:<20} {:<20} {:<20} {:<20}",
+            line.image,
+            line.line,
+            line.truth,
+            estimate_cell(&line.method_c),
+            estimate_cell(&line.method_d1),
+            estimate_cell(&line.method_d3_prime),
+            estimate_cell(&line.method_e),
+        );
+    }
+}
+
+/// Write the Method E experiment as JSON.
+///
+/// # Errors
+///
+/// Returns an error if the file cannot be written or serialised.
+pub fn write_method_e(path: &Path, evaluation: &MethodEEvaluation) -> Result<()> {
+    let json = serde_json::to_string_pretty(evaluation)?;
+    std::fs::write(path, json).with_context(|| format!("writing {}", path.display()))
+}
+
+/// Write the Method E candidate diagnostic to `tools/detector-eval/out/`.
+///
+/// # Errors
+///
+/// Returns an error if the directory or file cannot be written.
+pub fn write_method_e_diagnostic(
+    repo_root: &Path,
+    evaluation: &MethodEEvaluation,
+) -> Result<PathBuf> {
+    let dir = repo_root.join("tools/detector-eval/out");
+    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let path = dir.join("colour-method-e-diagnostic.txt");
+    let mut text = String::new();
+    text.push_str("Method E per-line candidates and removal decisions\n");
+    text.push_str("image line truth ring_median chosen conf score\n");
+    for line in &evaluation.lines {
+        text.push_str(&format!(
+            "\n{} line {} truth {} ring_median {} chosen {} {} score {:.3}\n",
+            line.image,
+            line.line,
+            line.truth,
+            line.ring_median,
+            line.method_e.colour.as_deref().unwrap_or("none"),
+            line.method_e.confidence,
+            line.method_e.score
+        ));
+        for (index, candidate) in line.candidates.iter().enumerate() {
+            text.push_str(&format!(
+                "  #{} {} score {:.3} background_like {} blend {} outline {}\n",
+                index + 1,
+                candidate.colour,
+                candidate.score,
+                if candidate.background_like {
+                    "yes"
+                } else {
+                    "no"
+                },
+                if candidate.blend { "yes" } else { "no" },
+                if candidate.outline { "yes" } else { "no" },
+            ));
+        }
+        if !line.d3_prime_removed.is_empty() {
+            text.push_str(&format!(
+                "  D3' removed: {}\n",
+                line.d3_prime_removed.join(", ")
+            ));
+        }
+        if !line.d3_prime_only_removed.is_empty() {
+            text.push_str(&format!(
+                "  D3'-only removed: {}\n",
+                line.d3_prime_only_removed.join(", ")
+            ));
+        }
+    }
+    text.push_str("\nEnclosure diagnostic (explanation only)\n");
+    text.push_str("image line truth candidate outline D3_enc D3p_enc neither\n");
+    for row in &evaluation.diagnostic {
+        text.push_str(&format!(
+            "{} line {} truth {} candidate {} outline {} D3 {:.3} D3p {:.3} neither {:.3}\n",
+            row.image,
+            row.line,
+            row.truth,
+            row.candidate,
+            row.outline.as_deref().unwrap_or("none"),
+            row.enclosure_d3,
+            row.enclosure_d3_prime,
+            row.neither_d3_prime
+        ));
     }
     std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))?;
     Ok(path)

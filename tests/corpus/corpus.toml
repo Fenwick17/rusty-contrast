@@ -73,6 +73,6 @@ tags = ["photo", "busy", "large", "outline"]
 scene_text = true
 
 [[image]]
-file = "photo-text-multicolour.jpg"
+file = "photo-text-cyan.jpg"
 tags = ["photo", "busy", "large", ]
 scene_text = true
