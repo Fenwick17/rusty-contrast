@@ -39,15 +39,17 @@ if (!truthMatch) {
 }
 const TRUTH = `#${truthMatch[1]}`;
 
-// The labelled lines come from the areas file. Line 1 ("Colour") is the
-// estimator's Low answer; lines 2 ("Contrast") and 3 ("Test") are High and
-// within 16 per channel of the truth. The main tests use line 2; the Estimate
-// button test uses line 3.
+// The labelled lines come from the areas file. Lines 1 ("Colour"), 2
+// ("Contrast") and 3 ("Test") are High and within 16 per channel of the truth
+// under Method C. The main tests use line 2; the Estimate button test uses
+// line 3. Line 1 was Low and wrong under Method A, so it has its own test.
+const LINE_ONE = areasFile.areas[0];
 const HIGH_LINE = areasFile.areas[1];
 const TEST_LINE = areasFile.areas[2];
 
-// A box over empty sky. The estimator returns Low here, so the area stays not
-// set. (A box at the very top-left returns a false High, so it is not used.)
+// A box over empty sky. The estimator does not return High here, so the area
+// stays not set. (A box at the very top-left returns a false High, so it is not
+// used.)
 const EMPTY_SKY = { x: 100, y: 20, width: 200, height: 80 };
 
 const STAGE_WIDTH = 400;
@@ -245,6 +247,24 @@ test('a hand-drawn area estimates the text colour and shows the marker', async (
   await expectNoViolations(page, 'estimated hand-drawn area');
 });
 
+test('a hand-drawn area on line 1 ends with a High estimate near the truth', async ({
+  page,
+}) => {
+  await loadPhoto(page);
+  const item = await drawLabelledLine(page, LINE_ONE);
+
+  const colourInput = item.locator('[data-field="colour"]');
+  await expectColourNear(colourInput, TRUTH);
+  // The page sets the colour only for a High estimate, so the visible marker
+  // is the observable High signal. Under Method A this line was Low and wrong.
+  await expect(item.locator('[data-role="colour-estimated"]')).toBeVisible();
+
+  await waitForReportAreas(page, 1);
+  const report = await readReport(page);
+  expect(report.areas).toHaveLength(1);
+  expect(channelDistance(report.areas[0].colour, TRUTH)).toBeLessThanOrEqual(16);
+});
+
 test('a box over empty sky stays not set with the message', async ({ page }) => {
   await loadPhoto(page);
   await drawBox(
@@ -258,8 +278,8 @@ test('a box over empty sky stays not set with the message', async ({ page }) => 
   const item = areaItem(page);
   await setAreaFields(item, EMPTY_SKY);
 
-  // The estimate runs after the box settles and returns Low, so the colour
-  // stays not set. There is no state change, so no estimate announcement.
+  // The estimate runs after the box settles and does not return High, so the
+  // colour stays not set. There is no state change, so no estimate announcement.
   await page.waitForTimeout(900);
   await expect(item.locator('[data-field="colour"]')).toHaveValue('');
   await expect(item.locator('[data-role="colour-estimated"]')).toBeHidden();
@@ -362,8 +382,8 @@ test('the estimate is announced once per settled change, not per drag step', asy
   });
 
   // Drag the box from the High line to a dark part of the photo where the
-  // estimator returns Low. The estimate timer resets on every pointer move, so
-  // only the settled box is estimated.
+  // estimator does not return High. The estimate timer resets on every pointer
+  // move, so only the settled box is estimated.
   const box = await canvasBox(page);
   const start = {
     x: box.x + (HIGH_LINE.x + HIGH_LINE.width / 2) * SCALE,

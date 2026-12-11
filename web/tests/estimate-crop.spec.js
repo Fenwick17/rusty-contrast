@@ -27,9 +27,9 @@ test.afterEach(async ({ page }, testInfo) => {
  * The estimator's ring is clipped identically in the crop, but its
  * `MAX_COMPONENT_HEIGHT_PERCENT` cap is relative to the frame height. A crop
  * with a smaller height can reject a component the full frame keeps, which
- * changes the runner-up and, on one labelled box, the confidence. The page
- * therefore passes the full frame. If this test starts failing because the
- * corpus changed, re-check the crop before changing the page.
+ * changes the runner-up. The page therefore passes the full frame. If this
+ * test starts failing because the corpus changed, re-check the crop before
+ * changing the page.
  */
 test('the crop matches the full frame except where the component cap is frame-relative', async ({
   page,
@@ -115,23 +115,19 @@ test('the crop matches the full frame except where the component cap is frame-re
     });
   }
 
-  // 34 labelled boxes over the fourteen real images.
-  expect(checked).toBe(34);
-  // The crop is equivalent on 32 boxes. On these two the smaller frame height
-  // makes the component cap reject a component the full frame keeps.
+  // 37 labelled boxes over the fifteen real images.
+  expect(checked).toBe(37);
+  // The crop is equivalent on 36 boxes. On this one the smaller frame height
+  // makes the component cap reject a runner-up component the full frame keeps.
   expect(mismatches.map((mismatch) => mismatch.name)).toEqual([
     'photo-contrast-1.jpg',
-    'photo-contrast-6.jpg',
   ]);
-  // The estimated colour is the same; only the runner-up and, on
-  // photo-contrast-6, the confidence differ.
+  // The estimated colour and confidence are the same; the runner-up differs
+  // because the crop's stricter cap rejects a component the full frame keeps.
+  // The mismatch list above records that difference. No specific runner-up
+  // value is asserted: it is an observed result, not a rule.
   for (const mismatch of mismatches) {
     expect(mismatch.cropped.colour).toBe(mismatch.full.colour);
+    expect(mismatch.cropped.confidence).toBe(mismatch.full.confidence);
   }
-  const confidenceChanged = mismatches.find(
-    (mismatch) => mismatch.cropped.confidence !== mismatch.full.confidence,
-  );
-  expect(confidenceChanged?.name).toBe('photo-contrast-6.jpg');
-  expect(confidenceChanged.full.confidence).toBe('high');
-  expect(confidenceChanged.cropped.confidence).toBe('low');
 });

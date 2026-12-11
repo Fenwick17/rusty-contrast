@@ -1,14 +1,17 @@
-//! Estimate the text colour inside a detected box (Slice 5c.2-3a).
+//! Estimate the text colour inside a detected box (Slice 5c.2-3a, Method C in
+//! Slice 5c.2-5a).
 //!
-//! This is the pre-registered Method A (palette and stroke) from
-//! `docs/DECISIONS.md`. It is pure and deterministic: the same frame and area
-//! always produce the same estimate. It reuses the flat-graphic detector's
-//! component and fill-ratio tests, so a candidate colour is only considered
-//! text when it forms at least one accepted text line inside the box.
+//! This is the pre-registered Method C (ring-median and blend removal) from
+//! `docs/DECISIONS.md`. It keeps Method A's candidates, scores and stroke test,
+//! then removes background-like candidates and likely blends before ranking.
+//! It is pure and deterministic: the same frame and area always produce the
+//! same estimate. It reuses the flat-graphic detector's component and
+//! fill-ratio tests, so a candidate colour is only considered text when it
+//! forms at least one accepted text line inside the box.
 //!
-//! The estimator never guesses when it is unsure. A box with no valid
+//! The estimator never guesses when it is unsure. A box with no remaining
 //! candidate returns no colour and [`TextColourConfidence::None`]; a close
-//! race between two valid candidates is [`TextColourConfidence::Low`]. The
+//! race between two remaining candidates is [`TextColourConfidence::Low`]. The
 //! caller decides whether to show a colour.
 
 use std::collections::BTreeMap;
@@ -48,6 +51,13 @@ pub const TEXT_COLOUR_RING_FRACTION: f64 = 0.3;
 /// Minimum ring padding in pixels.
 pub const TEXT_COLOUR_RING_MIN: u32 = 4;
 
+/// Remove a candidate within this many units per channel of the ring median.
+pub const TEXT_COLOUR_RING_MEDIAN_TOLERANCE: u8 = 24;
+
+/// Remove a candidate within this Euclidean RGB distance of the line from the
+/// ring median to a stronger remaining candidate.
+pub const TEXT_COLOUR_BLEND_DISTANCE: f64 = 12.0;
+
 /// How much a text-colour estimate can be trusted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -57,7 +67,7 @@ pub enum TextColourConfidence {
     High,
     /// A candidate is valid, but the score or margin is too small.
     Low,
-    /// No candidate formed an accepted text line inside the box.
+    /// No candidate remained after the stroke test and removals.
     None,
 }
 
@@ -105,13 +115,13 @@ pub enum TextColourError {
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub struct TextColourEstimate {
-    /// The estimated fill colour, or `None` when no candidate was valid.
+    /// The estimated fill colour, or `None` when no candidate remained.
     pub colour: Option<Rgb8>,
     /// How much the estimate can be trusted.
     pub confidence: TextColourConfidence,
     /// The best candidate's `inside share - ring share`.
     pub score: f64,
-    /// The second-best valid candidate's score, or `0` when there is one.
+    /// The second-best remaining candidate's score, or `0` when there is none.
     pub runner_up: f64,
 }
 
@@ -131,11 +141,21 @@ impl TextColourEstimate {
 /// Candidates are the top [`TEXT_COLOUR_MAX_CANDIDATES`] colours on the grid
 /// defined by [`TEXT_COLOUR_BUCKET_BITS`]. A candidate is valid only
 /// when its mask, inside `area`, passes the same component and fill-ratio
-/// tests as [`crate::detect::propose_text_areas`]. Valid candidates are ranked
-/// by their inside share minus their share in the ring around the box. The
-/// best candidate is [`TextColourConfidence::High`] when its score is at least
+/// tests as [`crate::detect::propose_text_areas`]. Valid candidates are scored
+/// by their inside share minus their share in the ring around the box, then
+/// two removals are applied before ranking:
+///
+/// 1. A candidate whose red, green and blue channels are each within
+///    [`TEXT_COLOUR_RING_MEDIAN_TOLERANCE`] of the ring median is removed as
+///    background-like.
+/// 2. In descending score order, a candidate within
+///    [`TEXT_COLOUR_BLEND_DISTANCE`] of the line segment between the ring
+///    median and a stronger remaining candidate is removed as a blend.
+///
+/// The remaining candidates are ranked by their score. The best candidate is
+/// [`TextColourConfidence::High`] when its score is at least
 /// [`TEXT_COLOUR_HIGH_SCORE`] and at least [`TEXT_COLOUR_HIGH_MARGIN`] times
-/// the runner-up, otherwise [`TextColourConfidence::Low`]. With no valid
+/// the runner-up, otherwise [`TextColourConfidence::Low`]. With no remaining
 /// candidate the result has no colour and [`TextColourConfidence::None`].
 ///
 /// # Errors
@@ -155,8 +175,11 @@ pub fn estimate_text_colour(
         "a validated area has at least one pixel"
     );
     let ring = ring_pixels(frame, area);
+    let ring_median = median_colour(&ring)
+        .or_else(|| median_colour(&pixels))
+        .unwrap_or(Rgb8::BLACK);
 
-    let mut valid: Vec<(Rgb8, f64)> = Vec::new();
+    let mut valid: Vec<Candidate> = Vec::new();
     for colour in candidate_colours(&pixels) {
         if !region_has_accepted_line(frame, area, colour, TEXT_COLOUR_TOLERANCE) {
             continue;
@@ -167,25 +190,61 @@ pub fn estimate_text_colour(
         } else {
             count_matches(&ring, colour) as f64 / ring.len() as f64
         };
-        valid.push((colour, inside - ring_share));
+        valid.push(Candidate {
+            colour,
+            score: inside - ring_share,
+        });
     }
 
     // Highest score first; an exact tie keeps the lower packed colour so the
     // result does not depend on iteration order.
-    valid.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| pack(a.0).cmp(&pack(b.0))));
+    valid.sort_by(|a, b| {
+        b.score
+            .total_cmp(&a.score)
+            .then_with(|| pack(a.colour).cmp(&pack(b.colour)))
+    });
 
-    match valid.as_slice() {
+    // Removal before ranking. Background-like candidates go first; the blend
+    // pass then compares each remaining candidate against the stronger
+    // candidates already kept.
+    let mut kept: Vec<Candidate> = Vec::new();
+    for candidate in &valid {
+        if within_channel(
+            candidate.colour,
+            ring_median,
+            TEXT_COLOUR_RING_MEDIAN_TOLERANCE,
+        ) {
+            continue;
+        }
+        let is_blend = kept.iter().any(|stronger| {
+            distance_to_segment(candidate.colour, ring_median, stronger.colour)
+                <= TEXT_COLOUR_BLEND_DISTANCE
+        });
+        if is_blend {
+            continue;
+        }
+        kept.push(*candidate);
+    }
+
+    match kept.as_slice() {
         [] => Ok(TextColourEstimate::none()),
-        [(colour, score), rest @ ..] => {
-            let runner_up = rest.first().map_or(0.0, |(_, score)| *score);
+        [best, rest @ ..] => {
+            let runner_up = rest.first().map_or(0.0, |candidate| candidate.score);
             Ok(TextColourEstimate {
-                colour: Some(*colour),
-                confidence: confidence_for(*score, runner_up),
-                score: *score,
+                colour: Some(best.colour),
+                confidence: confidence_for(best.score, runner_up),
+                score: best.score,
                 runner_up,
             })
         }
     }
+}
+
+/// One valid candidate before removal.
+#[derive(Clone, Copy)]
+struct Candidate {
+    colour: Rgb8,
+    score: f64,
 }
 
 fn validate_area(frame: &Frame, area: AreaBox) -> Result<(), TextColourError> {
@@ -285,6 +344,71 @@ fn count_matches(pixels: &[[u8; 3]], colour: Rgb8) -> usize {
         .count()
 }
 
+/// The per-channel median of `pixels`, or `None` when there are no pixels.
+///
+/// For an even count the median is the average of the two middle values,
+/// rounded half up.
+fn median_colour(pixels: &[[u8; 3]]) -> Option<Rgb8> {
+    if pixels.is_empty() {
+        return None;
+    }
+    let mut red: Vec<u8> = pixels.iter().map(|pixel| pixel[0]).collect();
+    let mut green: Vec<u8> = pixels.iter().map(|pixel| pixel[1]).collect();
+    let mut blue: Vec<u8> = pixels.iter().map(|pixel| pixel[2]).collect();
+    Some(Rgb8::new(
+        median(&mut red),
+        median(&mut green),
+        median(&mut blue),
+    ))
+}
+
+fn median(values: &mut [u8]) -> u8 {
+    values.sort_unstable();
+    let length = values.len();
+    if length % 2 == 1 {
+        values[length / 2]
+    } else {
+        let low = u16::from(values[length / 2 - 1]);
+        let high = u16::from(values[length / 2]);
+        (low + high).div_ceil(2) as u8
+    }
+}
+
+fn within_channel(a: Rgb8, b: Rgb8, tolerance: u8) -> bool {
+    a.r.abs_diff(b.r) <= tolerance
+        && a.g.abs_diff(b.g) <= tolerance
+        && a.b.abs_diff(b.b) <= tolerance
+}
+
+/// Euclidean RGB distance from `point` to the segment `start`-`end`.
+fn distance_to_segment(point: Rgb8, start: Rgb8, end: Rgb8) -> f64 {
+    let vx = f64::from(end.r) - f64::from(start.r);
+    let vy = f64::from(end.g) - f64::from(start.g);
+    let vz = f64::from(end.b) - f64::from(start.b);
+    let length_squared = vx * vx + vy * vy + vz * vz;
+    if length_squared == 0.0 {
+        return distance(point, start);
+    }
+    let px = f64::from(point.r) - f64::from(start.r);
+    let py = f64::from(point.g) - f64::from(start.g);
+    let pz = f64::from(point.b) - f64::from(start.b);
+    let t = ((px * vx + py * vy + pz * vz) / length_squared).clamp(0.0, 1.0);
+    let cx = f64::from(start.r) + t * vx;
+    let cy = f64::from(start.g) + t * vy;
+    let cz = f64::from(start.b) + t * vz;
+    let dx = f64::from(point.r) - cx;
+    let dy = f64::from(point.g) - cy;
+    let dz = f64::from(point.b) - cz;
+    (dx * dx + dy * dy + dz * dz).sqrt()
+}
+
+fn distance(a: Rgb8, b: Rgb8) -> f64 {
+    let dr = i32::from(a.r) - i32::from(b.r);
+    let dg = i32::from(a.g) - i32::from(b.g);
+    let db = i32::from(a.b) - i32::from(b.b);
+    f64::from((dr * dr + dg * dg + db * db) as u32).sqrt()
+}
+
 const fn pack(colour: Rgb8) -> u32 {
     // The channels occupy disjoint byte lanes, so this is the same value as
     // `(r << 16) | (g << 8) | b`. Arithmetic avoids the equivalent `|`/`^`
@@ -366,10 +490,103 @@ mod tests {
     #[test]
     fn two_close_candidates_are_low_confidence() {
         // 60x40 white. The box is 40x30 = 1200 pixels and holds two rows of
-        // two glyphs: black at y 8 and grey at y 22. Each colour has 96 pixels,
+        // two glyphs: black at y 8 and red at y 22. Each colour has 96 pixels,
         // so each inside share is 96 / 1200 = 0.08. The ring is white, so both
-        // scores are 0.08. The margin is 1x, below the 2x high threshold, and
-        // the tie goes to the lower packed colour, black.
+        // scores are 0.08. Neither colour is within 24 of the white ring median
+        // and red is far from the white-to-black line, so Method C removes
+        // neither. The margin is 1x, below the 2x high threshold, and the tie
+        // goes to the lower packed colour, black.
+        let white = Rgb8::WHITE;
+        let black = Rgb8::BLACK;
+        let red = Rgb8::new(255, 0, 0);
+        let buffer = frame_with(
+            60,
+            40,
+            white,
+            &[
+                (12, 8, 4, 12, black),
+                (24, 8, 4, 12, black),
+                (12, 22, 4, 12, red),
+                (24, 22, 4, 12, red),
+            ],
+        );
+        let result = estimate(
+            &buffer,
+            60,
+            40,
+            AreaBox {
+                x: 10,
+                y: 5,
+                width: 40,
+                height: 30,
+            },
+        );
+
+        assert_eq!(result.colour, Some(black));
+        assert_eq!(result.confidence, TextColourConfidence::Low);
+        assert!(
+            (result.score - 0.08).abs() < 1e-12,
+            "score {}",
+            result.score
+        );
+        assert!(
+            (result.runner_up - 0.08).abs() < 1e-12,
+            "runner-up {}",
+            result.runner_up
+        );
+    }
+
+    #[test]
+    fn a_background_like_candidate_is_removed() {
+        // The frame background is the ring colour 100. The box background is
+        // 80 and the glyphs are 120 and black. The ring median is 100. The 120
+        // candidate is within 24 per channel of it, so it is removed as
+        // background-like; black is not, so it is kept and wins.
+        let ring = Rgb8::new(100, 100, 100);
+        let box_background = Rgb8::new(80, 80, 80);
+        let near = Rgb8::new(120, 120, 120);
+        let black = Rgb8::BLACK;
+        let buffer = frame_with(
+            60,
+            40,
+            ring,
+            &[
+                (10, 14, 4, 12, near),
+                (22, 14, 4, 12, near),
+                (34, 14, 4, 12, black),
+                (46, 14, 4, 12, black),
+                (10, 10, 44, 20, box_background),
+            ],
+        );
+        let result = estimate(
+            &buffer,
+            60,
+            40,
+            AreaBox {
+                x: 10,
+                y: 10,
+                width: 44,
+                height: 20,
+            },
+        );
+
+        assert_eq!(result.colour, Some(black));
+        assert_eq!(result.confidence, TextColourConfidence::High);
+        assert!(
+            (result.score - 96.0 / 880.0).abs() < 1e-12,
+            "score {}",
+            result.score
+        );
+        assert_eq!(result.runner_up, 0.0);
+    }
+
+    #[test]
+    fn a_blend_candidate_is_removed() {
+        // 60x40 white. The box is 40x30 = 1200 pixels and holds two rows of
+        // two glyphs: black at y 8 and grey 0x40 at y 22. Each colour has 96
+        // pixels, so each score is 0.08. Grey lies on the line from the white
+        // ring median to black, so it is removed as a blend. Black remains and
+        // is High because its runner-up is now 0.
         let white = Rgb8::WHITE;
         let black = Rgb8::BLACK;
         let grey = Rgb8::new(0x40, 0x40, 0x40);
@@ -397,14 +614,97 @@ mod tests {
         );
 
         assert_eq!(result.colour, Some(black));
-        assert_eq!(result.confidence, TextColourConfidence::Low);
+        assert_eq!(result.confidence, TextColourConfidence::High);
         assert!(
             (result.score - 0.08).abs() < 1e-12,
             "score {}",
             result.score
         );
+        assert_eq!(result.runner_up, 0.0);
+    }
+
+    #[test]
+    fn a_distinct_candidate_is_kept() {
+        // The ring median is 100 and the only valid candidate is 200. It is
+        // neither within 24 of the ring median nor a blend, so it is kept.
+        let ring = Rgb8::new(100, 100, 100);
+        let box_background = Rgb8::new(80, 80, 80);
+        let distinct = Rgb8::new(200, 200, 200);
+        let buffer = frame_with(
+            60,
+            40,
+            ring,
+            &[
+                (10, 14, 4, 12, distinct),
+                (22, 14, 4, 12, distinct),
+                (10, 10, 44, 20, box_background),
+            ],
+        );
+        let result = estimate(
+            &buffer,
+            60,
+            40,
+            AreaBox {
+                x: 10,
+                y: 10,
+                width: 44,
+                height: 20,
+            },
+        );
+
+        assert_eq!(result.colour, Some(distinct));
+        assert_eq!(result.confidence, TextColourConfidence::High);
         assert!(
-            (result.runner_up - 0.08).abs() < 1e-12,
+            (result.score - 96.0 / 880.0).abs() < 1e-12,
+            "score {}",
+            result.score
+        );
+        assert_eq!(result.runner_up, 0.0);
+    }
+
+    #[test]
+    fn nothing_is_removed_when_ring_and_candidates_differ() {
+        // The ring median is 100 and the two valid candidates are 50 and 200.
+        // Both are far from the ring median and neither lies on the line from
+        // 100 to the other, so both remain. The tie goes to the lower packed
+        // colour, 50, and the equal runner-up makes the answer Low.
+        let ring = Rgb8::new(100, 100, 100);
+        let box_background = Rgb8::new(80, 80, 80);
+        let low = Rgb8::new(50, 50, 50);
+        let high = Rgb8::new(200, 200, 200);
+        let buffer = frame_with(
+            60,
+            40,
+            ring,
+            &[
+                (10, 14, 4, 12, low),
+                (22, 14, 4, 12, low),
+                (34, 14, 4, 12, high),
+                (46, 14, 4, 12, high),
+                (10, 10, 44, 20, box_background),
+            ],
+        );
+        let result = estimate(
+            &buffer,
+            60,
+            40,
+            AreaBox {
+                x: 10,
+                y: 10,
+                width: 44,
+                height: 20,
+            },
+        );
+
+        assert_eq!(result.colour, Some(low));
+        assert_eq!(result.confidence, TextColourConfidence::Low);
+        assert!(
+            (result.score - 96.0 / 880.0).abs() < 1e-12,
+            "score {}",
+            result.score
+        );
+        assert!(
+            (result.runner_up - 96.0 / 880.0).abs() < 1e-12,
             "runner-up {}",
             result.runner_up
         );
@@ -606,6 +906,95 @@ mod tests {
         assert_eq!(pack(Rgb8::new(0, 1, 0)), 256);
         assert_eq!(pack(Rgb8::new(1, 0, 0)), 65_536);
         assert_eq!(pack(Rgb8::new(0x12, 0x34, 0x56)), 0x12_34_56);
+    }
+
+    #[test]
+    fn median_is_hand_computed() {
+        // Odd lengths take the middle value. The length-3 case distinguishes
+        // the odd branch from the even branch, and the length-5 case
+        // distinguishes the middle index from the remainder.
+        assert_eq!(median(&mut [7]), 7);
+        assert_eq!(median(&mut [1, 100, 101]), 100);
+        assert_eq!(median(&mut [1, 2, 100, 101, 102]), 100);
+        // Even lengths average the two middle values, rounded half up.
+        assert_eq!(median(&mut [1, 2]), 2);
+        assert_eq!(median(&mut [1, 2, 3, 4]), 3);
+        assert_eq!(median(&mut [1, 2, 100, 101]), 51);
+    }
+
+    #[test]
+    fn within_channel_is_hand_computed() {
+        // All three channels must be within tolerance; a single channel over
+        // the tolerance is enough to reject the colour.
+        assert!(within_channel(
+            Rgb8::new(10, 20, 30),
+            Rgb8::new(34, 44, 54),
+            24
+        ));
+        assert!(!within_channel(
+            Rgb8::new(10, 20, 30),
+            Rgb8::new(34, 45, 54),
+            24
+        ));
+    }
+
+    #[test]
+    fn distance_is_hand_computed() {
+        // (4, 5, 1) - (1, 1, 1) = (3, 4, 0), whose length is 5.
+        assert!((distance(Rgb8::new(4, 5, 1), Rgb8::new(1, 1, 1)) - 5.0).abs() < 1e-12);
+        // (4, 5, 6) - (1, 1, 1) = (3, 4, 5), whose squared length is 50.
+        assert!(
+            (distance(Rgb8::new(4, 5, 6), Rgb8::new(1, 1, 1)) - (50.0_f64).sqrt()).abs() < 1e-12
+        );
+        assert_eq!(distance(Rgb8::new(1, 2, 3), Rgb8::new(1, 2, 3)), 0.0);
+    }
+
+    #[test]
+    fn distance_to_segment_is_hand_computed() {
+        // The midpoint of a 3D segment is on the segment.
+        assert!(
+            distance_to_segment(
+                Rgb8::new(12, 22, 32),
+                Rgb8::new(10, 20, 30),
+                Rgb8::new(14, 24, 34),
+            )
+            .abs()
+                < 1e-12
+        );
+        // A point beyond either end is clamped to that end.
+        assert!(
+            (distance_to_segment(Rgb8::new(20, 0, 0), Rgb8::new(0, 0, 0), Rgb8::new(10, 0, 0),)
+                - 10.0)
+                .abs()
+                < 1e-12
+        );
+        assert!(
+            (distance_to_segment(Rgb8::new(0, 0, 0), Rgb8::new(10, 0, 0), Rgb8::new(20, 0, 0),)
+                - 10.0)
+                .abs()
+                < 1e-12
+        );
+        // A perpendicular point is its distance from the line.
+        assert!(
+            (distance_to_segment(Rgb8::new(5, 3, 0), Rgb8::new(0, 0, 0), Rgb8::new(10, 0, 0),)
+                - 3.0)
+                .abs()
+                < 1e-12
+        );
+        // A point off the line in two axes has a non-zero blue difference.
+        assert!(
+            (distance_to_segment(Rgb8::new(5, 3, 4), Rgb8::new(0, 0, 0), Rgb8::new(10, 0, 0),)
+                - 5.0)
+                .abs()
+                < 1e-12
+        );
+        // A zero-length segment falls back to the point distance.
+        assert!(
+            (distance_to_segment(Rgb8::new(4, 5, 1), Rgb8::new(1, 1, 1), Rgb8::new(1, 1, 1),)
+                - 5.0)
+                .abs()
+                < 1e-12
+        );
     }
 
     #[test]
