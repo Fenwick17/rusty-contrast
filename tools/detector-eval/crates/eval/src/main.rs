@@ -20,6 +20,8 @@ mod experiments;
 mod refine;
 mod report;
 mod score;
+mod unclip;
+mod unclip_recall;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -80,6 +82,14 @@ fn main() -> Result<()> {
 
     if std::env::args().any(|arg| arg == "--colour-failures") {
         return colour_failures_report(&repo_root, &paths);
+    }
+
+    if std::env::args().any(|arg| arg == "--unclip-ratio") {
+        return unclip_ratio(&repo_root, &paths);
+    }
+
+    if std::env::args().any(|arg| arg == "--unclip-recall") {
+        return unclip_recall(&repo_root, &paths);
     }
 
     generate_synthetic(&repo_root).context("generating the synthetic corpus")?;
@@ -319,6 +329,54 @@ fn colour_method_e(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
         "\nwrote {} and {}",
         paths.output_dir.join("colour-method-e.json").display(),
         diagnostic.display()
+    );
+    Ok(())
+}
+
+fn unclip_ratio(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
+    let images = load_real_corpus(repo_root).context("loading the real corpus")?;
+    println!("unclip-ratio: {} real images", images.len());
+    let output = candidates::run("paddle-tiny", &images, paths)
+        .context("running paddle-tiny for the unclip-ratio experiment")?;
+    let evaluation =
+        unclip::run(repo_root, Some(&output)).context("evaluating the unclip ratios")?;
+    unclip::print(&evaluation);
+    std::fs::create_dir_all(&paths.output_dir)
+        .with_context(|| format!("creating {}", paths.output_dir.display()))?;
+    let json_path = paths.output_dir.join("unclip-ratio.json");
+    std::fs::write(&json_path, serde_json::to_string_pretty(&evaluation)?)
+        .with_context(|| format!("writing {}", json_path.display()))?;
+    let markdown_path = paths.output_dir.join("unclip-ratio.md");
+    std::fs::write(&markdown_path, unclip::markdown(&evaluation))
+        .with_context(|| format!("writing {}", markdown_path.display()))?;
+    println!(
+        "\nwrote {} and {}",
+        json_path.display(),
+        markdown_path.display()
+    );
+    Ok(())
+}
+
+fn unclip_recall(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
+    let images = load_real_corpus(repo_root).context("loading the real corpus")?;
+    println!("unclip-recall: {} real images", images.len());
+    let output = candidates::run("paddle-tiny", &images, paths)
+        .context("running paddle-tiny for the unclip-recall experiment")?;
+    let evaluation = unclip_recall::run(repo_root, Some(&output))
+        .context("evaluating the unclip ratios with text-pixel recall")?;
+    unclip_recall::print(&evaluation);
+    std::fs::create_dir_all(&paths.output_dir)
+        .with_context(|| format!("creating {}", paths.output_dir.display()))?;
+    let json_path = paths.output_dir.join("unclip-recall.json");
+    std::fs::write(&json_path, serde_json::to_string_pretty(&evaluation)?)
+        .with_context(|| format!("writing {}", json_path.display()))?;
+    let markdown_path = paths.output_dir.join("unclip-recall.md");
+    std::fs::write(&markdown_path, unclip_recall::markdown(&evaluation))
+        .with_context(|| format!("writing {}", markdown_path.display()))?;
+    println!(
+        "\nwrote {} and {}",
+        json_path.display(),
+        markdown_path.display()
     );
     Ok(())
 }
