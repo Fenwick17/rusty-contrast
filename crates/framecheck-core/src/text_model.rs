@@ -17,6 +17,8 @@
 //! The parameters and the evidence for them are recorded in
 //! `docs/DETECTOR-EVAL.md` and `docs/DECISIONS.md`.
 
+use std::cmp::Ordering;
+
 use serde::{Deserialize, Serialize};
 
 /// The default cap for the longer image side before detection.
@@ -86,6 +88,17 @@ pub const MERGE_VERTICAL_CENTRE_FRACTION: f64 = 0.5;
 /// shorter one far away. The reasoning and the before/after scores are in
 /// `docs/DETECTOR-EVAL.md` and `docs/DECISIONS.md`.
 pub const MERGE_HORIZONTAL_GAP_FACTOR: f64 = 1.5;
+
+/// Maximum number of passes over the boxes when resolving overlaps.
+const MAX_OVERLAP_PASSES: usize = 10;
+
+/// A pair is left alone when the overlap on the resolving axis is more than
+/// this fraction of the smaller box's extent on that axis.
+const MAX_RESOLVED_OVERLAP_FRACTION: f64 = 0.5;
+
+/// A box is left alone when resolving would make it smaller than this
+/// fraction of its original extent on the resolving axis.
+const MIN_RESOLVED_BOX_FRACTION: f64 = 0.5;
 
 /// Tuning for the DBNet post-process.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -382,6 +395,7 @@ pub fn boxes_from_map(
         *candidate = clamped;
         true
     });
+    resolve_overlaps(&mut merged);
     sort_boxes(&mut merged);
     Ok(merged)
 }
@@ -485,6 +499,139 @@ fn clamp_box(mut box_: ModelBox, original_width: u32, original_height: u32) -> O
 /// Sort top to bottom, then left to right.
 fn sort_boxes(boxes: &mut [ModelBox]) {
     boxes.sort_by(|a, b| a.y.total_cmp(&b.y).then_with(|| a.x.total_cmp(&b.x)));
+}
+
+/// Resolve overlapping model boxes by moving their shared boundary to the
+/// midpoint of the overlap.
+///
+/// Only model suggestions reach this function; hand-drawn and Add area boxes
+/// never do. A pair is resolved along the axis where the overlap is smaller,
+/// and only when the overlap is at most half of the smaller box's extent on
+/// that axis and neither box would shrink below [`MIN_BOX_SIDE`] or half of its
+/// original extent. Pairs that fail either check are left unchanged, so the
+/// page's existing overlap message still applies. Nothing is dropped or merged.
+///
+/// The boxes are sorted by `y` then `x` before each pass, so the result does
+/// not depend on the input order. At most [`MAX_OVERLAP_PASSES`] passes are
+/// made; a pass that changes nothing ends the loop.
+fn resolve_overlaps(boxes: &mut [ModelBox]) {
+    // Keep the size each box had before any resolution, so the 50 percent
+    // shrink limit is measured against the original suggestion.
+    let mut working: Vec<(ModelBox, f64, f64)> = boxes
+        .iter()
+        .map(|box_| (*box_, box_.width, box_.height))
+        .collect();
+    for _ in 0..MAX_OVERLAP_PASSES {
+        working.sort_by(|a, b| {
+            a.0.y
+                .total_cmp(&b.0.y)
+                .then_with(|| a.0.x.total_cmp(&b.0.x))
+        });
+        let mut changed = false;
+        for first in 0..working.len() {
+            for second in (first + 1)..working.len() {
+                let (before, after) = working.split_at_mut(second);
+                let (first_box, first_width, first_height) = &mut before[first];
+                let (second_box, second_width, second_height) = &mut after[0];
+                if resolve_pair(
+                    first_box,
+                    (*first_width, *first_height),
+                    second_box,
+                    (*second_width, *second_height),
+                ) {
+                    changed = true;
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    for (target, (box_, _, _)) in boxes.iter_mut().zip(working) {
+        *target = box_;
+    }
+}
+
+/// Resolve one overlapping pair. Returns `true` when the pair was changed.
+///
+/// `first_original` and `second_original` are the boxes' `(width, height)`
+/// before any resolution, used for the 50 percent shrink limit.
+fn resolve_pair(
+    first: &mut ModelBox,
+    first_original: (f64, f64),
+    second: &mut ModelBox,
+    second_original: (f64, f64),
+) -> bool {
+    let first_right = first.x + first.width;
+    let first_bottom = first.y + first.height;
+    let second_right = second.x + second.width;
+    let second_bottom = second.y + second.height;
+    let overlap_x = (first_right.min(second_right) - first.x.max(second.x)).max(0.0);
+    let overlap_y = (first_bottom.min(second_bottom) - first.y.max(second.y)).max(0.0);
+    if overlap_x <= 0.0 || overlap_y <= 0.0 {
+        return false;
+    }
+
+    // Resolve along the axis with the smaller overlap. A tie resolves `x`.
+    let resolve_x = overlap_x <= overlap_y;
+    let (overlap, first_start, first_end, second_start, second_end) = if resolve_x {
+        (overlap_x, first.x, first_right, second.x, second_right)
+    } else {
+        (overlap_y, first.y, first_bottom, second.y, second_bottom)
+    };
+    let smaller_extent = (first_end - first_start).min(second_end - second_start);
+    if overlap > smaller_extent * MAX_RESOLVED_OVERLAP_FRACTION {
+        return false;
+    }
+
+    // A resolvable pair is strictly interleaved on the resolving axis: the low
+    // box starts and ends first. Equal starts or ends make the overlap the whole
+    // smaller extent, which the fraction check above already rejected.
+    let (first_is_low, low_start, low_end, high_start, high_end) =
+        match first_start.total_cmp(&second_start) {
+            Ordering::Less => (true, first_start, first_end, second_start, second_end),
+            Ordering::Greater => (false, second_start, second_end, first_start, first_end),
+            Ordering::Equal => return false,
+        };
+    let (low_original, high_original) = if resolve_x {
+        if first_is_low {
+            (first_original.0, second_original.0)
+        } else {
+            (second_original.0, first_original.0)
+        }
+    } else {
+        // Sorting by `y` then `x` guarantees `first.y <= second.y`; equal
+        // starts are rejected above, so the first box is always the low box.
+        (first_original.1, second_original.1)
+    };
+    let midpoint = (low_start.max(high_start) + low_end.min(high_end)) / 2.0;
+    let new_low_extent = midpoint - low_start;
+    let new_high_extent = high_end - midpoint;
+    let low_too_small =
+        new_low_extent < MIN_BOX_SIDE || new_low_extent < low_original * MIN_RESOLVED_BOX_FRACTION;
+    let high_too_small = new_high_extent < MIN_BOX_SIDE
+        || new_high_extent < high_original * MIN_RESOLVED_BOX_FRACTION;
+    if low_too_small || high_too_small {
+        return false;
+    }
+
+    if resolve_x {
+        if first_is_low {
+            first.width = midpoint - first.x;
+            second.x = midpoint;
+            second.width = second_right - midpoint;
+        } else {
+            second.width = midpoint - second.x;
+            first.x = midpoint;
+            first.width = first_right - midpoint;
+        }
+    } else {
+        // The first box is always the low box on the `y` axis.
+        first.height = midpoint - first.y;
+        second.y = midpoint;
+        second.height = second_bottom - midpoint;
+    }
+    true
 }
 
 #[cfg(test)]
@@ -1078,6 +1225,250 @@ mod tests {
         );
     }
 
+    #[test]
+    fn two_stacked_boxes_overlapping_by_six_pixels_split_at_the_midpoint() {
+        // The overlap is y 44..50, so the midpoint is 47. The upper box keeps
+        // 0..47 and the lower box keeps 47..94; they touch at 47.
+        let mut boxes = vec![
+            box_(0.0, 0.0, 100.0, 50.0, 0.9),
+            box_(0.0, 44.0, 100.0, 50.0, 0.8),
+        ];
+        resolve_overlaps(&mut boxes);
+        assert_eq!(boxes.len(), 2);
+        assert_box(&boxes[0], 0.0, 0.0, 100.0, 47.0, 0.9);
+        assert_box(&boxes[1], 0.0, 47.0, 100.0, 47.0, 0.8);
+    }
+
+    #[test]
+    fn three_stacked_lines_resolve_to_touching_boxes() {
+        // First the 0..50 and 44..94 boxes split at 47. Then the resulting
+        // 47..94 box and the 88..138 box split at 91. The middle box keeps
+        // 47..91 and the last box keeps 91..138.
+        let mut boxes = vec![
+            box_(0.0, 0.0, 100.0, 50.0, 0.9),
+            box_(0.0, 44.0, 100.0, 50.0, 0.8),
+            box_(0.0, 88.0, 100.0, 50.0, 0.7),
+        ];
+        resolve_overlaps(&mut boxes);
+        assert_eq!(boxes.len(), 3);
+        assert_box(&boxes[0], 0.0, 0.0, 100.0, 47.0, 0.9);
+        assert_box(&boxes[1], 0.0, 47.0, 100.0, 44.0, 0.8);
+        assert_box(&boxes[2], 0.0, 91.0, 100.0, 47.0, 0.7);
+    }
+
+    #[test]
+    fn a_large_overlap_is_left_alone() {
+        // The y overlap is 40 px, more than half of the 50 px smaller extent.
+        let mut boxes = vec![
+            box_(0.0, 0.0, 100.0, 50.0, 0.9),
+            box_(0.0, 10.0, 100.0, 50.0, 0.8),
+        ];
+        resolve_overlaps(&mut boxes);
+        assert_box(&boxes[0], 0.0, 0.0, 100.0, 50.0, 0.9);
+        assert_box(&boxes[1], 0.0, 10.0, 100.0, 50.0, 0.8);
+    }
+
+    #[test]
+    fn a_box_that_would_become_too_small_is_left_alone() {
+        // The 1 px overlap passes the fraction check, but splitting at 2.5
+        // would leave both boxes 2.5 px tall, below MIN_BOX_SIDE (3).
+        let mut boxes = vec![
+            box_(0.0, 0.0, 100.0, 3.0, 0.9),
+            box_(0.0, 2.0, 100.0, 3.0, 0.8),
+        ];
+        resolve_overlaps(&mut boxes);
+        assert_box(&boxes[0], 0.0, 0.0, 100.0, 3.0, 0.9);
+        assert_box(&boxes[1], 0.0, 2.0, 100.0, 3.0, 0.8);
+    }
+
+    #[test]
+    fn touching_boxes_are_unchanged() {
+        let mut boxes = vec![
+            box_(0.0, 0.0, 100.0, 50.0, 0.9),
+            box_(0.0, 50.0, 100.0, 50.0, 0.8),
+            box_(100.0, 0.0, 50.0, 100.0, 0.7),
+        ];
+        let mut expected = boxes.clone();
+        sort_boxes(&mut expected);
+        resolve_overlaps(&mut boxes);
+        assert_eq!(boxes, expected);
+    }
+
+    #[test]
+    fn resolution_is_deterministic() {
+        let boxes = vec![
+            box_(0.0, 0.0, 100.0, 50.0, 0.9),
+            box_(0.0, 44.0, 100.0, 50.0, 0.8),
+            box_(0.0, 88.0, 100.0, 50.0, 0.7),
+        ];
+        let mut forward = boxes.clone();
+        let mut reversed = boxes;
+        reversed.reverse();
+        resolve_overlaps(&mut forward);
+        resolve_overlaps(&mut reversed);
+        assert_eq!(forward, reversed);
+    }
+
+    #[test]
+    fn resolution_needs_a_second_pass() {
+        // A-B is skipped while A is 200 wide. A-C then shrinks A to 150, so
+        // the second pass can split A-B at 145. A single pass would leave A
+        // and B overlapping by 10 px.
+        let mut boxes = vec![
+            box_(0.0, 0.0, 200.0, 1000.0, 0.9),
+            box_(140.0, 0.0, 20.0, 20.0, 0.8),
+            box_(100.0, 30.0, 200.0, 1000.0, 0.7),
+        ];
+        resolve_overlaps(&mut boxes);
+        assert_eq!(boxes.len(), 3);
+        assert_box(&boxes[0], 0.0, 0.0, 145.0, 1000.0, 0.9);
+        assert_box(&boxes[1], 145.0, 0.0, 15.0, 20.0, 0.8);
+        assert_box(&boxes[2], 150.0, 30.0, 150.0, 1000.0, 0.7);
+    }
+
+    #[test]
+    fn only_the_low_box_would_become_too_small() {
+        // The split at 12.5 leaves the low box 2.5 px tall, below MIN_BOX_SIDE,
+        // while the high box stays 17.5 px tall.
+        let mut boxes = vec![
+            box_(0.0, 10.0, 100.0, 3.0, 0.9),
+            box_(0.0, 12.0, 100.0, 18.0, 0.8),
+        ];
+        resolve_overlaps(&mut boxes);
+        assert_box(&boxes[0], 0.0, 10.0, 100.0, 3.0, 0.9);
+        assert_box(&boxes[1], 0.0, 12.0, 100.0, 18.0, 0.8);
+    }
+
+    #[test]
+    fn only_the_high_box_would_become_too_small() {
+        // The split at 7.75 leaves the high box 2.25 px tall, below
+        // MIN_BOX_SIDE, while the low box stays 7.75 px tall.
+        let mut boxes = vec![
+            box_(0.0, 0.0, 100.0, 8.5, 0.9),
+            box_(0.0, 7.0, 100.0, 3.0, 0.8),
+        ];
+        resolve_overlaps(&mut boxes);
+        assert_box(&boxes[0], 0.0, 0.0, 100.0, 8.5, 0.9);
+        assert_box(&boxes[1], 0.0, 7.0, 100.0, 3.0, 0.8);
+    }
+
+    #[test]
+    fn a_low_box_exactly_at_the_minimum_is_resolved() {
+        // The split at 3 leaves the low box exactly MIN_BOX_SIDE tall, which
+        // is allowed.
+        let mut boxes = vec![
+            box_(0.0, 0.0, 100.0, 4.0, 0.9),
+            box_(0.0, 2.0, 100.0, 8.0, 0.8),
+        ];
+        resolve_overlaps(&mut boxes);
+        assert_box(&boxes[0], 0.0, 0.0, 100.0, 3.0, 0.9);
+        assert_box(&boxes[1], 0.0, 3.0, 100.0, 7.0, 0.8);
+    }
+
+    #[test]
+    fn a_high_box_exactly_at_the_minimum_is_resolved() {
+        // The split at 7 leaves the high box exactly MIN_BOX_SIDE tall, which
+        // is allowed.
+        let mut boxes = vec![
+            box_(0.0, 0.0, 100.0, 8.0, 0.9),
+            box_(0.0, 6.0, 100.0, 4.0, 0.8),
+        ];
+        resolve_overlaps(&mut boxes);
+        assert_box(&boxes[0], 0.0, 0.0, 100.0, 7.0, 0.9);
+        assert_box(&boxes[1], 0.0, 7.0, 100.0, 3.0, 0.8);
+    }
+
+    #[test]
+    fn the_second_box_can_be_the_low_box() {
+        // Sorting by y puts the box at x 100 first, but the overlap is resolved
+        // on x, where the second box starts at x 50 and is the low box.
+        let mut boxes = vec![
+            box_(100.0, 0.0, 100.0, 100.0, 0.9),
+            box_(50.0, 10.0, 100.0, 100.0, 0.8),
+        ];
+        resolve_overlaps(&mut boxes);
+        assert_box(&boxes[0], 125.0, 0.0, 75.0, 100.0, 0.9);
+        assert_box(&boxes[1], 50.0, 10.0, 75.0, 100.0, 0.8);
+    }
+
+    #[test]
+    fn a_small_first_box_with_a_large_start_still_limits_the_overlap() {
+        // The first box is only 10 px wide but starts at x 100. The overlap is
+        // 6 px, more than half of that 10 px extent, so the pair is left alone.
+        let mut boxes = vec![
+            box_(100.0, 0.0, 10.0, 10.0, 0.9),
+            box_(104.0, 0.0, 100.0, 100.0, 0.8),
+        ];
+        resolve_overlaps(&mut boxes);
+        assert_box(&boxes[0], 100.0, 0.0, 10.0, 10.0, 0.9);
+        assert_box(&boxes[1], 104.0, 0.0, 100.0, 100.0, 0.8);
+    }
+
+    #[test]
+    fn the_fifty_percent_shrink_limit_uses_the_original_size() {
+        // The low box is already 60 px wide but its original width was 100. A
+        // split at 50 leaves exactly half the original, so it is allowed.
+        let mut first = box_(0.0, 0.0, 60.0, 100.0, 0.9);
+        let mut second = box_(40.0, 0.0, 100.0, 100.0, 0.8);
+        assert!(resolve_pair(
+            &mut first,
+            (100.0, 100.0),
+            &mut second,
+            (100.0, 100.0),
+        ));
+        assert_box(&first, 0.0, 0.0, 50.0, 100.0, 0.9);
+        assert_box(&second, 50.0, 0.0, 90.0, 100.0, 0.8);
+
+        // A split at 49 leaves less than half the original, so it is refused.
+        let mut first = box_(0.0, 0.0, 60.0, 100.0, 0.9);
+        let mut second = box_(38.0, 0.0, 100.0, 100.0, 0.8);
+        assert!(!resolve_pair(
+            &mut first,
+            (100.0, 100.0),
+            &mut second,
+            (100.0, 100.0),
+        ));
+        assert_box(&first, 0.0, 0.0, 60.0, 100.0, 0.9);
+        assert_box(&second, 38.0, 0.0, 100.0, 100.0, 0.8);
+    }
+
+    #[test]
+    fn the_fifty_percent_shrink_limit_applies_to_the_high_box() {
+        // The high box is already 65 px wide but its original width was 100. A
+        // split at 85 leaves exactly half the original, so it is allowed.
+        let mut first = box_(0.0, 0.0, 100.0, 100.0, 0.9);
+        let mut second = box_(70.0, 0.0, 65.0, 100.0, 0.8);
+        assert!(resolve_pair(
+            &mut first,
+            (100.0, 100.0),
+            &mut second,
+            (100.0, 100.0),
+        ));
+        assert_box(&first, 0.0, 0.0, 85.0, 100.0, 0.9);
+        assert_box(&second, 85.0, 0.0, 50.0, 100.0, 0.8);
+
+        // A split at 85 leaves the high box 49 px, below half its original.
+        let mut first = box_(0.0, 0.0, 100.0, 100.0, 0.9);
+        let mut second = box_(70.0, 0.0, 64.0, 100.0, 0.8);
+        assert!(!resolve_pair(
+            &mut first,
+            (100.0, 100.0),
+            &mut second,
+            (100.0, 100.0),
+        ));
+        assert_box(&first, 0.0, 0.0, 100.0, 100.0, 0.9);
+        assert_box(&second, 70.0, 0.0, 64.0, 100.0, 0.8);
+    }
+
+    fn boxes_overlap(first: &ModelBox, second: &ModelBox) -> bool {
+        let first_right = first.x + first.width;
+        let first_bottom = first.y + first.height;
+        let second_right = second.x + second.width;
+        let second_bottom = second.y + second.height;
+        first.x.max(second.x) < first_right.min(second_right)
+            && first.y.max(second.y) < first_bottom.min(second_bottom)
+    }
+
     proptest! {
         #[test]
         fn boxes_stay_inside_the_image_and_are_deterministic(
@@ -1123,6 +1514,61 @@ mod tests {
                 prop_assert!(box_.x + box_.width <= f64::from(original_width) + 1e-9);
                 prop_assert!(box_.y + box_.height <= f64::from(original_height) + 1e-9);
                 prop_assert!(box_.score.is_finite());
+            }
+        }
+
+        #[test]
+        fn resolved_boxes_do_not_overlap(
+            (width, height, overlap_x, overlap_y, columns, rows) in
+                (10.0f64..=50.0, 10.0f64..=50.0, 1.0f64..=2.0, 1.0f64..=2.0, 1usize..=4, 1usize..=4)
+        ) {
+            // A grid whose neighbours overlap by at most 2 px. Every pair is
+            // resolvable, so no pair may share pixels afterwards.
+            let mut boxes = Vec::new();
+            for row in 0..rows {
+                for column in 0..columns {
+                    boxes.push(box_(
+                        column as f64 * (width - overlap_x),
+                        row as f64 * (height - overlap_y),
+                        width,
+                        height,
+                        0.9,
+                    ));
+                }
+            }
+            resolve_overlaps(&mut boxes);
+            for (index, first) in boxes.iter().enumerate() {
+                for second in &boxes[index + 1..] {
+                    prop_assert!(!boxes_overlap(first, second));
+                }
+            }
+        }
+
+        #[test]
+        fn resolution_keeps_every_box_inside_its_original(
+            raw in prop::collection::vec(
+                (0.0f64..=100.0, 0.0f64..=100.0, 1.0f64..=50.0, 1.0f64..=50.0),
+                0..=8,
+            )
+        ) {
+            let original: Vec<ModelBox> = raw
+                .iter()
+                .enumerate()
+                .map(|(index, &(x, y, width, height))| box_(x, y, width, height, index as f64))
+                .collect();
+            let mut boxes = original.clone();
+            resolve_overlaps(&mut boxes);
+            for resolved in &boxes {
+                let source = original
+                    .iter()
+                    .find(|candidate| candidate.score.total_cmp(&resolved.score).is_eq())
+                    .expect("the score identifies the source box");
+                prop_assert!(resolved.x >= source.x - 1e-9);
+                prop_assert!(resolved.y >= source.y - 1e-9);
+                prop_assert!(resolved.x + resolved.width <= source.x + source.width + 1e-9);
+                prop_assert!(resolved.y + resolved.height <= source.y + source.height + 1e-9);
+                prop_assert!(resolved.width >= 0.0);
+                prop_assert!(resolved.height >= 0.0);
             }
         }
     }
