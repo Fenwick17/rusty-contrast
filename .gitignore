@@ -33,3 +33,4 @@ web/node_modules/
 /tools/detector-eval/models/
 /tools/detector-eval/node_modules/
 /tools/detector-eval/.venv/
+tools/detector-eval/out/*.html
