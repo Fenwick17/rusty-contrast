@@ -74,5 +74,10 @@ scene_text = true
 
 [[image]]
 file = "photo-text-cyan.jpg"
-tags = ["photo", "busy", "large", ]
+tags = ["photo", "large"]
 scene_text = true
+
+[[image]]
+file = "photo-text-black.jpg"
+tags = ["photo", "large"]
+scene_text = false

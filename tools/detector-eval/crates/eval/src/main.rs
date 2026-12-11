@@ -17,6 +17,7 @@ mod colour_method_c;
 mod colour_method_d;
 mod colour_method_e;
 mod experiments;
+mod local_box_diagnostic;
 mod refine;
 mod report;
 mod score;
@@ -57,6 +58,12 @@ struct ImageResult {
 fn main() -> Result<()> {
     let repo_root = repo_root()?;
     let paths = EvalPaths::new(repo_root.clone());
+
+    // `--local-image` runs the colour diagnostic on explicit boxes on a local
+    // image that is not in the corpus.
+    if std::env::args().any(|arg| arg == "--local-image") {
+        return local_box_diagnostic_report(&repo_root);
+    }
 
     // `--colour-only` regenerates only the text-colour evaluation and its
     // paddle-tiny probability maps. The full run still does everything.
@@ -251,6 +258,84 @@ fn main() -> Result<()> {
         paths.output_dir.join("colour-estimate.json").display()
     );
     Ok(())
+}
+
+fn local_box_diagnostic_report(repo_root: &Path) -> Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    let mut images: Vec<local_box_diagnostic::LocalImage> = Vec::new();
+    let mut index = 1;
+    while index < args.len() {
+        match args[index].as_str() {
+            "--local-image" => {
+                index += 1;
+                images.push(local_box_diagnostic::LocalImage {
+                    path: PathBuf::from(args.get(index).context("--local-image needs a path")?),
+                    boxes: Vec::new(),
+                    truths: Vec::new(),
+                });
+            }
+            "--box" => {
+                index += 1;
+                let area = parse_box(args.get(index).context("--box needs x,y,w,h")?)?;
+                images
+                    .last_mut()
+                    .context("--box must follow --local-image")?
+                    .boxes
+                    .push(area);
+            }
+            "--truth" => {
+                index += 1;
+                let truth = parse_truth(args.get(index).context("--truth needs #rrggbb")?)?;
+                images
+                    .last_mut()
+                    .context("--truth must follow --local-image")?
+                    .truths
+                    .push(truth);
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    if images.is_empty() {
+        anyhow::bail!("--local-image is required");
+    }
+    let path = local_box_diagnostic::run(repo_root, &images)
+        .context("writing the local box diagnostic")?;
+    println!("wrote {}", path.display());
+    Ok(())
+}
+
+fn parse_box(text: &str) -> Result<framecheck_core::report::AreaBox> {
+    let parts: Vec<&str> = text.split(',').collect();
+    if parts.len() != 4 {
+        anyhow::bail!("--box must be x,y,w,h");
+    }
+    let parse = |part: &str| -> Result<u32> {
+        part.trim()
+            .parse::<u32>()
+            .with_context(|| format!("parsing box value {part:?}"))
+    };
+    Ok(framecheck_core::report::AreaBox {
+        x: parse(parts[0])?,
+        y: parse(parts[1])?,
+        width: parse(parts[2])?,
+        height: parse(parts[3])?,
+    })
+}
+
+fn parse_truth(text: &str) -> Result<framecheck_core::Rgb8> {
+    let text = text.strip_prefix('#').unwrap_or(text);
+    if text.len() != 6 {
+        anyhow::bail!("--truth must be #rrggbb");
+    }
+    let parse = |range: std::ops::Range<usize>| -> Result<u8> {
+        u8::from_str_radix(&text[range], 16).with_context(|| format!("parsing truth {text:?}"))
+    };
+    Ok(framecheck_core::Rgb8::new(
+        parse(0..2)?,
+        parse(2..4)?,
+        parse(4..6)?,
+    ))
 }
 
 fn colour_method_b(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
