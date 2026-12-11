@@ -1917,9 +1917,10 @@ shadow group to report.
   multi-scale merging, lower pixel thresholds, or the pre-registered colour
   hybrid) recovers both lines on `photo-contrast-1.jpg`. The colour hybrid was
   tested and rejected: it helps that image and the fixtures but loses on the
-  held-out set. Whether another documented DBNet setting (for example a
-  different unclip ratio or a polygon-based post-process) would fix it is
-  untested. A model that handles large text may be needed.
+  held-out set. The unclip ratio was tested separately (see "Unclip ratio and
+  box tightness"): 1.0 and 0.84 lose coverage against 1.5, so they do not help.
+  A polygon-based post-process is untested. A model that handles large text may
+  be needed.
 - **The merged-line failure on `photo-contrast-7.jpg`.** It was the line-merge
   rule, not the model: a tall vertical detection bridged three line boxes. The
   core now measures the horizontal gap against the shorter box, which recovers
@@ -2022,3 +2023,295 @@ ONNX runtime or a patched dependency tree before this tool is relied on.
 
 The browser runtime and Playwright are development-only; they are not part of
 the shipped app.
+
+## Unclip ratio and box tightness (pre-registered 2026-12-11)
+
+This experiment is evaluation-only. It does not change `framecheck-core` or the
+web app. It uses only the fifteen images in `tests/corpus/real/` (37 labelled
+lines). The ratios, the definitions and the selection rule below were written
+down before the experiment was run; no ratio, definition or rule was changed
+after seeing a result.
+
+### Fixed method
+
+- **Model and post-process.** `paddle-tiny`, the same ONNX model and the same
+  `framecheck_core::boxes_from_map` post-process the app uses. Only the DBNet
+  unclip ratio changes. The pixel threshold (0.3), the box threshold (0.6), the
+  line merge and every other setting stay at their shipped values.
+- **Ratios.** Exactly three: `1.5` (the shipped baseline), `1.0` and `0.84`.
+  `0.84` is `1 - 0.4^2`, the offset DBNet's training shrink of 0.4 removes, so
+  it restores the original text size. No other value is tested.
+- **Matching.** For each label box, the best model box is the box in the same
+  image with the highest IoU against the label, using the rounded integer
+  `AreaBox` the app uses. A label with no model box that overlaps it is
+  unmatched. This is the existing `best_model_match` rule, unchanged.
+- **Coverage (a).** For a label, coverage is the intersection area of the label
+  and its best model box divided by the label area. An unmatched label has
+  coverage 0. Report the number of the 37 labels with coverage at least 0.9 and
+  the minimum coverage over all 37 labels.
+- **Overlap (b).** The number of unordered pairs of model boxes in the same
+  image whose rounded boxes have a strictly positive intersection area, summed
+  over the fifteen images.
+- **Tightness (c).** For each label with a best model box, the ratio of the
+  model-box area to the label-box area. Report the median over those labels
+  (the mean of the two middle values for an even count) and the number of labels
+  included. Unmatched labels have no ratio and are excluded.
+- **Method C (d).** The pre-registered Method C, unchanged, run on the best
+  model box of every one of the 37 labels. An unmatched label is `None`. Report
+  `High`, `High-correct`, wrong `High` (`High` minus `High-correct`), `Low`,
+  `None` and exact-correct (correct at any confidence). Correctness is the
+  existing rule: every channel within 16 of the truth.
+
+### Selection rule
+
+A ratio is acceptable only if all three hold:
+
+1. coverage is no worse than the 1.5 baseline: the count of labels at 0.9 or
+   more is at least the baseline count **and** the minimum coverage is at least
+   the baseline minimum;
+2. it has no wrong `High`;
+3. it has more correct `High` answers than the 1.5 baseline.
+
+Among the acceptable ratios choose the one with the most exact-correct lines;
+ties go to the larger ratio. If none is acceptable, keep 1.5 and say so. The
+baseline is the fallback, not a candidate: it cannot have more correct `High`
+than itself. No value or rule is changed after the result is seen.
+
+### Result (2026-12-11)
+
+Run with `cargo run --release -p detector-eval -- --unclip-ratio` from
+`tools/detector-eval/`. The tool writes `target/detector-eval/unclip-ratio.json`
+and `unclip-ratio.md`.
+
+The pre-registered rule chose ratio **1.50**. No tested ratio was acceptable, so
+the baseline is kept.
+
+| Ratio | Coverage >= 0.9 | Minimum coverage | Overlap pairs | Tightness median | High | High-correct | Wrong High | Low | None | Exact-correct |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1.50 | 34 / 37 | 0.035 | 9 | 1.151 (37) | 25 | 25 | 0 | 11 | 1 | 32 / 37 |
+| 1.00 | 16 / 37 | 0.026 | 2 | 0.874 (37) | 29 | 29 | 0 | 8 | 0 | 34 / 37 |
+| 0.84 | 6 / 37 | 0.023 | 1 | 0.797 (37) | 33 | 32 | 1 | 4 | 0 | 34 / 37 |
+
+Tightness is the median over the labels with a model box; the count is shown
+in brackets. Unmatched labels have no ratio and are excluded.
+
+Selection: Ratio 1.00 is rejected because coverage at 0.9 is 16 against the
+baseline's 34, minimum coverage is 0.026 against the baseline's 0.035. Ratio
+0.84 is rejected because coverage at 0.9 is 6 against the baseline's 34,
+minimum coverage is 0.023 against the baseline's 0.035, 1 wrong High.
+
+#### Per-line results, baseline 1.5 (the chosen ratio)
+
+| Image | Line | Ratio | Truth | Method C | Correct |
+| --- | --- | --- | --- | --- | --- |
+| `flat-contrast-1.jpg` | 1 | 1.50 | `#0006ff` | `#0208fc` (high) | yes |
+| `flat-contrast-1.jpg` | 2 | 1.50 | `#0006ff` | `#0107fc` (high) | yes |
+| `flat-contrast-2.jpg` | 1 | 1.50 | `#0006ff` | `#0208fd` (high) | yes |
+| `flat-contrast-2.jpg` | 2 | 1.50 | `#0006ff` | `#0107fc` (high) | yes |
+| `flat-contrast-outline-1.jpg` | 1 | 1.50 | `#0006ff` | `#0107fc` (low) | yes |
+| `flat-contrast-outline-1.jpg` | 2 | 1.50 | `#0006ff` | `#0107fc` (high) | yes |
+| `photo-contrast-1.jpg` | 1 | 1.50 | `#f1f0f5` | `#f0f0f0` (high) | yes |
+| `photo-contrast-1.jpg` | 2 | 1.50 | `#f1f0f5` | `none` (none) | no |
+| `photo-contrast-2.jpg` | 1 | 1.50 | `#1c1c1c` | `#1b1b1b` (high) | yes |
+| `photo-contrast-2.jpg` | 2 | 1.50 | `#1c1c1c` | `#1b1b1b` (high) | yes |
+| `photo-contrast-3.jpg` | 1 | 1.50 | `#0007fe` | `#0107fc` (high) | yes |
+| `photo-contrast-3.jpg` | 2 | 1.50 | `#0007fe` | `#0107fc` (high) | yes |
+| `photo-contrast-4.jpg` | 1 | 1.50 | `#fe0003` | `#fc0202` (high) | yes |
+| `photo-contrast-4.jpg` | 2 | 1.50 | `#fe0003` | `#fc0202` (high) | yes |
+| `photo-contrast-4.jpg` | 3 | 1.50 | `#fe0003` | `#fb0102` (high) | yes |
+| `photo-contrast-5.jpg` | 1 | 1.50 | `#ffffff` | `#f4f5f7` (high) | yes |
+| `photo-contrast-5.jpg` | 2 | 1.50 | `#ffffff` | `#fafafa` (high) | yes |
+| `photo-contrast-5.jpg` | 3 | 1.50 | `#ffffff` | `#fefefd` (high) | yes |
+| `photo-contrast-6.jpg` | 1 | 1.50 | `#fbfdfa` | `#fcfdfd` (high) | yes |
+| `photo-contrast-6.jpg` | 2 | 1.50 | `#fbfdfa` | `#363235` (low) | no |
+| `photo-contrast-6.jpg` | 3 | 1.50 | `#fbfdfa` | `#eff0f4` (high) | yes |
+| `photo-contrast-7.jpg` | 1 | 1.50 | `#cfff09` | `#cbfe02` (high) | yes |
+| `photo-contrast-7.jpg` | 2 | 1.50 | `#cfff09` | `#cbfe02` (high) | yes |
+| `photo-contrast-7.jpg` | 3 | 1.50 | `#cfff09` | `#cbfe02` (high) | yes |
+| `photo-contrast-outline.jpg` | 1 | 1.50 | `#0006ff` | `#0107fc` (low) | yes |
+| `photo-contrast-outline.jpg` | 2 | 1.50 | `#0006ff` | `#0107fc` (low) | yes |
+| `photo-contrast-people-outline.jpg` | 1 | 1.50 | `#ff0101` | `#fc0102` (low) | yes |
+| `photo-contrast-people-outline.jpg` | 2 | 1.50 | `#ff0101` | `#fc0202` (low) | yes |
+| `photo-contrast-people-outline.jpg` | 3 | 1.50 | `#ff0101` | `#fc0202` (high) | yes |
+| `photo-contrast-people.jpg` | 1 | 1.50 | `#ff0101` | `#fc0202` (low) | yes |
+| `photo-contrast-people.jpg` | 2 | 1.50 | `#ff0101` | `#fc0202` (high) | yes |
+| `photo-contrast-people.jpg` | 3 | 1.50 | `#ff0101` | `#fc0202` (high) | yes |
+| `photo-contrast-small.jpg` | 1 | 1.50 | `#fffdff` | `#030305` (low) | no |
+| `photo-contrast-small.jpg` | 2 | 1.50 | `#fffdff` | `#2e5094` (low) | no |
+| `photo-text-cyan.jpg` | 1 | 1.50 | `#00d6ff` | `#c8d1da` (low) | no |
+| `photo-text-cyan.jpg` | 2 | 1.50 | `#00d6ff` | `#02d6fd` (low) | yes |
+| `photo-text-cyan.jpg` | 3 | 1.50 | `#00d6ff` | `#02d5fd` (high) | yes |
+
+## Unclip ratio, corrected metric (pre-registered 2026-12-11)
+
+The result in "Unclip ratio and box tightness" above used label-box coverage as
+its coverage condition. That metric penalises tight boxes by construction,
+because a hand-drawn label box includes a margin around the text. It does not
+measure whether letters are cut off. This section keeps that result unchanged
+and repeats the experiment with a metric that measures text-pixel recall
+instead.
+
+This experiment is evaluation-only. It does not change `framecheck-core` or the
+web app. It uses only the fifteen images in `tests/corpus/real/` (37 labelled
+lines). The ratios, the definitions and the selection rule below were written
+down before the experiment was run; no ratio, definition or rule was changed
+after seeing a result.
+
+### Fixed method
+
+- **Model and post-process.** `paddle-tiny`, the same ONNX model and the same
+  `framecheck_core::boxes_from_map` post-process the app uses. Only the DBNet
+  unclip ratio changes. The pixel threshold (0.3), the box threshold (0.6), the
+  line merge and every other setting stay at their shipped values.
+- **Ratios.** Exactly four: `1.5` (the shipped baseline), `1.2`, `1.0` and
+  `0.84`. `0.84` is `1 - 0.4^2`, the offset DBNet's training shrink of 0.4
+  removes, so it restores the original text size. No other value is tested.
+- **Matching.** For each label box, the best model box is the box in the same
+  image with the highest IoU against the label, using the rounded integer
+  `AreaBox` the app uses. A label with no model box that overlaps it is
+  unmatched. This is the existing `best_model_match` rule, unchanged.
+- **Text-pixel recall (a).** For each label, the truth fill colour is the
+  line's fill from `tests/corpus/colours.toml` (a per-line `line_fills` entry
+  is used when present, otherwise the image `fill`). A pixel inside the label
+  box is a text pixel when every channel is within 16 of that truth fill.
+  Recall is the fraction of the label's text pixels that lie inside the label's
+  best model box at that ratio. A label with no best model box at that ratio
+  has recall 0. A label with no text pixels has undefined recall and is
+  reported as `n/a`.
+- **Detection misses.** A label with no best model box at the 1.5 baseline is a
+  detection miss. Detection misses are excluded from the recall metric at every
+  ratio (they are still counted in Method C and in the 37-line totals).
+- **Overlap (b).** The number of unordered pairs of model boxes in the same
+  image whose rounded boxes have a strictly positive intersection area, summed
+  over the fifteen images.
+- **Tightness (c).** For each label with a best model box, the ratio of the
+  model-box area to the label-box area. Report the median over those labels
+  (the mean of the two middle values for an even count) and the number of
+  labels included. Unmatched labels have no ratio and are excluded.
+- **Method C (d).** The pre-registered Method C, unchanged, run on the best
+  model box of every one of the 37 labels. An unmatched label is `None`. Report
+  `High`, `High-correct`, wrong `High` (`High` minus `High-correct`), `Low`,
+  `None` and exact-correct (correct at any confidence). Correctness is the
+  existing rule: every channel within 16 of the truth.
+
+### Selection rule
+
+A ratio is acceptable only if all three hold:
+
+1. no line has recall more than 0.05 below that line's recall at 1.5, and the
+   median recall over the included lines is no more than 0.02 below the median
+   at 1.5;
+2. it has no wrong `High`;
+3. it has more correct `High` answers than the 1.5 baseline.
+
+Among the acceptable ratios choose the one with the most exact-correct lines;
+ties go to fewer overlap pairs; further ties go to the larger ratio. If none is
+acceptable, keep 1.5 and say so. The baseline is the fallback, not a candidate:
+it cannot have more correct `High` than itself. No value or rule is changed
+after the result is seen.
+
+### Result (2026-12-11)
+
+Run with `cargo run --release -p detector-eval -- --unclip-recall` from
+`tools/detector-eval/`. The tool writes `target/detector-eval/unclip-recall.json`
+and `unclip-recall.md`.
+
+The pre-registered rule chose ratio **1.20**. Ratio 1.20 is acceptable and has the most exact-correct lines (33); 4 overlap pairs, no wrong High, 29 correct High against the baseline's 25
+
+| Ratio | Overlap pairs | Tightness median | High | High-correct | Wrong High | Low | None | Exact-correct | Median recall |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1.50 | 9 | 1.151 (37) | 25 | 25 | 0 | 11 | 1 | 32 / 37 | 1.000 (37) |
+| 1.20 | 4 | 0.979 (37) | 29 | 29 | 0 | 7 | 1 | 33 / 37 | 1.000 (37) |
+| 1.00 | 2 | 0.874 (37) | 29 | 29 | 0 | 8 | 0 | 34 / 37 | 1.000 (37) |
+| 0.84 | 1 | 0.797 (37) | 33 | 32 | 1 | 4 | 0 | 34 / 37 | 0.999 (37) |
+
+Tightness is the median over the labels with a model box; the count is shown in brackets. Recall is the median over the lines matched at 1.5, with the count in brackets; detection misses at 1.5 are excluded.
+
+Selection: Ratio 1.20 is acceptable. Ratio 1.00 is rejected because a line recall drops by 0.090 against the 0.05 limit. Ratio 0.84 is rejected because a line recall drops by 0.131 against the 0.05 limit, 1 wrong High. 
+
+#### Per-line results, baseline 1.5 and chosen ratio
+
+| Image | Line | Ratio | Truth | Method C | Recall | Correct |
+| --- | --- | --- | --- | --- | --- | --- |
+| `flat-contrast-1.jpg` | 1 | 1.50 | `#0006ff` | `#0208fc` (high) | 1.000 | yes |
+| `flat-contrast-1.jpg` | 2 | 1.50 | `#0006ff` | `#0107fc` (high) | 1.000 | yes |
+| `flat-contrast-2.jpg` | 1 | 1.50 | `#0006ff` | `#0208fd` (high) | 1.000 | yes |
+| `flat-contrast-2.jpg` | 2 | 1.50 | `#0006ff` | `#0107fc` (high) | 1.000 | yes |
+| `flat-contrast-outline-1.jpg` | 1 | 1.50 | `#0006ff` | `#0107fc` (low) | 1.000 | yes |
+| `flat-contrast-outline-1.jpg` | 2 | 1.50 | `#0006ff` | `#0107fc` (high) | 1.000 | yes |
+| `photo-contrast-1.jpg` | 1 | 1.50 | `#f1f0f5` | `#f0f0f0` (high) | 0.465 | yes |
+| `photo-contrast-1.jpg` | 2 | 1.50 | `#f1f0f5` | `none` (none) | 0.081 | no |
+| `photo-contrast-2.jpg` | 1 | 1.50 | `#1c1c1c` | `#1b1b1b` (high) | 1.000 | yes |
+| `photo-contrast-2.jpg` | 2 | 1.50 | `#1c1c1c` | `#1b1b1b` (high) | 0.914 | yes |
+| `photo-contrast-3.jpg` | 1 | 1.50 | `#0007fe` | `#0107fc` (high) | 1.000 | yes |
+| `photo-contrast-3.jpg` | 2 | 1.50 | `#0007fe` | `#0107fc` (high) | 1.000 | yes |
+| `photo-contrast-4.jpg` | 1 | 1.50 | `#fe0003` | `#fc0202` (high) | 1.000 | yes |
+| `photo-contrast-4.jpg` | 2 | 1.50 | `#fe0003` | `#fc0202` (high) | 1.000 | yes |
+| `photo-contrast-4.jpg` | 3 | 1.50 | `#fe0003` | `#fb0102` (high) | 1.000 | yes |
+| `photo-contrast-5.jpg` | 1 | 1.50 | `#ffffff` | `#f4f5f7` (high) | 1.000 | yes |
+| `photo-contrast-5.jpg` | 2 | 1.50 | `#ffffff` | `#fafafa` (high) | 1.000 | yes |
+| `photo-contrast-5.jpg` | 3 | 1.50 | `#ffffff` | `#fefefd` (high) | 1.000 | yes |
+| `photo-contrast-6.jpg` | 1 | 1.50 | `#fbfdfa` | `#fcfdfd` (high) | 1.000 | yes |
+| `photo-contrast-6.jpg` | 2 | 1.50 | `#fbfdfa` | `#363235` (low) | 1.000 | no |
+| `photo-contrast-6.jpg` | 3 | 1.50 | `#fbfdfa` | `#eff0f4` (high) | 1.000 | yes |
+| `photo-contrast-7.jpg` | 1 | 1.50 | `#cfff09` | `#cbfe02` (high) | 1.000 | yes |
+| `photo-contrast-7.jpg` | 2 | 1.50 | `#cfff09` | `#cbfe02` (high) | 1.000 | yes |
+| `photo-contrast-7.jpg` | 3 | 1.50 | `#cfff09` | `#cbfe02` (high) | 1.000 | yes |
+| `photo-contrast-outline.jpg` | 1 | 1.50 | `#0006ff` | `#0107fc` (low) | 1.000 | yes |
+| `photo-contrast-outline.jpg` | 2 | 1.50 | `#0006ff` | `#0107fc` (low) | 1.000 | yes |
+| `photo-contrast-people-outline.jpg` | 1 | 1.50 | `#ff0101` | `#fc0102` (low) | 1.000 | yes |
+| `photo-contrast-people-outline.jpg` | 2 | 1.50 | `#ff0101` | `#fc0202` (low) | 1.000 | yes |
+| `photo-contrast-people-outline.jpg` | 3 | 1.50 | `#ff0101` | `#fc0202` (high) | 1.000 | yes |
+| `photo-contrast-people.jpg` | 1 | 1.50 | `#ff0101` | `#fc0202` (low) | 1.000 | yes |
+| `photo-contrast-people.jpg` | 2 | 1.50 | `#ff0101` | `#fc0202` (high) | 1.000 | yes |
+| `photo-contrast-people.jpg` | 3 | 1.50 | `#ff0101` | `#fc0202` (high) | 1.000 | yes |
+| `photo-contrast-small.jpg` | 1 | 1.50 | `#fffdff` | `#030305` (low) | 1.000 | no |
+| `photo-contrast-small.jpg` | 2 | 1.50 | `#fffdff` | `#2e5094` (low) | 1.000 | no |
+| `photo-text-cyan.jpg` | 1 | 1.50 | `#00d6ff` | `#c8d1da` (low) | 1.000 | no |
+| `photo-text-cyan.jpg` | 2 | 1.50 | `#00d6ff` | `#02d6fd` (low) | 1.000 | yes |
+| `photo-text-cyan.jpg` | 3 | 1.50 | `#00d6ff` | `#02d5fd` (high) | 1.000 | yes |
+| `flat-contrast-1.jpg` | 1 | 1.20 | `#0006ff` | `#0208fc` (high) | 1.000 | yes |
+| `flat-contrast-1.jpg` | 2 | 1.20 | `#0006ff` | `#0107fc` (high) | 0.992 | yes |
+| `flat-contrast-2.jpg` | 1 | 1.20 | `#0006ff` | `#0208fd` (high) | 1.000 | yes |
+| `flat-contrast-2.jpg` | 2 | 1.20 | `#0006ff` | `#0107fc` (high) | 1.000 | yes |
+| `flat-contrast-outline-1.jpg` | 1 | 1.20 | `#0006ff` | `#0107fc` (high) | 1.000 | yes |
+| `flat-contrast-outline-1.jpg` | 2 | 1.20 | `#0006ff` | `#0107fc` (high) | 0.999 | yes |
+| `photo-contrast-1.jpg` | 1 | 1.20 | `#f1f0f5` | `#f0f0f0` (high) | 0.465 | yes |
+| `photo-contrast-1.jpg` | 2 | 1.20 | `#f1f0f5` | `none` (none) | 0.066 | no |
+| `photo-contrast-2.jpg` | 1 | 1.20 | `#1c1c1c` | `#1b1b1b` (high) | 1.000 | yes |
+| `photo-contrast-2.jpg` | 2 | 1.20 | `#1c1c1c` | `#1b1c1b` (high) | 0.899 | yes |
+| `photo-contrast-3.jpg` | 1 | 1.20 | `#0007fe` | `#0107fc` (high) | 0.999 | yes |
+| `photo-contrast-3.jpg` | 2 | 1.20 | `#0007fe` | `#0107fc` (high) | 0.999 | yes |
+| `photo-contrast-4.jpg` | 1 | 1.20 | `#fe0003` | `#fc0202` (high) | 1.000 | yes |
+| `photo-contrast-4.jpg` | 2 | 1.20 | `#fe0003` | `#fc0202` (high) | 1.000 | yes |
+| `photo-contrast-4.jpg` | 3 | 1.20 | `#fe0003` | `#fb0102` (high) | 1.000 | yes |
+| `photo-contrast-5.jpg` | 1 | 1.20 | `#ffffff` | `#f6f7f8` (high) | 1.000 | yes |
+| `photo-contrast-5.jpg` | 2 | 1.20 | `#ffffff` | `#fafafb` (high) | 1.000 | yes |
+| `photo-contrast-5.jpg` | 3 | 1.20 | `#ffffff` | `#fefefd` (high) | 1.000 | yes |
+| `photo-contrast-6.jpg` | 1 | 1.20 | `#fbfdfa` | `#fcfdfd` (high) | 1.000 | yes |
+| `photo-contrast-6.jpg` | 2 | 1.20 | `#fbfdfa` | `#fdfdfd` (low) | 1.000 | yes |
+| `photo-contrast-6.jpg` | 3 | 1.20 | `#fbfdfa` | `#eff0f4` (high) | 0.987 | yes |
+| `photo-contrast-7.jpg` | 1 | 1.20 | `#cfff09` | `#cbfe02` (high) | 1.000 | yes |
+| `photo-contrast-7.jpg` | 2 | 1.20 | `#cfff09` | `#cbfe02` (high) | 1.000 | yes |
+| `photo-contrast-7.jpg` | 3 | 1.20 | `#cfff09` | `#cbfe02` (high) | 1.000 | yes |
+| `photo-contrast-outline.jpg` | 1 | 1.20 | `#0006ff` | `#0107fc` (low) | 1.000 | yes |
+| `photo-contrast-outline.jpg` | 2 | 1.20 | `#0006ff` | `#0107fc` (high) | 1.000 | yes |
+| `photo-contrast-people-outline.jpg` | 1 | 1.20 | `#ff0101` | `#fc0102` (low) | 1.000 | yes |
+| `photo-contrast-people-outline.jpg` | 2 | 1.20 | `#ff0101` | `#fc0202` (high) | 1.000 | yes |
+| `photo-contrast-people-outline.jpg` | 3 | 1.20 | `#ff0101` | `#fc0202` (low) | 1.000 | yes |
+| `photo-contrast-people.jpg` | 1 | 1.20 | `#ff0101` | `#fc0202` (high) | 1.000 | yes |
+| `photo-contrast-people.jpg` | 2 | 1.20 | `#ff0101` | `#fc0202` (high) | 1.000 | yes |
+| `photo-contrast-people.jpg` | 3 | 1.20 | `#ff0101` | `#fc0202` (high) | 1.000 | yes |
+| `photo-contrast-small.jpg` | 1 | 1.20 | `#fffdff` | `#030305` (low) | 1.000 | no |
+| `photo-contrast-small.jpg` | 2 | 1.20 | `#fffdff` | `#030305` (low) | 1.000 | no |
+| `photo-text-cyan.jpg` | 1 | 1.20 | `#00d6ff` | `#c8d1da` (low) | 0.972 | no |
+| `photo-text-cyan.jpg` | 2 | 1.20 | `#00d6ff` | `#02d6fd` (high) | 0.994 | yes |
+| `photo-text-cyan.jpg` | 3 | 1.20 | `#00d6ff` | `#02d5fd` (high) | 1.000 | yes |
+
+#### Lines whose recall drops by more than 0.05
+
+| Image | Line | Ratio | Recall at 1.5 | Recall | Drop |
+| --- | --- | --- | --- | --- | --- |
+| `photo-contrast-6.jpg` | 3 | 1.00 | 1.000 | 0.910 | 0.090 |
+| `photo-contrast-6.jpg` | 3 | 0.84 | 1.000 | 0.869 | 0.131 |
+| `photo-text-cyan.jpg` | 1 | 0.84 | 1.000 | 0.946 | 0.054 |

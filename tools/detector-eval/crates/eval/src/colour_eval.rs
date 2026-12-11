@@ -33,6 +33,9 @@ pub const METHODS: [&str; 2] = ["palette-stroke", "two-clusters"];
 pub(crate) struct Label {
     pub(crate) area: AreaBox,
     pub(crate) colour: Rgb8,
+    /// The per-line truth fill used by the text-pixel recall metric. It is the
+    /// image `fill` unless `colours.toml` gives a `line_fills` entry.
+    pub(crate) recall_fill: Rgb8,
 }
 
 /// One image and its labels.
@@ -127,6 +130,8 @@ struct ColoursFile {
 struct ColourEntry {
     file: String,
     fill: String,
+    #[serde(default)]
+    line_fills: Option<Vec<String>>,
     #[serde(default)]
     outline: Option<String>,
 }
@@ -1129,6 +1134,7 @@ fn evaluate_model_boxes(
                         &Label {
                             area,
                             colour: label.colour,
+                            recall_fill: label.recall_fill,
                         },
                     )
                 });
@@ -2098,6 +2104,30 @@ pub(crate) fn model_boxes(
     image: &ImageData,
     output: &CandidateOutput,
 ) -> Result<Option<Vec<BoxRect>>> {
+    model_boxes_with_params(image, output, DetectorParams::default())
+}
+
+/// The same post-process with an explicit unclip ratio, for the box-tightness
+/// experiment. Returns `None` when the raw probability map is unavailable, so
+/// the caller cannot silently fall back to the shipped 1.5 boxes.
+pub(crate) fn model_boxes_with_unclip(
+    image: &ImageData,
+    output: &CandidateOutput,
+    unclip_ratio: f64,
+) -> Result<Option<Vec<BoxRect>>> {
+    if !output.raw_prob_maps.contains_key(&image.name) {
+        return Ok(None);
+    }
+    let mut params = DetectorParams::default();
+    params.unclip_ratio = unclip_ratio;
+    model_boxes_with_params(image, output, params)
+}
+
+fn model_boxes_with_params(
+    image: &ImageData,
+    output: &CandidateOutput,
+    params: DetectorParams,
+) -> Result<Option<Vec<BoxRect>>> {
     if let Some(raw) = output.raw_prob_maps.get(&image.name) {
         let bytes =
             std::fs::read(&raw.path).with_context(|| format!("reading {}", raw.path.display()))?;
@@ -2121,7 +2151,7 @@ pub(crate) fn model_boxes(
             raw.height,
             image.width,
             image.height,
-            DetectorParams::default(),
+            params,
         )
         .map_err(|error| anyhow::anyhow!("{}: {error}", image.name))?;
         return Ok(Some(
@@ -2169,7 +2199,7 @@ pub(crate) fn best_model_match(
     }
 }
 
-fn model_area(box_rect: &BoxRect, width: u32, height: u32) -> Option<AreaBox> {
+pub(crate) fn model_area(box_rect: &BoxRect, width: u32, height: u32) -> Option<AreaBox> {
     let left = box_rect.x.max(0.0).round() as u32;
     let top = box_rect.y.max(0.0).round() as u32;
     let right = box_rect.right().clamp(0.0, f64::from(width)).round() as u32;
@@ -2245,8 +2275,29 @@ pub(crate) fn load_images(repo_root: &Path) -> Result<Vec<ImageData>> {
                 .with_context(|| format!("parsing outline colour {outline} for {name}"))?;
         }
         let outlined = entry.outline.is_some();
+        let line_fills =
+            match &entry.line_fills {
+                Some(values) => {
+                    if values.len() != file.areas.len() {
+                        bail!(
+                            "{}: line_fills has {} entries but there are {} areas",
+                            areas_path.display(),
+                            values.len(),
+                            file.areas.len()
+                        );
+                    }
+                    let mut parsed = Vec::with_capacity(values.len());
+                    for value in values {
+                        parsed.push(Rgb8::from_hex(value).with_context(|| {
+                            format!("parsing line fill colour {value} for {name}")
+                        })?);
+                    }
+                    Some(parsed)
+                }
+                None => None,
+            };
         let mut labels = Vec::with_capacity(file.areas.len());
-        for area in &file.areas {
+        for (index, area) in file.areas.iter().enumerate() {
             let right = u64::from(area.x) + u64::from(area.width);
             let bottom = u64::from(area.y) + u64::from(area.height);
             if area.width == 0
@@ -2264,6 +2315,7 @@ pub(crate) fn load_images(repo_root: &Path) -> Result<Vec<ImageData>> {
                     height: area.height,
                 },
                 colour: fill,
+                recall_fill: line_fills.as_ref().map_or(fill, |fills| fills[index]),
             });
         }
         let mut image_tags = tags.get(&name).cloned().unwrap_or_default();
