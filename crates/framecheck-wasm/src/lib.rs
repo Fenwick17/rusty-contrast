@@ -379,7 +379,7 @@ struct DetectorBoxesJson {
 /// `map` is row-major and must be exactly `map_width * map_height` values.
 /// The post-process uses the PaddleOCR defaults chosen in
 /// `docs/DETECTOR-EVAL.md` (`pixel_threshold` 0.3, `box_threshold` 0.6,
-/// `unclip_ratio` 1.5). The JSON shape is
+/// `unclip_ratio` 1.2). The JSON shape is
 /// `{ "boxes": [{ "x", "y", "width", "height", "score" }] }`, with boxes in
 /// original-image pixels, clamped to the image and sorted by `y` then `x`.
 /// Errors are returned as a [`JsError`] with a readable message; this function
@@ -1013,8 +1013,9 @@ mod tests {
 
     #[test]
     fn detector_boxes_returns_hand_computed_json() {
-        // 8x4 map with a 3x2 blob at (2, 1), original size 8x4. The box is
-        // (1.1, 0.1) with size 4.8 x 3.8 and score 0.75.
+        // 8x4 map with a 3x2 blob at (2, 1), original size 8x4. The unclip
+        // distance is (3 * 2 * 1.2) / (2 * (3 + 2)) = 0.72, so the box is
+        // (1.28, 0.28) with size 4.44 x 3.44 and score 0.75.
         let mut map = vec![0.0f32; 8 * 4];
         for y in 1..3 {
             for x in 2..5 {
@@ -1025,10 +1026,10 @@ mod tests {
         let boxes: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
         let boxes = boxes["boxes"].as_array().expect("boxes array");
         assert_eq!(boxes.len(), 1);
-        assert!((boxes[0]["x"].as_f64().expect("x") - 1.1).abs() < 1e-12);
-        assert!((boxes[0]["y"].as_f64().expect("y") - 0.1).abs() < 1e-12);
-        assert!((boxes[0]["width"].as_f64().expect("width") - 4.8).abs() < 1e-12);
-        assert!((boxes[0]["height"].as_f64().expect("height") - 3.8).abs() < 1e-12);
+        assert!((boxes[0]["x"].as_f64().expect("x") - 1.28).abs() < 1e-12);
+        assert!((boxes[0]["y"].as_f64().expect("y") - 0.28).abs() < 1e-12);
+        assert!((boxes[0]["width"].as_f64().expect("width") - 4.44).abs() < 1e-12);
+        assert!((boxes[0]["height"].as_f64().expect("height") - 3.44).abs() < 1e-12);
         assert!((boxes[0]["score"].as_f64().expect("score") - 0.75).abs() < 1e-12);
     }
 

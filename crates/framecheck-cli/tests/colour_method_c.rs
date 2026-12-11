@@ -1,16 +1,15 @@
 //! Parity test for the shipped Method C text-colour estimator.
 //!
-//! The expectations below are copied from the Method C table in
-//! `docs/DETECTOR-EVAL.md` (the 34 model-box lines) and, for the three
-//! `photo-text-cyan.jpg` lines that the table predates, from the registered
-//! Method C diagnostic in `tools/detector-eval/out/colour-method-c-diagnostic.txt`.
-//! They are not generated from `framecheck-core`'s own output.
+//! The expectations below are copied from the 1.20 per-line Method C table in
+//! `docs/DETECTOR-EVAL.md` ("Unclip ratio, corrected metric", pre-registered
+//! 2026-12-11), which covers all 37 model-box lines. They are not generated
+//! from `framecheck-core`'s own output.
 //!
 //! The model boxes are checked in at
 //! `crates/framecheck-cli/tests/fixtures/colour-method-c-boxes.json` so this
 //! test runs without the paddle-tiny model. They are the boxes the evaluation
-//! tool used: the shipped `boxes_from_map` post-process on the model's
-//! probability maps.
+//! tool used: the shipped `boxes_from_map` post-process at the default unclip
+//! ratio 1.2 on the model's probability maps.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -52,8 +51,7 @@ type Expectation = (
     TextColourConfidence,
 );
 
-/// The Method C table from `docs/DETECTOR-EVAL.md`, plus the three
-/// `photo-text-cyan.jpg` lines from the registered diagnostic.
+/// The 1.20 per-line Method C table from `docs/DETECTOR-EVAL.md`.
 const EXPECTATIONS: &[Expectation] = &[
     // Plain images.
     (
@@ -96,7 +94,7 @@ const EXPECTATIONS: &[Expectation] = &[
     (
         "photo-contrast-2.jpg",
         2,
-        Some("1b1b1b"),
+        Some("1b1c1b"),
         TextColourConfidence::High,
     ),
     (
@@ -132,13 +130,13 @@ const EXPECTATIONS: &[Expectation] = &[
     (
         "photo-contrast-5.jpg",
         1,
-        Some("f4f5f7"),
+        Some("f6f7f8"),
         TextColourConfidence::High,
     ),
     (
         "photo-contrast-5.jpg",
         2,
-        Some("fafafa"),
+        Some("fafafb"),
         TextColourConfidence::High,
     ),
     (
@@ -156,7 +154,7 @@ const EXPECTATIONS: &[Expectation] = &[
     (
         "photo-contrast-6.jpg",
         2,
-        Some("363235"),
+        Some("fdfdfd"),
         TextColourConfidence::Low,
     ),
     (
@@ -187,7 +185,7 @@ const EXPECTATIONS: &[Expectation] = &[
         "photo-contrast-people.jpg",
         1,
         Some("fc0202"),
-        TextColourConfidence::Low,
+        TextColourConfidence::High,
     ),
     (
         "photo-contrast-people.jpg",
@@ -206,7 +204,7 @@ const EXPECTATIONS: &[Expectation] = &[
         "flat-contrast-outline-1.jpg",
         1,
         Some("0107fc"),
-        TextColourConfidence::Low,
+        TextColourConfidence::High,
     ),
     (
         "flat-contrast-outline-1.jpg",
@@ -224,7 +222,7 @@ const EXPECTATIONS: &[Expectation] = &[
         "photo-contrast-outline.jpg",
         2,
         Some("0107fc"),
-        TextColourConfidence::Low,
+        TextColourConfidence::High,
     ),
     (
         "photo-contrast-people-outline.jpg",
@@ -236,13 +234,13 @@ const EXPECTATIONS: &[Expectation] = &[
         "photo-contrast-people-outline.jpg",
         2,
         Some("fc0202"),
-        TextColourConfidence::Low,
+        TextColourConfidence::High,
     ),
     (
         "photo-contrast-people-outline.jpg",
         3,
         Some("fc0202"),
-        TextColourConfidence::High,
+        TextColourConfidence::Low,
     ),
     (
         "photo-contrast-small.jpg",
@@ -253,10 +251,10 @@ const EXPECTATIONS: &[Expectation] = &[
     (
         "photo-contrast-small.jpg",
         2,
-        Some("2e5094"),
+        Some("030305"),
         TextColourConfidence::Low,
     ),
-    // `photo-text-cyan.jpg` is in the registered diagnostic but not the table.
+    // The 1.20 table covers the `photo-text-cyan.jpg` lines too.
     (
         "photo-text-cyan.jpg",
         1,
@@ -267,7 +265,7 @@ const EXPECTATIONS: &[Expectation] = &[
         "photo-text-cyan.jpg",
         2,
         Some("02d6fd"),
-        TextColourConfidence::Low,
+        TextColourConfidence::High,
     ),
     (
         "photo-text-cyan.jpg",
