@@ -28,23 +28,23 @@ use crate::colour_method_b;
 use crate::colour_method_c;
 
 /// Nearest-neighbour enlargement factor for every crop.
-const SCALE: u32 = 4;
+pub(crate) const SCALE: u32 = 4;
 /// Bits kept per channel for the crop and truth mask.
-const CROP_BITS: u32 = 3;
+pub(crate) const CROP_BITS: u32 = 3;
 /// Bits kept per channel for the candidate masks.
-const MASK_BITS: u32 = 2;
+pub(crate) const MASK_BITS: u32 = 2;
 /// How many Method C candidates to show per line.
-const MAX_CANDIDATES: usize = 5;
+pub(crate) const MAX_CANDIDATES: usize = 5;
 /// The page shows at most this many lines.
 const MAX_LINES: usize = 20;
 /// Magenta used for every mask overlay.
-const MAGENTA: [u8; 3] = [255, 0, 255];
+pub(crate) const MAGENTA: [u8; 3] = [255, 0, 255];
 /// Ring outer boundary colour.
-const RING_OUTLINE: [u8; 3] = [0, 0, 255];
+pub(crate) const RING_OUTLINE: [u8; 3] = [0, 0, 255];
 /// Line box boundary colour.
-const BOX_OUTLINE: [u8; 3] = [255, 255, 0];
+pub(crate) const BOX_OUTLINE: [u8; 3] = [255, 255, 0];
 /// Outline thickness in scaled pixels.
-const OUTLINE_THICKNESS: u32 = 2;
+pub(crate) const OUTLINE_THICKNESS: u32 = 2;
 
 struct LineDiagnostic {
     image: String,
@@ -59,18 +59,18 @@ struct LineDiagnostic {
     truth_mask: String,
 }
 
-struct CandidateView {
-    colour: Rgb8,
-    inside_share: f64,
-    ring_share: f64,
-    score: f64,
-    stroke: bool,
-    removal: RemovalStatus,
-    mask: String,
+pub(crate) struct CandidateView {
+    pub(crate) colour: Rgb8,
+    pub(crate) inside_share: f64,
+    pub(crate) ring_share: f64,
+    pub(crate) score: f64,
+    pub(crate) stroke: bool,
+    pub(crate) removal: RemovalStatus,
+    pub(crate) mask: String,
 }
 
 #[derive(Clone, Copy)]
-enum RemovalStatus {
+pub(crate) enum RemovalStatus {
     NotConsidered,
     BackgroundLike,
     Blend,
@@ -78,7 +78,7 @@ enum RemovalStatus {
 }
 
 impl RemovalStatus {
-    const fn label(self) -> &'static str {
+    pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::NotConsidered => "not considered (stroke failed)",
             Self::BackgroundLike => "removed (background-like)",
@@ -204,7 +204,10 @@ pub fn run(repo_root: &Path, model: Option<&CandidateOutput>) -> Result<PathBuf>
     Ok(path)
 }
 
-fn removal_for(method_c: &colour_method_c::MethodCEstimate, colour: Rgb8) -> RemovalStatus {
+pub(crate) fn removal_for(
+    method_c: &colour_method_c::MethodCEstimate,
+    colour: Rgb8,
+) -> RemovalStatus {
     match method_c
         .candidates
         .iter()
@@ -217,7 +220,7 @@ fn removal_for(method_c: &colour_method_c::MethodCEstimate, colour: Rgb8) -> Rem
     }
 }
 
-fn ring_bounds(area: AreaBox, width: u32, height: u32) -> AreaBox {
+pub(crate) fn ring_bounds(area: AreaBox, width: u32, height: u32) -> AreaBox {
     let pad = ((RING_FRACTION * f64::from(area.height)).round() as u32).max(RING_MIN);
     let left = area.x.saturating_sub(pad);
     let top = area.y.saturating_sub(pad);
@@ -231,12 +234,23 @@ fn ring_bounds(area: AreaBox, width: u32, height: u32) -> AreaBox {
     }
 }
 
-fn render(
+pub(crate) fn render(
     frame: &Frame,
     ring: AreaBox,
     area: AreaBox,
     mask: Option<(Rgb8, u8)>,
     bits: u32,
+) -> RgbImage {
+    render_scaled(frame, ring, area, mask, bits, SCALE)
+}
+
+pub(crate) fn render_scaled(
+    frame: &Frame,
+    ring: AreaBox,
+    area: AreaBox,
+    mask: Option<(Rgb8, u8)>,
+    bits: u32,
+    scale: u32,
 ) -> RgbImage {
     let mut crop = RgbImage::new(ring.width, ring.height);
     for y in 0..ring.height {
@@ -257,41 +271,48 @@ fn render(
 
     let mut scaled = image::imageops::resize(
         &crop,
-        ring.width * SCALE,
-        ring.height * SCALE,
+        ring.width * scale,
+        ring.height * scale,
         ResizeFilter::Nearest,
     );
     draw_rect(
         &mut scaled,
-        SCALE,
-        SCALE,
-        ring.width * SCALE - 2 * SCALE,
-        ring.height * SCALE - 2 * SCALE,
+        scale,
+        scale,
+        ring.width * scale - 2 * scale,
+        ring.height * scale - 2 * scale,
         RING_OUTLINE,
     );
     draw_rect(
         &mut scaled,
-        (area.x - ring.x) * SCALE,
-        (area.y - ring.y) * SCALE,
-        area.width * SCALE,
-        area.height * SCALE,
+        (area.x - ring.x) * scale,
+        (area.y - ring.y) * scale,
+        area.width * scale,
+        area.height * scale,
         BOX_OUTLINE,
     );
     scaled
 }
 
-fn posterize(rgb: [u8; 3], bits: u32) -> [u8; 3] {
+pub(crate) fn posterize(rgb: [u8; 3], bits: u32) -> [u8; 3] {
     let mask = 0xFFu8 << (8 - bits);
     [rgb[0] & mask, rgb[1] & mask, rgb[2] & mask]
 }
 
-fn within(pixel: [u8; 3], colour: Rgb8, tolerance: u8) -> bool {
+pub(crate) fn within(pixel: [u8; 3], colour: Rgb8, tolerance: u8) -> bool {
     pixel[0].abs_diff(colour.r) <= tolerance
         && pixel[1].abs_diff(colour.g) <= tolerance
         && pixel[2].abs_diff(colour.b) <= tolerance
 }
 
-fn draw_rect(image: &mut RgbImage, x: u32, y: u32, width: u32, height: u32, colour: [u8; 3]) {
+pub(crate) fn draw_rect(
+    image: &mut RgbImage,
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+    colour: [u8; 3],
+) {
     for offset in 0..OUTLINE_THICKNESS {
         if width <= 2 * offset || height <= 2 * offset {
             break;
@@ -311,13 +332,13 @@ fn draw_rect(image: &mut RgbImage, x: u32, y: u32, width: u32, height: u32, colo
     }
 }
 
-fn put(image: &mut RgbImage, x: u32, y: u32, colour: [u8; 3]) {
+pub(crate) fn put(image: &mut RgbImage, x: u32, y: u32, colour: [u8; 3]) {
     if x < image.width() && y < image.height() {
         image.put_pixel(x, y, Rgb(colour));
     }
 }
 
-fn png_data_uri(image: &RgbImage) -> Result<String> {
+pub(crate) fn png_data_uri(image: &RgbImage) -> Result<String> {
     let mut bytes = Vec::new();
     let encoder = PngEncoder::new_with_quality(
         Cursor::new(&mut bytes),
@@ -335,7 +356,7 @@ fn png_data_uri(image: &RgbImage) -> Result<String> {
     Ok(format!("data:image/png;base64,{}", base64(&bytes)))
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
@@ -358,7 +379,7 @@ fn base64(bytes: &[u8]) -> String {
     out
 }
 
-const fn pack(colour: Rgb8) -> u32 {
+pub(crate) const fn pack(colour: Rgb8) -> u32 {
     (colour.r as u32) * 0x1_0000 + (colour.g as u32) * 0x100 + colour.b as u32
 }
 
@@ -461,7 +482,7 @@ fn write_line(html: &mut String, line: &LineDiagnostic) {
     let _ = writeln!(html, "</section>");
 }
 
-fn swatch(colour: Option<Rgb8>) -> String {
+pub(crate) fn swatch(colour: Option<Rgb8>) -> String {
     colour.map_or_else(String::new, |colour| {
         format!(
             "<span class=\"swatch\" style=\"background:{}\"></span> ",
