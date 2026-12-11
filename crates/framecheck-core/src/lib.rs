@@ -58,7 +58,8 @@ pub use text_colour::{
     TEXT_COLOUR_BLEND_DISTANCE, TEXT_COLOUR_BUCKET_BITS, TEXT_COLOUR_HIGH_MARGIN,
     TEXT_COLOUR_HIGH_SCORE, TEXT_COLOUR_MAX_CANDIDATES, TEXT_COLOUR_RING_FRACTION,
     TEXT_COLOUR_RING_MEDIAN_TOLERANCE, TEXT_COLOUR_RING_MIN, TEXT_COLOUR_TOLERANCE,
-    TextColourConfidence, TextColourError, TextColourEstimate, estimate_text_colour,
+    TextColourCandidate, TextColourConfidence, TextColourError, TextColourEstimate,
+    estimate_text_colour,
 };
 pub use text_model::{
     DEFAULT_BOX_THRESHOLD, DEFAULT_INPUT_CAP, DEFAULT_PIXEL_THRESHOLD, DEFAULT_UNCLIP_RATIO,

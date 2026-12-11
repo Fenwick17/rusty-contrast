@@ -115,9 +115,9 @@ test('the crop matches the full frame except where the component cap is frame-re
     });
   }
 
-  // 37 labelled boxes over the fifteen real images.
-  expect(checked).toBe(37);
-  // The crop is equivalent on 36 boxes. On this one the smaller frame height
+  // 40 labelled boxes over the sixteen real images.
+  expect(checked).toBe(40);
+  // The crop is equivalent on 39 boxes. On this one the smaller frame height
   // makes the component cap reject a runner-up component the full frame keeps.
   expect(mismatches.map((mismatch) => mismatch.name)).toEqual([
     'photo-contrast-1.jpg',

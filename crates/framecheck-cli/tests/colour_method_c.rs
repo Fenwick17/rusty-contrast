@@ -2,8 +2,9 @@
 //!
 //! The expectations below are copied from the 1.20 per-line Method C table in
 //! `docs/DETECTOR-EVAL.md` ("Unclip ratio, corrected metric", pre-registered
-//! 2026-12-11), which covers all 37 model-box lines. They are not generated
-//! from `framecheck-core`'s own output.
+//! 2026-12-11), which covers 37 model-box lines, plus the three
+//! `photo-text-black.jpg` lines added by the 40-line low-confidence follow-up.
+//! They are not generated from `framecheck-core`'s own output.
 //!
 //! The model boxes are checked in at
 //! `crates/framecheck-cli/tests/fixtures/colour-method-c-boxes.json` so this
@@ -254,6 +255,25 @@ const EXPECTATIONS: &[Expectation] = &[
         Some("030305"),
         TextColourConfidence::Low,
     ),
+    // The 40-line low-confidence follow-up adds the `photo-text-black.jpg` lines.
+    (
+        "photo-text-black.jpg",
+        1,
+        Some("0a0a0a"),
+        TextColourConfidence::Low,
+    ),
+    (
+        "photo-text-black.jpg",
+        2,
+        Some("0a0a0a"),
+        TextColourConfidence::High,
+    ),
+    (
+        "photo-text-black.jpg",
+        3,
+        Some("0a0a0a"),
+        TextColourConfidence::High,
+    ),
     // The 1.20 table covers the `photo-text-cyan.jpg` lines too.
     (
         "photo-text-cyan.jpg",
@@ -368,6 +388,102 @@ fn core_estimator_matches_method_c_on_every_model_box() {
     assert!(
         failures.is_empty(),
         "Method C parity failures:\n{}",
+        failures.join("\n")
+    );
+}
+
+/// The rank of the truth colour among the kept candidates on the Low/None
+/// lines, hand-written from the rank table in `docs/DETECTOR-EVAL.md`
+/// ("Low-confidence suggestions"). The None line is not listed because it has
+/// no candidates.
+const TRUTH_RANKS: &[(&str, usize, usize)] = &[
+    ("photo-text-black.jpg", 1, 1),
+    ("photo-contrast-6.jpg", 2, 1),
+    ("photo-contrast-outline.jpg", 1, 1),
+    ("photo-contrast-people-outline.jpg", 1, 1),
+    ("photo-contrast-people-outline.jpg", 3, 1),
+    ("photo-contrast-small.jpg", 1, 2),
+    ("photo-contrast-small.jpg", 2, 2),
+    ("photo-text-cyan.jpg", 1, 2),
+];
+
+/// The truth colour is the first kept candidate on five Low lines and the
+/// second on three more. The expectations are the rank table in
+/// `docs/DETECTOR-EVAL.md`, not this code's output.
+#[test]
+fn truth_is_in_the_top_two_candidates_on_the_low_lines() {
+    let boxes = load_boxes();
+    let truth = load_truth();
+    let root = repo_root();
+    let by_line: BTreeMap<(&str, usize), &BoxLine> = boxes
+        .lines
+        .iter()
+        .map(|line| ((line.image.as_str(), line.line), line))
+        .collect();
+    let mut images: BTreeMap<&str, RgbaImage> = BTreeMap::new();
+    let mut failures = Vec::new();
+
+    for &(image, line, rank) in TRUTH_RANKS {
+        let Some(box_line) = by_line.get(&(image, line)) else {
+            failures.push(format!("{image} line {line}: no checked-in model box"));
+            continue;
+        };
+        let Some(expected) = truth.get(image) else {
+            failures.push(format!("{image}: no fill colour in colours.toml"));
+            continue;
+        };
+        let rgba = images
+            .entry(image)
+            .or_insert_with(|| load_image(&root.join("tests/corpus/real").join(image)));
+        let frame = Frame::new(rgba.width(), rgba.height(), rgba.as_raw(), 0.0)
+            .unwrap_or_else(|error| panic!("{image}: building the frame: {error}"));
+        let area = AreaBox {
+            x: box_line.x,
+            y: box_line.y,
+            width: box_line.width,
+            height: box_line.height,
+        };
+        let estimate = estimate_text_colour(&frame, area)
+            .unwrap_or_else(|error| panic!("{image} line {line}: {error}"));
+        let Some(candidate) = estimate.candidates.get(rank - 1) else {
+            failures.push(format!(
+                "{image} line {line}: expected at least {rank} candidates, got {}",
+                estimate.candidates.len()
+            ));
+            continue;
+        };
+        let distance = candidate
+            .colour
+            .r
+            .abs_diff(expected.r)
+            .max(candidate.colour.g.abs_diff(expected.g))
+            .max(candidate.colour.b.abs_diff(expected.b));
+        if distance > 16 {
+            failures.push(format!(
+                "{image} line {line}: candidate {rank} {:?} is {distance} from truth {expected:?}",
+                candidate.colour
+            ));
+        }
+        if rank == 2 {
+            let first = &estimate.candidates[0];
+            let first_distance = first
+                .colour
+                .r
+                .abs_diff(expected.r)
+                .max(first.colour.g.abs_diff(expected.g))
+                .max(first.colour.b.abs_diff(expected.b));
+            if first_distance <= 16 {
+                failures.push(format!(
+                    "{image} line {line}: truth is also the first candidate {:?}",
+                    first.colour
+                ));
+            }
+        }
+    }
+
+    assert!(
+        failures.is_empty(),
+        "truth rank failures:\n{}",
         failures.join("\n")
     );
 }

@@ -1,5 +1,5 @@
 {
-  "note": "Model boxes from the Method C evaluation (paddle-tiny with the shipped boxes_from_map post-process at unclip ratio 1.2). Checked in so cargo tests can run without the model.",
+  "note": "Model boxes from the Method C evaluation (paddle-tiny with the shipped boxes_from_map post-process at unclip ratio 1.2 and overlap resolution). Checked in so cargo tests can run without the model.",
   "lines": [
     {
       "image": "flat-contrast-1.jpg",
@@ -215,15 +215,15 @@
       "x": 235,
       "y": 133,
       "width": 358,
-      "height": 126
+      "height": 125
     },
     {
       "image": "photo-contrast-people-outline.jpg",
       "line": 2,
       "x": 234,
-      "y": 256,
+      "y": 258,
       "width": 347,
-      "height": 114
+      "height": 112
     },
     {
       "image": "photo-contrast-people-outline.jpg",
@@ -231,7 +231,7 @@
       "x": 238,
       "y": 378,
       "width": 425,
-      "height": 101
+      "height": 96
     },
     {
       "image": "photo-contrast-people.jpg",
@@ -255,7 +255,7 @@
       "x": 238,
       "y": 383,
       "width": 424,
-      "height": 96
+      "height": 91
     },
     {
       "image": "photo-contrast-small.jpg",
@@ -274,20 +274,44 @@
       "height": 35
     },
     {
+      "image": "photo-text-black.jpg",
+      "line": 1,
+      "x": 739,
+      "y": 295,
+      "width": 333,
+      "height": 104
+    },
+    {
+      "image": "photo-text-black.jpg",
+      "line": 2,
+      "x": 738,
+      "y": 503,
+      "width": 240,
+      "height": 96
+    },
+    {
+      "image": "photo-text-black.jpg",
+      "line": 3,
+      "x": 738,
+      "y": 405,
+      "width": 446,
+      "height": 93
+    },
+    {
       "image": "photo-text-cyan.jpg",
       "line": 1,
       "x": 742,
       "y": 294,
       "width": 315,
-      "height": 104
+      "height": 100
     },
     {
       "image": "photo-text-cyan.jpg",
       "line": 2,
       "x": 738,
-      "y": 389,
+      "y": 394,
       "width": 440,
-      "height": 91
+      "height": 86
     },
     {
       "image": "photo-text-cyan.jpg",
