@@ -37,6 +37,9 @@ pub(crate) const MASK_BITS: u32 = 2;
 pub(crate) const MAX_CANDIDATES: usize = 5;
 /// The page shows at most this many lines.
 const MAX_LINES: usize = 20;
+/// Every line of these images is shown, even when Method C is correct and High,
+/// so the box can be compared with the letters.
+const ALWAYS_SHOW_IMAGES: &[&str] = &["photo-text-black.jpg"];
 /// Magenta used for every mask overlay.
 pub(crate) const MAGENTA: [u8; 3] = [255, 0, 255];
 /// Ring outer boundary colour.
@@ -123,7 +126,8 @@ pub fn run(repo_root: &Path, model: Option<&CandidateOutput>) -> Result<PathBuf>
             let method_c = colour_method_c::method_c(&frame, area);
             let a_correct = is_correct(&method_a, label.colour);
             let c_correct = is_correct(&method_c.estimate, label.colour);
-            if c_correct && method_c.estimate.confidence != Confidence::Low {
+            let always_show = ALWAYS_SHOW_IMAGES.contains(&image.name.as_str());
+            if c_correct && method_c.estimate.confidence != Confidence::Low && !always_show {
                 continue;
             }
 
@@ -403,7 +407,7 @@ fn build_html(lines: &[LineDiagnostic], omitted: usize) -> String {
     html.push_str("<h1>Colour estimator failures</h1>\n");
     let _ = writeln!(
         html,
-        "<p>Method C wrong or Low: {} lines shown; {} omitted. Images are posterised to {} bits per channel (crop, truth mask) and {} bits per channel (candidate masks) to keep the page under 5 MB.</p>",
+        "<p>Method C wrong or Low, plus every line of the listed images: {} lines shown; {} omitted. Images are posterised to {} bits per channel (crop, truth mask) and {} bits per channel (candidate masks) to keep the page under 5 MB.</p>",
         lines.len(),
         omitted,
         CROP_BITS,

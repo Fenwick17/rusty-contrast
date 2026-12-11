@@ -1476,6 +1476,50 @@ Low because their runner-up is the genuine black outline, not a blend.
 No image in `tests/corpus/real/` is labelled as a shadow image, so there is no
 shadow group to report.
 
+### Low-confidence suggestions
+
+This follow-up uses the current 40 labelled lines (16 real images, including
+`photo-text-black.jpg`) and the shipped model boxes (unclip 1.2, overlap
+resolution). Method A and Method C are separate code paths: `method_a` calls
+`framecheck_core::estimate_text_colour`, while `method_c` is the evaluation's
+own ring-median/blend implementation, and `run_method_c` calls both. They agree
+on the final colour and confidence for all 40 lines, so the Method A and
+Method C totals in the current run are identical by agreement, not because one
+row is copied from the other.
+
+**Candidates removed.** Method C's background-like or blend rule removed at
+least one candidate on **35 of the 40 lines**. The five lines with no removal
+are `flat-contrast-1.jpg` 1 and 2, `flat-contrast-2.jpg` 2,
+`photo-contrast-people-outline.jpg` 2 and `photo-text-black.jpg` 2. The 35 lines,
+by image and line, are:
+`flat-contrast-2.jpg` 1; `flat-contrast-outline-1.jpg` 1, 2;
+`photo-contrast-1.jpg` 1, 2; `photo-contrast-2.jpg` 1, 2;
+`photo-contrast-3.jpg` 1, 2; `photo-contrast-4.jpg` 1, 2, 3;
+`photo-contrast-5.jpg` 1, 2, 3; `photo-contrast-6.jpg` 1, 2, 3;
+`photo-contrast-7.jpg` 1, 2, 3; `photo-contrast-outline.jpg` 1, 2;
+`photo-contrast-people-outline.jpg` 1, 3; `photo-contrast-people.jpg` 1, 2, 3;
+`photo-contrast-small.jpg` 1, 2; `photo-text-black.jpg` 1, 3;
+`photo-text-cyan.jpg` 1, 2, 3.
+
+**Rank of the truth among kept candidates.** For the nine lines where Method C
+returns Low or None, the truth colour (within 16 per channel) among the kept
+candidates ordered by score ranks as follows.
+
+| Image | Line | Method C | Kept | Truth | Top kept | Truth rank |
+| --- | --- | --- | --- | --- | --- | --- |
+| `photo-contrast-1.jpg` | 2 | None | 0 | `#f1f0f5` | - | not present |
+| `photo-contrast-6.jpg` | 2 | Low | 4 | `#fbfdfa` | `#fdfdfd` | 1 |
+| `photo-contrast-outline.jpg` | 1 | Low | 7 | `#0006ff` | `#0107fc` | 1 |
+| `photo-contrast-people-outline.jpg` | 1 | Low | 4 | `#ff0101` | `#fc0102` | 1 |
+| `photo-contrast-people-outline.jpg` | 3 | Low | 4 | `#ff0101` | `#fc0202` | 1 |
+| `photo-contrast-small.jpg` | 1 | Low | 2 | `#fffdff` | `#030305` | 2 |
+| `photo-contrast-small.jpg` | 2 | Low | 3 | `#fffdff` | `#030305` | 2 |
+| `photo-text-black.jpg` | 1 | Low | 4 | `#0a0a0a` | `#0a0a0a` | 1 |
+| `photo-text-cyan.jpg` | 1 | Low | 4 | `#00d6ff` | `#c8d1da` | 2 |
+
+**Summary.** 5 of 9 have the truth at rank 1, 8 of 9 are within the top two
+(and the top three), and 1 of 9 (the None line) has the truth removed entirely.
+
 ## Method D experiment: ring clean-up, edge crispness and enclosure (pre-registered 2026-12-10)
 
 This experiment is evaluation-only. It does not change `framecheck-core` or the
