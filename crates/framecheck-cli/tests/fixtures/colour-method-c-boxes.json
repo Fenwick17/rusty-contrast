@@ -1,0 +1,301 @@
+{
+  "note": "Model boxes from the Method C evaluation (paddle-tiny with the shipped boxes_from_map post-process). Checked in so cargo tests can run without the model.",
+  "lines": [
+    {
+      "image": "flat-contrast-1.jpg",
+      "line": 1,
+      "x": 252,
+      "y": 185,
+      "width": 472,
+      "height": 103
+    },
+    {
+      "image": "flat-contrast-1.jpg",
+      "line": 2,
+      "x": 259,
+      "y": 306,
+      "width": 382,
+      "height": 101
+    },
+    {
+      "image": "flat-contrast-2.jpg",
+      "line": 1,
+      "x": 252,
+      "y": 185,
+      "width": 473,
+      "height": 106
+    },
+    {
+      "image": "flat-contrast-2.jpg",
+      "line": 2,
+      "x": 254,
+      "y": 306,
+      "width": 386,
+      "height": 101
+    },
+    {
+      "image": "flat-contrast-outline-1.jpg",
+      "line": 1,
+      "x": 245,
+      "y": 178,
+      "width": 485,
+      "height": 118
+    },
+    {
+      "image": "flat-contrast-outline-1.jpg",
+      "line": 2,
+      "x": 253,
+      "y": 300,
+      "width": 387,
+      "height": 108
+    },
+    {
+      "image": "photo-contrast-1.jpg",
+      "line": 1,
+      "x": 247,
+      "y": 182,
+      "width": 226,
+      "height": 106
+    },
+    {
+      "image": "photo-contrast-1.jpg",
+      "line": 2,
+      "x": 279,
+      "y": 328,
+      "width": 34,
+      "height": 40
+    },
+    {
+      "image": "photo-contrast-2.jpg",
+      "line": 1,
+      "x": 246,
+      "y": 179,
+      "width": 486,
+      "height": 115
+    },
+    {
+      "image": "photo-contrast-2.jpg",
+      "line": 2,
+      "x": 246,
+      "y": 304,
+      "width": 361,
+      "height": 109
+    },
+    {
+      "image": "photo-contrast-3.jpg",
+      "line": 1,
+      "x": 254,
+      "y": 186,
+      "width": 472,
+      "height": 103
+    },
+    {
+      "image": "photo-contrast-3.jpg",
+      "line": 2,
+      "x": 254,
+      "y": 301,
+      "width": 392,
+      "height": 110
+    },
+    {
+      "image": "photo-contrast-4.jpg",
+      "line": 1,
+      "x": 765,
+      "y": 61,
+      "width": 340,
+      "height": 117
+    },
+    {
+      "image": "photo-contrast-4.jpg",
+      "line": 2,
+      "x": 766,
+      "y": 186,
+      "width": 437,
+      "height": 108
+    },
+    {
+      "image": "photo-contrast-4.jpg",
+      "line": 3,
+      "x": 767,
+      "y": 306,
+      "width": 212,
+      "height": 108
+    },
+    {
+      "image": "photo-contrast-5.jpg",
+      "line": 1,
+      "x": 768,
+      "y": 68,
+      "width": 329,
+      "height": 103
+    },
+    {
+      "image": "photo-contrast-5.jpg",
+      "line": 2,
+      "x": 766,
+      "y": 189,
+      "width": 437,
+      "height": 102
+    },
+    {
+      "image": "photo-contrast-5.jpg",
+      "line": 3,
+      "x": 764,
+      "y": 304,
+      "width": 219,
+      "height": 110
+    },
+    {
+      "image": "photo-contrast-6.jpg",
+      "line": 1,
+      "x": 10,
+      "y": 178,
+      "width": 337,
+      "height": 106
+    },
+    {
+      "image": "photo-contrast-6.jpg",
+      "line": 2,
+      "x": 0,
+      "y": 292,
+      "width": 467,
+      "height": 117
+    },
+    {
+      "image": "photo-contrast-6.jpg",
+      "line": 3,
+      "x": 5,
+      "y": 418,
+      "width": 223,
+      "height": 103
+    },
+    {
+      "image": "photo-contrast-7.jpg",
+      "line": 1,
+      "x": 747,
+      "y": 49,
+      "width": 336,
+      "height": 108
+    },
+    {
+      "image": "photo-contrast-7.jpg",
+      "line": 2,
+      "x": 748,
+      "y": 174,
+      "width": 436,
+      "height": 103
+    },
+    {
+      "image": "photo-contrast-7.jpg",
+      "line": 3,
+      "x": 749,
+      "y": 292,
+      "width": 212,
+      "height": 105
+    },
+    {
+      "image": "photo-contrast-outline.jpg",
+      "line": 1,
+      "x": 243,
+      "y": 176,
+      "width": 494,
+      "height": 115
+    },
+    {
+      "image": "photo-contrast-outline.jpg",
+      "line": 2,
+      "x": 236,
+      "y": 278,
+      "width": 452,
+      "height": 136
+    },
+    {
+      "image": "photo-contrast-people-outline.jpg",
+      "line": 1,
+      "x": 227,
+      "y": 125,
+      "width": 374,
+      "height": 142
+    },
+    {
+      "image": "photo-contrast-people-outline.jpg",
+      "line": 2,
+      "x": 227,
+      "y": 249,
+      "width": 361,
+      "height": 128
+    },
+    {
+      "image": "photo-contrast-people-outline.jpg",
+      "line": 3,
+      "x": 231,
+      "y": 371,
+      "width": 439,
+      "height": 114
+    },
+    {
+      "image": "photo-contrast-people.jpg",
+      "line": 1,
+      "x": 231,
+      "y": 130,
+      "width": 367,
+      "height": 131
+    },
+    {
+      "image": "photo-contrast-people.jpg",
+      "line": 2,
+      "x": 234,
+      "y": 254,
+      "width": 351,
+      "height": 118
+    },
+    {
+      "image": "photo-contrast-people.jpg",
+      "line": 3,
+      "x": 232,
+      "y": 377,
+      "width": 436,
+      "height": 108
+    },
+    {
+      "image": "photo-contrast-small.jpg",
+      "line": 1,
+      "x": 360,
+      "y": 90,
+      "width": 149,
+      "height": 37
+    },
+    {
+      "image": "photo-contrast-small.jpg",
+      "line": 2,
+      "x": 358,
+      "y": 125,
+      "width": 128,
+      "height": 40
+    },
+    {
+      "image": "photo-text-cyan.jpg",
+      "line": 1,
+      "x": 735,
+      "y": 288,
+      "width": 328,
+      "height": 116
+    },
+    {
+      "image": "photo-text-cyan.jpg",
+      "line": 2,
+      "x": 732,
+      "y": 383,
+      "width": 452,
+      "height": 103
+    },
+    {
+      "image": "photo-text-cyan.jpg",
+      "line": 3,
+      "x": 733,
+      "y": 479,
+      "width": 247,
+      "height": 102
+    }
+  ]
+}

@@ -435,10 +435,10 @@ struct TextColourJson {
 /// `rgba` must be exactly `width * height * 4` bytes. The area is given in
 /// image pixels and must be fully inside the image. The JSON shape is
 /// `{ "colour": "#rrggbb" | null, "confidence": "high" | "low" | "none",
-/// "score", "runner_up" }`. The estimate is Method A (palette and stroke)
-/// from `docs/DECISIONS.md`; it never guesses a colour when no candidate is
-/// valid. Errors are returned as a [`JsError`] with a readable message; this
-/// function never panics on bad input.
+/// "score", "runner_up" }`. The estimate is Method C (ring-median and blend
+/// removal) from `docs/DECISIONS.md`; it never guesses a colour when no
+/// candidate remains. Errors are returned as a [`JsError`] with a readable
+/// message; this function never panics on bad input.
 ///
 /// # Errors
 ///

@@ -1476,6 +1476,441 @@ Low because their runner-up is the genuine black outline, not a blend.
 No image in `tests/corpus/real/` is labelled as a shadow image, so there is no
 shadow group to report.
 
+## Method D experiment: ring clean-up, edge crispness and enclosure (pre-registered 2026-12-10)
+
+This experiment is evaluation-only. It does not change `framecheck-core` or the
+web app, and it does not change Methods A, B or C. It uses only the fifteen
+images in `tests/corpus/real/` (37 labelled lines). The three lines on
+`photo-text-cyan.jpg` were added after the Method C experiment, so Method C's
+baseline on these 37 lines is 25 correct High rather than the 24 recorded on
+the earlier 34 lines. The method, the chosen constants and the success rule
+below were written down before the experiment was run; no threshold, fraction
+or rule was changed after seeing a result.
+
+### Fixed method
+
+Method D is Method C plus three additions, D1, D2 and D3. The base is exactly
+Method C: the same candidates (the top 8 colours on the 5-bit grid), the same
+stroke test `region_has_accepted_line(frame, area, candidate,
+TEXT_COLOUR_TOLERANCE)`, the same score `inside share - ring share`, the same
+background-like removal (`T = 24`), the same blend removal (`D = 12`) and the
+same High/Low rule (`score >= 0.05` and `score >= 2.0 * runner_up`). The
+additions are:
+
+**D1, ring clean-up.** When building a line's ring (for the ring share and for
+the ring median), exclude every pixel inside any other detected line box in the
+same image. The line's own box is the model box matched to that line. "Any
+other detected line box" means every model box in the same image whose
+`(x, y, width, height)` is not equal to the line's own box; this includes boxes
+that match no labelled line. The ring is otherwise built exactly as Method C:
+padding `max(4, round(0.3 * box height))` pixels on every side, clipped to the
+frame, excluding the line's own box. If the cleaned ring is empty, the
+uncleaned Method C ring is used; if that is also empty, the box pixels are used
+for the ring median (as Method C does).
+
+**D2, edge crispness.** For each candidate that passes the stroke test, measure
+the transition width at its mask boundary and remove the candidate when the
+median width is greater than `W = 3` pixels.
+
+- **Mask.** The candidate's mask is the set of pixels inside the line's box
+  whose red, green and blue channels are each within `TEXT_COLOUR_TOLERANCE` of
+  the candidate colour. This is the same mask the stroke test builds.
+- **Boundary pixels.** A mask pixel is a boundary pixel when at least one of its
+  four edge-neighbours is outside the mask. A neighbour outside the line box
+  counts as outside the mask. A neighbour outside the frame also counts as
+  outside the mask, but it cannot supply a direction.
+- **Direction.** For a boundary pixel `p`, the direction is the outward normal
+  of the mask boundary: the normalized sum of the vectors from `p` to its
+  non-mask four-neighbours that lie inside the frame. This is the discrete
+  gradient direction of the mask indicator and coincides with the colour
+  gradient across the edge. If the sum is the zero vector (no such neighbour,
+  or opposite neighbours that cancel), the pixel is skipped.
+- **Transition profile.** Let `C` be the candidate colour. Sample the frame
+  along the ray `p + t * d` for `t = 0, 1, ..., 8` pixels, with bilinear
+  interpolation. If a sample point lies outside the frame, the pixel is
+  skipped. Let `N` be the colour at `t = 8`. If the Euclidean RGB distance
+  between `N` and `C` is less than 16, there is no clear transition and the
+  pixel is skipped. Let `u = (N - C) / |N - C|` and
+  `f(t) = clamp(dot(colour(t) - C, u) / |N - C|, 0, 1)`.
+- **Width.** `t10` is the first `t` at which `f` reaches 0.10, found by linear
+  interpolation between adjacent samples; `t90` is the first `t` at or after
+  `t10` at which `f` reaches 0.90, found the same way. If either is not reached
+  within `t = 0..8`, the pixel is skipped. The width of the pixel is
+  `t90 - t10`.
+- **Median and removal.** The candidate's width is the median of the widths of
+  its boundary pixels that were not skipped. If no boundary pixel yields a
+  width, the candidate is kept (insufficient evidence). The candidate is
+  removed when the median width is greater than `W = 3` pixels.
+- **Order.** D2 is applied to the valid candidates before Method C's
+  background-like and blend removals. A candidate removed by D2 is not
+  available as a stronger candidate in the blend pass.
+
+**D3, enclosure (fill versus outline).** D3 is applied to the candidates Method
+C keeps, after the background-like and blend removals and before ranking.
+
+- **Mask and band.** Each kept candidate's mask is defined as in D2. The
+  2-pixel band just outside a mask is the set of pixels that are not in the
+  mask and whose Chebyshev distance to the mask is at most 2 (the 8-connected
+  dilation by a 2-pixel square, minus the mask).
+- **Enclosure.** Candidate `X` is enclosed by candidate `Y` when at least
+  `tau = 0.8` of the pixels in the 2-pixel band just outside `X`'s mask lie in
+  `Y`'s mask.
+- **Outline.** `Y` is an outline when it encloses at least one kept candidate
+  `X` and at least 30% of the pixels in the 2-pixel band just outside `Y`'s
+  mask lie in neither `X`'s nor `Y`'s mask (Y touches the background). If `Y`
+  is an outline of several candidates, it is removed once.
+- **Removal.** Every outline candidate is removed from the kept list at once,
+  then the usual High/Low rule is applied to what remains. If nothing remains,
+  the result is no colour, `None`.
+
+### Why `W = 3` and `tau = 0.8`
+
+Both choices are the more conservative of the two options, chosen to protect
+the two safety conditions of the success rule (no wrong High, and every
+Method C-correct High kept).
+
+- **`W = 3`.** The corpus images are 1280x720 JPEGs. A sharp text edge,
+  including JPEG ringing and anti-aliasing, is at most about two pixels wide in
+  the 10-90 sense used here. A median width greater than three pixels indicates
+  a genuinely soft edge (a shadow, a glow or out-of-focus text), not crisp
+  text. `W = 2` would remove sharp text whose edge is three pixels wide because
+  of JPEG ringing, which risks losing a correct High. `W = 3` removes only
+  clearly soft edges.
+- **`tau = 0.8`.** A true outline surrounds the fill on every side, so almost
+  all of the 2-pixel band just outside the fill lies in the outline; 0.8 is
+  easily met. A candidate that merely touches another candidate on one side has
+  most of its band in the background, so it does not reach 0.7 either. `0.8` is
+  the stricter choice and reduces the chance of treating a neighbour as an
+  enclosure, which protects the no-wrong-High condition.
+
+### Variants
+
+Four variants are run: D1 only, D2 only, D3 only, and D1+D2+D3. The variant
+reported as "Method D" is D1+D2+D3; the other three are the ablation.
+
+### Success rule
+
+Method D succeeds only if all three hold on the 37 model-box lines:
+
+1. it has zero wrong `High` answers;
+2. every line where Method C is `High` and correct is still `High` and correct;
+3. it produces strictly more correct `High` answers than Method C's 25.
+
+If it fails, it is rejected. No threshold, fraction or rule is changed after
+the result is seen.
+
+### Result (2026-12-10)
+
+Method D failed the pre-registered rule. It produced more correct High answers
+than Method C, but it also produced wrong High answers and lost lines Method C
+got right. No threshold, fraction or rule was changed after this result.
+
+| Method | Lines | High | High-correct | Low | Low-correct | None | Exact-correct |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Method A (`palette-stroke`) | 37 | 20 | 20 | 17 | 9 | 0 | 29 / 37 (78.4%) |
+| Method C (`ring-median-blend`) | 37 | 25 | 25 | 11 | 7 | 1 | 32 / 37 (86.5%) |
+| D1 only | 37 | 28 | 27 | 8 | 6 | 1 | 33 / 37 (89.2%) |
+| D2 only | 37 | 25 | 25 | 11 | 6 | 1 | 31 / 37 (83.8%) |
+| D3 only | 37 | 25 | 25 | 11 | 7 | 1 | 32 / 37 (86.5%) |
+| **D1+D2+D3 (Method D)** | **37** | **28** | **26** | **8** | **6** | **1** | **32 / 37 (86.5%)** |
+
+- **No wrong High: no.** Two wrong High answers:
+  - `photo-contrast-people-outline.jpg` line 2: `#050304` (truth `#ff0101`)
+  - `photo-contrast-small.jpg` line 1: `#030305` (truth `#fffdff`)
+- **Keeps every Method C-correct High: no.** Two Method C-correct High lines
+  are not High and correct under Method D:
+  - `photo-contrast-2.jpg` line 2: Method C `#1b1b1b` (high, correct), Method D
+    `#1b1b1b` (low, correct)
+  - `photo-contrast-people-outline.jpg` line 3: Method C `#fc0202` (high,
+    correct), Method D `#fc0202` (low, correct)
+- **More correct High: yes.** 26 against Method C's 25.
+
+**D3.** D3 changed the High/not-High answer on **0** lines and removed **no**
+candidate on any line. The D3-only variant is identical to Method C on all 37
+lines. The pre-registered enclosure test therefore had no effect on this
+corpus: no kept candidate pair met `tau = 0.8` with the 2-pixel band. The
+likely reason (an inference, not a measured result) is that the band includes
+the letter counters and the background beyond the thin outline, so the
+fraction of the band that lies in the outline stays below 0.8. The list of
+lines where D3 removed a candidate is empty.
+
+**Ablation.** D1 alone is the strongest variant on exact-correct (33 / 37) but
+it has one wrong High (`photo-contrast-small.jpg` line 1) and loses one
+Method C-correct High (`photo-contrast-2.jpg` line 2). D2 alone leaves the High
+count unchanged and loses one exact-correct line
+(`photo-contrast-people-outline.jpg` line 2, where it removes the correct fill
+`#fc0202` and keeps the black outline). D3 alone is a no-op. Combining them
+inherits D1's wrong High on `photo-contrast-small.jpg` line 1 and D2's wrong
+High on `photo-contrast-people-outline.jpg` line 2, and loses the two Highs
+listed above.
+
+#### Per-line results, plain images
+
+Legend: each method cell is `colour confidence correct`, where confidence is
+`h` (High), `l` (Low) or `n` (None), and correct is `Y` or `N`.
+
+| Image | Line | Truth | A | C | D1 | D2 | D3 | D1+D2+D3 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `flat-contrast-1.jpg` | 1 | `#0006ff` | `#0208fc` h Y | `#0208fc` h Y | `#0208fc` h Y | `#0208fc` h Y | `#0208fc` h Y | `#0208fc` h Y |
+| `flat-contrast-1.jpg` | 2 | `#0006ff` | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y |
+| `flat-contrast-2.jpg` | 1 | `#0006ff` | `#0208fd` h Y | `#0208fd` h Y | `#0208fd` h Y | `#0208fd` h Y | `#0208fd` h Y | `#0208fd` h Y |
+| `flat-contrast-2.jpg` | 2 | `#0006ff` | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y |
+| `photo-contrast-1.jpg` | 1 | `#f1f0f5` | `#3867c2` l N | `#f0f0f0` h Y | `#f0f0f0` h Y | `#f0f0f0` h Y | `#f0f0f0` h Y | `#f0f0f0` h Y |
+| `photo-contrast-1.jpg` | 2 | `#f1f0f5` | `#376bc6` l N | none | none | none | none | none |
+| `photo-contrast-2.jpg` | 1 | `#1c1c1c` | `#6aabe3` l N | `#1b1b1b` h Y | `#1b1b1b` h Y | `#1b1b1b` h Y | `#1b1b1b` h Y | `#1b1b1b` h Y |
+| `photo-contrast-2.jpg` | 2 | `#1c1c1c` | `#1b1b1b` h Y | `#1b1b1b` h Y | `#1b1b1b` l Y | `#1b1b1b` h Y | `#1b1b1b` h Y | `#1b1b1b` l Y |
+| `photo-contrast-3.jpg` | 1 | `#0007fe` | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y |
+| `photo-contrast-3.jpg` | 2 | `#0007fe` | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y |
+| `photo-contrast-4.jpg` | 1 | `#fe0003` | `#a8b8b8` l N | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y |
+| `photo-contrast-4.jpg` | 2 | `#fe0003` | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y |
+| `photo-contrast-4.jpg` | 3 | `#fe0003` | `#fb0102` h Y | `#fb0102` h Y | `#fb0102` h Y | `#fb0102` h Y | `#fb0102` h Y | `#fb0102` h Y |
+| `photo-contrast-5.jpg` | 1 | `#ffffff` | `#f4f5f7` l Y | `#f4f5f7` h Y | `#f4f5f7` h Y | `#f4f5f7` h Y | `#f4f5f7` h Y | `#f4f5f7` h Y |
+| `photo-contrast-5.jpg` | 2 | `#ffffff` | `#fafafa` h Y | `#fafafa` h Y | `#fafafa` h Y | `#fafafa` h Y | `#fafafa` h Y | `#fafafa` h Y |
+| `photo-contrast-5.jpg` | 3 | `#ffffff` | `#fefefd` h Y | `#fefefd` h Y | `#fefefd` h Y | `#fefefd` h Y | `#fefefd` h Y | `#fefefd` h Y |
+| `photo-contrast-6.jpg` | 1 | `#fbfdfa` | `#fcfdfd` h Y | `#fcfdfd` h Y | `#fcfdfd` h Y | `#fcfdfd` h Y | `#fcfdfd` h Y | `#fcfdfd` h Y |
+| `photo-contrast-6.jpg` | 2 | `#fbfdfa` | `#363235` l N | `#363235` l N | `#363235` l N | `#363235` l N | `#363235` l N | `#363235` l N |
+| `photo-contrast-6.jpg` | 3 | `#fbfdfa` | `#eff0f4` l Y | `#eff0f4` h Y | `#eff0f4` h Y | `#eff0f4` h Y | `#eff0f4` h Y | `#eff0f4` h Y |
+| `photo-contrast-7.jpg` | 1 | `#cfff09` | `#cbfe02` h Y | `#cbfe02` h Y | `#cbfe02` h Y | `#cbfe02` h Y | `#cbfe02` h Y | `#cbfe02` h Y |
+| `photo-contrast-7.jpg` | 2 | `#cfff09` | `#cbfe02` h Y | `#cbfe02` h Y | `#cbfe02` h Y | `#cbfe02` h Y | `#cbfe02` h Y | `#cbfe02` h Y |
+| `photo-contrast-7.jpg` | 3 | `#cfff09` | `#cbfe02` h Y | `#cbfe02` h Y | `#cbfe02` h Y | `#cbfe02` h Y | `#cbfe02` h Y | `#cbfe02` h Y |
+| `photo-contrast-people.jpg` | 1 | `#ff0101` | `#fc0202` l Y | `#fc0202` l Y | `#fc0202` h Y | `#fc0202` l Y | `#fc0202` l Y | `#fc0202` h Y |
+| `photo-contrast-people.jpg` | 2 | `#ff0101` | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y |
+| `photo-contrast-people.jpg` | 3 | `#ff0101` | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y |
+| `photo-text-cyan.jpg` | 1 | `#00d6ff` | `#c8d1da` l N | `#c8d1da` l N | `#03d6fd` l Y | `#c8d1da` l N | `#c8d1da` l N | `#03d6fd` l Y |
+| `photo-text-cyan.jpg` | 2 | `#00d6ff` | `#02d6fd` l Y | `#02d6fd` l Y | `#02d6fd` h Y | `#02d6fd` l Y | `#02d6fd` l Y | `#02d6fd` h Y |
+| `photo-text-cyan.jpg` | 3 | `#00d6ff` | `#02d5fd` h Y | `#02d5fd` h Y | `#02d5fd` h Y | `#02d5fd` h Y | `#02d5fd` h Y | `#02d5fd` h Y |
+
+#### Per-line results, outline images
+
+| Image | Line | Truth | A | C | D1 | D2 | D3 | D1+D2+D3 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `flat-contrast-outline-1.jpg` | 1 | `#0006ff` | `#0107fc` l Y | `#0107fc` l Y | `#0107fc` l Y | `#0107fc` l Y | `#0107fc` l Y | `#0107fc` l Y |
+| `flat-contrast-outline-1.jpg` | 2 | `#0006ff` | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y |
+| `photo-contrast-outline.jpg` | 1 | `#0006ff` | `#0107fc` l Y | `#0107fc` l Y | `#0107fc` l Y | `#0107fc` l Y | `#0107fc` l Y | `#0107fc` l Y |
+| `photo-contrast-outline.jpg` | 2 | `#0006ff` | `#0107fc` l Y | `#0107fc` l Y | `#0107fc` h Y | `#0107fc` l Y | `#0107fc` l Y | `#0107fc` h Y |
+| `photo-contrast-people-outline.jpg` | 1 | `#ff0101` | `#fc0102` l Y | `#fc0102` l Y | `#fc0102` l Y | `#fc0102` l Y | `#fc0102` l Y | `#fc0102` l Y |
+| `photo-contrast-people-outline.jpg` | 2 | `#ff0101` | `#fc0202` l Y | `#fc0202` l Y | `#fc0202` h Y | `#050304` l N | `#fc0202` l Y | `#050304` h N |
+| `photo-contrast-people-outline.jpg` | 3 | `#ff0101` | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` l Y | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` l Y |
+| `photo-contrast-small.jpg` | 1 | `#fffdff` | `#030305` l N | `#030305` l N | `#030305` h N | `#030305` l N | `#030305` l N | `#030305` h N |
+| `photo-contrast-small.jpg` | 2 | `#fffdff` | `#2e5094` l N | `#2e5094` l N | `#030305` l N | `#2e5094` l N | `#2e5094` l N | `#030305` l N |
+
+No image in `tests/corpus/real/` is labelled as a shadow image, so there is no
+shadow group to report.
+
+## Method E experiment: Method C + D1 + D3' (pre-registered 2026-12-10)
+
+This experiment is evaluation-only. It does not change `framecheck-core` or the
+web app, and it does not change Methods A, B, C or D. It uses only the fifteen
+images in `tests/corpus/real/` (37 labelled lines). The method, the chosen
+constants and the success rule below were written down before the experiment
+was run; no threshold, fraction or rule was changed after seeing a result.
+The code is in `tools/detector-eval/crates/eval/src/colour_method_e.rs`; the run
+entry point is `cargo eval-detect --colour-method-e`.
+
+### Fixed method
+
+Method E is Method C plus D1 and D3'. D2 is dropped. The base is exactly
+Method C: the same candidates (the top 8 colours on the 5-bit grid), the same
+stroke test `region_has_accepted_line(frame, area, candidate,
+TEXT_COLOUR_TOLERANCE)`, the same score `inside share - ring share`, the same
+background-like removal (`T = 24`), the same blend removal (`D = 12`) and the
+same High/Low rule (`score >= 0.05` and `score >= 2.0 * runner_up`).
+
+**D1, ring clean-up.** Exactly as registered for Method D. When building a
+line's ring (for the ring share and for the ring median), exclude every pixel
+inside any other detected line box in the same image. The line's own box is the
+model box matched to that line. "Any other detected line box" means every
+model box in the same image whose `(x, y, width, height)` is not equal to the
+line's own box; this includes boxes that match no labelled line. The ring is
+otherwise built exactly as Method C: padding `max(4, round(0.3 * box height))`
+pixels on every side, clipped to the frame, excluding the line's own box. If
+the cleaned ring is empty, the uncleaned Method C ring is used; if that is also
+empty, the box pixels are used for the ring median (as Method C does).
+
+**D3', enclosure with a corrected band.** D3' is D3 with one change to the
+band. It is applied to the candidates Method C keeps, after the background-like
+and blend removals and before ranking.
+
+- **Mask.** Each kept candidate's mask is the set of pixels inside the line's
+  box whose red, green and blue channels are each within
+  `TEXT_COLOUR_TOLERANCE` (12) of the candidate colour. This is the same mask
+  D3 uses.
+- **Band.** The D3' band just outside a mask is the set of pixels that are not
+  in the mask and whose Chebyshev distance to the mask is between 2 and 4
+  inclusive. This skips the first pixel outside the mask (distance 1), which is
+  mostly anti-aliasing and JPEG blur, and measures over the 2nd, 3rd and 4th
+  pixels outside. The band is clipped to the frame.
+- **Enclosure.** Candidate `X` is enclosed by candidate `Y` when at least
+  `tau = 0.8` of the pixels in the D3' band just outside `X`'s mask lie in
+  `Y`'s mask.
+- **Neither.** A band pixel is "neither" when it is not within 16 per channel
+  of `X` and not within 16 per channel of `Y` (at least one channel differs by
+  more than 16 from each). This is the explicit 16-per-channel test in the
+  pre-registration; it is deliberately looser than the 12-per-channel mask
+  tolerance, so a pixel that is a blend of the two colours is not counted as
+  background.
+- **Outline.** `Y` is an outline when it encloses at least one kept candidate
+  `X` and at least 30% of the pixels in the D3' band just outside `Y`'s mask
+  are "neither" `X` nor `Y` (Y touches the background). If `Y` is an outline of
+  several candidates, it is removed once.
+- **Removal.** Every outline candidate is removed from the kept list at once,
+  then the usual High/Low rule is applied to what remains. If nothing remains,
+  the result is no colour, `None`.
+
+### Why `tau = 0.8`
+
+`tau = 0.8` is the stricter of the two allowed values and the same value
+Method D registered. The D3' band is further from the fill and skips the
+anti-aliasing ring, so a genuine outline that covers the 2-to-4 pixel band has
+a fraction close to 1, while a candidate that merely touches the fill on one
+side stays far below 0.7. The stricter value therefore protects the two safety
+conditions of the success rule (no wrong High, and every Method C-correct High
+kept) without needing to fire on a partial enclosure. Choosing 0.7 would only
+admit more marginal enclosures, which is the risk the success rule is designed
+to avoid.
+
+### Variants
+
+Three variants are run: D1 only (re-run for reference), D3' only, and D1+D3'
+(Method E).
+
+### Diagnostic (explanation only)
+
+For every line of the outline images and of `photo-contrast-small.jpg`, the run
+also prints, for the kept candidate closest to the truth colour, the enclosure
+fraction under the D3 band (Chebyshev distance 1 to 2) and under the D3' band
+(Chebyshev distance 2 to 4), plus the "neither" share of the D3' band outside
+the other kept candidate that gives the largest D3' enclosure. The diagnostic
+is for explanation only; it is not used to change Method E.
+
+### Success rule
+
+Method E succeeds only if all three hold on the 37 model-box lines:
+
+1. it has zero wrong `High` answers;
+2. every line where Method C is `High` and correct is still `High` and correct;
+3. it produces strictly more correct `High` answers than Method C's 25.
+
+If it fails, it is rejected. No threshold, fraction or rule is changed after
+the result is seen.
+
+### Result (2026-12-10)
+
+Method E failed the pre-registered rule. D3' fired on no line, so Method E is
+identical to D1 only: it produced more correct High answers than Method C, but
+it also produced a wrong High answer and lost two lines Method C got right. No
+threshold, fraction or rule was changed after this result.
+
+| Method | Lines | High | High-correct | Low | Low-correct | None | Exact-correct |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Method A (`palette-stroke`) | 37 | 20 | 20 | 17 | 9 | 0 | 29 / 37 (78.4%) |
+| Method C (`ring-median-blend`) | 37 | 25 | 25 | 11 | 7 | 1 | 32 / 37 (86.5%) |
+| D1 only | 37 | 28 | 27 | 8 | 6 | 1 | 33 / 37 (89.2%) |
+| D3' only | 37 | 25 | 25 | 11 | 7 | 1 | 32 / 37 (86.5%) |
+| **D1+D3' (Method E)** | **37** | **28** | **27** | **8** | **6** | **1** | **33 / 37 (89.2%)** |
+
+- **No wrong High: no.** One wrong High answer:
+  - `photo-contrast-small.jpg` line 1: `#030305` (truth `#fffdff`)
+- **Keeps every Method C-correct High: no.** Two Method C-correct High lines
+  are not High and correct under Method E:
+  - `photo-contrast-2.jpg` line 2: Method C `#1b1b1b` (high, correct), Method E
+    `#1b1b1b` (low, correct)
+  - `photo-contrast-people-outline.jpg` line 3: Method C `#fc0202` (high,
+    correct), Method E `#fc0202` (low, correct)
+- **More correct High: yes.** 27 against Method C's 25.
+
+**D3'.** D3' fired on **no** line and removed **no** candidate. The D3'-only
+variant is identical to Method C on all 37 lines (25 High, 25 High-correct, 32
+exact-correct). Because D3' changed nothing, Method E is exactly D1 only, and
+it inherits D1's wrong High on `photo-contrast-small.jpg` line 1 and D1's two
+lost Method C-correct Highs. There are no before/after confidence changes to
+report: no winning candidate changed confidence because D3' removed nothing.
+
+**Why D3' did not fire.** The diagnostic below measures the truth-colour
+candidate's enclosure under both bands. The largest D3' enclosure on any
+diagnostic line is 0.554, far below `tau = 0.8`; the largest D3 enclosure is
+0.630, also below 0.8. Condition (b) is satisfied on every diagnostic line
+(the "neither" share is 0.515 to 0.876, above 30%), but condition (a) fails
+everywhere. Moving the band from the first two pixels to the 2-to-4 pixel band
+lowered the enclosure fraction on most lines rather than raising it (for
+example 0.610 to 0.503 on `flat-contrast-outline-1.jpg` line 1), because these
+outlines are thin and the 2-to-4 pixel band is mostly background beyond the
+outline. The corrected band therefore does not rescue the enclosure test on
+this corpus.
+
+#### Per-line results, plain images
+
+Legend: each method cell is `colour confidence correct`, where confidence is
+`h` (High), `l` (Low) or `n` (None), and correct is `Y` or `N`.
+
+| Image | Line | Truth | C | D1 | D3' | E |
+| --- | --- | --- | --- | --- | --- | --- |
+| `flat-contrast-1.jpg` | 1 | `#0006ff` | `#0208fc` h Y | `#0208fc` h Y | `#0208fc` h Y | `#0208fc` h Y |
+| `flat-contrast-1.jpg` | 2 | `#0006ff` | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y |
+| `flat-contrast-2.jpg` | 1 | `#0006ff` | `#0208fd` h Y | `#0208fd` h Y | `#0208fd` h Y | `#0208fd` h Y |
+| `flat-contrast-2.jpg` | 2 | `#0006ff` | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y |
+| `photo-contrast-1.jpg` | 1 | `#f1f0f5` | `#f0f0f0` h Y | `#f0f0f0` h Y | `#f0f0f0` h Y | `#f0f0f0` h Y |
+| `photo-contrast-1.jpg` | 2 | `#f1f0f5` | none | none | none | none |
+| `photo-contrast-2.jpg` | 1 | `#1c1c1c` | `#1b1b1b` h Y | `#1b1b1b` h Y | `#1b1b1b` h Y | `#1b1b1b` h Y |
+| `photo-contrast-2.jpg` | 2 | `#1c1c1c` | `#1b1b1b` h Y | `#1b1b1b` l Y | `#1b1b1b` h Y | `#1b1b1b` l Y |
+| `photo-contrast-3.jpg` | 1 | `#0007fe` | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y |
+| `photo-contrast-3.jpg` | 2 | `#0007fe` | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y |
+| `photo-contrast-4.jpg` | 1 | `#fe0003` | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y |
+| `photo-contrast-4.jpg` | 2 | `#fe0003` | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y |
+| `photo-contrast-4.jpg` | 3 | `#fe0003` | `#fb0102` h Y | `#fb0102` h Y | `#fb0102` h Y | `#fb0102` h Y |
+| `photo-contrast-5.jpg` | 1 | `#ffffff` | `#f4f5f7` h Y | `#f4f5f7` h Y | `#f4f5f7` h Y | `#f4f5f7` h Y |
+| `photo-contrast-5.jpg` | 2 | `#ffffff` | `#fafafa` h Y | `#fafafa` h Y | `#fafafa` h Y | `#fafafa` h Y |
+| `photo-contrast-5.jpg` | 3 | `#ffffff` | `#fefefd` h Y | `#fefefd` h Y | `#fefefd` h Y | `#fefefd` h Y |
+| `photo-contrast-6.jpg` | 1 | `#fbfdfa` | `#fcfdfd` h Y | `#fcfdfd` h Y | `#fcfdfd` h Y | `#fcfdfd` h Y |
+| `photo-contrast-6.jpg` | 2 | `#fbfdfa` | `#363235` l N | `#363235` l N | `#363235` l N | `#363235` l N |
+| `photo-contrast-6.jpg` | 3 | `#fbfdfa` | `#eff0f4` h Y | `#eff0f4` h Y | `#eff0f4` h Y | `#eff0f4` h Y |
+| `photo-contrast-7.jpg` | 1 | `#cfff09` | `#cbfe02` h Y | `#cbfe02` h Y | `#cbfe02` h Y | `#cbfe02` h Y |
+| `photo-contrast-7.jpg` | 2 | `#cfff09` | `#cbfe02` h Y | `#cbfe02` h Y | `#cbfe02` h Y | `#cbfe02` h Y |
+| `photo-contrast-7.jpg` | 3 | `#cfff09` | `#cbfe02` h Y | `#cbfe02` h Y | `#cbfe02` h Y | `#cbfe02` h Y |
+| `photo-contrast-people.jpg` | 1 | `#ff0101` | `#fc0202` l Y | `#fc0202` h Y | `#fc0202` l Y | `#fc0202` h Y |
+| `photo-contrast-people.jpg` | 2 | `#ff0101` | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y |
+| `photo-contrast-people.jpg` | 3 | `#ff0101` | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y | `#fc0202` h Y |
+| `photo-text-cyan.jpg` | 1 | `#00d6ff` | `#c8d1da` l N | `#03d6fd` l Y | `#c8d1da` l N | `#03d6fd` l Y |
+| `photo-text-cyan.jpg` | 2 | `#00d6ff` | `#02d6fd` l Y | `#02d6fd` h Y | `#02d6fd` l Y | `#02d6fd` h Y |
+| `photo-text-cyan.jpg` | 3 | `#00d6ff` | `#02d5fd` h Y | `#02d5fd` h Y | `#02d5fd` h Y | `#02d5fd` h Y |
+
+#### Per-line results, outline images
+
+| Image | Line | Truth | C | D1 | D3' | E |
+| --- | --- | --- | --- | --- | --- | --- |
+| `flat-contrast-outline-1.jpg` | 1 | `#0006ff` | `#0107fc` l Y | `#0107fc` l Y | `#0107fc` l Y | `#0107fc` l Y |
+| `flat-contrast-outline-1.jpg` | 2 | `#0006ff` | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y | `#0107fc` h Y |
+| `photo-contrast-outline.jpg` | 1 | `#0006ff` | `#0107fc` l Y | `#0107fc` l Y | `#0107fc` l Y | `#0107fc` l Y |
+| `photo-contrast-outline.jpg` | 2 | `#0006ff` | `#0107fc` l Y | `#0107fc` h Y | `#0107fc` l Y | `#0107fc` h Y |
+| `photo-contrast-people-outline.jpg` | 1 | `#ff0101` | `#fc0102` l Y | `#fc0102` l Y | `#fc0102` l Y | `#fc0102` l Y |
+| `photo-contrast-people-outline.jpg` | 2 | `#ff0101` | `#fc0202` l Y | `#fc0202` h Y | `#fc0202` l Y | `#fc0202` h Y |
+| `photo-contrast-people-outline.jpg` | 3 | `#ff0101` | `#fc0202` h Y | `#fc0202` l Y | `#fc0202` h Y | `#fc0202` l Y |
+| `photo-contrast-small.jpg` | 1 | `#fffdff` | `#030305` l N | `#030305` h N | `#030305` l N | `#030305` h N |
+| `photo-contrast-small.jpg` | 2 | `#fffdff` | `#2e5094` l N | `#030305` l N | `#2e5094` l N | `#030305` l N |
+
+#### Enclosure diagnostic (explanation only)
+
+The candidate is the kept Method C candidate closest to the truth colour. The
+outline is the other kept candidate with the largest D3' enclosure of it. The
+D3 band is Chebyshev distance 1 to 2; the D3' band is 2 to 4. "Neither" is the
+share of the outline's D3' band that is within 16 per channel of neither the
+candidate nor the outline.
+
+| Image | Line | Truth | Candidate | Outline | D3 enc | D3' enc | Neither |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `flat-contrast-outline-1.jpg` | 1 | `#0006ff` | `#0107fc` | `#020206` | 0.610 | 0.503 | 0.515 |
+| `flat-contrast-outline-1.jpg` | 2 | `#0006ff` | `#0107fc` | `#28286f` | 0.000 | 0.019 | 0.876 |
+| `photo-contrast-outline.jpg` | 1 | `#0006ff` | `#0107fc` | `#040406` | 0.613 | 0.510 | 0.528 |
+| `photo-contrast-outline.jpg` | 2 | `#0006ff` | `#0107fc` | `#040406` | 0.604 | 0.527 | 0.519 |
+| `photo-contrast-people-outline.jpg` | 1 | `#ff0101` | `#fc0102` | `#050404` | 0.594 | 0.541 | 0.527 |
+| `photo-contrast-people-outline.jpg` | 2 | `#ff0101` | `#fc0202` | `#050304` | 0.594 | 0.488 | 0.534 |
+| `photo-contrast-people-outline.jpg` | 3 | `#ff0101` | `#fc0202` | `#070405` | 0.601 | 0.512 | 0.533 |
+| `photo-contrast-small.jpg` | 1 | `#fffdff` | `#fcfcfb` | `#030305` | 0.630 | 0.554 | 0.776 |
+| `photo-contrast-small.jpg` | 2 | `#fffdff` | `#fbfbfa` | `#030305` | 0.627 | 0.530 | 0.767 |
+
+No image in `tests/corpus/real/` is labelled as a shadow image, so there is no
+shadow group to report.
+
 ## What is still unknown
 
 - **The large-text failure.** No tested general fix (640/960/1280 caps,
