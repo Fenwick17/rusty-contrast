@@ -42,9 +42,11 @@ pub const DEFAULT_BOX_THRESHOLD: f64 = 0.6;
 
 /// Default DBNet unclip ratio.
 ///
-/// PaddleOCR reference default, chosen in `docs/DETECTOR-EVAL.md` over the
-/// earlier Slice 5c.2-1 value of 1.4.
-pub const DEFAULT_UNCLIP_RATIO: f64 = 1.5;
+/// Chosen in `docs/DETECTOR-EVAL.md` ("Unclip ratio, corrected metric",
+/// pre-registered 2026-12-11) over the earlier Slice 5c.2-1 value of 1.5. The
+/// corrected text-pixel-recall rule chose 1.20: no wrong High, 29 correct High
+/// against 25 at 1.5, and no line loses more than 0.05 recall.
+pub const DEFAULT_UNCLIP_RATIO: f64 = 1.2;
 
 /// ImageNet mean, in RGB order. The model tensor is BGR, so the red channel
 /// uses index 0, green index 1 and blue index 2.
@@ -627,35 +629,38 @@ mod tests {
     #[test]
     fn one_blob_produces_the_hand_computed_box() {
         // Component bbox 3x2 at (2, 1). Unclip distance is
-        // (3 * 2 * 1.5) / (2 * (3 + 2)) = 0.9, so the box is
-        // (1.1, 0.1) with size 4.8 x 3.8.
+        // (3 * 2 * 1.2) / (2 * (3 + 2)) = 0.72, so the box is
+        // (1.28, 0.28) with size 4.44 x 3.44.
         let map = map_with(8, 4, &[(2, 1, 3, 2, 0.75)]);
         let boxes = boxes_from_map(&map, 8, 4, 8, 4, default_params()).expect("valid map");
         assert_eq!(boxes.len(), 1);
-        assert_box(&boxes[0], 1.1, 0.1, 4.8, 3.8, 0.75);
+        assert_box(&boxes[0], 1.28, 0.28, 4.44, 3.44, 0.75);
     }
 
     #[test]
     fn two_blobs_on_one_line_merge() {
-        // Two 3x3 blobs at rows 1..=3. The unclipped boxes are
-        // (0, 0, 4.125, 5.125) and (4.875, 0, 5.25, 5.125); the horizontal
-        // gap is 0.75, below 1.5 * the shorter height (7.6875).
+        // Two 3x3 blobs at rows 1..=3. Unclip distance is
+        // (3 * 3 * 1.2) / (2 * (3 + 3)) = 0.9, so the unclipped boxes are
+        // (0, 0.1, 3.9, 4.8) and (5.1, 0.1, 4.8, 4.8); the horizontal gap is
+        // 1.2, below 1.5 * the shorter height (7.2). The merged box is
+        // (0, 0.1) with size 9.9 x 4.8.
         let map = map_with(16, 6, &[(0, 1, 3, 3, 0.75), (6, 1, 3, 3, 0.875)]);
         let boxes = boxes_from_map(&map, 16, 6, 16, 6, default_params()).expect("valid map");
         assert_eq!(boxes.len(), 1);
-        assert_box(&boxes[0], 0.0, 0.0, 10.125, 5.125, 0.875);
+        assert_box(&boxes[0], 0.0, 0.1, 9.9, 4.8, 0.875);
     }
 
     #[test]
     fn two_blobs_on_different_lines_do_not_merge() {
-        // Two 3x3 blobs, one at rows 0..=2 and one at rows 5..=7. The boxes
-        // are (0, 0, 5.125, 4.125) and (0, 3.875, 5.125, 4.125); the vertical
-        // centre distance is 3.875, above half the taller height.
+        // Two 3x3 blobs, one at rows 0..=2 and one at rows 5..=7. Unclip
+        // distance is 0.9, so the boxes are (0.1, 0, 4.8, 3.9) and
+        // (0.1, 4.1, 4.8, 3.9); the vertical centre distance is 4.1, above
+        // half the taller height (1.95).
         let map = map_with(8, 8, &[(1, 0, 3, 3, 0.75), (1, 5, 3, 3, 0.875)]);
         let boxes = boxes_from_map(&map, 8, 8, 8, 8, default_params()).expect("valid map");
         assert_eq!(boxes.len(), 2);
-        assert_box(&boxes[0], 0.0, 0.0, 5.125, 4.125, 0.75);
-        assert_box(&boxes[1], 0.0, 3.875, 5.125, 4.125, 0.875);
+        assert_box(&boxes[0], 0.1, 0.0, 4.8, 3.9, 0.75);
+        assert_box(&boxes[1], 0.1, 4.1, 4.8, 3.9, 0.875);
     }
 
     #[test]
@@ -674,8 +679,9 @@ mod tests {
 
     #[test]
     fn boxes_touching_each_edge_are_clamped() {
-        // Four 3x3 corner blobs on a 20x20 map. Unclip distance is 1.125, so
-        // each box is 4.125 x 4.125 and is clipped at the two edges it touches.
+        // Four 3x3 corner blobs on a 20x20 map. Unclip distance is
+        // (3 * 3 * 1.2) / (2 * (3 + 3)) = 0.9, so each box is 3.9 x 3.9 and is
+        // clipped at the two edges it touches.
         let map = map_with(
             20,
             20,
@@ -688,20 +694,21 @@ mod tests {
         );
         let boxes = boxes_from_map(&map, 20, 20, 20, 20, default_params()).expect("valid map");
         assert_eq!(boxes.len(), 4);
-        assert_box(&boxes[0], 0.0, 0.0, 4.125, 4.125, 0.75);
-        assert_box(&boxes[1], 15.875, 0.0, 4.125, 4.125, 0.75);
-        assert_box(&boxes[2], 0.0, 15.875, 4.125, 4.125, 0.75);
-        assert_box(&boxes[3], 15.875, 15.875, 4.125, 4.125, 0.75);
+        assert_box(&boxes[0], 0.0, 0.0, 3.9, 3.9, 0.75);
+        assert_box(&boxes[1], 16.1, 0.0, 3.9, 3.9, 0.75);
+        assert_box(&boxes[2], 0.0, 16.1, 3.9, 3.9, 0.75);
+        assert_box(&boxes[3], 16.1, 16.1, 3.9, 3.9, 0.75);
     }
 
     #[test]
     fn boxes_scale_to_the_original_image() {
-        // A 2x2 blob at (4, 2) becomes a 3.5 x 3.5 box in map pixels. The
-        // original is 24x18, so scale_x is 2 and scale_y is 3.
+        // A 2x2 blob at (4, 2) becomes a 3.2 x 3.2 box in map pixels: the
+        // unclip distance is (2 * 2 * 1.2) / (2 * (2 + 2)) = 0.6. The original
+        // is 24x18, so scale_x is 2 and scale_y is 3.
         let map = map_with(12, 6, &[(4, 2, 2, 2, 0.75)]);
         let boxes = boxes_from_map(&map, 12, 6, 24, 18, default_params()).expect("valid map");
         assert_eq!(boxes.len(), 1);
-        assert_box(&boxes[0], 6.5, 3.75, 7.0, 10.5, 0.75);
+        assert_box(&boxes[0], 6.8, 4.2, 6.4, 9.6, 0.75);
     }
 
     #[test]
@@ -712,13 +719,16 @@ mod tests {
         let params = DetectorParams {
             pixel_threshold: 0.25,
             box_threshold: 0.5,
-            unclip_ratio: 1.5,
+            unclip_ratio: 1.2,
         };
         let mut map = map_with(8, 4, &[(2, 1, 2, 2, 0.75)]);
         map[11] = 0.25;
         let boxes = boxes_from_map(&map, 8, 4, 8, 4, params).expect("valid map");
         assert_eq!(boxes.len(), 1);
-        assert_box(&boxes[0], 1.25, 0.25, 3.5, 3.5, 0.75);
+        // Component bbox 2x2 at (2, 1); unclip distance
+        // (2 * 2 * 1.2) / (2 * (2 + 2)) = 0.6, so the box is (1.4, 0.4) with
+        // size 3.2 x 3.2.
+        assert_box(&boxes[0], 1.4, 0.4, 3.2, 3.2, 0.75);
     }
 
     #[test]
@@ -728,12 +738,15 @@ mod tests {
         let params = DetectorParams {
             pixel_threshold: 0.3,
             box_threshold: 0.5,
-            unclip_ratio: 1.5,
+            unclip_ratio: 1.2,
         };
         let map = map_with(8, 4, &[(2, 1, 2, 2, 0.5)]);
         let boxes = boxes_from_map(&map, 8, 4, 8, 4, params).expect("valid map");
         assert_eq!(boxes.len(), 1);
-        assert_box(&boxes[0], 1.25, 0.25, 3.5, 3.5, 0.5);
+        // Component bbox 2x2 at (2, 1); unclip distance
+        // (2 * 2 * 1.2) / (2 * (2 + 2)) = 0.6, so the box is (1.4, 0.4) with
+        // size 3.2 x 3.2.
+        assert_box(&boxes[0], 1.4, 0.4, 3.2, 3.2, 0.5);
     }
 
     #[test]
@@ -866,7 +879,10 @@ mod tests {
         map[18] = 0.75;
         let boxes = boxes_from_map(&map, 8, 4, 8, 4, default_params()).expect("valid map");
         assert_eq!(boxes.len(), 1);
-        assert_box(&boxes[0], 0.25, 0.25, 3.5, 3.5, 0.75);
+        // Component bbox 2x2 at (1, 1); unclip distance
+        // (2 * 2 * 1.2) / (2 * (2 + 2)) = 0.6, so the box is (0.4, 0.4) with
+        // size 3.2 x 3.2.
+        assert_box(&boxes[0], 0.4, 0.4, 3.2, 3.2, 0.75);
     }
 
     #[test]

@@ -8,10 +8,13 @@
 //! It is **not ground truth**. The fixture is a reduced crop of the
 //! `photo-contrast-2.jpg` probability map written by the evaluation tool:
 //! a 400x120 region around the first line, max-pooled 4x to 100x30 and
-//! quantised to 8 bits. The expected box was produced by the prototype on the
-//! same quantised crop with the default thresholds (0.3 / 0.6 / 1.5). The
-//! core's only deliberate difference from the prototype is the line-merge
-//! rule, and this crop contains a single component, so the two must agree.
+//! quantised to 8 bits. The prototype produced the component bbox on the same
+//! quantised crop with the default thresholds (0.3 / 0.6 / 1.5). The expected
+//! box below re-applies the DBNet unclip formula at the shipped ratio 1.2 to
+//! that same component bbox, so it is independent arithmetic rather than the
+//! new code's output. The core's only deliberate difference from the prototype
+//! is the line-merge rule, and this crop contains a single component, so the
+//! two must agree.
 
 use framecheck_core::{DetectorParams, boxes_from_map};
 
@@ -39,10 +42,16 @@ fn matches_the_javascript_prototype_on_a_real_crop() {
     .expect("valid map");
 
     assert_eq!(boxes.len(), 1);
-    let expected_x = 2.333_333_333_333_333;
-    let expected_y = 3.333_333_333_333_333;
-    let expected_width = 93.333_333_333_333_34;
-    let expected_height = 23.333_333_333_333_336;
+    // The prototype's 1.5 box has component bbox 80x10 at (9, 10). At the
+    // shipped ratio 1.2 the unclip distance is
+    // (80 * 10 * 1.2) / (2 * (80 + 10)) = 16/3, so
+    // x = 9 - 16/3 = 11/3, y = 10 - 16/3 = 14/3,
+    // width = 80 + 32/3 = 272/3 and height = 10 + 32/3 = 62/3. The score does
+    // not depend on the unclip ratio.
+    let expected_x = 11.0 / 3.0;
+    let expected_y = 14.0 / 3.0;
+    let expected_width = 272.0 / 3.0;
+    let expected_height = 62.0 / 3.0;
     let expected_score = 0.983_621_324_086_561_8;
     assert!((boxes[0].x - expected_x).abs() < 1e-9);
     assert!((boxes[0].y - expected_y).abs() < 1e-9);
