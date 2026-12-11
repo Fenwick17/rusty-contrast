@@ -2315,3 +2315,70 @@ Selection: Ratio 1.20 is acceptable. Ratio 1.00 is rejected because a line recal
 | `photo-contrast-6.jpg` | 3 | 1.00 | 1.000 | 0.910 | 0.090 |
 | `photo-contrast-6.jpg` | 3 | 0.84 | 1.000 | 0.869 | 0.131 |
 | `photo-text-cyan.jpg` | 1 | 0.84 | 1.000 | 0.946 | 0.054 |
+
+## Overlap resolution (Slice 5c.2-6b)
+
+This measurement is evaluation-only. It uses the same fifteen real images and
+37 labelled lines as the corrected-metric experiment, the same `paddle-tiny`
+model and the same `framecheck_core::boxes_from_map` post-process. The only
+change is the new overlap-resolution step in `framecheck-core`; no parameter,
+threshold or rule was tuned against the corpus. The shipped unclip ratio is
+1.20, so that is the primary before/after comparison. The other ratios are
+reported because the same eval command produces them.
+
+### Fixed method
+
+- **Before.** The `framecheck-core` code before this slice: `boxes_from_map`
+  merges lines, clamps boxes and sorts them, but leaves overlapping pairs
+  untouched.
+- **After.** The same code with `resolve_overlaps` applied after the merge and
+  clamp steps. For each overlapping pair it resolves along the axis with the
+  smaller overlap, moves both boundaries to the midpoint of the overlap, and
+  leaves the pair unchanged when the overlap is more than 50 percent of the
+  smaller box's extent on that axis or when either box would become smaller
+  than `MIN_BOX_SIDE` or 50 percent of its original extent. It repeats for at
+  most 10 passes with boxes sorted by `y` then `x`.
+- **Metrics.** The corrected-metric definitions are unchanged: overlap pairs
+  are unordered pairs of rounded model boxes with a positive intersection area;
+  text-pixel recall is the fraction of a label's text pixels inside its best
+  model box; Method C is the shipped estimator on that box. The command is
+  `cargo eval-detect --unclip-recall` from the repository root. The before run
+  was made before the core change and the after run after it; both wrote
+  `target/detector-eval/unclip-recall.json`.
+
+### Result (2026-12-11)
+
+At the shipped ratio 1.20 the overlap pairs fall from 4 to 0 with no change to
+the Method C counts and no line losing more than 0.05 recall.
+
+| Ratio 1.20 | Overlap pairs | Tightness median | High | High-correct | Wrong High | Low | None | Exact-correct | Median recall |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Before | 4 | 0.979 (37) | 29 | 29 | 0 | 7 | 1 | 33 / 37 | 1.000 (37) |
+| After | 0 | 0.976 (37) | 29 | 29 | 0 | 7 | 1 | 33 / 37 | 1.000 (37) |
+
+Overlap pairs at every ratio produced by the command:
+
+| Ratio | Before | After |
+| --- | --- | --- |
+| 1.50 | 9 | 0 |
+| 1.20 | 4 | 0 |
+| 1.00 | 2 | 0 |
+| 0.84 | 1 | 0 |
+
+Only two lines change at ratio 1.20, both by a small recall loss:
+
+| Image | Line | Recall before | Recall after | Drop | Method C | Correct |
+| --- | --- | --- | --- | --- | --- | --- |
+| `photo-text-cyan.jpg` | 1 | 0.972 | 0.960 | 0.012 | `#c8d1da` (low) | no |
+| `photo-text-cyan.jpg` | 2 | 0.994 | 0.990 | 0.005 | `#02d6fd` (high) | yes |
+
+No line loses more than 0.05 recall at ratio 1.20, and there is no wrong High.
+The stop condition is therefore not triggered for the shipped configuration.
+
+At the non-shipped baseline ratio 1.50 the resolution turns one wrong Low into
+a wrong High: `photo-contrast-small.jpg` line 1 is `#030305` (low, wrong)
+before and `#030305` (high, wrong) after. The shipped ratio 1.20 keeps that line
+Low and wrong, so this is a side effect of the tighter 1.50 boxes, not of the
+shipped configuration. It is recorded here rather than hidden. Ratios 1.00 and
+0.84 change only their overlap pairs; their Method C counts and per-line
+results are unchanged.

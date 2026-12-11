@@ -382,6 +382,8 @@ struct DetectorBoxesJson {
 /// `unclip_ratio` 1.2). The JSON shape is
 /// `{ "boxes": [{ "x", "y", "width", "height", "score" }] }`, with boxes in
 /// original-image pixels, clamped to the image and sorted by `y` then `x`.
+/// Overlapping suggestions are resolved by `framecheck_core::boxes_from_map`
+/// before they are returned, so the boxes may touch but not share pixels.
 /// Errors are returned as a [`JsError`] with a readable message; this function
 /// never panics on bad input.
 ///
@@ -1031,6 +1033,37 @@ mod tests {
         assert!((boxes[0]["width"].as_f64().expect("width") - 4.44).abs() < 1e-12);
         assert!((boxes[0]["height"].as_f64().expect("height") - 3.44).abs() < 1e-12);
         assert!((boxes[0]["score"].as_f64().expect("score") - 0.75).abs() < 1e-12);
+    }
+
+    #[test]
+    fn detector_boxes_resolves_overlapping_suggestions() {
+        // 8x8 map with two 3x3 blobs at (1, 0) and (1, 4). Their unclipped
+        // boxes are (0.1, 0, 4.8, 3.9) and (0.1, 3.1, 4.8, 4.8), which
+        // overlap by 0.8 px on y. The midpoint is 3.5, so the export returns
+        // (0.1, 0, 4.8, 3.5) and (0.1, 3.5, 4.8, 4.4); they touch at y 3.5.
+        let mut map = vec![0.0f32; 8 * 8];
+        for y in 0..3 {
+            for x in 1..4 {
+                map[(y * 8 + x) as usize] = 0.75;
+            }
+        }
+        for y in 4..7 {
+            for x in 1..4 {
+                map[(y * 8 + x) as usize] = 0.75;
+            }
+        }
+        let json = detector_boxes_impl(&map, 8, 8, 8, 8).expect("valid map");
+        let boxes: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
+        let boxes = boxes["boxes"].as_array().expect("boxes array");
+        assert_eq!(boxes.len(), 2);
+        assert!((boxes[0]["x"].as_f64().expect("x") - 0.1).abs() < 1e-12);
+        assert!((boxes[0]["y"].as_f64().expect("y") - 0.0).abs() < 1e-12);
+        assert!((boxes[0]["width"].as_f64().expect("width") - 4.8).abs() < 1e-12);
+        assert!((boxes[0]["height"].as_f64().expect("height") - 3.5).abs() < 1e-12);
+        assert!((boxes[1]["x"].as_f64().expect("x") - 0.1).abs() < 1e-12);
+        assert!((boxes[1]["y"].as_f64().expect("y") - 3.5).abs() < 1e-12);
+        assert!((boxes[1]["width"].as_f64().expect("width") - 4.8).abs() < 1e-12);
+        assert!((boxes[1]["height"].as_f64().expect("height") - 4.4).abs() < 1e-12);
     }
 
     #[test]
