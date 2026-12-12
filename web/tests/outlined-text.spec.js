@@ -34,7 +34,7 @@ async function loadLines(page, testInfo, name, colour) {
 
 const outlineBox = (page, number = 1) =>
   page.getByRole('checkbox', {
-    name: `This text has an outline (Area ${number})`,
+    name: `This text has an outline, shadow or glow (Area ${number})`,
   });
 
 // Both photos have a black outline. The fills are in tests/corpus/colours.toml.
@@ -66,7 +66,7 @@ for (const { name, colour, before, message } of [
     await expect(outlineBox(page)).toBeFocused();
     await expect(item.locator('.area-outlined')).toContainText(message);
     await expect(item.locator('.area-outlined')).toContainText(
-      'cannot confirm WCAG colour contrast for outlined text. Use your own judgement.',
+      'cannot confirm WCAG colour contrast for text with these effects. Use your own judgement.',
     );
     await expect(page.locator('#status-summary')).toContainText('1 unverified');
     const report = await readReport(page);

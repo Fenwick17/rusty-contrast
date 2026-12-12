@@ -509,11 +509,11 @@ Written and committed before the rule was run on any corpus image. Neither the r
 
 ## Outlined text (2026-12-12)
 
-- **Outlined text is never a pass or a fail.** Adam's decision: the fill colour is measured as usual, but the result is "CAN'T CONFIRM" with a message that says whether the fill would have enough contrast on its own, that the tool cannot confirm WCAG colour contrast for outlined text, and that the user must use their own judgement.
-- **The user says which text is outlined.** Each area has a "This text has an outline" checkbox. The page cannot detect outlines: the enclosure and outward-walk experiments failed (`docs/DETECTOR-EVAL.md`). A note under the areas says so, because an unticked outlined line can still show PASS or FAIL.
+- **Text with an outline, shadow or glow is never a pass or a fail.** Adam's decision (shadows and glows get the same treatment for now; the interface may be fine-tuned later): the fill colour is measured as usual, but the result is "CAN'T CONFIRM" with a message that says whether the fill would have enough contrast on its own, that the tool cannot confirm WCAG colour contrast for text with these effects, and that the user must use their own judgement.
+- **The user says which text has an effect.** Each area has a "This text has an outline, shadow or glow" checkbox. The page cannot detect these: the enclosure and outward-walk experiments failed (`docs/DETECTOR-EVAL.md`). A note under the areas says so, because an unticked outlined line can still show PASS or FAIL.
 - **The rule is in core, so the saved report agrees with the page.** `FlatArea::outlined` gives `Status::Unverified`, `failed: false` and the reason `outlined_fill_fails` or `outlined_fill_passes`. Another failing area still makes the overall result fail. The numbers, regions and failing-area overlay are unchanged.
-- **Areas file.** An optional, additive `outlined: true`. The schema version stays 1.
-- **Not covered.** The CLI has no flag for it. Shadows and glows are not mentioned in the checkbox.
+- **Areas file.** An optional, additive `outlined: true`, which covers all three effects. The schema version stays 1.
+- **Not covered.** The CLI has no flag for it.
 
 ## Accessibility (WCAG 2.2 AA)
 
