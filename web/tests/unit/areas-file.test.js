@@ -559,3 +559,38 @@ test('parseAreasFile treats a missing settings block as empty', () => {
   assert.equal(result.ok, true);
   assert.deepEqual(result.settings, {});
 });
+
+test('an outlined area round-trips, with or without a colour', () => {
+  const area = { x: 1, y: 2, width: 10, height: 20 };
+  const built = buildAreasFile({
+    imageName: 'photo.png',
+    imageWidth: 400,
+    imageHeight: 200,
+    areas: [
+      { ...area, colour: '#ffffff', outlined: true },
+      { ...area, colour: null, outlined: true },
+      { ...area, colour: '#ffffff', outlined: false },
+    ],
+    settings: {},
+  });
+  assert.deepEqual(built.areas, [
+    { ...area, colour: '#ffffff', outlined: true },
+    { ...area, colour: null, outlined: true },
+    { ...area, colour: '#ffffff' },
+  ]);
+  assert.deepEqual(parse(file({ areas: built.areas })).areas, built.areas);
+});
+
+test('parseAreasFile rejects a non-boolean outlined value', () => {
+  const result = parse(
+    file({
+      areas: [
+        { x: 0, y: 0, width: 10, height: 10, colour: '#ffffff', outlined: 'yes' },
+      ],
+    }),
+  );
+  assert.deepEqual(result, {
+    ok: false,
+    error: 'Area 1 has an invalid outlined value "yes". Use true or false.',
+  });
+});

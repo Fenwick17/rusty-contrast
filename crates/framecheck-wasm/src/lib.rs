@@ -66,6 +66,9 @@ struct AreaRequest {
     width: u32,
     height: u32,
     colour: String,
+    /// The text has an outline, so its result cannot be confirmed.
+    #[serde(default)]
+    outlined: bool,
 }
 
 /// The report and heatmap for one flattened-image analysis.
@@ -566,13 +569,18 @@ fn parse_request(json: &str) -> Result<ParsedRequest, String> {
         .areas
         .iter()
         .map(|area| {
-            Ok(FlatArea::new(
+            let flat = FlatArea::new(
                 area.x,
                 area.y,
                 area.width,
                 area.height,
                 Rgb8::from_hex(&area.colour).map_err(|error| error.to_string())?,
-            ))
+            );
+            Ok(if area.outlined {
+                flat.with_outline()
+            } else {
+                flat
+            })
         })
         .collect::<Result<Vec<_>, String>>()?;
 
@@ -778,6 +786,25 @@ mod tests {
         let json = r##"{"areas":[{"x":5,"y":5,"width":10,"height":10,"colour":"#ffffff"}]}"##;
         let error = analyse_flat_impl(&rgba, 10, 10, json).unwrap_err();
         assert!(error.contains("outside"), "{error}");
+    }
+
+    #[test]
+    fn outlined_text_is_unverified_in_the_report() {
+        // White text on black passes when it is not outlined.
+        let rgba = image(10, 10, [0, 0, 0], (4, 4, 2, 2), [255, 255, 255]);
+        for (outlined, status) in [("true", "unverified"), ("false", "pass")] {
+            let json = format!(
+                r##"{{"areas":[{{"x":0,"y":0,"width":10,"height":10,"colour":"#ffffff","outlined":{outlined}}}]}}"##
+            );
+            let output = analyse_flat_impl(&rgba, 10, 10, &json).expect("analysis succeeds");
+            let report: serde_json::Value =
+                serde_json::from_str(&output.report_json).expect("valid JSON");
+            assert_eq!(report["status"], status);
+            assert_eq!(report["areas"][0]["status"], status);
+            if outlined == "true" {
+                assert_eq!(report["areas"][0]["reason"], "outlined_fill_passes");
+            }
+        }
     }
 
     #[test]

@@ -197,6 +197,9 @@ test('cancelling a toolbar download returns focus to a visible control', async (
   await holdModel(page, 3000);
   await loadFixture(page);
   await downloadFromToolbar(page);
+  // Closing the dialog returns focus here a moment later. Wait for it, so it
+  // cannot take focus from Cancel before the key press.
+  await expect(findButton(page)).toBeFocused();
   await page.locator('#detector-cancel').focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('#detector-status')).toContainText(
