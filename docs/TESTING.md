@@ -43,8 +43,10 @@ commands below; run the full list before merging.
 - `cargo mutate` runs mutation testing on `framecheck-core` only when the crate
   changed against `main`. It writes the core diff to a temporary file and runs
   `cargo mutants --in-diff`. `cargo mutate --full` runs every mutant and
-  `cargo mutate --file <path>` runs one file. It uses half the available cores,
-  capped at 4, and lowers the count when free memory is short. Missed mutants
+  `cargo mutate --file <path>` runs one file. It runs in the background: two
+  workers on a quarter of the cores, at idle priority through a systemd scope
+  (or `nice` where there is no systemd). `--fast` uses up to 4 workers on the
+  whole machine. `--shard k/n` runs one part of the mutants. Missed mutants
   and errors exit non-zero; timeouts are counted as caught and listed
   separately.
 - `cargo test --workspace` uses the optimised test profile (see below), so the
@@ -67,9 +69,16 @@ triples that cost; the unoptimised profile keeps the mutation run fast. The
 - `--profile mutants`: the unoptimised profile. Without it, the optimised test
   profile triples the per-mutant build (73 s vs 34 s on the 67-mutant
   `color.rs` subset).
-- `--minimum-test-timeout 5`: the auto-set timeout falls from 20 s to 5 s. The
-  core tests take about 0.5 s, so this only makes a hanging mutant fail faster;
-  it does not change any result.
+- `--minimum-test-timeout 20`: a timeout counts as caught, so a slowed-down
+  background run must not time out on a mutant the tests would have missed. The
+  core tests take about 0.5 s.
+- `debug = false` and `-- --lib --tests`: no debug info, and no doc-test pass
+  (core has no doc tests). On one eighth of the mutants with 4 workers this took
+  the run from 73 s to 53 s with the same result.
+- More than 4 workers: no faster (73 s with 4, 74 s with 8), because each build
+  already uses several threads; rejected.
+- `PROPTEST_MAX_SHRINK_ITERS=0`: no difference; rejected. Optimised
+  dependencies: slower, because every worker builds its own copy; rejected.
 - `--test-tool nextest`: no faster than the default `cargo` tool (80 s vs 79 s
   on the same subset); rejected.
 - `--copy-target false`: no measurable effect (80 s vs 79 s); the default is
@@ -1179,8 +1188,9 @@ cargo web-test
 The full command list lives in the root `AGENTS.md`. During a slice,
 `cargo check-fast` covers fmt, clippy and the tests for the crates that
 changed. Before merging, run the full list. `cargo mutate` skips mutation
-testing when `framecheck-core` did not change; run `cargo mutate --full` before
-merging a slice that changes core, or when asked. Exclusions in
+testing when `framecheck-core` did not change. The full run happens on GitHub
+(`.github/workflows/mutants.yml`, four parallel parts) for every pull request
+that can change core, and must pass before merging. Exclusions in
 `.cargo/mutants.toml` need a written reason and must never be added to get a
 green result without asking.
 

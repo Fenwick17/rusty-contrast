@@ -23,3 +23,5 @@ opt-level = 1
 [profile.mutants]
 inherits = "test"
 opt-level = 0
+# Nobody debugs a mutant, and debug info costs time on every build.
+debug = false

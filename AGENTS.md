@@ -32,9 +32,11 @@ Run these in order before calling work done:
 4. `cargo build -p framecheck-core --target wasm32-unknown-unknown`
 5. `cargo build -p framecheck-wasm --target wasm32-unknown-unknown`
 6. `cargo web-test`
-7. `cargo mutate` — required when `framecheck-core` changes. Run
-   `cargo mutate --full` before merging a slice that changes core, or when
-   asked. Slices that do not touch core skip mutants.
+7. `cargo mutate` — required when `framecheck-core` changes. It
+   tests the changed lines in the background. The full run happens on GitHub
+   (the "Mutation tests" workflow) and must pass before merging a slice that
+   changes core. Run `cargo mutate --full` locally only when asked. Slices that
+   do not touch core skip mutants.
 
 During a slice, `cargo check-fast` runs fmt, clippy and the tests for the
 crates that changed against `main`. It is a shortcut, not the definition of
