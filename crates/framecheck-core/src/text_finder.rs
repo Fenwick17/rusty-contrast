@@ -1,0 +1,832 @@
+//! Find the pixels of some text, including text whose colour changes.
+//!
+//! Matching one colour works for solid text. In gradient text, or text that
+//! fades, most letters are some other colour, and counting those as background
+//! compares the text with itself. This module follows the colour along the
+//! letters instead, and reads the text colour again next to every measured
+//! pixel.
+//!
+//! The method is "Gradient text from the image alone" in
+//! `docs/DETECTOR-EVAL.md`, which also records how it was tested:
+//!
+//! 1. **What stands out.** Every pixel is compared with the median colour of
+//!    its surroundings.
+//! 2. **Follow the colour.** From a starting colour, similar neighbouring
+//!    groups join when they continue it, across gaps between letters too.
+//!    Without a known colour, the start is the commonest colour that stands
+//!    out, and further colours are picked up until nearly everything that
+//!    stands out is accounted for.
+//! 3. **Check the letters.** A shape with soft edges, very thick strokes, long
+//!    straight runs or a colour edge inside it is not trusted as a letter.
+//!
+//! When these steps do not give a clear answer the finder says so. It never
+//! guesses.
+
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+
+use crate::color::Rgb8;
+use crate::flat::DEFAULT_TEXT_TOLERANCE;
+use crate::frame::Frame;
+use crate::pixel_grid::{Bounds, Grid, MIN_SHAPE_PIXELS, distance, upper_middle};
+use crate::report::AreaBox;
+use crate::text_colour::{
+    TextColourConfidence, TextColourError, TextColourEstimate, estimate_text_colour,
+};
+
+/// Neighbouring pixels this similar belong to one group.
+const STEP: u8 = 8;
+/// Two parts of the text may differ by this much and still be one gradual
+/// change. Background differs from its surroundings by no more than this.
+const JUMP: u8 = 24;
+/// A pixel this far from its surroundings is a strong sign of text.
+const STANDS_OUT: u8 = 48;
+/// How many pixels away a blurred letter edge can reach.
+const NEAR: usize = 3;
+/// What stands out this close to the text is its blurred edge.
+const EDGE: usize = 2;
+
+/// How many colours may be picked up.
+const MAX_STARTS: usize = 6;
+/// Less than this share of what stands out is not worth another colour.
+const LEFT_OVER_PART: f64 = 0.03;
+/// The text found must account for this share of what stands out, and must
+/// itself differ from its surroundings in this share of its pixels.
+const EXPLAINED_SHARE: f64 = 0.80;
+
+/// The share of a letter's outline that must be a sharp change of colour.
+const MIN_SHARP_SHARE: f64 = 0.80;
+/// Stroke depth against the tallest shape. No letter is thicker.
+const MAX_DEPTH_HEIGHTS: f64 = 0.22;
+/// Stroke depth against the other shapes, when there are enough to compare.
+const MAX_DEPTH_RATIO: f64 = 1.75;
+const MAX_EXTRA_DEPTH: f64 = 2.0;
+const ENOUGH_SHAPES: usize = 3;
+/// A straight run longer than this many shape heights is not part of a letter.
+const MAX_RUN_HEIGHTS: f64 = 1.2;
+/// A shape this tall, against the tallest, is used to learn the stroke depth.
+const TALL_SHARE: f64 = 0.40;
+/// A colour edge inside a stroke: this much change over this many pixels, all
+/// of them at least this deep.
+const INNER_CHANGE: u8 = 12;
+const INNER_SPAN: usize = 4;
+const INNER_DEPTH: usize = 3;
+
+/// Blurred edges lie between the text and its background in brightness. A pixel
+/// this far outside that is something else, and enough of them, against the
+/// text, suggest an outline. JPEG smears colour, so colour is not used.
+const OWN_BRIGHTNESS: f64 = 40.0;
+const OUTLINE_SHARE: f64 = 0.20;
+
+/// Strokes this shallow are so thin that blur alone changes their measurement.
+const THIN_DEPTH: f64 = 2.0;
+
+/// How many parts the text is split into to describe its colours.
+const PARTS: usize = 8;
+
+/// Where the text colour changes, for text that is not one colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ColourChange {
+    /// `from` is at the top and `to` at the bottom.
+    TopToBottom,
+    /// `from` is at the left and `to` at the right.
+    LeftToRight,
+    /// Both colours are used, but not as one change from end to end.
+    Mixed,
+}
+
+/// Two colours that describe text that is not one colour. They are read from
+/// blurred pixels, so they are close to the real colours but not exact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextColours {
+    pub from: Rgb8,
+    pub to: Rgb8,
+    pub change: ColourChange,
+}
+
+/// Estimate the text colour of an area, including text that changes colour.
+///
+/// The text is first read from what stands out in the area. When that is clear,
+/// its commonest colour is a [`TextColourConfidence::High`] answer. When it is
+/// not, the answer is that of [`estimate_text_colour`], which looks for one
+/// solid colour.
+///
+/// # Errors
+///
+/// Returns [`TextColourError`] when the area is empty or not fully inside the
+/// frame.
+pub fn estimate_area_colour(
+    frame: &Frame,
+    area: AreaBox,
+) -> Result<TextColourEstimate, TextColourError> {
+    let mut estimate = estimate_text_colour(frame, area)?;
+    let config = FinderConfig {
+        tolerance: DEFAULT_TEXT_TOLERANCE,
+        edge_radius: EDGE,
+    };
+    if let Ok(found) = TextFinder::new(frame, area, config).in_image(None) {
+        estimate.colour = Some(found.colour);
+        estimate.confidence = TextColourConfidence::High;
+    }
+    Ok(estimate)
+}
+
+/// Why the finder has no answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotFound {
+    /// Another strong colour hugs the text.
+    LooksOutlined,
+    /// The text and the picture behind it cannot be told apart.
+    NotSeparated,
+}
+
+/// The text found in an area.
+#[derive(Debug)]
+pub(crate) struct FoundText {
+    /// The text pixels, area-local and row by row.
+    pub(crate) text: Vec<bool>,
+    /// For each area pixel, the text colour to compare it with. `None` for text
+    /// and for the blurred edges next to it.
+    pub(crate) compare_with: Vec<Option<Rgb8>>,
+    /// The commonest text colour.
+    pub(crate) colour: Rgb8,
+    /// The colours of text that is not one colour.
+    pub(crate) colours: Option<TextColours>,
+    /// The strokes are very thin, so blur affects the measurement.
+    pub(crate) thin: bool,
+    /// Part of what was followed does not look like letters and was dropped.
+    pub(crate) rejected: bool,
+}
+
+/// How pixels near the text are treated. Both are settings of the check.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FinderConfig {
+    /// Largest per-channel difference for a pixel to match the starting colour.
+    pub(crate) tolerance: u8,
+    /// How far blurred edges reach; they are not measured.
+    pub(crate) edge_radius: usize,
+}
+
+/// The letters found, before anything is measured.
+struct Letters {
+    text: Vec<bool>,
+    typical_depth: f64,
+    tallest: usize,
+    rejected: bool,
+}
+
+/// One area of a frame and everything known about its surroundings.
+pub(crate) struct TextFinder {
+    grid: Grid,
+    /// The area inside the grid. The rest is a margin round it.
+    area: Bounds,
+    config: FinderConfig,
+    /// The shorter side of the area: how far the surroundings reach.
+    reach: usize,
+    /// The median colour around each pixel, and how far the pixel is from it.
+    local: Vec<[u8; 3]>,
+    contrast: Vec<u8>,
+    /// Pixels of the area that clearly differ from their surroundings.
+    standing_out: Vec<usize>,
+}
+
+impl TextFinder {
+    /// Look at an area that lies inside the frame.
+    pub(crate) fn new(frame: &Frame, area: AreaBox, config: FinderConfig) -> Self {
+        let reach = area.width.min(area.height);
+        let margin = (reach / 4).max(8);
+        let x = area.x.saturating_sub(margin);
+        let y = area.y.saturating_sub(margin);
+        let window = AreaBox {
+            x,
+            y,
+            width: (area.x + area.width + margin).min(frame.width()) - x,
+            height: (area.y + area.height + margin).min(frame.height()) - y,
+        };
+        let grid = Grid::new(frame, window);
+        let left = (area.x - x) as usize;
+        let top = (area.y - y) as usize;
+        let area = Bounds {
+            left,
+            right: left + area.width as usize - 1,
+            top,
+            bottom: top + area.height as usize - 1,
+        };
+        let local = surroundings(frame, window, reach);
+        let contrast: Vec<u8> = (local.iter().zip(&grid.pixels))
+            .map(|(&local, &pixel)| distance(pixel, local))
+            .collect();
+        let standing_out = (grid.within(area))
+            .filter(|&index| contrast[index] > STANDS_OUT)
+            .collect();
+        Self {
+            grid,
+            area,
+            config,
+            reach: reach as usize,
+            local,
+            contrast,
+            standing_out,
+        }
+    }
+
+    /// Find the text from its known colour. Only that colour and its gradual
+    /// changes count as text.
+    pub(crate) fn starting_from(&self, colour: Rgb8) -> Result<FoundText, NotFound> {
+        let letters = self.letters(self.continue_from(bytes(colour)))?;
+        Ok(self.describe(letters, colour))
+    }
+
+    /// Find the text from the image alone.
+    ///
+    /// What stands out is tried first, because it must account for nearly all
+    /// of itself. `estimate` is the fallback, and only when it stands out.
+    pub(crate) fn in_image(&self, estimate: Option<Rgb8>) -> Result<FoundText, NotFound> {
+        let mut rejected = false;
+        if let Some((text, colour)) = self.everything_standing_out() {
+            self.check_outline(&text)?;
+            let letters = self.letters(text)?;
+            if !letters.rejected {
+                return Ok(self.describe(letters, rgb(colour)));
+            }
+            rejected = true;
+        }
+        let colour = (estimate.filter(|&colour| self.colour_stands_out(bytes(colour))))
+            .ok_or(NotFound::NotSeparated)?;
+        let text = self.continue_from(bytes(colour));
+        self.check_outline(&text)?;
+        let mut letters = self.letters(text)?;
+        letters.rejected |= rejected;
+        Ok(self.describe(letters, colour))
+    }
+
+    /// Whether the pixels of this colour in the area are mostly not background.
+    fn colour_stands_out(&self, colour: [u8; 3]) -> bool {
+        let mut differs: Vec<u8> = (self.grid.within(self.area))
+            .filter(|&index| self.matches(index, colour))
+            .map(|index| self.contrast[index])
+            .collect();
+        !differs.is_empty() && upper_middle(&mut differs) > STANDS_OUT
+    }
+
+    fn matches(&self, index: usize, colour: [u8; 3]) -> bool {
+        distance(self.grid.pixels[index], colour) <= self.config.tolerance
+    }
+
+    /// Every pixel of one colour, and everything that gradually continues it.
+    fn continue_from(&self, colour: [u8; 3]) -> Vec<bool> {
+        let seed = (0..self.grid.pixels.len())
+            .map(|index| self.matches(index, colour))
+            .collect();
+        self.follow(seed)
+    }
+
+    /// Follow the text colour from group to group.
+    fn follow(&self, seed: Vec<bool>) -> Vec<bool> {
+        let mut waiting: Vec<Group> = (self.grid.similar_groups(&seed, STEP).into_iter())
+            .filter_map(|pixels| self.group(pixels))
+            .collect();
+        // Tiny groups are blurred edges: they join, but nothing joins to them.
+        let mut helpers = seed.clone();
+        let mut text = seed;
+        loop {
+            let (joined, rest): (Vec<Group>, Vec<Group>) =
+                (waiting.into_iter()).partition(|group| self.joins(group, &helpers));
+            if joined.is_empty() {
+                return text;
+            }
+            for group in joined {
+                for &index in &group.pixels {
+                    text[index] = true;
+                    helpers[index] |= group.is_large();
+                }
+            }
+            waiting = rest;
+        }
+    }
+
+    /// Text differs from its own surroundings. A patch of background does not,
+    /// so it is never a group that can join.
+    fn group(&self, pixels: Vec<usize>) -> Option<Group> {
+        let mut differs: Vec<u8> = pixels.iter().map(|&index| self.contrast[index]).collect();
+        if upper_middle(&mut differs) <= JUMP {
+            return None;
+        }
+        Some(Group {
+            colour: self.grid.median(pixels.iter().copied())?,
+            bounds: self.grid.bounds(&pixels)?,
+            pixels,
+        })
+    }
+
+    /// Whether a group continues the text: it touches it with almost no change
+    /// of colour, or its colour is close to that of the nearest text.
+    fn joins(&self, group: &Group, text: &[bool]) -> bool {
+        let grid = &self.grid;
+        let touches = group.pixels.iter().any(|&index| {
+            (grid.neighbours(index))
+                .any(|next| text[next] && distance(grid.pixels[index], grid.pixels[next]) <= STEP)
+        });
+        if touches {
+            return true;
+        }
+        let mut near: Vec<usize> = (group.pixels.iter())
+            .flat_map(|&index| grid.square(index, NEAR))
+            .filter(|&index| text[index])
+            .collect();
+        near.sort_unstable();
+        near.dedup();
+        let continues_near = (grid.median(near.into_iter()))
+            .is_some_and(|near| distance(group.colour, near) <= JUMP);
+        continues_near
+            || (group.is_large()
+                && (self.facing_difference(group, text))
+                    .is_some_and(|difference| difference <= JUMP))
+    }
+
+    /// How far a group's colour is from the closest text, comparing the two
+    /// sides that face each other. Text further away than the height of the
+    /// area is not looked at.
+    fn facing_difference(&self, group: &Group, text: &[bool]) -> Option<u8> {
+        let grid = &self.grid;
+        let mut look = 4;
+        loop {
+            let look_now = look.min(self.reach);
+            let found: Vec<usize> = (grid.within(group.bounds.grown(look_now, grid)))
+                .filter(|&index| text[index])
+                .collect();
+            if found.len() >= MIN_SHAPE_PIXELS {
+                let facing = grid.bounds(&found)?.grown(look_now + 4, grid);
+                let side: Vec<usize> = (group.pixels.iter().copied())
+                    .filter(|&index| facing.contains(grid.position(index)))
+                    .collect();
+                let side = if side.len() >= MIN_SHAPE_PIXELS {
+                    grid.median(side.into_iter())?
+                } else {
+                    group.colour
+                };
+                return Some(distance(side, grid.median(found.into_iter())?));
+            }
+            if look >= self.reach {
+                return None;
+            }
+            look += look / 2;
+        }
+    }
+
+    /// Find the text from the commonest colour that stands out, then pick up
+    /// further colours while something that stands out is left over. Returns
+    /// the text and its commonest colour, or `None` when too much stays left
+    /// over or what was found is mostly background.
+    fn everything_standing_out(&self) -> Option<(Vec<bool>, [u8; 3])> {
+        let total = self.standing_out.len() as f64;
+        let mut text = vec![false; self.grid.pixels.len()];
+        let mut first = None;
+        for _ in 0..MAX_STARTS {
+            let left = self.left_over(&text);
+            if (left.len() as f64) < LEFT_OVER_PART * total {
+                break;
+            }
+            let colour = self.commonest(&left)?;
+            first.get_or_insert(colour);
+            for (text, more) in text.iter_mut().zip(self.continue_from(colour)) {
+                *text |= more;
+            }
+        }
+        let left = self.left_over(&text).len() as f64;
+        let found = text.iter().filter(|&&is_text| is_text).count() as f64;
+        let distinct = (text.iter().zip(&self.contrast))
+            .filter(|&(&is_text, &contrast)| is_text && contrast > JUMP)
+            .count() as f64;
+        let explained =
+            left <= (1.0 - EXPLAINED_SHARE) * total && distinct >= EXPLAINED_SHARE * found;
+        if explained {
+            Some((text, first?))
+        } else {
+            None
+        }
+    }
+
+    /// What stands out and is neither text nor a blurred edge of it.
+    fn left_over(&self, text: &[bool]) -> Vec<usize> {
+        let nearest = self.grid.nearest(text);
+        (self.standing_out.iter().copied())
+            .filter(|&index| nearest[index].is_none_or(|(_, far)| far > EDGE))
+            .collect()
+    }
+
+    /// The commonest colour of some pixels, read from the middle of strokes,
+    /// which stand out more than their blurred edges.
+    fn commonest(&self, pixels: &[usize]) -> Option<[u8; 3]> {
+        let centres: Vec<usize> = (pixels.iter().copied())
+            .filter(|&index| {
+                (self.grid.square(index, 1)).all(|near| self.contrast[near] <= self.contrast[index])
+            })
+            .collect();
+        let from = if centres.is_empty() { pixels } else { &centres };
+        let mut buckets: BTreeMap<[u8; 3], Vec<usize>> = BTreeMap::new();
+        for &index in from {
+            let bucket = self.grid.pixels[index].map(|channel| channel >> 4);
+            buckets.entry(bucket).or_default().push(index);
+        }
+        let commonest = buckets.into_values().max_by_key(Vec::len)?;
+        self.grid.median(commonest.into_iter())
+    }
+
+    /// Stop when another strong colour hugs the text, as an outline does.
+    fn check_outline(&self, text: &[bool]) -> Result<(), NotFound> {
+        let grid = &self.grid;
+        let nearest = grid.nearest(text);
+        let own = (self.standing_out.iter())
+            .filter(|&&index| {
+                nearest[index].is_some_and(|(source, far)| {
+                    (1..=NEAR).contains(&far)
+                        && outside_range(
+                            brightness(grid.pixels[index]),
+                            brightness(grid.pixels[source]),
+                            brightness(self.local[index]),
+                        )
+                })
+            })
+            .count();
+        let size = grid.within(self.area).filter(|&index| text[index]).count();
+        if own as f64 > OUTLINE_SHARE * size as f64 {
+            return Err(NotFound::LooksOutlined);
+        }
+        Ok(())
+    }
+
+    /// Keep the shapes that look like letters. A dropped shape is background.
+    fn letters(&self, mut text: Vec<bool>) -> Result<Letters, NotFound> {
+        let grid = &self.grid;
+        let depth = grid.depth(&text);
+        let shapes: Vec<Shape> = (grid.shapes(&text).into_iter())
+            .filter_map(|pixels| {
+                Some(Shape {
+                    deepest: pixels.iter().map(|&index| depth[index]).max()?,
+                    bounds: grid.bounds(&pixels)?,
+                    pixels,
+                })
+            })
+            .collect();
+        let tallest = (shapes.iter().map(|shape| shape.bounds.height()))
+            .max()
+            .unwrap_or(0);
+        // Specks and dots say nothing about the stroke, so only tall shapes count.
+        let typical_depth = middle(
+            (shapes.iter())
+                .filter(|shape| shape.bounds.height() as f64 >= TALL_SHARE * tallest as f64)
+                .map(|shape| shape.deepest)
+                .collect(),
+        );
+        let usual = Usual {
+            depth: typical_depth,
+            shapes: shapes.len(),
+            tallest,
+        };
+        let mut rejected = false;
+        for shape in &shapes {
+            if !self.is_letter(shape, &depth, &usual) {
+                rejected = true;
+                for &index in &shape.pixels {
+                    text[index] = false;
+                }
+            }
+        }
+        if !text.contains(&true) {
+            return Err(NotFound::NotSeparated);
+        }
+        Ok(Letters {
+            text,
+            typical_depth,
+            tallest,
+            rejected,
+        })
+    }
+
+    fn is_letter(&self, shape: &Shape, depth: &[usize], usual: &Usual) -> bool {
+        let mut inside = vec![false; depth.len()];
+        for &index in &shape.pixels {
+            inside[index] = true;
+        }
+        self.has_sharp_edges(shape, &inside)
+            && !usual.is_too_thick(shape.deepest)
+            && self.longest_run(shape, &inside) as f64 <= MAX_RUN_HEIGHTS * usual.tallest as f64
+            && self.inner_edge(shape, &inside, depth) as f64 <= usual.depth * usual.depth
+    }
+
+    /// Whether nearly all of the outline is a clear change of colour.
+    fn has_sharp_edges(&self, shape: &Shape, inside: &[bool]) -> bool {
+        let grid = &self.grid;
+        let edge: Vec<usize> = (shape.pixels.iter().copied())
+            .filter(|&index| grid.neighbours(index).any(|next| !inside[next]))
+            .collect();
+        let sharp = (edge.iter())
+            .filter(|&&index| {
+                (grid.square(index, NEAR)).any(|near| {
+                    !inside[near] && distance(grid.pixels[index], grid.pixels[near]) > JUMP
+                })
+            })
+            .count();
+        sharp as f64 >= MIN_SHARP_SHARE * edge.len() as f64
+    }
+
+    /// The longest unbroken row of the shape's pixels.
+    fn longest_run(&self, shape: &Shape, inside: &[bool]) -> usize {
+        let mut longest = 0;
+        let mut run = 0;
+        // Boxes are walked row by row, so a run ends at the left edge too.
+        for index in self.grid.within(shape.bounds) {
+            if !inside[index] || self.grid.position(index).0 == shape.bounds.left {
+                run = 0;
+            }
+            run += usize::from(inside[index]);
+            longest = longest.max(run);
+        }
+        longest
+    }
+
+    /// How many pixels of a shape sit on a colour edge inside it. Two things of
+    /// different colour that touch, such as a letter and a lamp behind it, have
+    /// one. A gradient does not.
+    fn inner_edge(&self, shape: &Shape, inside: &[bool], depth: &[usize]) -> usize {
+        let grid = &self.grid;
+        let deep = |index: usize| inside[index] && depth[index] >= INNER_DEPTH;
+        let mut smooth: Vec<Option<[u8; 3]>> = vec![None; grid.pixels.len()];
+        for &index in shape.pixels.iter().filter(|&&index| deep(index)) {
+            smooth[index] = grid.median(grid.square(index, 2).filter(|&near| inside[near]));
+        }
+        // Pixels this deep never reach the side of the grid, so stepping past
+        // the end of a row always meets one that is not deep.
+        let change = |from: Option<usize>, stride: usize| -> Option<u8> {
+            let from = from?;
+            let colour = |step: usize| smooth.get(from + step * stride).copied().flatten();
+            let deep_all_along = (1..INNER_SPAN).all(|step| colour(step).is_some());
+            let (near, far) = colour(0).zip(colour(INNER_SPAN))?;
+            deep_all_along.then(|| distance(near, far))
+        };
+        let changes = |index: usize, stride: usize| {
+            let Some(here) = change(Some(index), stride) else {
+                return false;
+            };
+            // A steep gradient changes as much before or after. An edge does not.
+            let before = change(index.checked_sub(INNER_SPAN * stride), stride).unwrap_or(0);
+            let after = change(Some(index + INNER_SPAN * stride), stride).unwrap_or(0);
+            here.saturating_sub(before.max(after)) > INNER_CHANGE
+        };
+        (shape.pixels.iter())
+            .filter(|&&index| changes(index, 1) || changes(index, grid.width))
+            .count()
+    }
+
+    /// Read the text colour next to every pixel that will be measured.
+    fn describe(&self, letters: Letters, colour: Rgb8) -> FoundText {
+        let grid = &self.grid;
+        let Letters {
+            text,
+            typical_depth,
+            tallest,
+            rejected,
+        } = letters;
+        let half_side = ((2.0 * typical_depth) as usize).max(tallest / 4).max(2);
+        let nearest = grid.nearest(&text);
+        let mut colours: BTreeMap<usize, Option<Rgb8>> = BTreeMap::new();
+        let compare_with = (grid.within(self.area))
+            .map(|index| {
+                let (source, _) =
+                    nearest[index].filter(|&(_, far)| far > self.config.edge_radius)?;
+                *colours.entry(source).or_insert_with(|| {
+                    let near = grid.square(source, half_side).filter(|&near| text[near]);
+                    self.unblurred(near).map(rgb)
+                })
+            })
+            .collect();
+        FoundText {
+            compare_with,
+            colour,
+            colours: self.text_colours(&text),
+            thin: typical_depth <= THIN_DEPTH,
+            rejected,
+            text: grid.within(self.area).map(|index| text[index]).collect(),
+        }
+    }
+
+    /// The colour of some text. Blurred edges are dimmer than the real colour,
+    /// so it is read from the quarter of the pixels that stand out most.
+    fn unblurred(&self, pixels: impl Iterator<Item = usize>) -> Option<[u8; 3]> {
+        // The most contrast first, then the order in the grid.
+        let mut ranked: Vec<(u8, u32)> = pixels
+            .map(|index| (u8::MAX - self.contrast[index], index as u32))
+            .collect();
+        let quarter = ranked.len().div_ceil(4);
+        if quarter < ranked.len() {
+            ranked.select_nth_unstable(quarter);
+            ranked.truncate(quarter);
+        }
+        (self.grid).median(ranked.into_iter().map(|(_, index)| index as usize))
+    }
+
+    /// Two colours that describe the text in the area, unless it is one colour.
+    fn text_colours(&self, text: &[bool]) -> Option<TextColours> {
+        let pixels: Vec<usize> = (self.grid.within(self.area))
+            .filter(|&index| text[index])
+            .collect();
+        let b = self.grid.bounds(&pixels)?;
+        let mut down = vec![Vec::new(); PARTS];
+        let mut across = vec![Vec::new(); PARTS];
+        for index in pixels {
+            let (x, y) = self.grid.position(index);
+            down[(y - b.top) * PARTS / b.height()].push(index);
+            across[(x - b.left) * PARTS / b.width()].push(index);
+        }
+        let (down, down_by) = self.change_along(down, ColourChange::TopToBottom)?;
+        let (across, across_by) = self.change_along(across, ColourChange::LeftToRight)?;
+        let (colours, by) = if across_by > down_by {
+            (across, across_by)
+        } else {
+            (down, down_by)
+        };
+        (by > JUMP).then_some(colours)
+    }
+
+    /// The largest change of colour along the parts of the text, in order.
+    fn change_along(
+        &self,
+        mut parts: Vec<Vec<usize>>,
+        change: ColourChange,
+    ) -> Option<(TextColours, u8)> {
+        parts.retain(|part| part.len() >= MIN_SHAPE_PIXELS);
+        let parts: Vec<[u8; 3]> = (parts.into_iter())
+            .filter_map(|part| self.unblurred(part.into_iter()))
+            .collect();
+        let (&from, &last) = (parts.first()?, parts.last()?);
+        let farthest = *parts.iter().max_by_key(|&&part| distance(from, part))?;
+        let by = distance(from, farthest);
+        let (to, change) = if distance(from, last) + STEP >= by {
+            (last, change)
+        } else {
+            (farthest, ColourChange::Mixed)
+        };
+        let colours = TextColours {
+            from: rgb(from),
+            to: rgb(to),
+            change,
+        };
+        Some((colours, by))
+    }
+}
+
+/// A connected group of similar pixels that may be part of the text.
+struct Group {
+    pixels: Vec<usize>,
+    colour: [u8; 3],
+    bounds: Bounds,
+}
+
+impl Group {
+    fn is_large(&self) -> bool {
+        self.pixels.len() >= MIN_SHAPE_PIXELS
+    }
+}
+
+/// One connected shape of the text, usually a letter.
+struct Shape {
+    pixels: Vec<usize>,
+    deepest: usize,
+    bounds: Bounds,
+}
+
+/// What the shapes of one text have in common.
+struct Usual {
+    depth: f64,
+    shapes: usize,
+    tallest: usize,
+}
+
+impl Usual {
+    fn is_too_thick(&self, deepest: usize) -> bool {
+        let deepest = deepest as f64;
+        let than_others = (MAX_DEPTH_RATIO * self.depth).max(self.depth + MAX_EXTRA_DEPTH);
+        deepest > MAX_DEPTH_HEIGHTS * self.tallest as f64
+            || (self.shapes >= ENOUGH_SHAPES && deepest > than_others)
+    }
+}
+
+/// The median colour within `reach` of every pixel of a window. Points on a
+/// coarse grid are worked out, and each pixel takes the nearest one.
+fn surroundings(frame: &Frame, window: AreaBox, reach: u32) -> Vec<[u8; 3]> {
+    let spacing = (reach / 12).max(1);
+    let columns = window.width.div_ceil(spacing);
+    let rows = window.height.div_ceil(spacing);
+    let sampled = |at: u32, size: u32| -> Vec<u32> {
+        (at.saturating_sub(reach)..=(at + reach).min(size - 1))
+            .step_by(spacing as usize)
+            .collect()
+    };
+    let mut points: Vec<[u8; 3]> = Vec::with_capacity((columns * rows) as usize);
+    for row in 0..rows {
+        let down = sampled(window.y + row * spacing, frame.height());
+        // Neighbouring points share most of their columns, so only the columns
+        // that change are counted again.
+        let mut across: Vec<u32> = Vec::new();
+        let mut counts = ColourCounts::new();
+        for column in 0..columns {
+            let next = sampled(window.x + column * spacing, frame.width());
+            for &x in across.iter().filter(|x| next.binary_search(x).is_err()) {
+                for &y in &down {
+                    counts.remove(opaque(frame, x, y));
+                }
+            }
+            for &x in next.iter().filter(|x| across.binary_search(x).is_err()) {
+                for &y in &down {
+                    counts.add(opaque(frame, x, y));
+                }
+            }
+            across = next;
+            points.push(counts.median());
+        }
+    }
+    let nearest = |at: u32, count: u32| ((at + spacing / 2) / spacing).min(count - 1);
+    (0..window.height)
+        .flat_map(|y| (0..window.width).map(move |x| (x, y)))
+        .map(|(x, y)| points[(nearest(y, rows) * columns + nearest(x, columns)) as usize])
+        .collect()
+}
+
+/// How often each value of each channel occurs, to find a moving median.
+struct ColourCounts {
+    channels: [[u32; 256]; 3],
+    total: u32,
+}
+
+impl ColourCounts {
+    fn new() -> Self {
+        Self {
+            channels: [[0; 256]; 3],
+            total: 0,
+        }
+    }
+
+    fn add(&mut self, colour: [u8; 3]) {
+        for (counts, value) in self.channels.iter_mut().zip(colour) {
+            counts[usize::from(value)] += 1;
+        }
+        self.total += 1;
+    }
+
+    fn remove(&mut self, colour: [u8; 3]) {
+        for (counts, value) in self.channels.iter_mut().zip(colour) {
+            counts[usize::from(value)] -= 1;
+        }
+        self.total -= 1;
+    }
+
+    /// The middle value of each channel (the upper one of an even count).
+    fn median(&self) -> [u8; 3] {
+        self.channels.map(|counts| {
+            let mut up_to = 0;
+            (0..=u8::MAX)
+                .find(|&value| {
+                    up_to += counts[usize::from(value)];
+                    up_to > self.total / 2
+                })
+                .unwrap_or(0)
+        })
+    }
+}
+
+fn opaque(frame: &Frame, x: u32, y: u32) -> [u8; 3] {
+    let pixel = (frame.pixel(x, y)).expect("samples are kept inside the frame");
+    [pixel.r, pixel.g, pixel.b]
+}
+
+fn bytes(colour: Rgb8) -> [u8; 3] {
+    [colour.r, colour.g, colour.b]
+}
+
+fn rgb([r, g, b]: [u8; 3]) -> Rgb8 {
+    Rgb8::new(r, g, b)
+}
+
+/// Perceived brightness, 0 to 255 (Rec. 601 weights, as JPEG stores it).
+fn brightness([r, g, b]: [u8; 3]) -> f64 {
+    0.299 * f64::from(r) + 0.587 * f64::from(g) + 0.114 * f64::from(b)
+}
+
+/// Whether a brightness is clearly outside the range between two others.
+fn outside_range(value: f64, a: f64, b: f64) -> bool {
+    value < a.min(b) - OWN_BRIGHTNESS || value > a.max(b) + OWN_BRIGHTNESS
+}
+
+/// The median of some depths, halfway between the middle two of an even count.
+fn middle(mut depths: Vec<usize>) -> f64 {
+    depths.sort_unstable();
+    let count = depths.len();
+    if count == 0 {
+        return 0.0;
+    }
+    (depths[(count - 1) / 2] + depths[count / 2]) as f64 / 2.0
+}

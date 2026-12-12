@@ -16,9 +16,11 @@ pub mod flat;
 pub mod frame;
 pub mod heatmap;
 pub mod palette;
+mod pixel_grid;
 pub mod regions;
 pub mod report;
 pub mod text_colour;
+pub mod text_finder;
 pub mod text_model;
 
 pub use analyser::{Analyser, Finding};
@@ -52,7 +54,7 @@ pub use regions::{FailingPixel, Region, group_regions};
 pub use report::{
     AreaBox, BandCount, BandCounts, FlatAreaReport, FlatReport, FlatReportSettings, MODE_FLAT,
     MODE_TEXT_LAYER, MODEL_WCAG2, Report, ReportResult, ReportSettings, SCHEMA_VERSION,
-    build_flat_report,
+    TextColoursReport, build_flat_report,
 };
 pub use text_colour::{
     TEXT_COLOUR_BLEND_DISTANCE, TEXT_COLOUR_BUCKET_BITS, TEXT_COLOUR_HIGH_MARGIN,
@@ -61,6 +63,7 @@ pub use text_colour::{
     TextColourCandidate, TextColourConfidence, TextColourError, TextColourEstimate,
     estimate_text_colour,
 };
+pub use text_finder::{ColourChange, TextColours, estimate_area_colour};
 pub use text_model::{
     DEFAULT_BOX_THRESHOLD, DEFAULT_INPUT_CAP, DEFAULT_PIXEL_THRESHOLD, DEFAULT_UNCLIP_RATIO,
     DetectorParams, IMAGENET_MEAN_RGB, IMAGENET_STD_RGB, INPUT_MULTIPLE, MAX_BOX_AREA_SHARE,

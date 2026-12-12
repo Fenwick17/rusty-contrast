@@ -3189,3 +3189,29 @@ Drawn after commit `b1cf652` and run once, with no change to the method.
 
 Limits: every picture is drawn, with one level line each. The only real images
 checked are the corpus and one local-only screenshot.
+
+## Steep gradients (pre-registered 2026-12-12)
+
+While Method G was being moved into the app, a drawn test image showed a gap. In text
+that goes from white to dark over 60 px, the colour changes by 3 levels per pixel. The
+"edge inside a shape" check (12 levels over 4 px) took that for two things touching,
+and the area fell back to the old measurement. The earlier sets only had gentle
+gradients, at most 1 level per pixel down the letters.
+
+**The change.** A sudden edge is a change that does not go on before or after it. A
+pixel counts as an inner edge when the colour changes by more than 12 over the next
+4 px, and by more than 12 over the larger change in the 4 px before and the 4 px after
+(whichever of those are still deep inside the shape). Nothing else changes.
+
+**Sets.** `gradient-cases.py steep-dev` and `steep-held-out`, with the same fonts, sizes,
+boxes and traps as the earlier sets, and these fills: solid, `steep` (two strong colours,
+top to bottom), `rainbow` (three colours, top to bottom) and, as text that must not pass,
+`sink` (fades into the background, top to bottom). The traps are drawn round solid and
+steep text. The held-out set has its own words, fonts, colours, noise and JPEG quality,
+and is drawn after the method is frozen and run once.
+
+**Success rule, on the steep held-out set:** the same numbers as before. No false pass; neat
+boxes at least 90%, and at least 75% for every font, size and fill; every other box at
+least 80%; at most 2% false fails. Also, on both earlier sets there is still no false
+pass and neat boxes lose at most 1 point, and with each corpus line's true fill all 360
+boxes keep today's result. If it fails, the app keeps Method G without this change.

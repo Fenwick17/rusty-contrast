@@ -6,7 +6,7 @@ const STATUS_ICON = {
   pass: '✓',
   fail: '✕',
   unverified: '?',
-  outlined: '?',
+  unconfirmed: '?',
   none: '—',
 };
 
@@ -14,11 +14,11 @@ const STATUS_TEXT = {
   pass: 'PASS',
   fail: 'FAIL',
   unverified: 'UNVERIFIED',
-  outlined: 'CAN’T CONFIRM',
+  unconfirmed: 'CAN’T CONFIRM',
   none: 'NOT RUN',
 };
 
-const KNOWN_STATUSES = new Set(['pass', 'fail', 'unverified', 'outlined']);
+const KNOWN_STATUSES = new Set(['pass', 'fail', 'unverified', 'unconfirmed']);
 
 function badgeStatus(status) {
   return KNOWN_STATUSES.has(status) ? status : 'none';
@@ -246,12 +246,61 @@ function reconcileChildren(container, nodes) {
   }
 }
 
-/** True when the result cannot be confirmed because the text is outlined. */
-function isOutlinedResult(areaResult) {
-  return (
-    areaResult?.reason === 'outlined_fill_fails' ||
-    areaResult?.reason === 'outlined_fill_passes'
-  );
+/** Reasons a measured result is never a pass or a fail. */
+const CANNOT_CONFIRM = new Set([
+  'outlined_fill_fails',
+  'outlined_fill_passes',
+  'too_close_to_call',
+  'text_not_separated',
+  'looks_outlined',
+]);
+
+/** True when the area was measured but the result cannot be confirmed. */
+function cannotConfirm(areaResult) {
+  return CANNOT_CONFIRM.has(areaResult?.reason);
+}
+
+/** Where the two colours of text that changes colour are. */
+const COLOUR_PLACES = {
+  top_to_bottom: ['at the top', 'at the bottom'],
+  left_to_right: ['on the left', 'on the right'],
+};
+
+function colourWithChip(colour) {
+  const chip = document.createElement('span');
+  chip.className = 'text-colour-chip';
+  chip.style.backgroundColor = colour;
+  chip.setAttribute('aria-hidden', 'true');
+  const pair = document.createElement('span');
+  pair.className = 'text-colour';
+  pair.append(chip, colour);
+  return pair;
+}
+
+/** Say which colours were measured when the text is not one colour. */
+function textColoursNote({ from, to, change }) {
+  const note = document.createElement('p');
+  note.className = 'area-text-colours';
+  const places = COLOUR_PLACES[change];
+  if (places) {
+    note.append(
+      'The text colour changes from about ',
+      colourWithChip(from),
+      ` ${places[0]} to about `,
+      colourWithChip(to),
+      ` ${places[1]}.`,
+    );
+  } else {
+    note.append(
+      'The text is more than one colour, such as about ',
+      colourWithChip(from),
+      ' and about ',
+      colourWithChip(to),
+      '.',
+    );
+  }
+  note.append(' Each part is compared with the background next to it.');
+  return note;
 }
 
 /** The result to show for an area: "none" until a colour has been measured. */
@@ -259,8 +308,8 @@ function areaStatus(area, areaResult) {
   if (!hasTextColour(area)) {
     return 'unverified';
   }
-  if (isOutlinedResult(areaResult)) {
-    return 'outlined';
+  if (cannotConfirm(areaResult)) {
+    return 'unconfirmed';
   }
   return areaResult?.status ?? 'none';
 }
@@ -330,9 +379,12 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     group.append(...definition(label, value));
     stats.append(group);
   }
-  const nodes = isOutlinedResult(areaResult)
-    ? [textNode('area-outlined', areaResult.message), stats]
+  const nodes = cannotConfirm(areaResult)
+    ? [textNode('area-unconfirmed', areaResult.message), stats]
     : [stats];
+  if (areaResult.text_colours) {
+    nodes.push(textColoursNote(areaResult.text_colours));
+  }
 
   const warnings = areaWarnings(report, index);
   if (warnings.length > 0) {

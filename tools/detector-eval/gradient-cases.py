@@ -61,6 +61,24 @@ SETS = {
         "vanish": ("#ffe9b0", "#4a3a4a"),
     },
 }
+# The same pictures with strong gradients from top to bottom.
+SETS["steep-dev"] = SETS["dev"] | {
+    "words": "Weekend run",
+    "first": "Weekend",
+    "noise": 41,
+    "steep": ("#ffffff", "#ff8a5c"),
+    "rainbow": ("#fff36b", "#ff8ab0", "#8fd0ff"),
+    "sink": ("#ffffff", "#2f5563"),
+}
+SETS["steep-held-out"] = SETS["held-out"] | {
+    "words": "Night market",
+    "first": "Night",
+    "quality": 80,
+    "noise": 59,
+    "steep": ("#f4ff8a", "#2fd0a0"),
+    "rainbow": ("#ffc1f0", "#ffb62e", "#7fe8ff"),
+    "sink": ("#fff0c0", "#4d3b5c"),
+}
 
 
 def gradient(stops, direction):
@@ -142,6 +160,10 @@ def main():
         "three": gradient(chosen["three"], "across"),
         "vanish": gradient(chosen["vanish"], "across"),
     }
+    steep = "steep" in chosen
+    if steep:
+        for fill in ("steep", "rainbow", "sink"):
+            variety.FILLS[fill] = gradient(chosen[fill], "down")
     noise = variety.texture(chosen["noise"])
     half = np.clip((np.arange(SIZE[0]) - SIZE[0] / 2) / 40, 0, 1)[None, :, None]
     photo = np.clip(rgb(chosen["photo"]) + 24 * noise, 0, 255)
@@ -156,15 +178,21 @@ def main():
     plan = []
     for font in chosen["fonts"]:
         for size in variety.CAPS:
-            for fill in ("solid", "subtle", "vertical", "sideways", "diagonal", "three"):
+            if steep:
+                fills = ("solid", "steep", "rainbow")
+                fading = "sink"
+            else:
+                fills = ("solid", "subtle", "vertical", "sideways", "diagonal", "three")
+                fading = "vanish"
+            for fill in fills:
                 plan += [("readable", font, size, fill, place, None) for place in ("dark", "photo")]
             plan += [
-                ("low", font, size, "vertical", "pale", None),
+                ("low", font, size, "steep" if steep else "vertical", "pale", None),
                 ("low", font, size, "solid", "half", None),
-                ("low", font, size, "vanish", "dark", None),
-                ("low", font, size, "vanish", "photo", None),
+                ("low", font, size, fading, "dark", None),
+                ("low", font, size, fading, "photo", None),
             ]
-        for fill in ("solid", "vertical"):
+        for fill in ("solid", "steep" if steep else "vertical"):
             for trap in ("disc", "stripe", "lines", "patch", "glow"):
                 plan.append(("trap", font, "large", fill, "photo", trap))
 
@@ -223,6 +251,7 @@ def main():
                     "font": font,
                     "size": size,
                     "fill": fill,
+                    "colour": chosen[fill] if isinstance(chosen[fill], str) else chosen[fill][0],
                     "background": place,
                     "trap": trap,
                     "box": box,

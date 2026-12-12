@@ -321,7 +321,7 @@
       }
 
       .badge.unverified,
-      .badge.outlined {
+      .badge.unconfirmed {
         background: var(--unverified-bg);
         border-color: var(--unverified-border);
         color: var(--unverified-text);
@@ -819,6 +819,26 @@
         margin: 0.25rem 0 0;
       }
 
+      .area-text-colours {
+        font-size: 0.9rem;
+        margin: 0.5rem 0 0;
+      }
+
+      .text-colour {
+        font-family: ui-monospace, monospace;
+        white-space: nowrap;
+      }
+
+      .text-colour-chip {
+        border: 1px solid var(--border);
+        border-radius: 0.2rem;
+        display: inline-block;
+        height: 1em;
+        margin-right: 0.25em;
+        vertical-align: -0.125em;
+        width: 1em;
+      }
+
       .area-stats {
         gap: 0.5rem;
         grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -842,11 +862,11 @@
 
 
       .area-empty,
-      .area-outlined {
+      .area-unconfirmed {
         margin: 0;
       }
 
-      .area-outlined {
+      .area-unconfirmed {
         margin-bottom: 0.5rem;
       }
 
@@ -1072,7 +1092,8 @@
           border: 2px solid CanvasText;
         }
 
-        .colour-suggestion-chip {
+        .colour-suggestion-chip,
+        .text-colour-chip {
           border: 2px solid CanvasText;
         }
 
@@ -1216,8 +1237,8 @@
             <p id="areas-empty">No areas yet. Add an area or drag on the image.</p>
             <ol id="area-list" aria-label="Areas" hidden></ol>
             <p id="estimate-note" class="help" hidden>
-              Estimated colours can be wrong, especially for outlined, shadowed
-              or gradient text. Check them.
+              Estimated colours can be wrong, especially for outlined or
+              shadowed text. Check them.
             </p>
             <p id="outline-note" class="help" hidden>
               This page cannot see outlines, shadows or glows by itself. If text

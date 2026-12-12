@@ -27,7 +27,7 @@ use framecheck_core::{
     AreaBox, DetectConfig, DetectorParams, FlatArea, FlatConfig, Frame, ModelBox, Rgb8,
     analyse_flat as core_analyse_flat, boxes_from_map as core_boxes_from_map, build_flat_report,
     detector_input_size as core_detector_input_size, dominant_colours as core_dominant_colours,
-    estimate_text_colour as core_estimate_text_colour, hex_colour,
+    estimate_area_colour as core_estimate_area_colour, hex_colour,
     prepare_input as core_prepare_input, propose_text_areas as core_propose_text_areas,
     render_flat_heatmap as core_render_flat_heatmap,
 };
@@ -69,6 +69,9 @@ struct AreaRequest {
     /// The text has an outline, shadow or glow, so its result cannot be confirmed.
     #[serde(default)]
     outlined: bool,
+    /// The colour was estimated from the image, not given by the user.
+    #[serde(default)]
+    estimated: bool,
 }
 
 /// The report and heatmap for one flattened-image analysis.
@@ -452,8 +455,10 @@ struct TextColourJson {
 /// `candidates` array holds up to two of the highest-scoring candidates that
 /// survived Method C's removals, in descending score order, so a caller can
 /// offer them as suggestions when the estimate is uncertain. The estimate is
-/// Method C (ring-median and blend removal) from `docs/DECISIONS.md`; it never
-/// guesses a colour when no candidate remains. Errors are returned as a
+/// `framecheck_core::estimate_area_colour`: the commonest colour of text that
+/// clearly stands out, which can be a gradient, and otherwise Method C
+/// (ring-median and blend removal) from `docs/DECISIONS.md`. It never guesses a
+/// colour when no candidate remains. Errors are returned as a
 /// [`JsError`] with a readable message; this function never panics on bad
 /// input.
 ///
@@ -492,7 +497,7 @@ fn estimate_text_colour_impl(
         width: area_width,
         height: area_height,
     };
-    let estimate = core_estimate_text_colour(&frame, area).map_err(|error| error.to_string())?;
+    let estimate = core_estimate_area_colour(&frame, area).map_err(|error| error.to_string())?;
     let json = TextColourJson {
         colour: estimate.colour.map(hex_colour),
         confidence: estimate.confidence.label(),
@@ -569,18 +574,16 @@ fn parse_request(json: &str) -> Result<ParsedRequest, String> {
         .areas
         .iter()
         .map(|area| {
-            let flat = FlatArea::new(
+            let mut flat = FlatArea::new(
                 area.x,
                 area.y,
                 area.width,
                 area.height,
                 Rgb8::from_hex(&area.colour).map_err(|error| error.to_string())?,
             );
-            Ok(if area.outlined {
-                flat.with_outline()
-            } else {
-                flat
-            })
+            flat.outlined = area.outlined;
+            flat.estimated = area.estimated;
+            Ok(flat)
         })
         .collect::<Result<Vec<_>, String>>()?;
 
