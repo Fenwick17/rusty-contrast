@@ -108,3 +108,13 @@ test('the outline setting is saved and loaded', async ({ page }, testInfo) => {
     'CAN’T CONFIRM',
   );
 });
+
+test('the checkbox keeps its size when its label wraps', async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await loadLines(page, testInfo, 'photo-contrast-small.jpg', '#fffdff');
+  const box = await outlineBox(page).boundingBox();
+  expect(box.width).toBeGreaterThanOrEqual(24);
+  expect(box.height).toBeGreaterThanOrEqual(24);
+});
