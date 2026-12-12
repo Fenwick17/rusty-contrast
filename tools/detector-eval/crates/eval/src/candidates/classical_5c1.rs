@@ -55,7 +55,6 @@ pub fn run(images: &[CorpusImage]) -> Result<CandidateOutput> {
     Ok(CandidateOutput {
         detections,
         times_ms,
-        prob_maps: BTreeMap::new(),
         raw_prob_maps: BTreeMap::new(),
         load_ms: None,
     })

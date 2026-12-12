@@ -54,7 +54,7 @@ rule is Adam's pending decision).
 | `crates/framecheck-core/src/` | `color.rs`, `contrast.rs`, `flat.rs`, `palette.rs`, `detect.rs` (classical text proposals), `text_model.rs` (DBNet post-process), `text_colour.rs` (colour estimator), `report.rs`, `heatmap.rs` |
 | `crates/framecheck-wasm/` | JS exports: `analyse_flat`, `dominant_colours`, `propose_text_areas`, `detector_input_size`, `prepare_detector_input`, `detector_boxes`, `estimate_text_colour`, `parse_colour` |
 | `crates/framecheck-cli/` | binary and integration tests, including the colour parity and truth tests in `tests/colour_method_c.rs` and the model-box fixture `tests/fixtures/colour-method-c-boxes.json` |
-| `web/` | `index.html`, `main.js`, `state.js`, `results.js`, `canvas.js`, `areas-file.js`, `detector*.js`, `estimate-crop.js`, `models/` (committed PP-OCRv6 tiny model and licence), `vendor/` (gitignored, copied by xtask), `tests/` |
+| `web/` | `index.html`, `main.js`, `state.js`, `results.js`, `canvas.js`, `areas-file.js`, `find-text.js`, `detector*.js`, `models/` (committed PP-OCRv6 tiny model and licence), `vendor/` (gitignored, copied by xtask), `tests/` |
 | `tests/corpus/real/` | 16 of Adam's own images with `.areas.json` boxes; 40 labelled text lines |
 | `tests/corpus/colours.toml` | truth text fill colours (eyedropper-sampled, a few units off) |
 | `tests/corpus/corpus.toml` | tags per image and `scene_text` (true only if the photo itself contains real text such as signs) |
@@ -259,11 +259,13 @@ he does. If it is not his, replace both images with versions on his own photo.
 ## Eval tool quick reference
 
 Run from the repo root as `cargo eval-detect <flag>` (release build):
-`--colour-method-b|c|d|e` (colour methods), `--unclip-ratio`,
-`--unclip-recall`, `--colour-failures` (writes a single-file HTML page of
-failing lines with candidate masks), `--local-image` with `--box` and `--truth`,
-`--box-robustness` and `--box-robustness-jk`. Results append to
-`docs/DETECTOR-EVAL.md`; JSON goes to `target/detector-eval/`. The eval
+no flag (detection scores for the shipped model and the classical search),
+`--colour-method-c` (the shipped colour method), `--colour-failures` (writes a
+single-file HTML page of failing lines with candidate masks), `--local-image` with `--box` and `--truth`,
+`--box-robustness` and `--box-robustness-jk`. The code for the rejected
+experiments was removed; commit `9ed47cd` is the last one that has it. Write
+results into `docs/DETECTOR-EVAL.md` by hand; JSON goes to
+`target/detector-eval/`. The eval
 workspace is separate, so `cargo test --workspace` at the root never builds it:
 run `cargo fmt`, `clippy` and `cargo test` inside `tools/detector-eval` too when
 you change it.

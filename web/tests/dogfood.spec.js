@@ -43,17 +43,17 @@ test('UI text colours pass our own flat-mode check at 4.5:1', async ({
       colour: '#ffffff',
     });
     await expect(page.locator('#status-badge')).toContainText('FAIL');
-    await expect(page.locator('#area-list li').nth(0).locator('.badge')).toContainText(
+    await expect(page.locator('#area-list > li').nth(0).locator('.badge')).toContainText(
       'PASS',
     );
-    await expect(page.locator('#area-list li').nth(1).locator('.badge')).toContainText(
+    await expect(page.locator('#area-list > li').nth(1).locator('.badge')).toContainText(
       'FAIL',
     );
 
     const pairs = [
       ['overall badge', '#status-badge'],
-      ['pass badge', '#area-list li:nth-child(1) .badge'],
-      ['fail badge', '#area-list li:nth-child(2) .badge'],
+      ['pass badge', '#area-list > li:nth-child(1) .badge'],
+      ['fail badge', '#area-list > li:nth-child(2) .badge'],
       ['add area button', '#add-area'],
       ['selected area button', '.area-item.selected .area-number'],
       ['status summary', '#status-summary'],

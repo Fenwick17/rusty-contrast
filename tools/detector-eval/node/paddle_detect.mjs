@@ -169,7 +169,7 @@ async function main() {
   if (!args.model || !args.manifest || !args.out) {
     console.error(
       "usage: paddle_detect.mjs --model <onnx> --manifest <json> --out <json> " +
-        "[--thresh 0.2] [--box-thresh 0.4] [--unclip-ratio 1.4] [--prob-dir <dir>]",
+        "[--thresh 0.2] [--box-thresh 0.4] [--unclip-ratio 1.4] [--prob-raw-dir <dir>]",
     );
     process.exit(2);
   }
@@ -182,10 +182,8 @@ async function main() {
         ? DEFAULT_UNCLIP_RATIO
         : Number(args["unclip-ratio"]),
   };
-  const probDir = args["prob-dir"];
-  if (probDir) fs.mkdirSync(probDir, { recursive: true });
   // Raw float32 probability maps, for an exact comparison against another
-  // runtime. The 8-bit maps above are for pictures; these are for numbers.
+  // runtime.
   const probRawDir = args["prob-raw-dir"];
   if (probRawDir) fs.mkdirSync(probRawDir, { recursive: true });
 
@@ -203,18 +201,6 @@ async function main() {
     const elapsed = Number(process.hrtime.bigint() - start) / 1e6;
     const map = output[outputName];
     const [, , mapHeight, mapWidth] = map.dims;
-    let prob = null;
-    if (probDir) {
-      const safe = image.name.replace(/[^A-Za-z0-9.-]/g, "_");
-      const file = `${probDir}/${safe}.gray`;
-      const bytes = Buffer.alloc(mapWidth * mapHeight);
-      for (let i = 0; i < bytes.length; i++) {
-        const value = Math.min(1, Math.max(0, map.data[i]));
-        bytes[i] = Math.round(value * 255);
-      }
-      fs.writeFileSync(file, bytes);
-      prob = { width: mapWidth, height: mapHeight, file };
-    }
     if (probRawDir) {
       const safe = image.name.replace(/[^A-Za-z0-9.-]/g, "_");
       const file = `${probRawDir}/${safe}.f32`;
@@ -227,7 +213,7 @@ async function main() {
     const boxes = mergeLines(
       dbPostProcess(map.data, mapWidth, mapHeight, image.orig_width, image.orig_height, params),
     );
-    results.push({ image: image.name, boxes, time_ms: elapsed, prob });
+    results.push({ image: image.name, boxes, time_ms: elapsed });
   }
   fs.writeFileSync(args.out, JSON.stringify(results, null, 2));
 }

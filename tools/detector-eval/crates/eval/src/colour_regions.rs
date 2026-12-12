@@ -1,8 +1,6 @@
-//! Dev-only Method B experiment: distance-median (pre-registered 2026-12-10).
+//! Region and candidate helpers shared by the colour diagnostics.
 //!
-//! This module is evaluation-only. It does not change `framecheck-core` or the
-//! web app. The method is written down in `docs/DETECTOR-EVAL.md` before it was
-//! run; nothing here is tuned against the corpus.
+//! This module is evaluation-only.
 //!
 //! The stroke/fill-ratio test is a copy of
 //! `framecheck_core::detect::region_has_accepted_line`, which is crate-private.
@@ -19,56 +17,7 @@ use framecheck_core::{
     VERTICAL_EXPAND_FRACTION,
 };
 
-use crate::colour_estimate::{self, CORRECT_CHANNEL_TOLERANCE, Confidence, Estimate};
-
-/// The two pre-registered variants: top 3% and top 10% by distance.
-pub const METHOD_B_FRACTIONS: [f64; 2] = [0.03, 0.10];
-
-/// Both variants must agree within the correctness tolerance to be High.
-pub const METHOD_B_AGREE_TOLERANCE: u8 = CORRECT_CHANNEL_TOLERANCE;
-
-/// One variant's background, candidate and stroke-test result.
-#[derive(Debug, Clone, Copy)]
-pub struct VariantEstimate {
-    pub fraction: f64,
-    pub background: Rgb8,
-    pub candidate: Option<Rgb8>,
-    pub accepted: bool,
-    pub considered: usize,
-}
-
-impl VariantEstimate {
-    const fn empty(fraction: f64) -> Self {
-        Self {
-            fraction,
-            background: Rgb8::BLACK,
-            candidate: None,
-            accepted: false,
-            considered: 0,
-        }
-    }
-}
-
-/// The combined Method B answer.
-#[derive(Debug, Clone, Copy)]
-pub struct MethodBEstimate {
-    pub colour: Option<Rgb8>,
-    pub confidence: Confidence,
-    pub variants: [VariantEstimate; 2],
-}
-
-impl MethodBEstimate {
-    /// Adapt to the shared estimate type used by the evaluation counters.
-    #[must_use]
-    pub fn as_estimate(self) -> Estimate {
-        Estimate {
-            colour: self.colour,
-            confidence: self.confidence,
-            score: 0.0,
-            runner_up: 0.0,
-        }
-    }
-}
+use crate::colour_estimate::{self};
 
 /// One of Method A's top candidates, with the evidence the diagnostic needs.
 #[derive(Debug, Clone, Copy)]
@@ -78,66 +27,11 @@ pub struct CandidateDiagnostic {
     pub ring_share: f64,
     pub score: f64,
     pub stroke_accepted: bool,
-    pub distance_to_truth: f64,
-    pub truth_match: bool,
-}
-
-/// Run the pre-registered Method B on one box.
-#[must_use]
-pub fn method_b(frame: &Frame, area: AreaBox) -> MethodBEstimate {
-    let pixels = colour_estimate::box_pixels(frame, area);
-    let mut variants = [
-        VariantEstimate::empty(METHOD_B_FRACTIONS[0]),
-        VariantEstimate::empty(METHOD_B_FRACTIONS[1]),
-    ];
-    if pixels.is_empty() {
-        return MethodBEstimate {
-            colour: None,
-            confidence: Confidence::None,
-            variants,
-        };
-    }
-
-    let ring = colour_estimate::ring_pixels(frame, area);
-    let background = median_colour(&ring)
-        .or_else(|| median_colour(&pixels))
-        .expect("a non-empty pixel list has a median colour");
-
-    for (index, fraction) in METHOD_B_FRACTIONS.iter().enumerate() {
-        let considered = ((fraction * pixels.len() as f64).round() as usize)
-            .max(1)
-            .min(pixels.len());
-        let mut ranked = pixels.clone();
-        ranked.sort_by(|a, b| {
-            let a_distance = squared_distance(*a, background);
-            let b_distance = squared_distance(*b, background);
-            b_distance
-                .cmp(&a_distance)
-                .then_with(|| pack(*a).cmp(&pack(*b)))
-        });
-        let candidate = median_colour(&ranked[..considered])
-            .expect("the selected slice has at least one pixel");
-        let accepted = region_has_accepted_line(frame, area, candidate, TEXT_COLOUR_TOLERANCE);
-        variants[index] = VariantEstimate {
-            fraction: *fraction,
-            background,
-            candidate: Some(candidate),
-            accepted,
-            considered,
-        };
-    }
-
-    let (colour, confidence) = combine(&variants);
-    MethodBEstimate {
-        colour,
-        confidence,
-        variants,
-    }
 }
 
 /// The top eight Method A candidates for one box, with the diagnostic fields.
 #[must_use]
-pub fn method_a_candidates(frame: &Frame, area: AreaBox, truth: Rgb8) -> Vec<CandidateDiagnostic> {
+pub fn method_a_candidates(frame: &Frame, area: AreaBox) -> Vec<CandidateDiagnostic> {
     let pixels = colour_estimate::box_pixels(frame, area);
     if pixels.is_empty() {
         return Vec::new();
@@ -163,47 +57,9 @@ pub fn method_a_candidates(frame: &Frame, area: AreaBox, truth: Rgb8) -> Vec<Can
                     colour,
                     TEXT_COLOUR_TOLERANCE,
                 ),
-                distance_to_truth: colour_estimate::distance(colour, truth),
-                truth_match: within(
-                    colour.r,
-                    colour.g,
-                    colour.b,
-                    truth,
-                    CORRECT_CHANNEL_TOLERANCE,
-                ),
             }
         })
         .collect()
-}
-
-fn combine(variants: &[VariantEstimate; 2]) -> (Option<Rgb8>, Confidence) {
-    let three = &variants[0];
-    let ten = &variants[1];
-    match (three.accepted, ten.accepted) {
-        (false, false) => (None, Confidence::None),
-        (true, false) => (three.candidate, Confidence::Low),
-        (false, true) => (ten.candidate, Confidence::Low),
-        (true, true) => {
-            let agree = match (three.candidate, ten.candidate) {
-                (Some(a), Some(b)) => within_tolerance(a, b, METHOD_B_AGREE_TOLERANCE),
-                _ => false,
-            };
-            (
-                three.candidate,
-                if agree {
-                    Confidence::High
-                } else {
-                    Confidence::Low
-                },
-            )
-        }
-    }
-}
-
-fn within_tolerance(a: Rgb8, b: Rgb8, tolerance: u8) -> bool {
-    a.r.abs_diff(b.r) <= tolerance
-        && a.g.abs_diff(b.g) <= tolerance
-        && a.b.abs_diff(b.b) <= tolerance
 }
 
 pub(crate) fn median_colour(pixels: &[[u8; 3]]) -> Option<Rgb8> {
@@ -230,17 +86,6 @@ fn median(values: &mut [u8]) -> u8 {
         let high = u16::from(values[length / 2]);
         (low + high).div_ceil(2) as u8
     }
-}
-
-fn squared_distance(pixel: [u8; 3], colour: Rgb8) -> u32 {
-    let dr = i32::from(pixel[0]) - i32::from(colour.r);
-    let dg = i32::from(pixel[1]) - i32::from(colour.g);
-    let db = i32::from(pixel[2]) - i32::from(colour.b);
-    (dr * dr + dg * dg + db * db) as u32
-}
-
-const fn pack(pixel: [u8; 3]) -> u32 {
-    (pixel[0] as u32) * 0x1_0000 + (pixel[1] as u32) * 0x100 + pixel[2] as u32
 }
 
 fn count_matches(pixels: &[[u8; 3]], colour: Rgb8) -> usize {

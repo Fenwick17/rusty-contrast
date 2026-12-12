@@ -145,7 +145,7 @@ test('the flat graphics search never touches the model', async ({
   await loadImage(page, textRowsFixturePath, '400x200');
   await findTextClassical(page);
 
-  await expect(page.locator('#area-list li')).toHaveCount(3);
+  await expect(page.locator('#area-list > li')).toHaveCount(3);
   expect(modelRequests).toEqual([]);
   const workers = await page.evaluate(() => window.__workers);
   expect(workers.some((url) => url.includes('detector-worker.js'))).toBe(false);
@@ -271,7 +271,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await expect(findStatus(page)).toHaveText(
       'Found 2 lines of text. 1 has an estimated colour. 1 needs a text colour.',
     );
-    await expect(page.locator('#area-list li')).toHaveCount(2);
+    await expect(page.locator('#area-list > li')).toHaveCount(2);
     // The first half of `text_rows` holds the white lines, so it is High.
     const area = areaItem(page);
     await expect(area.locator('[data-field="colour"]')).toHaveValue('#ffffff');
@@ -301,7 +301,7 @@ test.describe('the find flow with a stubbed detector', () => {
       .getByRole('button', { name: 'Cancel' })
       .click();
     await expect(findButton(page)).toBeFocused();
-    await expect(page.locator('#area-list li')).toHaveCount(0);
+    await expect(page.locator('#area-list > li')).toHaveCount(0);
     expect(await page.evaluate(() => window.__detectorStub.calls)).toBe(0);
 
     await findButton(page).click();
@@ -404,7 +404,7 @@ test.describe('the find flow with a stubbed detector', () => {
       'Is any text missing?',
     );
     await page.getByRole('button', { name: 'Add missing text' }).click();
-    await expect(page.locator('#area-list li')).toHaveCount(2);
+    await expect(page.locator('#area-list > li')).toHaveCount(2);
     await expect(areaItem(page, 1).locator('.area-body')).toBeVisible();
     // A new area is 120x30 here. The top left corner is free: the line starts
     // at y 30, and areas that only touch do not overlap.
@@ -450,7 +450,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await expect(page.locator('#find-text-model-status')).toHaveText(
       'Detection cancelled. Nothing changed.',
     );
-    await expect(page.locator('#area-list li')).toHaveCount(0);
+    await expect(page.locator('#area-list > li')).toHaveCount(0);
     await expect(page.locator('#find-text')).toBeFocused();
     expect(
       await page.evaluate(() => document.activeElement === document.body),
@@ -559,7 +559,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await loadImage(page, photoFixturePath, '400x200');
     await findText(page);
 
-    const area = page.locator('#area-list li').first();
+    const area = page.locator('#area-list > li').first();
     await expect(area.locator('[data-field="colour"]')).toHaveValue('');
 
     const downloadPromise = page.waitForEvent('download');
@@ -576,9 +576,9 @@ test.describe('the find flow with a stubbed detector', () => {
     await page.setInputFiles('#load-areas', savedPath);
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.getByRole('button', { name: 'Replace areas' }).click();
-    await expect(page.locator('#area-list li')).toHaveCount(2);
+    await expect(page.locator('#area-list > li')).toHaveCount(2);
 
-    const loaded = page.locator('#area-list li').first();
+    const loaded = page.locator('#area-list > li').first();
     await expect(loaded.locator('[data-field="colour"]')).toHaveValue('');
     await expect(loaded.locator('.badge')).toContainText('UNVERIFIED');
     await expect(loaded.locator('[data-role="result"]')).toContainText(

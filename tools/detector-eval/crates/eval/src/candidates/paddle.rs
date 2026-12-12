@@ -15,7 +15,6 @@ use serde::Deserialize;
 
 use super::CandidateOutput;
 use super::EvalPaths;
-use super::ProbMap;
 use super::RawProbMap;
 
 /// The longer side is capped at this many pixels before detection.
@@ -34,13 +33,6 @@ pub struct Thresholds {
     pub unclip_ratio: f64,
 }
 
-/// The settings used by Slice 5c.2-1 before this follow-up.
-pub const SLICE_5C2_1_THRESHOLDS: Thresholds = Thresholds {
-    thresh: 0.2,
-    box_thresh: 0.4,
-    unclip_ratio: 1.4,
-};
-
 /// The PaddleOCR reference defaults for DBNet detection.
 pub const PADDLEOCR_DEFAULT_THRESHOLDS: Thresholds = Thresholds {
     thresh: 0.3,
@@ -58,9 +50,6 @@ pub const CHOSEN_THRESHOLDS: Thresholds = PADDLEOCR_DEFAULT_THRESHOLDS;
 pub struct Options {
     pub cap: u32,
     pub thresholds: Thresholds,
-    /// When set, the Node script writes each raw probability map as an 8-bit
-    /// grayscale file into this directory and returns its dimensions.
-    pub prob_dir: Option<PathBuf>,
     /// When set, the Node script writes each raw float32 probability map into
     /// this directory. The shipped post-process reads these to reproduce the
     /// exact boxes the app uses.
@@ -72,7 +61,6 @@ impl Default for Options {
         Self {
             cap: LONG_SIDE_CAP,
             thresholds: CHOSEN_THRESHOLDS,
-            prob_dir: None,
             prob_raw_dir: None,
         }
     }
@@ -83,15 +71,6 @@ struct PaddleResult {
     image: String,
     boxes: Vec<BoxRect>,
     time_ms: f64,
-    #[serde(default)]
-    prob: Option<ProbInfo>,
-}
-
-#[derive(Debug, Deserialize)]
-struct ProbInfo {
-    width: u32,
-    height: u32,
-    file: String,
 }
 
 pub fn run(
@@ -107,10 +86,8 @@ pub fn run(
         .join(format!("{candidate}.json"));
     // The colour evaluation reads the raw float32 maps with the shipped
     // post-process. Keep them for paddle-tiny, the selected model, in the
-    // documented `experiments/prob-raw` directory. The 8-bit maps are useful
-    // for pictures and are kept per candidate so they do not overwrite.
+    // documented `experiments/prob-raw` directory.
     let options = Options {
-        prob_dir: Some(paths.output_dir.join("experiments/prob").join(candidate)),
         prob_raw_dir: (candidate == "paddle-tiny")
             .then(|| paths.output_dir.join("experiments/prob-raw")),
         ..Options::default()
@@ -203,9 +180,6 @@ pub fn run_with(
         .arg(options.thresholds.box_thresh.to_string())
         .arg("--unclip-ratio")
         .arg(options.thresholds.unclip_ratio.to_string());
-    if let Some(prob_dir) = &options.prob_dir {
-        command.arg("--prob-dir").arg(prob_dir);
-    }
     if let Some(prob_raw_dir) = &options.prob_raw_dir {
         command.arg("--prob-raw-dir").arg(prob_raw_dir);
     }
@@ -229,20 +203,9 @@ pub fn run_with(
 
     let mut detections = BTreeMap::new();
     let mut times_ms = BTreeMap::new();
-    let mut prob_maps = BTreeMap::new();
     let mut inference_ms = 0.0;
     for result in results {
         inference_ms += result.time_ms;
-        if let Some(prob) = result.prob {
-            prob_maps.insert(
-                result.image.clone(),
-                ProbMap {
-                    width: prob.width,
-                    height: prob.height,
-                    path: PathBuf::from(prob.file),
-                },
-            );
-        }
         detections.insert(result.image.clone(), result.boxes);
         times_ms.insert(result.image, result.time_ms);
     }
@@ -250,7 +213,6 @@ pub fn run_with(
     Ok(CandidateOutput {
         detections,
         times_ms,
-        prob_maps,
         raw_prob_maps,
         // The Node process includes model load and startup; subtract the
         // per-image inference time to report the load cost.

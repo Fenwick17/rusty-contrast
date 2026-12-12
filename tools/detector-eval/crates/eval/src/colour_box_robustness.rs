@@ -458,7 +458,6 @@ pub(crate) fn summary(estimate: &Estimate, truth: Rgb8) -> EstimateRecord {
         score: estimate.score,
         runner_up: estimate.runner_up,
         correct: is_correct(estimate, truth),
-        downstream: None,
     }
 }
 

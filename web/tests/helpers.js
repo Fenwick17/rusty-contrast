@@ -115,13 +115,13 @@ export async function constrainStage(page, width = 200) {
 }
 
 export function areaItem(page, index = 0) {
-  return page.locator('#area-list li').nth(index);
+  return page.locator('#area-list > li').nth(index);
 }
 
 export async function addArea(page) {
-  const before = await page.locator('#area-list li').count();
+  const before = await page.locator('#area-list > li').count();
   await page.getByRole('button', { name: 'Add area' }).click();
-  await expect(page.locator('#area-list li')).toHaveCount(before + 1);
+  await expect(page.locator('#area-list > li')).toHaveCount(before + 1);
   const item = areaItem(page, before);
   await openArea(item);
   return item;

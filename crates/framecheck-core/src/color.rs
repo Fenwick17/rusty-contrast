@@ -6,6 +6,8 @@
 //!
 //! Only sRGB is supported. HDR and wide-gamut input are out of scope.
 
+use std::sync::LazyLock;
+
 /// An opaque 8-bit sRGB colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rgb8 {
@@ -116,13 +118,21 @@ impl Rgba8 {
 ///
 /// This is the piecewise transfer function from the sRGB specification, not a
 /// naive `2.2` gamma. WCAG relative luminance depends on it.
+///
+/// A channel has only 256 values and an image has millions of pixels, so the
+/// values are computed once and looked up.
 fn srgb_channel_to_linear(channel: u8) -> f64 {
-    let c = f64::from(channel) / 255.0;
-    if c <= 0.040_45 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
+    static LINEAR: LazyLock<[f64; 256]> = LazyLock::new(|| {
+        std::array::from_fn(|value| {
+            let c = value as f64 / 255.0;
+            if c <= 0.040_45 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    });
+    LINEAR[usize::from(channel)]
 }
 
 /// WCAG 2.x relative luminance of an opaque sRGB colour, in `[0, 1]`.

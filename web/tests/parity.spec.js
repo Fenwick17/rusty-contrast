@@ -145,7 +145,7 @@ test('a no-text area is unverified in the page and an error in the CLI', async (
 });
 
 async function setArea(page, area, index = 0) {
-  const item = page.locator('#area-list li').nth(index);
+  const item = page.locator('#area-list > li').nth(index);
   await openArea(item);
   // Set the size before the position: a full-image default area has no room to
   // move until its width has been reduced.

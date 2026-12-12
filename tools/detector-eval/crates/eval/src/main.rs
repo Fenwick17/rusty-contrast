@@ -14,17 +14,11 @@ mod colour_box_robustness_jk;
 mod colour_estimate;
 mod colour_eval;
 mod colour_failures;
-mod colour_method_b;
 mod colour_method_c;
-mod colour_method_d;
-mod colour_method_e;
-mod experiments;
+mod colour_regions;
 mod local_box_diagnostic;
-mod refine;
 mod report;
 mod score;
-mod unclip;
-mod unclip_recall;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -39,13 +33,7 @@ use report::{CandidateReport, CorpusSummary, ImageCandidateReport, ImageReport, 
 use score::{Aggregate, ImageScore, TaggedImage};
 
 /// The candidates, in report order.
-const CANDIDATES: [&str; 5] = [
-    "classical-5c1",
-    "classical-edge",
-    "ocrs",
-    "paddle-tiny",
-    "paddle-small",
-];
+const CANDIDATES: [&str; 2] = ["classical-5c1", "paddle-tiny"];
 
 /// The longer side cap used by the model candidates.
 const LONG_SIDE_CAP: u32 = 960;
@@ -67,26 +55,8 @@ fn main() -> Result<()> {
         return local_box_diagnostic_report(&repo_root);
     }
 
-    // `--colour-only` regenerates only the text-colour evaluation and its
-    // paddle-tiny probability maps. The full run still does everything.
-    if std::env::args().any(|arg| arg == "--colour-only") {
-        return colour_only(&repo_root, &paths);
-    }
-
-    if std::env::args().any(|arg| arg == "--colour-method-b") {
-        return colour_method_b(&repo_root, &paths);
-    }
-
     if std::env::args().any(|arg| arg == "--colour-method-c") {
         return colour_method_c(&repo_root, &paths);
-    }
-
-    if std::env::args().any(|arg| arg == "--colour-method-d") {
-        return colour_method_d(&repo_root, &paths);
-    }
-
-    if std::env::args().any(|arg| arg == "--colour-method-e") {
-        return colour_method_e(&repo_root, &paths);
     }
 
     if std::env::args().any(|arg| arg == "--colour-failures") {
@@ -99,14 +69,6 @@ fn main() -> Result<()> {
 
     if std::env::args().any(|arg| arg == "--box-robustness-jk") {
         return box_robustness_jk(&repo_root, &paths);
-    }
-
-    if std::env::args().any(|arg| arg == "--unclip-ratio") {
-        return unclip_ratio(&repo_root, &paths);
-    }
-
-    if std::env::args().any(|arg| arg == "--unclip-recall") {
-        return unclip_recall(&repo_root, &paths);
     }
 
     generate_synthetic(&repo_root).context("generating the synthetic corpus")?;
@@ -133,7 +95,6 @@ fn main() -> Result<()> {
         .collect();
 
     let mut candidate_reports = Vec::with_capacity(CANDIDATES.len());
-    let mut outputs: BTreeMap<String, candidates::CandidateOutput> = BTreeMap::new();
     for name in CANDIDATES {
         let meta = metadata(name, &paths);
         let model_size_bytes = meta.model_path.map_or(0, |path| file_size(&path));
@@ -146,7 +107,6 @@ fn main() -> Result<()> {
             println!("{name}: not run: {error}");
         } else if let Some(output) = &output {
             write_detections(&paths.output_dir, name, &images, output)?;
-            outputs.insert(name.to_string(), output.clone());
         }
 
         let mut results = Vec::new();
@@ -226,21 +186,6 @@ fn main() -> Result<()> {
         });
     }
 
-    let thresholds = experiments::threshold_comparison(&images, &paths);
-    let diagnosis = experiments::diagnosis(&images, &paths);
-    let padding = experiments::padding(&outputs, &images);
-    let unlabelled = experiments::unlabelled(&outputs, &images);
-    let refinement = experiments::refinement(&outputs, &images);
-
-    // Slice 5c.2-3a: text colour estimation. This reads the labelled real
-    // images directly. Model boxes are used when the model candidates ran.
-    let colour = colour_eval::run(&repo_root, outputs.get("paddle-tiny"))
-        .context("evaluating text colour estimates")?;
-    colour_eval::print(&colour);
-    std::fs::create_dir_all(&paths.output_dir)
-        .with_context(|| format!("creating {}", paths.output_dir.display()))?;
-    colour_eval::write(&paths.output_dir.join("colour-estimate.json"), &colour)?;
-
     let results = Results {
         corpus: CorpusSummary {
             real_images: real_count,
@@ -252,20 +197,14 @@ fn main() -> Result<()> {
         },
         candidates: candidate_reports,
         images: image_reports,
-        thresholds,
-        diagnosis,
-        padding,
-        unlabelled,
-        refinement,
     };
 
     report::write(&results, &images, &paths.output_dir)?;
     print_summary(&results);
     println!(
-        "\nwrote {}, {} and {}",
+        "\nwrote {} and {}",
         paths.output_dir.join("index.html").display(),
-        paths.output_dir.join("results.json").display(),
-        paths.output_dir.join("colour-estimate.json").display()
+        paths.output_dir.join("results.json").display()
     );
     Ok(())
 }
@@ -348,26 +287,6 @@ fn parse_truth(text: &str) -> Result<framecheck_core::Rgb8> {
     ))
 }
 
-fn colour_method_b(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
-    let images = load_real_corpus(repo_root).context("loading the real corpus")?;
-    println!("method-b: {} real images", images.len());
-    let output = candidates::run("paddle-tiny", &images, paths)
-        .context("running paddle-tiny for the Method B experiment")?;
-    let evaluation =
-        colour_eval::run_method_b(repo_root, Some(&output)).context("evaluating Method B")?;
-    colour_eval::print_method_b(&evaluation);
-    std::fs::create_dir_all(&paths.output_dir)
-        .with_context(|| format!("creating {}", paths.output_dir.display()))?;
-    colour_eval::write_method_b(&paths.output_dir.join("colour-method-b.json"), &evaluation)?;
-    let diagnostic = colour_eval::write_method_b_diagnostic(repo_root, &evaluation)?;
-    println!(
-        "\nwrote {} and {}",
-        paths.output_dir.join("colour-method-b.json").display(),
-        diagnostic.display()
-    );
-    Ok(())
-}
-
 fn colour_method_c(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
     let images = load_real_corpus(repo_root).context("loading the real corpus")?;
     println!("method-c: {} real images", images.len());
@@ -384,94 +303,6 @@ fn colour_method_c(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
         "\nwrote {} and {}",
         paths.output_dir.join("colour-method-c.json").display(),
         diagnostic.display()
-    );
-    Ok(())
-}
-
-fn colour_method_d(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
-    let images = load_real_corpus(repo_root).context("loading the real corpus")?;
-    println!("method-d: {} real images", images.len());
-    let output = candidates::run("paddle-tiny", &images, paths)
-        .context("running paddle-tiny for the Method D experiment")?;
-    let evaluation =
-        colour_eval::run_method_d(repo_root, Some(&output)).context("evaluating Method D")?;
-    colour_eval::print_method_d(&evaluation);
-    std::fs::create_dir_all(&paths.output_dir)
-        .with_context(|| format!("creating {}", paths.output_dir.display()))?;
-    colour_eval::write_method_d(&paths.output_dir.join("colour-method-d.json"), &evaluation)?;
-    let diagnostic = colour_eval::write_method_d_diagnostic(repo_root, &evaluation)?;
-    println!(
-        "\nwrote {} and {}",
-        paths.output_dir.join("colour-method-d.json").display(),
-        diagnostic.display()
-    );
-    Ok(())
-}
-
-fn colour_method_e(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
-    let images = load_real_corpus(repo_root).context("loading the real corpus")?;
-    println!("method-e: {} real images", images.len());
-    let output = candidates::run("paddle-tiny", &images, paths)
-        .context("running paddle-tiny for the Method E experiment")?;
-    let evaluation =
-        colour_eval::run_method_e(repo_root, Some(&output)).context("evaluating Method E")?;
-    colour_eval::print_method_e(&evaluation);
-    std::fs::create_dir_all(&paths.output_dir)
-        .with_context(|| format!("creating {}", paths.output_dir.display()))?;
-    colour_eval::write_method_e(&paths.output_dir.join("colour-method-e.json"), &evaluation)?;
-    let diagnostic = colour_eval::write_method_e_diagnostic(repo_root, &evaluation)?;
-    println!(
-        "\nwrote {} and {}",
-        paths.output_dir.join("colour-method-e.json").display(),
-        diagnostic.display()
-    );
-    Ok(())
-}
-
-fn unclip_ratio(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
-    let images = load_real_corpus(repo_root).context("loading the real corpus")?;
-    println!("unclip-ratio: {} real images", images.len());
-    let output = candidates::run("paddle-tiny", &images, paths)
-        .context("running paddle-tiny for the unclip-ratio experiment")?;
-    let evaluation =
-        unclip::run(repo_root, Some(&output)).context("evaluating the unclip ratios")?;
-    unclip::print(&evaluation);
-    std::fs::create_dir_all(&paths.output_dir)
-        .with_context(|| format!("creating {}", paths.output_dir.display()))?;
-    let json_path = paths.output_dir.join("unclip-ratio.json");
-    std::fs::write(&json_path, serde_json::to_string_pretty(&evaluation)?)
-        .with_context(|| format!("writing {}", json_path.display()))?;
-    let markdown_path = paths.output_dir.join("unclip-ratio.md");
-    std::fs::write(&markdown_path, unclip::markdown(&evaluation))
-        .with_context(|| format!("writing {}", markdown_path.display()))?;
-    println!(
-        "\nwrote {} and {}",
-        json_path.display(),
-        markdown_path.display()
-    );
-    Ok(())
-}
-
-fn unclip_recall(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
-    let images = load_real_corpus(repo_root).context("loading the real corpus")?;
-    println!("unclip-recall: {} real images", images.len());
-    let output = candidates::run("paddle-tiny", &images, paths)
-        .context("running paddle-tiny for the unclip-recall experiment")?;
-    let evaluation = unclip_recall::run(repo_root, Some(&output))
-        .context("evaluating the unclip ratios with text-pixel recall")?;
-    unclip_recall::print(&evaluation);
-    std::fs::create_dir_all(&paths.output_dir)
-        .with_context(|| format!("creating {}", paths.output_dir.display()))?;
-    let json_path = paths.output_dir.join("unclip-recall.json");
-    std::fs::write(&json_path, serde_json::to_string_pretty(&evaluation)?)
-        .with_context(|| format!("writing {}", json_path.display()))?;
-    let markdown_path = paths.output_dir.join("unclip-recall.md");
-    std::fs::write(&markdown_path, unclip_recall::markdown(&evaluation))
-        .with_context(|| format!("writing {}", markdown_path.display()))?;
-    println!(
-        "\nwrote {} and {}",
-        json_path.display(),
-        markdown_path.display()
     );
     Ok(())
 }
@@ -509,24 +340,6 @@ fn box_robustness_jk(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
     std::fs::write(&json_path, serde_json::to_string_pretty(&evaluation)?)
         .with_context(|| format!("writing {}", json_path.display()))?;
     println!("\nwrote {}", json_path.display());
-    Ok(())
-}
-
-fn colour_only(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
-    let images = load_real_corpus(repo_root).context("loading the real corpus")?;
-    println!("colour-only: {} real images", images.len());
-    let output = candidates::run("paddle-tiny", &images, paths)
-        .context("running paddle-tiny for the colour evaluation")?;
-    let colour =
-        colour_eval::run(repo_root, Some(&output)).context("evaluating text colour estimates")?;
-    colour_eval::print(&colour);
-    std::fs::create_dir_all(&paths.output_dir)
-        .with_context(|| format!("creating {}", paths.output_dir.display()))?;
-    colour_eval::write(&paths.output_dir.join("colour-estimate.json"), &colour)?;
-    println!(
-        "\nwrote {}",
-        paths.output_dir.join("colour-estimate.json").display()
-    );
     Ok(())
 }
 
@@ -593,29 +406,11 @@ fn metadata(name: &str, paths: &EvalPaths) -> CandidateMeta {
             notes: "The shipped flat-graphic proposer with the flatness gate bypassed.",
             model_path: None,
         },
-        "classical-edge" => CandidateMeta {
-            licence: "MIT OR Apache-2.0",
-            source: "tools/detector-eval/crates/eval/src/candidates/classical_edge.rs",
-            notes: "Sobel gradient, Otsu threshold, horizontal closing, components, line grouping.",
-            model_path: None,
-        },
-        "ocrs" => CandidateMeta {
-            licence: "crate MIT OR Apache-2.0; model CC-BY-SA-4.0",
-            source: "https://huggingface.co/robertknight/ocrs",
-            notes: "Detection only. Word boxes are grouped by ocrs's line finder.",
-            model_path: Some(paths.models_dir.join("ocrs-text-detection.onnx")),
-        },
         "paddle-tiny" => CandidateMeta {
             licence: "model Apache-2.0; onnxruntime-node MIT",
             source: "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx",
             notes: "PP-OCRv6 tiny DBNet detector; boxes on the same line are merged.",
             model_path: Some(paths.models_dir.join("paddle-tiny-det.onnx")),
-        },
-        "paddle-small" => CandidateMeta {
-            licence: "model Apache-2.0; onnxruntime-node MIT",
-            source: "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx",
-            notes: "PP-OCRv6 small DBNet detector; boxes on the same line are merged.",
-            model_path: Some(paths.models_dir.join("paddle-small-det.onnx")),
         },
         _other => CandidateMeta {
             licence: "unknown",

@@ -23,8 +23,8 @@ use crate::colour_failures::{
     CROP_BITS, CandidateView, MASK_BITS, MAX_CANDIDATES, SCALE, draw_rect, pack, png_data_uri,
     removal_for, render, render_scaled, ring_bounds, swatch,
 };
-use crate::colour_method_b;
 use crate::colour_method_c;
+use crate::colour_regions;
 
 /// Masks are shown at this scale to keep the page under 5 MB.
 const MASK_SCALE: u32 = 2;
@@ -107,7 +107,7 @@ pub fn run(repo_root: &Path, images: &[LocalImage]) -> Result<PathBuf> {
             ))?;
 
             let mut candidates: Vec<CandidateView> =
-                colour_method_b::method_a_candidates(&frame, area, truth)
+                colour_regions::method_a_candidates(&frame, area)
                     .into_iter()
                     .map(|candidate| CandidateView {
                         colour: candidate.colour,

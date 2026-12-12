@@ -71,7 +71,7 @@ async function loadTwoAreaState(page, colorScheme = 'light') {
   });
 
   await expect
-    .poll(async () => (await page.locator('#area-list li').count()))
+    .poll(async () => (await page.locator('#area-list > li').count()))
     .toBe(2);
   await expect(areaItem(page, 0).locator('.badge')).toContainText('PASS');
   await expect(areaItem(page, 1).locator('.badge')).toContainText('FAIL');
@@ -139,7 +139,7 @@ test('suggestions with High and Low confidence have no accessibility violations'
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadImage(page, mixedFixturePath, '400x200');
   await findTextClassical(page);
-  await expect(page.locator('#area-list li')).toHaveCount(2);
+  await expect(page.locator('#area-list > li')).toHaveCount(2);
   await expect(page.locator('.colour-suggestion')).toHaveCount(1);
   await expectNoViolations(page, 'suggestions high and low');
   await saveScreenshot(page, 'axe-suggestions-high-low');

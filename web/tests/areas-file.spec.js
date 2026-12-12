@@ -39,7 +39,7 @@ async function addThreeAreas(page) {
     const item = await addArea(page);
     await setAreaFields(item, area);
   }
-  await expect(page.locator('#area-list li')).toHaveCount(3);
+  await expect(page.locator('#area-list > li')).toHaveCount(3);
   await waitForReportAreas(page, 3);
   // An area with no matching text pixels now gets an unverified report entry,
   // so the third area exists in the report before its colour is applied. Wait
@@ -117,7 +117,7 @@ test('areas, colours and results survive a save and load round trip', async ({
   await expect(page.locator('#load-confirm-heading')).toBeFocused();
   await page.getByRole('button', { name: 'Replace areas' }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.locator('#area-list li')).toHaveCount(3);
+  await expect(page.locator('#area-list > li')).toHaveCount(3);
   await expect(page.locator('#area-announcements')).toHaveText('Loaded 3 areas');
   await waitForReportAreas(page, 3);
 
@@ -183,7 +183,7 @@ test('invalid files are rejected and leave the current areas unchanged', async (
     await loadBuffer(page, testCase.name, testCase.content);
     await expect(page.getByRole('alert')).toContainText(testCase.message);
     await expect(page.getByRole('dialog')).toBeHidden();
-    await expect(page.locator('#area-list li')).toHaveCount(3);
+    await expect(page.locator('#area-list > li')).toHaveCount(3);
     expect(await canvasAreas(page)).toEqual(beforeAreas);
     expect(await readReport(page)).toEqual(beforeReport);
   }
@@ -203,7 +203,7 @@ test('cancelling the confirmation leaves the current areas unchanged', async ({
   await expect(dialog).toBeVisible();
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.locator('#area-list li')).toHaveCount(3);
+  await expect(page.locator('#area-list > li')).toHaveCount(3);
   expect(await canvasAreas(page)).toEqual(beforeAreas);
   expect(await readReport(page)).toEqual(beforeReport);
 });

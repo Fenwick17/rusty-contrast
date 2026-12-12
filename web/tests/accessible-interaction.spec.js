@@ -100,7 +100,7 @@ test('the whole flow works with the keyboard only', async ({ page }) => {
   // Tab to Add area and activate it with Enter: no pointer involved.
   await tabUntil(page, '#add-area');
   await page.keyboard.press('Enter');
-  await expect(page.locator('#area-list li')).toHaveCount(1);
+  await expect(page.locator('#area-list > li')).toHaveCount(1);
 
   // Walk the tab order to the width field, then edit with the keyboard. This
   // also proves there is no keyboard trap between the image controls and the

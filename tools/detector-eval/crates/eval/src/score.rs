@@ -84,27 +84,6 @@ pub fn covered_area(target: &BoxRect, detections: &[BoxRect]) -> f64 {
     area
 }
 
-/// The mean over labels of the best IoU with any detection.
-///
-/// An image with no labels scores 1.0, matching the convention used by the
-/// other ratios in this module.
-#[must_use]
-pub fn mean_label_iou(labels: &[BoxRect], detections: &[BoxRect]) -> f64 {
-    if labels.is_empty() {
-        return 1.0;
-    }
-    let total: f64 = labels
-        .iter()
-        .map(|label| {
-            detections
-                .iter()
-                .map(|detection| iou(label, detection))
-                .fold(0.0, f64::max)
-        })
-        .sum();
-    total / labels.len() as f64
-}
-
 /// The share of `target` covered by the union of `detections`.
 #[must_use]
 pub fn coverage(target: &BoxRect, detections: &[BoxRect]) -> f64 {
@@ -322,47 +301,12 @@ pub fn aggregate_by_tag(images: &[TaggedImage]) -> BTreeMap<String, Aggregate> {
     aggregates
 }
 
-/// Expand a box outward by `fraction` of its height on every side.
-///
-/// The height is measured before padding, so a fraction of `0.1` moves each
-/// edge by 10 percent of the detected line height. Coordinates are not clamped
-/// to the image; the scorer clips them when it intersects with a label.
-#[must_use]
-pub fn pad_box(box_rect: &BoxRect, fraction: f64) -> BoxRect {
-    let padding = fraction * box_rect.height;
-    BoxRect::new(
-        box_rect.x - padding,
-        box_rect.y - padding,
-        box_rect.width + 2.0 * padding,
-        box_rect.height + 2.0 * padding,
-        box_rect.score,
-    )
-}
-
-/// Pad every box in `boxes` by `fraction` of its own height.
-#[must_use]
-pub fn pad_boxes(boxes: &[BoxRect], fraction: f64) -> Vec<BoxRect> {
-    boxes
-        .iter()
-        .map(|box_rect| pad_box(box_rect, fraction))
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn b(x: f64, y: f64, width: f64, height: f64) -> BoxRect {
         BoxRect::new(x, y, width, height, 1.0)
-    }
-
-    #[test]
-    fn mean_label_iou_averages_the_best_match_per_label() {
-        let labels = [b(0.0, 0.0, 10.0, 10.0), b(20.0, 0.0, 10.0, 10.0)];
-        // The first detection is the first label exactly (IoU 1.0); the second
-        // label has no detection (IoU 0.0), so the mean is (1.0 + 0.0) / 2.
-        let detections = [b(0.0, 0.0, 10.0, 10.0)];
-        assert!((mean_label_iou(&labels, &detections) - 0.5).abs() < 1e-12);
     }
 
     #[test]
@@ -616,30 +560,6 @@ mod tests {
         assert_eq!(photo.false_boxes, 0.5);
         assert_eq!(photo.median_ms, 15.0);
         assert_eq!(photo.p95_ms, 20.0);
-    }
-
-    #[test]
-    fn padding_expands_each_side_by_a_fraction_of_height() {
-        // A 100x40 box at (10,20). Ten percent of the height is 4 px, so each
-        // side moves out by 4 px: x 10-4=6, y 20-4=16, width 100+8=108,
-        // height 40+8=48.
-        let original = b(10.0, 20.0, 100.0, 40.0);
-        let padded = pad_box(&original, 0.1);
-        assert_eq!(padded.x, 6.0);
-        assert_eq!(padded.y, 16.0);
-        assert_eq!(padded.width, 108.0);
-        assert_eq!(padded.height, 48.0);
-
-        // Zero padding is the identity.
-        let unchanged = pad_box(&original, 0.0);
-        assert_eq!(unchanged, original);
-
-        // A quarter of the height is 10 px: x 0, y 10, width 120, height 60.
-        let quarter = pad_box(&original, 0.25);
-        assert_eq!(quarter.x, 0.0);
-        assert_eq!(quarter.y, 10.0);
-        assert_eq!(quarter.width, 120.0);
-        assert_eq!(quarter.height, 60.0);
     }
 
     #[test]

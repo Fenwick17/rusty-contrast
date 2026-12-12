@@ -49,27 +49,11 @@ fetch() {
     echo "ok       $name  $(du -h "$dest" | cut -f1)  licence $licence"
 }
 
-# ocrs detection model. The ocrs CLI downloads this file from the same URL.
-# The weights are CC-BY-SA-4.0 (see docs/DETECTOR-EVAL.md); the crate is
-# MIT OR Apache-2.0.
-fetch \
-    "ocrs-text-detection.onnx" \
-    "https://ocrs-models.s3-accelerate.amazonaws.com/text-detection.onnx" \
-    "a917b23dbd9524b465df7e922641b3ff2981623df4ded5a0234004ef2fee7cfe" \
-    "CC-BY-SA-4.0"
-
 # PP-OCRv6 tiny detection model (Apache-2.0).
 fetch \
     "paddle-tiny-det.onnx" \
     "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx/resolve/main/inference.onnx" \
     "193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8" \
-    "Apache-2.0"
-
-# PP-OCRv6 small detection model (Apache-2.0).
-fetch \
-    "paddle-small-det.onnx" \
-    "https://huggingface.co/PaddlePaddle/PP-OCRv6_small_det_onnx/resolve/main/inference.onnx" \
-    "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e" \
     "Apache-2.0"
 
 echo

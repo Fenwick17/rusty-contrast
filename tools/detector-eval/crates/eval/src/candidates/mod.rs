@@ -5,8 +5,6 @@
 //! orchestrator writes each candidate's output as the common JSON format.
 
 pub mod classical_5c1;
-pub mod classical_edge;
-pub mod ocrs;
 pub mod paddle;
 
 use std::collections::BTreeMap;
@@ -20,8 +18,6 @@ use detector_eval_corpus::{BoxRect, CorpusImage};
 pub struct CandidateOutput {
     pub detections: BTreeMap<String, Vec<BoxRect>>,
     pub times_ms: BTreeMap<String, f64>,
-    /// Raw probability maps, when a candidate was asked to keep them.
-    pub prob_maps: BTreeMap<String, ProbMap>,
     /// Raw float32 probability maps, when a candidate was asked to keep them.
     pub raw_prob_maps: BTreeMap<String, RawProbMap>,
     /// Model load time, when the candidate has a model.
@@ -31,14 +27,6 @@ pub struct CandidateOutput {
 /// A raw float32 probability map written by the Node detector.
 #[derive(Debug, Clone)]
 pub struct RawProbMap {
-    pub width: u32,
-    pub height: u32,
-    pub path: PathBuf,
-}
-
-/// A raw 8-bit grayscale probability map written by the Node detector.
-#[derive(Debug, Clone)]
-pub struct ProbMap {
     pub width: u32,
     pub height: u32,
     pub path: PathBuf,
@@ -80,18 +68,10 @@ pub struct CandidateMeta {
 pub fn run(candidate: &str, images: &[CorpusImage], paths: &EvalPaths) -> Result<CandidateOutput> {
     match candidate {
         "classical-5c1" => classical_5c1::run(images),
-        "classical-edge" => classical_edge::run(images),
-        "ocrs" => ocrs::run(images, &paths.models_dir.join("ocrs-text-detection.onnx")),
         "paddle-tiny" => paddle::run(
             images,
             &paths.models_dir.join("paddle-tiny-det.onnx"),
             "paddle-tiny",
-            paths,
-        ),
-        "paddle-small" => paddle::run(
-            images,
-            &paths.models_dir.join("paddle-small-det.onnx"),
-            "paddle-small",
             paths,
         ),
         other => anyhow::bail!("unknown candidate {other}"),

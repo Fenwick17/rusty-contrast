@@ -24,8 +24,8 @@ use crate::colour_estimate::{
     self, CORRECT_CHANNEL_TOLERANCE, Confidence, Estimate, RING_FRACTION, RING_MIN, is_correct,
 };
 use crate::colour_eval;
-use crate::colour_method_b;
 use crate::colour_method_c;
+use crate::colour_regions;
 
 /// Nearest-neighbour enlargement factor for every crop.
 pub(crate) const SCALE: u32 = 4;
@@ -146,7 +146,7 @@ pub fn run(repo_root: &Path, model: Option<&CandidateOutput>) -> Result<PathBuf>
             // result, so a candidate that failed the stroke test is marked as
             // not considered by Method C.
             let mut candidates: Vec<CandidateView> =
-                colour_method_b::method_a_candidates(&frame, area, label.colour)
+                colour_regions::method_a_candidates(&frame, area)
                     .into_iter()
                     .map(|candidate| CandidateView {
                         colour: candidate.colour,

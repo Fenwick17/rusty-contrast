@@ -7,9 +7,6 @@ use anyhow::{Context, Result};
 use detector_eval_corpus::{BoxRect, CorpusImage, Kind};
 use serde::Serialize;
 
-use crate::experiments::{
-    Diagnosis, PaddingComparison, Refinement, ThresholdComparison, UnlabelledImage,
-};
 use crate::score::{self, Aggregate, ImageScore};
 
 /// One candidate's metadata and results.
@@ -58,11 +55,6 @@ pub struct Results {
     pub corpus: CorpusSummary,
     pub candidates: Vec<CandidateReport>,
     pub images: Vec<ImageReport>,
-    pub thresholds: ThresholdComparison,
-    pub diagnosis: Diagnosis,
-    pub padding: PaddingComparison,
-    pub unlabelled: Vec<UnlabelledImage>,
-    pub refinement: Refinement,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -79,31 +71,16 @@ struct Style {
     dash: &'static str,
 }
 
-const STYLES: [Style; 5] = [
+const STYLES: [Style; 2] = [
     Style {
         name: "classical-5c1",
         colour: "#d62728",
         dash: "10 4",
     },
     Style {
-        name: "classical-edge",
-        colour: "#2ca02c",
-        dash: "2 3",
-    },
-    Style {
-        name: "ocrs",
-        colour: "#1f77b4",
-        dash: "14 4 2 4",
-    },
-    Style {
         name: "paddle-tiny",
         colour: "#ff7f0e",
         dash: "6 2",
-    },
-    Style {
-        name: "paddle-small",
-        colour: "#9467bd",
-        dash: "1 4",
     },
 ];
 
@@ -131,12 +108,12 @@ pub fn write(results: &Results, images: &[CorpusImage], output_dir: &Path) -> Re
             .with_context(|| format!("copying {}", image.path.display()))?;
     }
 
-    let html = render_html(results, output_dir);
+    let html = render_html(results);
     std::fs::write(output_dir.join("index.html"), html).context("writing index.html")?;
     Ok(())
 }
 
-fn render_html(results: &Results, output_dir: &Path) -> String {
+fn render_html(results: &Results) -> String {
     let mut html = String::new();
     html.push_str(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
@@ -217,13 +194,6 @@ fn render_html(results: &Results, output_dir: &Path) -> String {
         "Recall@0.5 by tag (synthetic fixtures only)",
     ));
     html.push_str(&tag_membership_table(results));
-    html.push_str(&threshold_section(results));
-    html.push_str(&diagnosis_section(results));
-    html.push_str(&padding_section(results));
-    html.push_str(&unlabelled_section(results));
-    html.push_str(&refinement_section(results));
-    html.push_str(&browser_section(output_dir));
-    html.push_str(&rten_section(output_dir));
 
     html.push_str("<h2>Per-image contact sheets</h2>\n");
     for image in &results.images {
@@ -244,8 +214,7 @@ fn render_html(results: &Results, output_dir: &Path) -> String {
          as unlabelled detections and are not counted as false boxes. Precision on \
          those images is a lower bound, because legitimate scene text is in the \
          denominator but not in the labels.</li>\
-         <li>Model candidates output line-level boxes: ocrs word boxes are grouped by \
-         its line finder, and PP-OCRv6 boxes are merged when they sit on the same line.</li>\n\
+         <li>Model candidates output line-level boxes: PP-OCRv6 boxes are merged when they sit on the same line.</li>\n\
          </ul>\n",
     );
 
@@ -396,465 +365,6 @@ fn tag_membership_table(results: &Results) -> String {
         }
         html.push_str("</tbody>\n</table>\n");
     }
-    html
-}
-
-fn threshold_section(results: &Results) -> String {
-    let comparison = &results.thresholds;
-    let mut html = String::new();
-    html.push_str("<h2>Threshold comparison</h2>\n");
-    if !comparison.available {
-        html.push_str(&format!(
-            "<p class=\"unavailable\">Threshold comparison not run: {}</p>\n",
-            escape_html(comparison.error.as_deref().unwrap_or("unavailable"))
-        ));
-        return html;
-    }
-    html.push_str(&format!(
-        "<p><strong>Chosen:</strong> {}. {}</p>\n",
-        escape_html(&comparison.chosen),
-        escape_html(&comparison.reason)
-    ));
-
-    html.push_str("<h3>Aggregate by setting</h3>\n<table>\n");
-    html.push_str(
-        "<caption>Real and synthetic images are shown separately</caption>\n\
-         <thead><tr>\
-         <th scope=\"col\">Candidate</th><th scope=\"col\">Setting</th>\
-         <th scope=\"col\">Real r@0.5</th><th scope=\"col\">Real r@0.3</th>\
-         <th scope=\"col\">Real coverage</th><th scope=\"col\">Real precision</th>\
-         <th scope=\"col\">Synthetic r@0.5</th><th scope=\"col\">Synthetic r@0.3</th>\
-         <th scope=\"col\">Synthetic coverage</th><th scope=\"col\">Synthetic precision</th>\
-         </tr></thead>\n<tbody>\n",
-    );
-    for summary in &comparison.summaries {
-        html.push_str(&format!(
-            "<tr><th scope=\"row\">{}</th><td>{}</td>\
-             <td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td>\
-             <td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td></tr>\n",
-            escape_html(&summary.candidate),
-            escape_html(&summary.setting),
-            summary.real.recall_50,
-            summary.real.recall_30,
-            summary.real.coverage_recall,
-            summary.real.precision_30,
-            summary.synthetic.recall_50,
-            summary.synthetic.recall_30,
-            summary.synthetic.coverage_recall,
-            summary.synthetic.precision_30
-        ));
-    }
-    html.push_str("</tbody>\n</table>\n");
-
-    html.push_str("<h3>Per-image figures for both settings</h3>\n<table>\n");
-    html.push_str(
-        "<caption>Every candidate image under both settings</caption>\n\
-         <thead><tr>\
-         <th scope=\"col\">Candidate</th><th scope=\"col\">Setting</th>\
-         <th scope=\"col\">Image</th><th scope=\"col\">Kind</th>\
-         <th scope=\"col\">Recall@0.5</th><th scope=\"col\">Recall@0.3</th>\
-         <th scope=\"col\">Coverage</th><th scope=\"col\">Precision@0.3</th>\
-         <th scope=\"col\">Detections</th><th scope=\"col\">False</th>\
-         <th scope=\"col\">Unlabelled</th>\
-         </tr></thead>\n<tbody>\n",
-    );
-    for row in &comparison.rows {
-        html.push_str(&format!(
-            "<tr><th scope=\"row\">{}</th><td>{}</td><td>{}</td><td>{}</td>\
-             <td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td>\
-             <td>{}</td><td>{}</td><td>{}</td></tr>\n",
-            escape_html(&row.candidate),
-            escape_html(&row.setting),
-            escape_html(&row.image),
-            row.kind,
-            row.score.recall_50,
-            row.score.recall_30,
-            row.score.coverage_recall,
-            row.score.precision_30,
-            row.score.detections,
-            row.score.false_boxes,
-            row.score.unlabelled_detections
-        ));
-    }
-    html.push_str("</tbody>\n</table>\n");
-    html
-}
-
-fn diagnosis_section(results: &Results) -> String {
-    let diagnosis = &results.diagnosis;
-    let mut html = String::new();
-    html.push_str(&format!(
-        "<h2>Diagnosis: {}</h2>\n",
-        escape_html(&diagnosis.image)
-    ));
-    if !diagnosis.available {
-        html.push_str(&format!(
-            "<p class=\"unavailable\">Diagnosis not run: {}</p>\n",
-            escape_html(diagnosis.error.as_deref().unwrap_or("unavailable"))
-        ));
-        return html;
-    }
-    html.push_str(&format!(
-        "<p class=\"note\">{}</p>\n",
-        escape_html(&diagnosis.conclusion)
-    ));
-    html.push_str("<table>\n<caption>Cap, multi-scale merge and pixel-threshold tests</caption>\n");
-    html.push_str(
-        "<thead><tr><th scope=\"col\">Candidate</th><th scope=\"col\">Condition</th>\
-         <th scope=\"col\">Recall@0.5</th><th scope=\"col\">Recall@0.3</th>\
-         <th scope=\"col\">Coverage</th><th scope=\"col\">Precision@0.3</th>\
-         <th scope=\"col\">Matched / labels</th><th scope=\"col\">Detections</th>\
-         </tr></thead>\n<tbody>\n",
-    );
-    for row in &diagnosis.rows {
-        html.push_str(&format!(
-            "<tr><th scope=\"row\">{}</th><td>{}</td>\
-             <td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td>\
-             <td>{}/{}</td><td>{}</td></tr>\n",
-            escape_html(&row.candidate),
-            escape_html(&row.condition),
-            row.score.recall_50,
-            row.score.recall_30,
-            row.score.coverage_recall,
-            row.score.precision_30,
-            row.score.matched_labels,
-            row.score.labels,
-            row.score.detections
-        ));
-    }
-    html.push_str("</tbody>\n</table>\n");
-
-    if !diagnosis.prob_images.is_empty() {
-        html.push_str("<h3>Raw probability maps</h3>\n");
-        html.push_str(
-            "<p class=\"muted\">The model output before thresholding, at the 960 px cap. \
-             Bright pixels are more text-like. These sit beside the contact sheet for the \
-             same image.</p>\n",
-        );
-        for prob in &diagnosis.prob_images {
-            html.push_str(&format!(
-                "<figure class=\"figure\"><img src=\"{}\" alt=\"Raw probability map for {} at {}x{}\" \
-                 style=\"max-width:100%;border:1px solid #767676\">\
-                 <figcaption>{} raw probability map, {}x{}</figcaption></figure>\n",
-                escape_html(&prob.png),
-                escape_html(&prob.candidate),
-                prob.width,
-                prob.height,
-                escape_html(&prob.candidate),
-                prob.width,
-                prob.height
-            ));
-        }
-    }
-    html
-}
-
-fn padding_section(results: &Results) -> String {
-    let padding = &results.padding;
-    let mut html = String::new();
-    html.push_str("<h2>Box padding</h2>\n");
-    html.push_str(&format!(
-        "<p class=\"muted\">{}</p>\n",
-        escape_html(&padding.note)
-    ));
-    if padding.rows.is_empty() {
-        html.push_str("<p class=\"unavailable\">No candidate produced detections.</p>\n");
-        return html;
-    }
-    html.push_str("<table>\n<caption>Real and synthetic aggregates after padding</caption>\n");
-    html.push_str(
-        "<thead><tr><th scope=\"col\">Candidate</th><th scope=\"col\">Padding</th>\
-         <th scope=\"col\">Real coverage</th><th scope=\"col\">Real recall@0.5</th>\
-         <th scope=\"col\">Real precision@0.3</th>\
-         <th scope=\"col\">Synthetic coverage</th><th scope=\"col\">Synthetic recall@0.5</th>\
-         <th scope=\"col\">Synthetic precision@0.3</th>\
-         </tr></thead>\n<tbody>\n",
-    );
-    for row in &padding.rows {
-        html.push_str(&format!(
-            "<tr><th scope=\"row\">{}</th><td>{}%</td>\
-             <td>{:.2}</td><td>{:.2}</td><td>{:.2}</td>\
-             <td>{:.2}</td><td>{:.2}</td><td>{:.2}</td></tr>\n",
-            escape_html(&row.candidate),
-            row.padding_percent,
-            row.real.coverage_recall,
-            row.real.recall_50,
-            row.real.precision_30,
-            row.synthetic.coverage_recall,
-            row.synthetic.recall_50,
-            row.synthetic.precision_30
-        ));
-    }
-    html.push_str("</tbody>\n</table>\n");
-    html.push_str("<table>\n<caption>Smallest padding with real coverage >= 0.90 and no precision loss</caption>\n");
-    html.push_str(
-        "<thead><tr><th scope=\"col\">Candidate</th><th scope=\"col\">Smallest padding</th></tr></thead>\n<tbody>\n",
-    );
-    for (candidate, value) in &padding.smallest {
-        let label = value.map_or_else(
-            || "none of 0/10/20/30%".to_string(),
-            |pct| format!("{pct}%"),
-        );
-        html.push_str(&format!(
-            "<tr><th scope=\"row\">{}</th><td>{}</td></tr>\n",
-            escape_html(candidate),
-            label
-        ));
-    }
-    html.push_str("</tbody>\n</table>\n");
-    html
-}
-
-fn unlabelled_section(results: &Results) -> String {
-    let mut html = String::new();
-    html.push_str("<h2>Unlabelled detections on scene_text images</h2>\n");
-    if results.unlabelled.is_empty() {
-        html.push_str("<p class=\"muted\">No scene_text images in the corpus.</p>\n");
-        return html;
-    }
-    html.push_str(
-        "<p class=\"muted\">Precision with unlabelled detections in the denominator is the honest \
-         figure. Precision without them removes the scene text from the denominator and is \
-         flattering; both are shown.</p>\n",
-    );
-    html.push_str("<table>\n<caption>Detections that reach no labelled box</caption>\n");
-    html.push_str(
-        "<thead><tr><th scope=\"col\">Image</th><th scope=\"col\">Candidate</th>\
-         <th scope=\"col\">Unlabelled</th><th scope=\"col\">Precision (with)</th>\
-         <th scope=\"col\">Precision (without)</th><th scope=\"col\">Boxes (x, y, w x h)</th>\
-         </tr></thead>\n<tbody>\n",
-    );
-    for item in &results.unlabelled {
-        let boxes = item
-            .boxes
-            .iter()
-            .map(|box_rect| {
-                format!(
-                    "{:.0}, {:.0}, {:.0} x {:.0}",
-                    box_rect.x, box_rect.y, box_rect.width, box_rect.height
-                )
-            })
-            .collect::<Vec<_>>()
-            .join("; ");
-        html.push_str(&format!(
-            "<tr><th scope=\"row\">{}</th><td>{}</td><td>{}</td>\
-             <td>{:.2}</td><td>{:.2}</td><td>{}</td></tr>\n",
-            escape_html(&item.image),
-            escape_html(&item.candidate),
-            item.boxes.len(),
-            item.precision_with,
-            item.precision_without,
-            escape_html(&boxes)
-        ));
-    }
-    html.push_str("</tbody>\n</table>\n");
-    html
-}
-
-fn refinement_section(results: &Results) -> String {
-    let refinement = &results.refinement;
-    let mut html = String::new();
-    html.push_str("<h2>Large-text refinement</h2>\n");
-    html.push_str(&format!(
-        "<p class=\"muted\">{}</p>\n",
-        escape_html(&refinement.note)
-    ));
-    if !refinement.available {
-        match &refinement.error {
-            Some(error) => html.push_str(&format!(
-                "<p class=\"unavailable\">{}</p>\n",
-                escape_html(error)
-            )),
-            None => html.push_str("<p class=\"unavailable\">Not measured.</p>\n"),
-        }
-        return html;
-    }
-    html.push_str("<table>\n<caption>Before and after refinement, by split</caption>\n");
-    html.push_str(
-        "<thead><tr><th scope=\"col\">Split</th><th scope=\"col\">Images</th>\
-         <th scope=\"col\">Mean IoU before</th><th scope=\"col\">Mean IoU after</th>\
-         <th scope=\"col\">Recall@0.5 before</th><th scope=\"col\">Recall@0.5 after</th>\
-         <th scope=\"col\">Recall@0.3 before</th><th scope=\"col\">Recall@0.3 after</th>\
-         <th scope=\"col\">Precision@0.3 before</th><th scope=\"col\">Precision@0.3 after</th>\
-         </tr></thead>\n<tbody>\n",
-    );
-    for summary in &refinement.summaries {
-        html.push_str(&format!(
-            "<tr><th scope=\"row\">{}</th><td>{}</td>\
-             <td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td>\
-             <td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td></tr>\n",
-            escape_html(&summary.split),
-            summary.images,
-            summary.before_iou,
-            summary.after_iou,
-            summary.before.recall_50,
-            summary.after.recall_50,
-            summary.before.recall_30,
-            summary.after.recall_30,
-            summary.before.precision_30,
-            summary.after.precision_30
-        ));
-    }
-    html.push_str("</tbody>\n</table>\n");
-
-    html.push_str("<table>\n<caption>Per-image refinement</caption>\n");
-    html.push_str(
-        "<thead><tr><th scope=\"col\">Image</th><th scope=\"col\">Kind</th>\
-         <th scope=\"col\">Split</th>\
-         <th scope=\"col\">Mean IoU before</th><th scope=\"col\">Mean IoU after</th>\
-         <th scope=\"col\">Recall@0.5 before</th><th scope=\"col\">Recall@0.5 after</th>\
-         <th scope=\"col\">Recall@0.3 before</th><th scope=\"col\">Recall@0.3 after</th>\
-         <th scope=\"col\">Precision@0.3 before</th><th scope=\"col\">Precision@0.3 after</th>\
-         <th scope=\"col\">Boxes before</th><th scope=\"col\">Boxes after</th>\
-         </tr></thead>\n<tbody>\n",
-    );
-    for row in &refinement.rows {
-        html.push_str(&format!(
-            "<tr><th scope=\"row\">{}</th><td>{}</td><td>{}</td>\
-             <td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td>\
-             <td>{:.2}</td><td>{:.2}</td><td>{:.2}</td><td>{:.2}</td>\
-             <td>{}</td><td>{}</td></tr>\n",
-            escape_html(&row.image),
-            escape_html(&row.kind),
-            escape_html(&row.split),
-            row.before_iou,
-            row.after_iou,
-            row.before.recall_50,
-            row.after.recall_50,
-            row.before.recall_30,
-            row.after.recall_30,
-            row.before.precision_30,
-            row.after.precision_30,
-            row.boxes_before.len(),
-            row.boxes_after.len()
-        ));
-    }
-    html.push_str("</tbody>\n</table>\n");
-    html
-}
-
-fn rten_section(output_dir: &Path) -> String {
-    let mut html = String::new();
-    html.push_str("<h2>RTen spike</h2>\n");
-    let wasm = std::fs::read_to_string(output_dir.join("rten-wasm-runtime.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
-    let compare = std::fs::read_to_string(output_dir.join("rten-compare.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
-    if wasm.is_none() && compare.is_none() {
-        html.push_str(
-            "<p class=\"muted\">Not measured in this run. Build the wasm, run \
-             <code>node browser/rten.mjs</code> and the <code>rten_compare</code> binary, \
-             then re-run the evaluation.</p>\n",
-        );
-        return html;
-    }
-    if let Some(wasm) = &wasm {
-        let number = |key: &str| {
-            wasm.get("runtime")
-                .and_then(|runtime| runtime.get(key))
-                .and_then(serde_json::Value::as_u64)
-                .unwrap_or(0)
-        };
-        let milliseconds = |key: &str| {
-            wasm.get(key)
-                .and_then(serde_json::Value::as_f64)
-                .unwrap_or(0.0)
-        };
-        html.push_str(&format!(
-            "<p>Minimal wasm32 binary with the model embedded: raw {:.2} MB, gzip {:.2} MB, \
-             brotli {:.2} MB. Headless Chromium, one thread: cold {:.1} ms, warm median \
-             {:.1} ms.</p>\n",
-            number("wasm_bytes") as f64 / 1_000_000.0,
-            number("gzip_bytes") as f64 / 1_000_000.0,
-            number("brotli_bytes") as f64 / 1_000_000.0,
-            milliseconds("cold_ms"),
-            milliseconds("warm_median_ms")
-        ));
-    }
-    if let Some(compare) = &compare {
-        let max = compare
-            .get("max_abs_diff")
-            .and_then(serde_json::Value::as_f64)
-            .unwrap_or(0.0);
-        let mean = compare
-            .get("mean_abs_diff")
-            .and_then(serde_json::Value::as_f64)
-            .unwrap_or(0.0);
-        html.push_str(&format!(
-            "<p>Native RTen vs onnxruntime probability maps: max |diff| {max:.3e}, \
-             mean |diff| {mean:.3e}.</p>\n"
-        ));
-    }
-    html
-}
-
-fn browser_section(output_dir: &Path) -> String {
-    let mut html = String::new();
-    html.push_str("<h2>Browser runtime</h2>\n");
-    let path = output_dir.join("browser-runtime.json");
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        html.push_str(
-            "<p class=\"muted\">Not measured in this run. Run \
-             <code>node browser/run.mjs</code> in <code>tools/detector-eval</code>, then \
-             re-run the evaluation, to fill this section.</p>\n",
-        );
-        return html;
-    };
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-        html.push_str("<p class=\"unavailable\">browser-runtime.json could not be parsed.</p>\n");
-        return html;
-    };
-    let number = |value: &serde_json::Value, key: &str| -> f64 {
-        value
-            .get(key)
-            .and_then(serde_json::Value::as_f64)
-            .unwrap_or(0.0)
-    };
-    let runtime = value.get("runtime");
-    if let Some(runtime) = runtime {
-        html.push_str(&format!(
-            "<p>onnxruntime-web {} ({}), one WASM thread, headless Chromium. \
-             Runtime JS {:.0} KB, runtime WASM {:.2} MB.</p>\n",
-            runtime
-                .get("version")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("unknown"),
-            runtime
-                .get("licence")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("unknown"),
-            number(runtime, "js_bytes") / 1000.0,
-            number(runtime, "wasm_bytes") / 1_000_000.0
-        ));
-    }
-    html.push_str("<table>\n<caption>Model download and inference timing</caption>\n");
-    html.push_str(
-        "<thead><tr><th scope=\"col\">Candidate</th><th scope=\"col\">Model</th>\
-         <th scope=\"col\">Total download</th><th scope=\"col\">Session create ms</th>\
-         <th scope=\"col\">Cold ms</th><th scope=\"col\">Warm median ms</th>\
-         </tr></thead>\n<tbody>\n",
-    );
-    if let Some(models) = value.get("models").and_then(serde_json::Value::as_array) {
-        for model in models {
-            let name = model
-                .get("name")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("unknown");
-            html.push_str(&format!(
-                "<tr><th scope=\"row\">{}</th><td>{:.2} MB</td><td>{:.2} MB</td>\
-                 <td>{:.1}</td><td>{:.1}</td><td>{:.1}</td></tr>\n",
-                escape_html(name),
-                number(model, "model_bytes") / 1_000_000.0,
-                number(model, "total_download_bytes") / 1_000_000.0,
-                number(model, "session_create_ms"),
-                number(model, "cold_ms"),
-                number(model, "warm_median_ms")
-            ));
-        }
-    }
-    html.push_str("</tbody>\n</table>\n");
     html
 }
 
