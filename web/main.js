@@ -1490,7 +1490,7 @@ function rebuildList() {
     outlinedArea.className = 'visually-hidden';
     outlinedArea.textContent = ` (Area ${index + 1})`;
     const outlinedText = document.createElement('span');
-    outlinedText.append('This text has an outline', outlinedArea);
+    outlinedText.append('This text has an outline, shadow or glow', outlinedArea);
     outlined.append(outlinedInput, outlinedText);
     controls.append(outlined);
 
