@@ -77,6 +77,13 @@ pub struct Answer {
 }
 
 impl Answer {
+    fn with_status(status: &'static str) -> Self {
+        Self {
+            status,
+            ..Self::unverified("")
+        }
+    }
+
     fn unverified(reason: &str) -> Self {
         Self {
             status: "unverified",
@@ -670,6 +677,26 @@ pub fn from_image(frame: &Frame, area: AreaBox) -> Result<Answer> {
     Ok(Answer::unverified("cannot tell the text from the picture"))
 }
 
+/// What the page does today: measure with a High estimate, otherwise ask.
+fn page_today(frame: &Frame, area: AreaBox) -> Result<&'static str> {
+    let estimate = estimate_text_colour(frame, area)?;
+    let (TextColourConfidence::High, Some(colour)) = (estimate.confidence, estimate.colour) else {
+        return Ok("unverified");
+    };
+    let flat = analyse_flat(
+        frame,
+        &[FlatArea::new(
+            area.x,
+            area.y,
+            area.width,
+            area.height,
+            colour,
+        )],
+        &FlatConfig::default(),
+    )?;
+    Ok(flat.areas[0].finding.status.label())
+}
+
 #[derive(Debug, Deserialize)]
 struct Measurement {
     status: String,
@@ -704,6 +731,7 @@ struct Row {
     expected: String,
     expected_failing_pct: f64,
     answer: Answer,
+    page_today: &'static str,
 }
 
 /// Run one set, and on the development set also the real-image checks.
@@ -723,6 +751,9 @@ pub fn run(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
         &std::fs::read_to_string(folder.join("cases.json"))
             .context("reading cases.json; run gradient-cases.py first")?,
     )?;
+    if std::env::args().any(|arg| arg == "--real") {
+        return real_images(repo_root);
+    }
     let mut rows = Vec::new();
     // Per key: files, pass, fail, unverified.
     let mut readable: BTreeMap<String, [usize; 4]> = BTreeMap::new();
@@ -780,6 +811,7 @@ pub fn run(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
                 group: case.group.clone(),
                 expected: case.truth.whole_box.status.clone(),
                 expected_failing_pct: case.truth.whole_box.failing_pct,
+                page_today: page_today(&frame, area)?,
                 answer,
             });
         }
@@ -833,9 +865,22 @@ fn real_images(repo_root: &Path) -> Result<()> {
                     &FlatConfig::default(),
                 )?;
                 let before = flat.areas[0].finding;
+                let alone = from_image(&frame, area)?;
+                let page = page_today(&frame, area)?;
+                if alone.status == "unverified" && page == "pass" {
+                    println!(
+                        "  undecided where the page passes today: {} line {} {}: {} {:?}",
+                        image.name,
+                        index + 1,
+                        kind.label(),
+                        alone.reason,
+                        alone.rejected
+                    );
+                }
                 for (route, after) in [
                     ("colour", with_colour(&frame, area, label.colour)?),
-                    ("image", from_image(&frame, area)?),
+                    ("image", alone),
+                    ("page today", Answer::with_status(page)),
                 ] {
                     *changes
                         .entry(format!(

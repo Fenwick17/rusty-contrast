@@ -3174,3 +3174,18 @@ From the image alone, no corpus box gets the opposite answer to its true fill: o
 278 Fails, 188 stay Fail and 90 become Unverified; of 82 Passes, 54 and 28.
 
 This set was used to develop the method, so it proves little. The held-out run does.
+
+### Held-out result (2026-12-12): passed
+
+Drawn after commit `b1cf652` and run once, with no change to the method.
+
+| Rule | Needed | Result |
+| --- | --- | --- |
+| 1. False passes | 0 | **0 of 998** |
+| 2. Neat boxes, readable text | 90%, and 75% per font, size and fill | **96.7%**; lowest font 89.6%, size 95.0%, fill 90.0% |
+| 3. Other boxes | 80% each | cut 95.8%, loose 97.5%, shifted 97.1%, tight 94.2%, one word 97.5% |
+| 4. False fails | at most 2% | **6 of 1,440 (0.4%)** |
+| 5 and 6. Real images | as registered | met, see the development result |
+
+Limits: every picture is drawn, with one level line each. The only real images
+checked are the corpus and one local-only screenshot.
