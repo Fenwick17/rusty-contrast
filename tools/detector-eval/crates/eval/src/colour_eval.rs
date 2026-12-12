@@ -416,7 +416,18 @@ fn model_boxes_with_params(
     output: &CandidateOutput,
     params: DetectorParams,
 ) -> Result<Option<Vec<BoxRect>>> {
-    if let Some(raw) = output.raw_prob_maps.get(&image.name) {
+    boxes_for(&image.name, image.width, image.height, output, params)
+}
+
+/// The shipped post-process on one image's saved map, or its saved boxes.
+pub(crate) fn boxes_for(
+    name: &str,
+    width: u32,
+    height: u32,
+    output: &CandidateOutput,
+    params: DetectorParams,
+) -> Result<Option<Vec<BoxRect>>> {
+    if let Some(raw) = output.raw_prob_maps.get(name) {
         let bytes =
             std::fs::read(&raw.path).with_context(|| format!("reading {}", raw.path.display()))?;
         let expected = raw.width as usize * raw.height as usize * 4;
@@ -433,15 +444,8 @@ fn model_boxes_with_params(
             .iter()
             .map(|chunk| f32::from_le_bytes(*chunk))
             .collect();
-        let boxes = boxes_from_map(
-            &map,
-            raw.width,
-            raw.height,
-            image.width,
-            image.height,
-            params,
-        )
-        .map_err(|error| anyhow::anyhow!("{}: {error}", image.name))?;
+        let boxes = boxes_from_map(&map, raw.width, raw.height, width, height, params)
+            .map_err(|error| anyhow::anyhow!("{name}: {error}"))?;
         return Ok(Some(
             boxes
                 .into_iter()
@@ -455,7 +459,7 @@ fn model_boxes_with_params(
                 .collect(),
         ));
     }
-    Ok(output.detections.get(&image.name).cloned())
+    Ok(output.detections.get(name).cloned())
 }
 
 pub(crate) fn best_model_match(

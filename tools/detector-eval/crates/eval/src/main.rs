@@ -11,6 +11,7 @@
 mod candidates;
 mod colour_box_robustness;
 mod colour_box_robustness_jk;
+mod colour_drift;
 mod colour_estimate;
 mod colour_eval;
 mod colour_failures;
@@ -19,6 +20,7 @@ mod colour_regions;
 mod local_box_diagnostic;
 mod report;
 mod score;
+mod text_variety;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -51,6 +53,14 @@ fn main() -> Result<()> {
 
     // `--local-image` runs the colour diagnostic on explicit boxes on a local
     // image that is not in the corpus.
+    if std::env::args().any(|arg| arg == "--text-variety") {
+        return text_variety::run(&paths).context("evaluating text variety");
+    }
+
+    if std::env::args().any(|arg| arg == "--colour-drift") {
+        return colour_drift_report(&repo_root, &paths);
+    }
+
     if std::env::args().any(|arg| arg == "--local-image") {
         return local_box_diagnostic_report(&repo_root);
     }
@@ -304,6 +314,33 @@ fn colour_method_c(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
         paths.output_dir.join("colour-method-c.json").display(),
         diagnostic.display()
     );
+    Ok(())
+}
+
+/// `--colour-drift` runs the registered cases and corpus boxes. Followed by an
+/// image path, a box and a colour, it measures that one box instead.
+fn colour_drift_report(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
+    let args: Vec<String> = std::env::args()
+        .skip_while(|arg| arg != "--colour-drift")
+        .skip(1)
+        .collect();
+    if let [image, area, colour] = args.as_slice() {
+        return colour_drift::print_local(Path::new(image), parse_box(area)?, parse_truth(colour)?);
+    }
+    // `--held-out` uses the second set of cases and only the round 2 method.
+    let (folder, methods) = if args.iter().any(|arg| arg == "--held-out") {
+        ("colour-drift-held-out", &colour_drift::METHODS[2..])
+    } else {
+        ("colour-drift", &colour_drift::METHODS[..])
+    };
+    let rows = colour_drift::run(repo_root, &paths.output_dir.join(folder), methods)
+        .context("evaluating text whose colour varies")?;
+    std::fs::create_dir_all(&paths.output_dir)
+        .with_context(|| format!("creating {}", paths.output_dir.display()))?;
+    let json_path = paths.output_dir.join(format!("{folder}.json"));
+    std::fs::write(&json_path, serde_json::to_string_pretty(&rows)?)
+        .with_context(|| format!("writing {}", json_path.display()))?;
+    println!("\nwrote {}", json_path.display());
     Ok(())
 }
 
