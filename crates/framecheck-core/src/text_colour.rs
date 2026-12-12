@@ -111,8 +111,18 @@ pub enum TextColourError {
     },
 }
 
-/// The estimated text colour and the evidence behind it.
+/// One candidate that survived Method C's removals.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct TextColourCandidate {
+    /// The candidate colour.
+    pub colour: Rgb8,
+    /// The candidate's `inside share - ring share`.
+    pub score: f64,
+}
+
+/// The estimated text colour and the evidence behind it.
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub struct TextColourEstimate {
     /// The estimated fill colour, or `None` when no candidate remained.
@@ -123,6 +133,10 @@ pub struct TextColourEstimate {
     pub score: f64,
     /// The second-best remaining candidate's score, or `0` when there is none.
     pub runner_up: f64,
+    /// Up to two highest-scoring candidates that survived the removals, in
+    /// descending score order. Ties are broken by colour value, ascending.
+    /// Empty when no candidate remained.
+    pub candidates: Vec<TextColourCandidate>,
 }
 
 impl TextColourEstimate {
@@ -132,6 +146,7 @@ impl TextColourEstimate {
             confidence: TextColourConfidence::None,
             score: 0.0,
             runner_up: 0.0,
+            candidates: Vec::new(),
         }
     }
 }
@@ -157,6 +172,10 @@ impl TextColourEstimate {
 /// [`TEXT_COLOUR_HIGH_SCORE`] and at least [`TEXT_COLOUR_HIGH_MARGIN`] times
 /// the runner-up, otherwise [`TextColourConfidence::Low`]. With no remaining
 /// candidate the result has no colour and [`TextColourConfidence::None`].
+///
+/// The result also carries up to two of the remaining candidates in
+/// [`TextColourEstimate::candidates`], in descending score order, so a caller
+/// can offer the top two as suggestions when the estimate is uncertain.
 ///
 /// # Errors
 ///
@@ -226,6 +245,15 @@ pub fn estimate_text_colour(
         kept.push(*candidate);
     }
 
+    let candidates = kept
+        .iter()
+        .take(2)
+        .map(|candidate| TextColourCandidate {
+            colour: candidate.colour,
+            score: candidate.score,
+        })
+        .collect();
+
     match kept.as_slice() {
         [] => Ok(TextColourEstimate::none()),
         [best, rest @ ..] => {
@@ -235,6 +263,7 @@ pub fn estimate_text_colour(
                 confidence: confidence_for(best.score, runner_up),
                 score: best.score,
                 runner_up,
+                candidates,
             })
         }
     }
@@ -707,6 +736,184 @@ mod tests {
             (result.runner_up - 96.0 / 880.0).abs() < 1e-12,
             "runner-up {}",
             result.runner_up
+        );
+    }
+
+    #[test]
+    fn two_stroke_candidates_are_returned_in_score_order() {
+        // The ring median is 100 and the box background is 80. Black has two
+        // 4x12 glyphs (96 pixels) and red has two 4x6 glyphs (48 pixels), so
+        // their scores are 96/880 and 48/880. Neither is background-like or a
+        // blend, so both survive and are returned highest score first.
+        let ring = Rgb8::new(100, 100, 100);
+        let box_background = Rgb8::new(80, 80, 80);
+        let black = Rgb8::BLACK;
+        let red = Rgb8::new(200, 0, 0);
+        let buffer = frame_with(
+            60,
+            40,
+            ring,
+            &[
+                (12, 14, 4, 12, black),
+                (24, 14, 4, 12, black),
+                (32, 14, 4, 6, red),
+                (44, 14, 4, 6, red),
+                (10, 10, 44, 20, box_background),
+            ],
+        );
+        let result = estimate(
+            &buffer,
+            60,
+            40,
+            AreaBox {
+                x: 10,
+                y: 10,
+                width: 44,
+                height: 20,
+            },
+        );
+
+        assert_eq!(result.colour, Some(black));
+        // 96/880 is exactly twice 48/880, so the margin rule makes it High.
+        assert_eq!(result.confidence, TextColourConfidence::High);
+        assert_eq!(result.candidates.len(), 2);
+        assert_eq!(result.candidates[0].colour, black);
+        assert!(
+            (result.candidates[0].score - 96.0 / 880.0).abs() < 1e-12,
+            "first score {}",
+            result.candidates[0].score
+        );
+        assert_eq!(result.candidates[1].colour, red);
+        assert!(
+            (result.candidates[1].score - 48.0 / 880.0).abs() < 1e-12,
+            "second score {}",
+            result.candidates[1].score
+        );
+    }
+
+    #[test]
+    fn a_removed_background_candidate_is_not_returned() {
+        // The 120 candidate is within 24 per channel of the 100 ring median,
+        // so Method C removes it. Only black survives and is returned.
+        let ring = Rgb8::new(100, 100, 100);
+        let box_background = Rgb8::new(80, 80, 80);
+        let near = Rgb8::new(120, 120, 120);
+        let black = Rgb8::BLACK;
+        let buffer = frame_with(
+            60,
+            40,
+            ring,
+            &[
+                (10, 14, 4, 12, near),
+                (22, 14, 4, 12, near),
+                (34, 14, 4, 12, black),
+                (46, 14, 4, 12, black),
+                (10, 10, 44, 20, box_background),
+            ],
+        );
+        let result = estimate(
+            &buffer,
+            60,
+            40,
+            AreaBox {
+                x: 10,
+                y: 10,
+                width: 44,
+                height: 20,
+            },
+        );
+
+        assert_eq!(result.colour, Some(black));
+        assert_eq!(result.candidates.len(), 1);
+        assert_eq!(result.candidates[0].colour, black);
+    }
+
+    #[test]
+    fn a_single_candidate_is_returned_once() {
+        // The white gap inside the box is one component, so white is not a
+        // valid text line; black is the only candidate.
+        let black = Rgb8::BLACK;
+        let buffer = frame_with(
+            40,
+            40,
+            Rgb8::WHITE,
+            &[(10, 10, 4, 12, black), (22, 10, 4, 12, black)],
+        );
+        let result = estimate(
+            &buffer,
+            40,
+            40,
+            AreaBox {
+                x: 10,
+                y: 10,
+                width: 16,
+                height: 12,
+            },
+        );
+
+        assert_eq!(result.candidates.len(), 1);
+        assert_eq!(result.candidates[0].colour, black);
+        assert!((result.candidates[0].score - 0.5).abs() < 1e-12);
+    }
+
+    #[test]
+    fn no_candidate_returns_an_empty_list() {
+        // The only candidate is the background, and its mask is one component.
+        let buffer = frame_with(40, 40, Rgb8::WHITE, &[]);
+        let result = estimate(
+            &buffer,
+            40,
+            40,
+            AreaBox {
+                x: 10,
+                y: 10,
+                width: 20,
+                height: 20,
+            },
+        );
+
+        assert_eq!(result.confidence, TextColourConfidence::None);
+        assert!(result.candidates.is_empty());
+    }
+
+    #[test]
+    fn a_tie_is_ordered_by_colour() {
+        // The two candidates have equal scores. The lower packed colour, 50,
+        // comes first, so the order does not depend on iteration order.
+        let ring = Rgb8::new(100, 100, 100);
+        let box_background = Rgb8::new(80, 80, 80);
+        let low = Rgb8::new(50, 50, 50);
+        let high = Rgb8::new(200, 200, 200);
+        let buffer = frame_with(
+            60,
+            40,
+            ring,
+            &[
+                (10, 14, 4, 12, low),
+                (22, 14, 4, 12, low),
+                (34, 14, 4, 12, high),
+                (46, 14, 4, 12, high),
+                (10, 10, 44, 20, box_background),
+            ],
+        );
+        let result = estimate(
+            &buffer,
+            60,
+            40,
+            AreaBox {
+                x: 10,
+                y: 10,
+                width: 44,
+                height: 20,
+            },
+        );
+
+        assert_eq!(result.candidates.len(), 2);
+        assert_eq!(result.candidates[0].colour, low);
+        assert_eq!(result.candidates[1].colour, high);
+        assert!(
+            (result.candidates[0].score - result.candidates[1].score).abs() < 1e-12,
+            "the scores must tie"
         );
     }
 
@@ -1186,7 +1393,7 @@ mod tests {
 
             let first = estimate_text_colour(&frame, area).expect("area is inside");
             let second = estimate_text_colour(&frame, area).expect("area is inside");
-            prop_assert_eq!(first, second);
+            prop_assert_eq!(&first, &second);
 
             match first.colour {
                 None => {

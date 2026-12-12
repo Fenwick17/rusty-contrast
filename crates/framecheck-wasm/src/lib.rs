@@ -423,6 +423,13 @@ fn detector_boxes_impl(
         .map_err(|error| format!("could not serialise boxes: {error}"))
 }
 
+/// One candidate in the text colour estimate.
+#[derive(Debug, Serialize)]
+struct TextColourCandidateJson {
+    colour: String,
+    score: f64,
+}
+
 /// The text colour estimate returned by [`estimate_text_colour`].
 #[derive(Debug, Serialize)]
 struct TextColourJson {
@@ -430,6 +437,7 @@ struct TextColourJson {
     confidence: &'static str,
     score: f64,
     runner_up: f64,
+    candidates: Vec<TextColourCandidateJson>,
 }
 
 /// Estimate the text colour inside one area and return it as JSON.
@@ -437,10 +445,14 @@ struct TextColourJson {
 /// `rgba` must be exactly `width * height * 4` bytes. The area is given in
 /// image pixels and must be fully inside the image. The JSON shape is
 /// `{ "colour": "#rrggbb" | null, "confidence": "high" | "low" | "none",
-/// "score", "runner_up" }`. The estimate is Method C (ring-median and blend
-/// removal) from `docs/DECISIONS.md`; it never guesses a colour when no
-/// candidate remains. Errors are returned as a [`JsError`] with a readable
-/// message; this function never panics on bad input.
+/// "score", "runner_up", "candidates": [{ "colour", "score" }] }`. The
+/// `candidates` array holds up to two of the highest-scoring candidates that
+/// survived Method C's removals, in descending score order, so a caller can
+/// offer them as suggestions when the estimate is uncertain. The estimate is
+/// Method C (ring-median and blend removal) from `docs/DECISIONS.md`; it never
+/// guesses a colour when no candidate remains. Errors are returned as a
+/// [`JsError`] with a readable message; this function never panics on bad
+/// input.
 ///
 /// # Errors
 ///
@@ -483,6 +495,14 @@ fn estimate_text_colour_impl(
         confidence: estimate.confidence.label(),
         score: estimate.score,
         runner_up: estimate.runner_up,
+        candidates: estimate
+            .candidates
+            .into_iter()
+            .map(|candidate| TextColourCandidateJson {
+                colour: hex_colour(candidate.colour),
+                score: candidate.score,
+            })
+            .collect(),
     };
     serde_json::to_string(&json)
         .map_err(|error| format!("could not serialise text colour: {error}"))
@@ -654,6 +674,9 @@ mod tests {
         assert_eq!(value["confidence"], "high");
         assert_eq!(value["score"], 0.5);
         assert_eq!(value["runner_up"], 0.0);
+        assert_eq!(value["candidates"].as_array().map(Vec::len), Some(1));
+        assert_eq!(value["candidates"][0]["colour"], "#000000");
+        assert_eq!(value["candidates"][0]["score"], 0.5);
     }
 
     #[test]
@@ -664,6 +687,7 @@ mod tests {
         let value: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
         assert_eq!(value["colour"], serde_json::Value::Null);
         assert_eq!(value["confidence"], "none");
+        assert_eq!(value["candidates"].as_array().map(Vec::len), Some(0));
     }
 
     #[test]
