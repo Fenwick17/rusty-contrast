@@ -5,6 +5,7 @@ import { useStubDetector } from './detector-stub.js';
 import {
   addArea,
   areaItem,
+  findText,
   loadFixture,
   loadImage,
   openArea,
@@ -111,7 +112,7 @@ test('a section stays open while its fields are edited, and in the next area', a
   ).toHaveAttribute('open');
 });
 
-test('adding every found line opens only the one that needs a colour', async ({
+test('finding text opens only the one that needs a colour', async ({
   page,
 }) => {
   // Row two is moved onto plain background, so no colour can be estimated.
@@ -123,10 +124,7 @@ test('adding every found line opens only the one that needs a colour', async ({
     ],
   });
   await loadImage(page, textRowsFixturePath, '400x200');
-  await page
-    .getByRole('button', { name: 'Find text with the text detection model' })
-    .click();
-  await page.getByRole('button', { name: 'Add all' }).click();
+  await findText(page);
   await expect(row(areaItem(page, 0))).toHaveAttribute('aria-expanded', 'false');
   await expect(row(areaItem(page, 1))).toHaveAttribute('aria-expanded', 'true');
 });

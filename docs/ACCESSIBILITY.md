@@ -70,15 +70,11 @@ The Playwright suite in `web/tests/` also covers:
   text/background pairs with our own CLI in flat mode, requiring 4.5:1 or better
   (`web/tests/dogfood.spec.js`). The current figures are recorded by that test
   and printed as contrast-pair annotations;
-- the automatic suggestions (`web/tests/suggestions.spec.js`): Find text on the
-  generated `text_rows` PNG gives three suggestions with the expected colour,
-  position and size; Add as area creates an area that matches the suggestion and
-  the live analysis runs; Dismiss removes a suggestion without adding an area;
-  Add all creates every area; the real image gives three failing areas; the
-  gradient and photo show the photographic warning and no suggestions; the blind
-  spot shows "No text found. This is not a pass. You can still add areas
-  yourself."; and a keyboard-only run reaches the find button, the list, Add as
-  area, Dismiss and Add all with the expected focus moves and announcements;
+- the flat graphics search (`web/tests/find-text-classical.spec.js`): it adds
+  areas with the expected colour, position and size; a low-confidence colour is
+  offered, not measured; a photo shows the photographic warning and adds
+  nothing; the blind spot says no text was found, not a pass; and a
+  keyboard-only run ends with focus on the Result heading;
 - the areas JSON file (`web/tests/areas-file.spec.js`): Save downloads
   `<image name>.areas.json` and announces "Saved N areas"; a reloaded page loads
   the same image and file, the confirmation dialog is accepted, and the areas,
@@ -95,28 +91,23 @@ The Playwright suite in `web/tests/` also covers:
   finds a box for each labelled line on `photo-contrast-2.jpg` with IoU at least
   0.5, with every request to the local origin;
 - the find-text model flow (`web/tests/find-text-model.spec.js` and
-  `web/tests/find-text-model-accessibility.spec.js`): a flat graphic still uses
-  the classical suggestions with no model request; a photo with the model not
-  downloaded shows the inline prompt and makes no model request until the
-  dialog is confirmed; confirming downloads and runs detection once; the
-  explicit "Find text with the text detection model" button runs the model on a
-  flat graphic and shares the prompt, cancel, second-press, suggestions,
-  permanent-note and colour-not-set behaviour; classical suggestions carry a
-  note pointing to that button; model suggestions support Add as area, the
-  not-set colour state, setting a colour, Add all, Dismiss and a keyboard-only
-  run; cancel and a second press are handled; no text found never claims a pass;
+  `web/tests/find-text-model-accessibility.spec.js`): Find text asks before
+  downloading and makes no model request until the dialog is confirmed;
+  confirming downloads and searches once; declining returns focus and changes
+  nothing; found lines become areas; a second search adds nothing; a line that
+  overlaps the user's own area is skipped; missing text can be added without an
+  overlap; cancel and a second press are handled; no text found never claims a pass;
   missing files reset the panel; unsupported browsers show the reason and the
   manual fallback; a worker failure and an image too small are reported; Save
   areas and Load areas round-trip a not-set colour; the final message is
-  announced once; and focus is not lost to the page body after Add, Dismiss or
-  cancel. States that are hard to reach with the real model use a test-only
+  announced once; and focus is not lost to the page body after cancel. States that are hard to reach with the real model use a test-only
   stub of `./detector.js` served through `page.route`;
 - the estimated-colour states (`web/tests/estimate-ui.spec.js`): a High
   estimate pre-fills the colour and shows the marker, Low and None leave the
-  colour not set and unverified, Add all mixes both, editing with the text field
+  colour not set and unverified, one search can mix both, editing with the text field
   or the picker removes the marker, clearing returns to not set, Save and Load
   round-trip the marker and a user-set colour, the announcement's singular and
-  plural forms, axe in the estimated suggestion and area states, and a
+  plural forms, axe in the estimated area state, and a
   keyboard-only run with focus never lost to the page body;
 - the low-confidence suggestions (`web/tests/low-confidence-suggestions.spec.js`):
   a hand-drawn box on `photo-text-black.jpg` line 1 offers a candidate within 16
@@ -156,10 +147,10 @@ checked by the implementation, **M** = left for the manual audit.
 | 1.4.4 Resize Text | AA | Text uses relative units and the system font; the 200% zoom test requires no loss and no horizontal overflow. | A, M |
 | 1.4.10 Reflow | AA | Single-column layout below 900 CSS px, wrapping controls and tables, and no horizontal page overflow at 320 CSS px. The image canvas and each failing-regions table wrapper may scroll internally; the table wrapper is keyboard focusable, named and shows the focus ring. | A |
 | 1.4.11 Non-text Contrast | AA | Box outlines, drag previews, handle buttons and focus rings use two tones (black and white) so at least one is 3:1 against any image or theme background. Inputs and buttons have visible borders. | D, M |
-| 2.1.1 Keyboard | A | Every action has a keyboard path: tab through real buttons and inputs; each area box is focusable with a roving tabindex; plain or Ctrl+arrow moves by the step size, Shift+arrow resizes from the top-left, Shift+Alt+arrow resizes from the bottom-right, and Delete/Backspace removes the area and returns focus to Add area. The Add area button creates an area without dragging. Find text automatically, Find text with the text detection model, Add as area, Dismiss, Add all and Dismiss all are real buttons; the suggestion list is the keyboard path and the canvas suggestions are not focusable. Low-confidence colour suggestions are real buttons in the tab order; Enter chooses one and moves focus to the colour input. On a photo, the inline Download text detection model button opens the same consent dialog and Cancel detection stops a run. Save areas is a button, Load areas is a labelled file input, and the load confirmation is a native `<dialog>` with ordinary buttons, Escape to cancel and focus returned to the file input. The text detection model panel has Download, Remove and Cancel buttons and a native `<dialog>` with ordinary buttons; the progress element is labelled and its value is exposed as text. | A |
+| 2.1.1 Keyboard | A | Every action has a keyboard path: tab through real buttons and inputs; each area box is focusable with a roving tabindex; plain or Ctrl+arrow moves by the step size, Shift+arrow resizes from the top-left, Shift+Alt+arrow resizes from the bottom-right, and Delete/Backspace removes the area and returns focus to Add area. The Add area button creates an area without dragging. Find text, Add missing text and Search without the model are real buttons, and each area row is a button that opens or closes its details. Low-confidence colour suggestions are real buttons in the tab order; Enter chooses one and moves focus to the colour input. Cancel detection stops a search. Save areas is a button, Load areas is a labelled file input, and the load confirmation is a native `<dialog>` with ordinary buttons, Escape to cancel and focus returned to the file input. The text detection model panel has Download, Remove and Cancel buttons and a native `<dialog>` with ordinary buttons; the progress element is labelled and its value is exposed as text. | A |
 | 2.1.2 No Keyboard Trap | A | The keyboard-only test tabs from the file input through the settings and area controls to the result; no control traps focus. | A |
 | 2.3.3 Animation from Interactions | AAA (targeted as good practice) | There are no non-essential animations; `prefers-reduced-motion: reduce` removes transitions and scroll animation. | D, M |
-| 2.4.3 Focus Order | A | Focus follows the source order described above. The selected area's box on the canvas is the only box with `tabindex="0"`; the others are reached by selecting them in the areas list or by clicking them. After a delete, focus always returns to the Add area button. After a search, focus moves to the Suggestions heading (`tabindex="-1"`). After Add as area or Dismiss, focus moves to the next suggestion's Add as area button, or to Find text automatically when the list is empty. Choosing a low-confidence colour suggestion moves focus to that area's colour input. Opening the load confirmation moves focus to its heading; closing it returns focus to the Load areas input. Opening the model download confirmation moves focus to its heading; closing it returns focus to the button that opened it (the panel button or the inline photo prompt button); cancelling a download returns focus to the panel button. Starting a model run moves focus to Cancel detection; cancelling or an error returns focus to Find text automatically, and a successful run moves focus to the Suggestions heading. | A |
+| 2.4.3 Focus Order | A | Focus follows the source order described above. The selected area's box on the canvas is the only box with `tabindex="0"`; the others are reached by selecting them in the areas list or by clicking them. After a delete, focus always returns to the Add area button. Choosing a low-confidence colour suggestion moves focus to that area's colour input. Opening the load confirmation moves focus to its heading; closing it returns focus to the Load areas input. Opening the model download confirmation moves focus to its heading; closing it returns focus to the button that opened it (Find text or the button under More), and so does cancelling a download. Starting a model run moves focus to Cancel detection; cancelling, an error or a search that adds nothing returns focus to Find text, and a search that adds areas moves focus to the Result heading. | A |
 | 2.4.7 Focus Visible | AA | Every interactive element, including the focusable area boxes, gets a two-tone outline plus outer halo on `:focus`/`:focus-visible`. | A |
 | 2.4.11 Focus Not Obscured (Minimum) | AA | Focus rings use an offset and outer halo; no sticky overlay covers the focused control. The area boxes sit above the canvas and their rings are not clipped by the stage. | D, M |
 | 2.5.7 Dragging Movements | AA | Drawing, moving and resizing have non-drag alternatives: the Add area button, number inputs, arrow-key movement and Shift/Shift+Alt arrow-key resizing. | A, M |
@@ -167,10 +158,10 @@ checked by the implementation, **M** = left for the manual audit.
 | 3.1.1 Language of Page | A | `<html lang="en">`. | A |
 | 3.2.1 On Focus | A | Focusing a control does not change context or submit anything. | M |
 | 3.3.1 Error Identification | A | Failures are in a `role="alert"` element and name the area or setting. A rejected areas file (malformed JSON, wrong schema version, wrong image size, a box outside the image, an invalid colour) uses the same element and says what is wrong. | A |
-| 3.3.2 Labels or Instructions | A | Every input has a visible label; related inputs are grouped with `fieldset`/`legend` or an ARIA group; help text is visible. Each classical suggestion names its number, colour, position, size and confidence; each model suggestion says it came from the text detection model and gives its position and size, with no confidence number, and says either "Estimated text colour #rrggbb" or "Text colour not estimated." The Add as area and Dismiss buttons name the suggestion they act on. An area whose text colour is not set shows "Set the text colour for Area N to check it." and its colour field has the placeholder "Not set"; when low-confidence candidates exist the message becomes "Choose a possible text colour or set the text colour for Area N to check it." The candidate group is labelled "Possible text colours (low confidence)", carries the help text "These are guesses. Check each one against the image.", and each button shows "Use #rrggbb" plus "Best guess" or "Other possibility" and is named "Use #rrggbb as the text colour for Area N (best guess)" or "(other possibility)". An area with an estimated colour shows "Estimated from the image. Check it." next to the colour field, and an area whose colour was chosen from a suggestion shows "Chosen from a low-confidence suggestion. Check it."; the colour input's `aria-describedby` includes that marker so it is read with the field. Each area has an "Estimate text colour" button named "Estimate text colour for Area N". The Load areas file input has a visible label and the Save areas button has visible text. | A |
+| 3.3.2 Labels or Instructions | A | Every input has a visible label; related inputs are grouped with `fieldset`/`legend` or an ARIA group; help text is visible. An area whose text colour is not set shows "Set the text colour for Area N to check it." and its colour field has the placeholder "Not set"; when low-confidence candidates exist the message becomes "Choose a possible text colour or set the text colour for Area N to check it." The candidate group is labelled "Possible text colours (low confidence)", carries the help text "These are guesses. A guess can be the outline or the background instead of the text. Check each one against the image.", and each button shows "Use #rrggbb" plus "Option 1" or "Option 2" and is named "Use #rrggbb as the text colour for Area N (option 1 of 2)" or "(option 2 of 2)". An area with an estimated colour shows "Estimated from the image. Check it." next to the colour field, and an area whose colour was chosen from a suggestion shows "Chosen from a low-confidence suggestion. Check it."; the colour input's `aria-describedby` includes that marker so it is read with the field. Each area has an "Estimate text colour" button named "Estimate text colour for Area N". The Load areas file input has a visible label and the Save areas button has visible text. | A |
 | 3.3.3 Error Suggestion | AA | Known core errors are mapped to actionable text, for example "Area 2 extends past the right edge of the image; reduce the width to 100 or less." Unit-tested. | A |
 | 4.1.2 Name, Role, Value | A | Canvas role and label; buttons, inputs, tables and lists have names and states; each area row exposes `aria-expanded` and the selected one `aria-current`; each focusable area box exposes a name with its current geometry, `role="group"` and `aria-roledescription="adjustable area"`. The load confirmation is a native `<dialog>` with `aria-labelledby` and `aria-describedby`, so its role, name and description are exposed. The model download confirmation is the same pattern; the `<progress>` element has a visible label and an `aria-describedby` value text. | A |
-| 4.1.3 Status Messages | AA | Results use `role="status"` with `aria-live="polite"`; errors use `role="alert"`. A dedicated polite live region (`#area-announcements`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`, rendered in the initial HTML and visually hidden with the clip technique) announces every keyboard move and resize once after a 400 ms debounce as "Area X changed. Width W, height H, position x X0, y Y0.", and announces a delete with the remaining count. Applying a colour swatch announces "Area N colour set to #xxxxxx" through the same region. Choosing a low-confidence suggestion announces "Area N text colour set to #rrggbb from a suggestion. Check it." immediately through the same region. Saving the areas file announces "Saved N areas" and a confirmed load announces "Loaded N areas" through the same region. The focused box's `aria-label` is updated on the same debounce, so it does not double-announce, and it states the current geometry whenever the box receives focus. Identical text is not rewritten, so rapid renders do not repeat announcements and the debounced result is announced once. The Suggestions section has its own polite live region (`#suggestions-status`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`) that says "N suggestions found.", "No text found. This is not a pass. You can still add areas yourself.", the photographic warning, "Found N possible text line(s). M has/have an estimated text colour." (with "K has/have possible colours to choose from." appended when K is greater than zero) or "No text found. That does not mean the image passes: add areas yourself where there is text." Adding an area from a High estimate announces "Area N added. Text colour estimated from the image. Check it." and Add all announces "Added N area(s). M has/have an estimated text colour. Check it/them." through `#area-announcements`; the announcement does not move focus. A settled hand-drawn box announces its estimate at most once, only when the colour state changes: "Area N: text colour estimated #rrggbb." or "Area N: could not estimate the text colour. Set it yourself."; the explicit Estimate button announces "Area N: replaced #xxxxxx with estimated #yyyyyy." when it replaces a user colour. An automatic estimate announcement is held for 2000 ms after the last user action, so a delete or other user announcement is spoken first; a later user action reschedules it. The areas panel is updated in place and the focusable failing-regions wrapper is reused, so an estimate finishing for another area does not move focus from the Delete button, colour field, Estimate button, regions wrapper or Add area button. The find-text model flow has its own polite live region (`#find-text-model-status`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`) for the inline photo prompt or the explicit model prompt, "Preparing image", "Looking for text on this device", "Detection cancelled. Nothing changed." and the specific errors. The final suggestions message is written only to `#suggestions-status`, so it is not announced twice. The text detection model panel has its own polite live region (`#detector-status`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`) rewritten on state changes and at 0, 25, 50, 75 and 100 percent, so a progress tick does not announce on every chunk. | A, M |
+| 4.1.3 Status Messages | AA | Results use `role="status"` with `aria-live="polite"`; errors use `role="alert"`. A dedicated polite live region (`#area-announcements`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`, rendered in the initial HTML and visually hidden with the clip technique) announces every keyboard move and resize once after a 400 ms debounce as "Area X changed. Width W, height H, position x X0, y Y0.", and announces a delete with the remaining count. Applying a colour swatch announces "Area N colour set to #xxxxxx" through the same region. Choosing a low-confidence suggestion announces "Area N text colour set to #rrggbb from a suggestion. Check it." immediately through the same region. Saving the areas file announces "Saved N areas" and a confirmed load announces "Loaded N areas" through the same region. The focused box's `aria-label` is updated on the same debounce, so it does not double-announce, and it states the current geometry whenever the box receives focus. Identical text is not rewritten, so rapid renders do not repeat announcements and the debounced result is announced once. The toolbar has a polite live region (`#find-text-model-status`) for a search: "Preparing image", "Looking for text on this device", "Detection cancelled. Nothing changed.", the specific errors, and the result such as "Found 5 lines of text. 4 have an estimated colour. 1 needs a text colour." The text detection model panel has its own polite live region (`#detector-status`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`) rewritten on state changes and at 0, 25, 50, 75 and 100 percent, so a progress tick does not announce on every chunk. | A, M |
 
 ## Design notes
 
@@ -219,25 +210,15 @@ checked by the implementation, **M** = left for the manual audit.
   "Area N colour set to #xxxxxx" through the polite live region and keeps focus
   on the swatch. When the image looks photographic, a note says so and the
   swatches stay visible.
-- **Suggestions** (`web/main.js`, `web/canvas.js`): the "Find text automatically"
-  button runs once on press, never on load. The Suggestions section is hidden
-  before the first search. Each classical suggestion is a list item with a
-  decorative colour chip, the hex value as text, the position and size as text
-  and the confidence as text (with the reason when low). Each model suggestion
-  says "from the text detection model" and gives its position and size, with no
-  confidence number. Add as area, Dismiss, Add all and Dismiss all are real
-  buttons. The canvas draws suggestions with a dotted two-tone outline and an
-  `S` label on a black badge, so they cannot be confused with area boxes; they
-  are not focusable and the list is the keyboard path. Accepting a suggestion
-  creates a normal area through the same path as Add area, selects it and runs
-  the live analysis. A model suggestion's area starts with no text colour and
-  is shown as unverified until the user sets one. Dismissed suggestions are
-  removed from the list and the canvas for that search; changing the image
-  clears them. The search message is announced through `#suggestions-status`.
-  When model suggestions are shown, a permanent note says they are a starting
-  point and can miss text or cover only part of a long line. When any estimate
-  is shown, the note adds "Estimated colours can be wrong, especially for
-  outlined, shadowed or gradient text. Check them."
+- **Found text** (`web/find-text.js`, `web/main.js`): Find text runs on press,
+  never on load. Each found line becomes a normal area. The result, for example
+  "Found 5 lines of text. 4 have an estimated colour. 1 needs a text colour.",
+  is written once to the polite live region under the toolbar. Focus moves to
+  the Result heading, or back to Find text when nothing was added. The first
+  area that needs a colour is open. After a search, "Is any text missing?" shows
+  under the image with an Add missing text button. While any colour is
+  estimated, a note under the list says "Estimated colours can be wrong,
+  especially for outlined, shadowed or gradient text. Check them."
 - **Estimated text colour** (`web/main.js`, `web/results.js`): a High estimate
   from `estimate_text_colour` pre-fills the area's colour and sets
   `colourEstimated`. The area shows a visible text marker, "Estimated from the
@@ -268,17 +249,11 @@ checked by the implementation, **M** = left for the manual audit.
   possible text colour or set the text colour for Area N to check it." while
   candidates exist. The candidates are not saved in the areas file; only the
   optional `colour_suggested` marker is.
-- **Find text on photos** (`web/main.js`, `web/detector-ui.js`): the classical
-  detector runs first. On a photo, an inline polite live region under the Find
-  text button says the image looks like a photo and offers the model download,
-  or runs the model when it is stored. The inline download button opens the
-  same native `<dialog>` as the model panel, and focus returns to whichever
-  button opened it. While a run is in progress, Find text automatically is
-  disabled with `aria-describedby` pointing at the run status, and Cancel
-  detection is focused. Cancelling or an error returns focus to Find text
-  automatically; a successful run moves focus to the Suggestions heading. The
-  final suggestions message is written only to `#suggestions-status`, so the
-  progress region and the suggestions region do not announce the same text.
+- **Finding text with the model** (`web/main.js`, `web/detector-ui.js`): when the
+  model is not stored, Find text opens the download `<dialog>`, and focus returns
+  to Find text when it closes. While a search runs, Find text is disabled with
+  `aria-describedby` pointing at the run status, and Cancel detection is
+  focused. Cancelling or an error returns focus to Find text.
   An area whose text colour is not set shows UNVERIFIED and "Set the text colour
   for Area N to check it."; its colour field is empty with the placeholder
   "Not set", and it is not sent to the analysis, so no colour is guessed.
@@ -329,23 +304,15 @@ before making any conformance statement.
   confirm with Download, and cancel a download with the Cancel download button.
   Confirm focus moves to the dialog heading on open, returns to the invoking
   button on close, and returns to the download button after a cancel.
-- On a photo, press Find text automatically. Confirm the inline prompt appears,
-  its Download text detection model button opens the same dialog, and focus
-  returns to that button on close. With the model ready, start a run and cancel
-  it with Cancel detection; confirm focus returns to Find text automatically.
-  Add a model suggestion as an area and confirm the area shows UNVERIFIED and
-  "Set the text colour for Area N to check it." until a colour is entered.
-- With the model ready, run it on a photo with a High estimate. Confirm the
-  suggestion shows "Estimated text colour #rrggbb" as text, the extra note
-  sentence is read, and adding it pre-fills the colour with the visible
-  "Estimated from the image. Check it." marker and the result line "Colour
-  estimated from the image." Edit the colour and confirm the marker disappears;
-  clear it and confirm the area returns to UNVERIFIED. Confirm the marker
-  announcement does not move focus.
-- On a flat graphic, press Find text with the text detection model. Confirm the
-  explicit prompt appears, its download button opens the same dialog, and a
-  successful download runs detection once. Confirm cancel returns focus to the
-  explicit button.
+- With no model stored, press Find text. Confirm the download dialog opens,
+  Cancel returns focus to Find text, and Download searches by itself afterwards.
+  Start a search and cancel it; confirm focus returns to Find text.
+- Search a photo. Confirm focus moves to the Result heading and the first line
+  that needs a colour is open, shows UNVERIFIED and can be given a colour. On an
+  estimated line, edit the colour and confirm the "Estimated from the image.
+  Check it." marker disappears; clear it and confirm the line is UNVERIFIED.
+- Press Find text again and confirm nothing is added and the message says so.
+  Press Add missing text and move the new box with the arrow keys.
 
 ### Screen reader (NVDA on Windows, Orca on Linux)
 

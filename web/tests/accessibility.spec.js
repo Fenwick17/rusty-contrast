@@ -4,7 +4,8 @@ import {
   addArea,
   areaItem,
   blindSpotFixturePath,
-  findAllText,
+  findStatus,
+  findTextClassical,
   gradientFixturePath,
   loadFixture,
   loadImage,
@@ -137,10 +138,9 @@ test('suggestions with High and Low confidence have no accessibility violations'
   await page.emulateMedia({ colorScheme: 'light' });
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadImage(page, mixedFixturePath, '400x200');
-  await findAllText(page);
-  await expect(page.locator('#suggestion-list li')).toHaveCount(2);
-  await expect(page.locator('#suggestion-list')).toContainText('High confidence');
-  await expect(page.locator('#suggestion-list')).toContainText('Low confidence');
+  await findTextClassical(page);
+  await expect(page.locator('#area-list li')).toHaveCount(2);
+  await expect(page.locator('.colour-suggestion')).toHaveCount(1);
   await expectNoViolations(page, 'suggestions high and low');
   await saveScreenshot(page, 'axe-suggestions-high-low');
 });
@@ -149,8 +149,8 @@ test('no suggestions has no accessibility violations', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadImage(page, blindSpotFixturePath, '400x200');
-  await findAllText(page);
-  await expect(page.locator('#suggestions-status')).toContainText(
+  await findTextClassical(page);
+  await expect(findStatus(page)).toContainText(
     'No text found',
   );
   await expectNoViolations(page, 'no suggestions');
@@ -163,8 +163,8 @@ test('the suggestion photographic warning has no accessibility violations', asyn
   await page.emulateMedia({ colorScheme: 'light' });
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadImage(page, gradientFixturePath, '400x200');
-  await findAllText(page);
-  await expect(page.locator('#suggestions-status')).toContainText(
+  await findTextClassical(page);
+  await expect(findStatus(page)).toContainText(
     'looks photographic',
   );
   await expectNoViolations(page, 'suggestion photographic warning');
@@ -223,10 +223,17 @@ test('an error state has no accessibility violations', async ({ page }) => {
   });
   await expect(first.locator('.badge')).toContainText('PASS');
 
-  // The second full-image area needs a colour to join the analysis request,
+  // Add area avoids the first area, so enlarge the second to the full image.
+  // It needs a colour to join the analysis request,
   // where the overlap is detected.
   const second = await addArea(page);
-  await setAreaFields(second, { colour: '#ffffff' });
+  await setAreaFields(second, {
+    x: 0,
+    y: 0,
+    width: 400,
+    height: 200,
+    colour: '#ffffff',
+  });
   await expect(page.getByRole('alert')).toContainText(/overlap/i);
   await expect(page.locator('#stale-note')).toBeVisible();
 

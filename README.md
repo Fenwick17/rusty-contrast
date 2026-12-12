@@ -12,18 +12,13 @@ Supported input formats: PNG and JPEG. Heatmap output is PNG.
   analysis as the CLI, and see a heatmap and a failing-regions table. An area
   with no pixels matching its text colour is shown as unverified with a message
   that names the colour and tolerance; the other areas are still measured.
-- Find text automatically. On a flat graphic the classical detector suggests
-  text lines. On a photo, the optional text detection model can suggest text
-  lines on this device. A second button, Find text with the text detection
-  model, always uses the model, so it also works on a photo the classical
-  check calls a flat graphic. The model is opt-in, downloads once with a
-  visible size, is stored in the browser, and can be removed at any time.
-  When the model is confident about a line's text colour, the suggestion
-  pre-fills it and marks it as estimated; you can edit or clear it. An
-  estimate can be wrong, so check it. Suggestions are a starting point, not a
-  pass: nothing is measured until you add an area.
-- Save and load the area boxes and settings as a small JSON file. The file
-  contains no image pixels, and no image data leaves the device.
+- Find text. The optional text detection model finds the lines on this device,
+  and each one becomes an area and is measured. The model is opt-in, downloads
+  once with a visible size, is stored in the browser, and can be removed at any
+  time. A confident text colour is filled in and marked as estimated; an
+  uncertain one is left for you to choose. An estimate can be wrong and text can
+  be missed, so check the result. Flat graphics can also be searched without the
+  model, under More.
 
 ## Privacy
 

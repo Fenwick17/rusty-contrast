@@ -31,7 +31,7 @@ export function initDetectorUi({ onDownloaded } = {}) {
   const progressText = document.getElementById('detector-progress-text');
   const cancelButton = document.getElementById('detector-cancel');
   const toolbarDownload = document.getElementById('find-text-model-download');
-  const findButton = document.getElementById('find-text-model-button');
+  const findButton = document.getElementById('find-text');
   const toolbar = document.getElementById('toolbar');
   const fileInput = document.getElementById('file');
   const dialog = document.getElementById('detector-confirm');
@@ -282,6 +282,7 @@ export function initDetectorUi({ onDownloaded } = {}) {
     dialogInvoker = invoker;
     pendingAutoDetect = autoDetect;
     dialogText.textContent =
+      (autoDetect ? 'Finding text needs this model. ' : '') +
       'This is a one-time download from this site. The model runs on your ' +
       'device; your images never leave it. It uses memory and CPU while it ' +
       'runs. It is stored in your browser and can be removed at any time. ' +

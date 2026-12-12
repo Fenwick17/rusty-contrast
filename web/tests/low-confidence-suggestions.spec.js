@@ -8,6 +8,8 @@ import {
   areaItem,
   canvasBox,
   constrainStage,
+  findStatus,
+  findText,
   loadImage,
   openArea,
   openMore,
@@ -385,7 +387,7 @@ test('the areas file round-trips colour_suggested', async ({
   );
 });
 
-test('the model summary counts suggestions with possible colours', async ({
+test('a found line with uncertain colours is added open, with its options', async ({
   page,
 }) => {
   const file = 'photo-contrast-small.jpg';
@@ -395,12 +397,11 @@ test('the model summary counts suggestions with possible colours', async ({
   });
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadImage(page, path.join(REAL_DIR, file), '1280x720');
-  await page
-    .getByRole('button', { name: 'Find text with the text detection model' })
-    .click();
-  await expect(page.locator('#suggestions-status')).toHaveText(
-    'Found 1 possible text line. 0 have an estimated text colour. 1 has possible colours to choose from.',
+  await findText(page);
+  await expect(findStatus(page)).toHaveText(
+    'Found 1 line of text. 1 needs a text colour.',
   );
+  await expect(areaItem(page).locator('.colour-suggestion')).toHaveCount(2);
 });
 
 test('the low-confidence suggestions have no accessibility violations', async ({

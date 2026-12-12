@@ -28,6 +28,7 @@ import { detectText, detectorSupport, modelStatus } from './detector.js';
 import { mapDownloadError } from './detector-helpers.js';
 import { initDetectorUi } from './detector-ui.js';
 import { friendlyError } from './errors.js';
+import { foundMessage, freeRect, splitFound } from './find-text.js';
 import {
   createBadge,
   renderAreaResult,
@@ -52,9 +53,7 @@ const imageStatus = document.getElementById('image-status');
 const largeTextInput = document.getElementById('large-text');
 const addAreaButton = document.getElementById('add-area');
 const findTextButton = document.getElementById('find-text');
-const findTextModelButton = document.getElementById(
-  'find-text-model-button',
-);
+const findClassicalButton = document.getElementById('find-text-classical');
 const findTextModel = document.getElementById('find-text-model');
 const findTextModelStatus = document.getElementById('find-text-model-status');
 const findTextModelDownload = document.getElementById('find-text-model-download');
@@ -87,23 +86,10 @@ const heatmapOpacityValue = document.getElementById('heatmap-opacity-value');
 const areaList = document.getElementById('area-list');
 const areasEmpty = document.getElementById('areas-empty');
 
-const suggestionsPanel = document.getElementById('suggestions-panel');
-const suggestionsHeading = document.getElementById('suggestions-heading');
-const suggestionsStatus = document.getElementById('suggestions-status');
-const suggestionsModelNote = document.getElementById('suggestions-model-note');
-const suggestionsEstimateNote = document.getElementById(
-  'suggestions-estimate-note',
-);
-const suggestionsClassicalNote = document.getElementById(
-  'suggestions-classical-note',
-);
-const suggestionsWarnings = document.getElementById('suggestions-warnings');
-const suggestionsActions = document.getElementById('suggestions-actions');
-const addAllSuggestionsButton = document.getElementById('add-all-suggestions');
-const dismissAllSuggestionsButton = document.getElementById(
-  'dismiss-all-suggestions',
-);
-const suggestionList = document.getElementById('suggestion-list');
+const missingText = document.getElementById('missing-text');
+const addMissingButton = document.getElementById('add-missing-text');
+const estimateNote = document.getElementById('estimate-note');
+const resultHeading = document.getElementById('result-heading');
 
 const paletteEmpty = document.getElementById('palette-empty');
 const paletteHint = document.getElementById('palette-hint');
@@ -138,19 +124,13 @@ const state = {
   wasmReady: false,
   palette: null,
   paletteError: null,
-  suggestions: [],
-  suggestionsSource: null,
-  suggestionsSearched: false,
-  suggestionsMessage: '',
-  suggestionsWarnings: [],
+  searched: false,
   findTextRunning: false,
 };
 
-let suggestionsSignature = null;
 let detectorUi = null;
 let findTextController = null;
 let findTextRunId = 0;
-let findTextInvoker = null;
 
 let analysisTimer = null;
 let announceTimer = null;
@@ -914,25 +894,6 @@ function applySuggestion(areaId, colour) {
   item?.querySelector('[data-field="colour"]')?.focus();
 }
 
-/** True when a model suggestion carries a High-confidence colour estimate. */
-function hasEstimatedColour(suggestion) {
-  return (
-    suggestion?.source === 'model' &&
-    suggestion.estimate?.confidence === 'high' &&
-    typeof suggestion.estimate.colour === 'string'
-  );
-}
-
-/** True when a model suggestion has low-confidence colours to choose from. */
-function hasPossibleColours(suggestion) {
-  return (
-    suggestion?.source === 'model' &&
-    suggestion.estimate?.confidence === 'low' &&
-    Array.isArray(suggestion.estimate.candidates) &&
-    suggestion.estimate.candidates.length > 0
-  );
-}
-
 /** The candidate hex colours from an estimate, in score order. */
 function candidateColours(estimate) {
   if (!Array.isArray(estimate?.candidates)) {
@@ -1118,21 +1079,6 @@ function runEstimate(areaId, { explicit = false } = {}) {
   }
 }
 
-/** The message for one detection result, shown in the polite live region. */
-function messageForDetection(detection) {
-  if (!detection.flat_graphic) {
-    return (
-      detection.warnings?.[0] ??
-      'This image looks photographic; automatic suggestions only work on flat graphics with solid-colour text.'
-    );
-  }
-  const count = detection.proposals.length;
-  if (count === 0) {
-    return 'No text found. This is not a pass. You can still add areas yourself.';
-  }
-  return `${count} suggestion${count === 1 ? '' : 's'} found.`;
-}
-
 function setFindTextModelStatus(text) {
   if (findTextModelStatus.textContent !== text) {
     findTextModelStatus.textContent = text;
@@ -1152,13 +1098,60 @@ function hideFindTextModel() {
 }
 
 /**
- * Run the automatic suggestion pass once, on demand.
+ * Add found lines as areas, then say what happened.
  *
- * The classical detector always runs first. On a flat graphic the result is
- * exactly the Slice 5c.1 behaviour and the model is never touched. On a photo
- * the page offers or runs the local text detection model.
+ * A High estimate sets the colour, marked as estimated. A Low one leaves the
+ * colour unset and offers the possible colours, so an uncertain colour is never
+ * measured on its own. Lines that overlap an existing area are skipped.
  */
-async function findText() {
+function addFoundLines(lines, warnings = []) {
+  const { add, skipped } = splitFound(lines, state.areas);
+  const ids = [];
+  let estimated = 0;
+  for (const { estimate, ...box } of add) {
+    const high =
+      estimate.confidence === 'high' && typeof estimate.colour === 'string';
+    estimated += high ? 1 : 0;
+    ids.push(
+      addArea({
+        ...box,
+        colour: high ? estimate.colour : null,
+        colourEstimated: high,
+        colourCandidates:
+          estimate.confidence === 'low' ? candidateColours(estimate) : [],
+      }),
+    );
+  }
+  if (ids.length > 0) {
+    openFirstUnset(ids);
+  }
+  state.searched = true;
+  render();
+  scheduleAnalysis();
+  findTextModelDownload.hidden = true;
+  findTextModelCancel.hidden = true;
+  showFindTextModelPrompt(
+    [
+      foundMessage({
+        estimated,
+        unset: add.length - estimated,
+        skipped: skipped.length,
+      }),
+      ...warnings,
+    ].join(' '),
+  );
+  if (ids.length > 0) {
+    resultHeading.focus();
+  } else {
+    findTextButton.focus();
+  }
+}
+
+/**
+ * Find text with the classical detector, for flat graphics. It needs no
+ * download. On a photo it only reports that it does not apply.
+ */
+function findTextClassical() {
   if (!state.wasmReady || !state.image || state.findTextRunning) {
     return;
   }
@@ -1182,51 +1175,33 @@ async function findText() {
     render();
     return;
   }
-
-  if (detection.flat_graphic) {
-    state.suggestions = detection.proposals.map((proposal, index) => ({
-      ...proposal,
-      id: index + 1,
-      source: 'classical',
-    }));
-    state.suggestionsSource = 'classical';
-    state.suggestionsSearched = true;
-    state.suggestionsMessage = messageForDetection(detection);
-    state.suggestionsWarnings = detection.warnings ?? [];
-    render();
-    suggestionsHeading.focus();
+  const warnings = detection.warnings ?? [];
+  if (!detection.flat_graphic) {
+    showFindTextModelPrompt(
+      warnings[0] ??
+        'This image looks photographic; automatic suggestions only work on flat graphics with solid-colour text.',
+    );
+    findTextButton.focus();
     return;
   }
-
-  // A photo: keep the existing photographic warning in the suggestions panel,
-  // then offer or run the local model.
-  state.suggestions = [];
-  state.suggestionsSource = null;
-  state.suggestionsSearched = true;
-  state.suggestionsMessage = messageForDetection(detection);
-  state.suggestionsWarnings = detection.warnings ?? [];
-  render();
-  findTextInvoker = findTextButton;
-  await startModelFlow();
+  addFoundLines(
+    detection.proposals.map(({ x, y, width, height, colour, confidence }) => ({
+      x,
+      y,
+      width,
+      height,
+      estimate: { colour, confidence, candidates: [{ colour }] },
+    })),
+    warnings,
+  );
 }
 
-/**
- * Run the text detection model on the current image, on demand.
- *
- * This is the explicit user choice: it never runs the classical detector and
- * works on any image, including one the classical check calls a flat graphic.
- */
-async function findTextWithModel() {
+/** Find text with the local model, offering the download when it is needed. */
+async function findText() {
   if (!state.wasmReady || !state.image || state.findTextRunning) {
     return;
   }
   hideFindTextModel();
-  findTextInvoker = findTextModelButton;
-  await startModelFlow({ explicit: true });
-}
-
-/** Offer the model download, or run it when it is already stored. */
-async function startModelFlow({ explicit = false } = {}) {
   const support = detectorSupport();
   if (!support.supported) {
     showFindTextModelPrompt(
@@ -1243,14 +1218,7 @@ async function startModelFlow({ explicit = false } = {}) {
     return;
   }
   if (status.state !== 'ready') {
-    showFindTextModelPrompt(
-      explicit
-        ? 'Finding text with the text detection model needs the model. ' +
-            'Download it to continue.'
-        : 'This looks like a photo. Finding text on photos needs the text ' +
-            'detection model.',
-    );
-    findTextModelDownload.hidden = false;
+    await detectorUi?.openDownloadDialog(findTextButton, { autoDetect: true });
     return;
   }
   await runModelDetection();
@@ -1263,15 +1231,10 @@ async function runModelDetection() {
   }
   const image = state.image;
   const runId = ++findTextRunId;
-  const invoker = findTextInvoker ?? findTextButton;
   state.findTextRunning = true;
   findTextButton.disabled = true;
-  findTextModelButton.disabled = true;
+  findClassicalButton.disabled = true;
   findTextButton.setAttribute('aria-describedby', 'find-text-model-status');
-  findTextModelButton.setAttribute(
-    'aria-describedby',
-    'find-text-model-status',
-  );
   findTextModel.hidden = false;
   findTextModelDownload.hidden = true;
   findTextModelCancel.hidden = false;
@@ -1293,38 +1256,13 @@ async function runModelDetection() {
     if (state.image !== image || runId !== findTextRunId) {
       return;
     }
-    const boxes = result.boxes.map((box) =>
-      clampArea({ ...box }, image.width, image.height),
-    );
-    state.suggestions = boxes.map((box, index) => ({
-      ...box,
-      id: index + 1,
-      source: 'model',
-      estimate: estimateForBox(box),
-    }));
-    state.suggestionsSource = 'model';
-    state.suggestionsSearched = true;
-    state.suggestionsWarnings = [];
-    const estimated = state.suggestions.filter(hasEstimatedColour).length;
-    const possible = state.suggestions.filter(hasPossibleColours).length;
-    const possibleText =
-      possible > 0
-        ? ` ${possible} ${
-            possible === 1 ? 'has' : 'have'
-          } possible colours to choose from.`
-        : '';
-    state.suggestionsMessage =
-      boxes.length === 0
-        ? 'No text found. That does not mean the image passes: add areas ' +
-          'yourself where there is text.'
-        : `Found ${boxes.length} possible text line${
-            boxes.length === 1 ? '' : 's'
-          }. ${estimated} ${
-            estimated === 1 ? 'has' : 'have'
-          } an estimated text colour.${possibleText}`;
-    render();
-    suggestionsHeading.focus();
-    hideFindTextModel();
+    const lines = result.boxes.map((box) => {
+      const clamped = clampArea({ ...box }, image.width, image.height);
+      return { ...clamped, estimate: estimateForBox(clamped) };
+    });
+    // Enabled first, so it can take focus when nothing was added.
+    findTextButton.disabled = false;
+    addFoundLines(lines);
   } catch (error) {
     if (state.image !== image || runId !== findTextRunId) {
       return;
@@ -1353,279 +1291,15 @@ async function runModelDetection() {
   } finally {
     state.findTextRunning = false;
     findTextButton.disabled = !state.image || !state.wasmReady;
-    findTextModelButton.disabled = !state.image || !state.wasmReady;
+    findClassicalButton.disabled = !state.image || !state.wasmReady;
     findTextButton.removeAttribute('aria-describedby');
-    findTextModelButton.removeAttribute('aria-describedby');
     findTextController = null;
-    findTextInvoker = null;
     // The button is disabled while the run is in progress, so focus it only
     // after it is enabled again.
     if (focusFindButton) {
-      invoker.focus();
+      findTextButton.focus();
     }
   }
-}
-
-/** Build the suggestion list, message and warnings. */
-function renderSuggestions() {
-  if (!state.suggestionsSearched) {
-    suggestionsPanel.hidden = true;
-    suggestionsModelNote.hidden = true;
-    suggestionsClassicalNote.hidden = true;
-    suggestionsSignature = null;
-    return;
-  }
-  suggestionsPanel.hidden = false;
-
-  const signature = JSON.stringify({
-    suggestions: state.suggestions,
-    source: state.suggestionsSource,
-    message: state.suggestionsMessage,
-    warnings: state.suggestionsWarnings,
-  });
-  if (signature === suggestionsSignature) {
-    return;
-  }
-  suggestionsSignature = signature;
-
-  if (suggestionsStatus.textContent !== state.suggestionsMessage) {
-    suggestionsStatus.textContent = state.suggestionsMessage;
-  }
-
-  suggestionsModelNote.hidden = !(
-    state.suggestionsSource === 'model' && state.suggestions.length > 0
-  );
-  suggestionsClassicalNote.hidden = !(
-    state.suggestionsSource === 'classical' && state.suggestions.length > 0
-  );
-  // The extra honesty sentence is shown only when a suggestion actually shows
-  // an estimated colour. Low and None show a text note instead.
-  suggestionsEstimateNote.hidden = !state.suggestions.some(hasEstimatedColour);
-
-  suggestionsWarnings.replaceChildren();
-  for (const warning of state.suggestionsWarnings) {
-    const paragraph = document.createElement('p');
-    paragraph.className = 'help';
-    paragraph.textContent = warning;
-    suggestionsWarnings.append(paragraph);
-  }
-
-  const hasSuggestions = state.suggestions.length > 0;
-  suggestionsActions.hidden = !hasSuggestions;
-  suggestionList.hidden = !hasSuggestions;
-  suggestionList.replaceChildren();
-
-  state.suggestions.forEach((suggestion, index) => {
-    const item = document.createElement('li');
-    item.className = 'suggestion-item';
-    item.dataset.suggestionIndex = String(index);
-
-    const text = document.createElement('p');
-    text.className = 'suggestion-text';
-    const number = document.createElement('strong');
-    number.textContent = `Suggestion ${index + 1}:`;
-    if (suggestion.source === 'model') {
-      // No probability or confidence number: it would be false precision. The
-      // box is a starting point, and the permanent note says so. A High
-      // estimate shows the hex as text, never colour alone. Low says the colour
-      // is uncertain and None says it was not estimated.
-      text.append(
-        number,
-        document.createTextNode(
-          ` from the text detection model, x ${suggestion.x}, y ${suggestion.y}, ` +
-            `${suggestion.width} by ${suggestion.height}. `,
-        ),
-      );
-      if (hasEstimatedColour(suggestion)) {
-        const chip = document.createElement('span');
-        chip.className = 'suggestion-chip';
-        chip.style.backgroundColor = suggestion.estimate.colour;
-        chip.setAttribute('aria-hidden', 'true');
-        const hex = document.createElement('span');
-        hex.className = 'suggestion-hex';
-        hex.textContent = suggestion.estimate.colour;
-        text.append(
-          document.createTextNode('Estimated text colour '),
-          chip,
-          hex,
-          document.createTextNode('.'),
-        );
-      } else if (hasPossibleColours(suggestion)) {
-        text.append(
-          document.createTextNode(
-            'Text colour uncertain. Add it as an area to choose from the possible colours.',
-          ),
-        );
-      } else {
-        text.append(document.createTextNode('Text colour not estimated.'));
-      }
-    } else {
-      const chip = document.createElement('span');
-      chip.className = 'suggestion-chip';
-      chip.style.backgroundColor = suggestion.colour;
-      chip.setAttribute('aria-hidden', 'true');
-      const hex = document.createElement('span');
-      hex.className = 'suggestion-hex';
-      hex.textContent = suggestion.colour;
-      const confidence = document.createElement('span');
-      confidence.className = 'suggestion-confidence';
-      confidence.textContent =
-        suggestion.confidence === 'high'
-          ? 'High confidence'
-          : `Low confidence: ${suggestion.reason}`;
-      text.append(
-        number,
-        document.createTextNode(' colour '),
-        chip,
-        hex,
-        document.createTextNode(
-          `, x ${suggestion.x}, y ${suggestion.y}, ${suggestion.width} by ${suggestion.height}, `,
-        ),
-        confidence,
-      );
-    }
-
-    const actions = document.createElement('div');
-    actions.className = 'suggestion-actions';
-    const add = document.createElement('button');
-    add.type = 'button';
-    add.dataset.action = 'add';
-    add.textContent = 'Add as area';
-    add.setAttribute('aria-label', `Add Suggestion ${index + 1} as an area`);
-    const dismiss = document.createElement('button');
-    dismiss.type = 'button';
-    dismiss.dataset.action = 'dismiss';
-    dismiss.textContent = 'Dismiss';
-    dismiss.setAttribute('aria-label', `Dismiss Suggestion ${index + 1}`);
-    actions.append(add, dismiss);
-
-    item.append(text, actions);
-    suggestionList.append(item);
-  });
-}
-
-/** Move focus to the suggestion now at `index`, or to the find button. */
-function focusSuggestionOrButton(index) {
-  const next =
-    suggestionList.querySelector(
-      `li[data-suggestion-index="${index}"] button[data-action="add"]`,
-    ) ?? suggestionList.querySelector('li:last-child button[data-action="add"]');
-  if (next) {
-    next.focus();
-  } else {
-    findTextButton.focus();
-  }
-}
-
-/** Replace the list, and the "Found N" message once nothing is left in it. */
-function setRemainingSuggestions(suggestions) {
-  state.suggestions = suggestions;
-  if (suggestions.length === 0) {
-    state.suggestionsMessage = 'No suggestions left.';
-  }
-}
-
-/** Accept one suggestion as a normal area, then remove it from the list. */
-function addSuggestion(index) {
-  const suggestion = state.suggestions[index];
-  if (!suggestion) {
-    return;
-  }
-  const estimated = hasEstimatedColour(suggestion);
-  const possible = hasPossibleColours(suggestion);
-  const id = addArea({
-    x: suggestion.x,
-    y: suggestion.y,
-    width: suggestion.width,
-    height: suggestion.height,
-    colour:
-      suggestion.source === 'model'
-        ? estimated
-          ? suggestion.estimate.colour
-          : null
-        : suggestion.colour,
-    colourEstimated: estimated,
-    colourSuggested: false,
-    colourCandidates: possible ? candidateColours(suggestion.estimate) : [],
-  });
-  setRemainingSuggestions(
-    state.suggestions.filter((_, current) => current !== index),
-  );
-  render();
-  scheduleAnalysis();
-  if (estimated) {
-    const areaIndex = state.areas.findIndex((area) => area.id === id);
-    announce(
-      `Area ${areaIndex + 1} added. Text colour estimated from the image. Check it.`,
-      { immediate: true },
-    );
-  }
-  focusSuggestionOrButton(index);
-}
-
-/** Remove one suggestion without adding an area. */
-function dismissSuggestion(index) {
-  if (!state.suggestions[index]) {
-    return;
-  }
-  setRemainingSuggestions(
-    state.suggestions.filter((_, current) => current !== index),
-  );
-  render();
-  focusSuggestionOrButton(index);
-}
-
-/** Accept every suggestion as a normal area. */
-function addAllSuggestions() {
-  if (state.suggestions.length === 0) {
-    return;
-  }
-  const count = state.suggestions.length;
-  let estimated = 0;
-  const added = [];
-  for (const suggestion of state.suggestions) {
-    const high = hasEstimatedColour(suggestion);
-    const possible = hasPossibleColours(suggestion);
-    if (high) {
-      estimated += 1;
-    }
-    const id = addArea({
-      x: suggestion.x,
-      y: suggestion.y,
-      width: suggestion.width,
-      height: suggestion.height,
-      colour:
-        suggestion.source === 'model'
-          ? high
-            ? suggestion.estimate.colour
-            : null
-          : suggestion.colour,
-      colourEstimated: high,
-      colourSuggested: false,
-      colourCandidates: possible ? candidateColours(suggestion.estimate) : [],
-    });
-    added.push(id);
-  }
-  openFirstUnset(added);
-  setRemainingSuggestions([]);
-  render();
-  scheduleAnalysis();
-  if (estimated > 0) {
-    announce(
-      `Added ${count} area${count === 1 ? '' : 's'}. ${estimated} ${
-        estimated === 1 ? 'has' : 'have'
-      } an estimated text colour. Check ${estimated === 1 ? 'it' : 'them'}.`,
-      { immediate: true },
-    );
-  }
-  findTextButton.focus();
-}
-
-/** Remove every suggestion without adding areas. */
-function dismissAllSuggestions() {
-  setRemainingSuggestions([]);
-  render();
-  findTextButton.focus();
 }
 
 function render({ skipInput, skipBoxLabels = false } = {}) {
@@ -1634,7 +1308,6 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
     areas: state.areas,
     selectedId: state.selectedId,
     preview: state.preview,
-    suggestions: state.suggestions,
     statusForArea,
     heatmapCanvas: state.heatmap ? heatmapCanvas : null,
     showHeatmap: showHeatmapInput.checked,
@@ -1642,7 +1315,8 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
   });
   renderBoxes({ skipLabels: skipBoxLabels });
   renderHandles();
-  renderSuggestions();
+  missingText.hidden = !state.searched;
+  estimateNote.hidden = !state.areas.some((area) => area.colourEstimated);
   updateCanvasLabel();
   updatePaletteState();
 
@@ -2366,11 +2040,7 @@ fileInput.addEventListener('change', async () => {
     state.lastRequestJson = null;
     state.palette = null;
     state.paletteError = null;
-    state.suggestions = [];
-    state.suggestionsSource = null;
-    state.suggestionsSearched = false;
-    state.suggestionsMessage = '';
-    state.suggestionsWarnings = [];
+    state.searched = false;
     hideFindTextModel();
     clearHeatmap();
     if (emptyState.contains(document.activeElement)) {
@@ -2388,7 +2058,7 @@ fileInput.addEventListener('change', async () => {
     render();
     addAreaButton.disabled = !state.wasmReady;
     findTextButton.disabled = !state.wasmReady;
-    findTextModelButton.disabled = !state.wasmReady;
+    findClassicalButton.disabled = !state.wasmReady;
     updateAreasFileControls();
     imageStatus.textContent = `Loaded ${bitmap.width}x${bitmap.height} (${file.name})`;
     bitmap.close?.();
@@ -2405,25 +2075,26 @@ fileInput.addEventListener('change', async () => {
 
 chooseImageButton.addEventListener('click', () => fileInput.click());
 
-addAreaButton.addEventListener('click', () => {
+function addNewArea() {
   if (!state.image) {
     return;
   }
-  addArea({ x: 0, y: 0, width: state.image.width, height: state.image.height });
+  addArea(freeRect(state.areas, state.image.width, state.image.height));
   render();
   scheduleAnalysis();
-});
+}
+
+addAreaButton.addEventListener('click', addNewArea);
+addMissingButton.addEventListener('click', addNewArea);
 
 findTextButton.addEventListener('click', findText);
-findTextModelButton.addEventListener('click', findTextWithModel);
+findClassicalButton.addEventListener('click', findTextClassical);
 findTextModelDownload.addEventListener('click', () => {
   detectorUi?.openDownloadDialog(findTextModelDownload, { autoDetect: true });
 });
 findTextModelCancel.addEventListener('click', () => {
   findTextController?.abort();
 });
-addAllSuggestionsButton.addEventListener('click', addAllSuggestions);
-dismissAllSuggestionsButton.addEventListener('click', dismissAllSuggestions);
 
 saveAreasButton.addEventListener('click', saveAreas);
 
@@ -2477,23 +2148,6 @@ loadConfirm.addEventListener('close', () => {
   loadAreasInput.focus();
 });
 
-suggestionList.addEventListener('click', (event) => {
-  const button = event.target.closest('button[data-action]');
-  if (!button) {
-    return;
-  }
-  const item = button.closest('li[data-suggestion-index]');
-  if (!item) {
-    return;
-  }
-  const index = Number(item.dataset.suggestionIndex);
-  if (button.dataset.action === 'add') {
-    addSuggestion(index);
-  } else if (button.dataset.action === 'dismiss') {
-    dismissSuggestion(index);
-  }
-});
-
 areaList.addEventListener('click', (event) => {
   const button = event.target.closest('button[data-action]');
   if (!button) {
@@ -2541,7 +2195,7 @@ async function main() {
     state.wasmReady = true;
     addAreaButton.disabled = !state.image;
     findTextButton.disabled = !state.image;
-    findTextModelButton.disabled = !state.image;
+    findClassicalButton.disabled = !state.image;
     updateAreasFileControls();
     computePalette();
   } catch (error) {

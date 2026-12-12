@@ -3,6 +3,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 
 import {
   addArea,
+  findButton,
   fixturePath,
   loadFixture,
   openMore,
@@ -14,6 +15,7 @@ const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const SECTIONS = [
   'more-files',
   'more-model',
+  'more-classical',
   'more-keyboard',
   'more-colours',
   'more-advanced',
@@ -45,10 +47,7 @@ async function holdModel(page, delay) {
 
 /** Go from a loaded image to a running download, using the toolbar only. */
 async function downloadFromToolbar(page) {
-  await page
-    .getByRole('button', { name: 'Find text with the text detection model' })
-    .click();
-  await page.locator('#find-text-model-download').click();
+  await findButton(page).click();
   await page.getByRole('button', { name: 'Download', exact: true }).click();
   await expect(page.locator('#detector-progress')).toBeVisible();
 }
@@ -187,9 +186,7 @@ test('download progress and cancel show beside the toolbar, not in "More"', asyn
   await expect(page.locator('#more-model')).not.toHaveAttribute('open');
   const cancel = await rect(page, '#detector-cancel');
   expect(cancel.y + cancel.height).toBeLessThanOrEqual(800);
-  // The offer to download is gone while it runs, so focus moves to Cancel.
-  await expect(page.locator('#find-text-model')).toBeHidden();
-  await expect(page.locator('#detector-cancel')).toBeFocused();
+  await expect(findButton(page)).toBeFocused();
   await expectNoViolations(page);
   await saveScreenshot(page, 'layout-downloading');
 });
@@ -205,8 +202,7 @@ test('cancelling a toolbar download returns focus to a visible control', async (
   await expect(page.locator('#detector-status')).toContainText(
     'Download cancelled',
   );
-  await expect(page.locator('#find-text-model-download')).toBeFocused();
-  await expect(page.locator('#find-text-model-download')).toBeVisible();
+  await expect(findButton(page)).toBeFocused();
 });
 
 for (const control of ['detector-cancel', 'detector-download']) {

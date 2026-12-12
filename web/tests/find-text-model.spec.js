@@ -4,13 +4,19 @@ import path from 'node:path';
 
 import { useStubDetector } from './detector-stub.js';
 import {
-  findAllText,
+  addArea,
+  areaItem,
+  canvasAreas,
+  findButton,
+  findStatus,
+  findText,
+  findTextClassical,
   loadImage,
   openMore,
   photoFixturePath,
   repoRoot,
   saveScreenshot,
-  suggestionItems,
+  setAreaFields,
   textRowsFixturePath,
 } from './helpers.js';
 
@@ -115,7 +121,7 @@ test.afterEach(async ({ page }, testInfo) => {
   );
 });
 
-test('a flat graphic keeps the classical suggestions and never touches the model', async ({
+test('the flat graphics search never touches the model', async ({
   page,
 }) => {
   const modelRequests = [];
@@ -137,12 +143,9 @@ test('a flat graphic keeps the classical suggestions and never touches the model
 
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadImage(page, textRowsFixturePath, '400x200');
-  await findAllText(page);
+  await findTextClassical(page);
 
-  await expect(suggestionItems(page)).toHaveCount(3);
-  await expect(page.locator('#suggestions-status')).toHaveText(
-    '3 suggestions found.',
-  );
+  await expect(page.locator('#area-list li')).toHaveCount(3);
   expect(modelRequests).toEqual([]);
   const workers = await page.evaluate(() => window.__workers);
   expect(workers.some((url) => url.includes('detector-worker.js'))).toBe(false);
@@ -164,21 +167,10 @@ test.describe('the real model through the find flow', () => {
     await page.goto('/');
     await page.setInputFiles('#file', photoFixturePath);
     await expect(page.locator('#image-status')).toContainText('Loaded 400x200');
-    await expect(
-      page.getByRole('button', { name: 'Find text automatically' }),
-    ).toBeEnabled();
+    await expect(findButton(page)).toBeEnabled();
 
-    // The classical pass says photographic, then the page offers the model.
-    await page.getByRole('button', { name: 'Find text automatically' }).click();
-    await expect(page.locator('#find-text-model')).toBeVisible();
-    await expect(page.locator('#find-text-model-status')).toContainText(
-      'This looks like a photo',
-    );
-    await expect(page.locator('#find-text-model-download')).toBeVisible();
-    expect(modelRequests).toEqual([]);
-
-    // Opening the dialog still makes no model request.
-    await page.locator('#find-text-model-download').click();
+    // The question comes first and makes no model request.
+    await findButton(page).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.locator('#detector-confirm-heading')).toBeFocused();
     expect(modelRequests).toEqual([]);
@@ -188,13 +180,12 @@ test.describe('the real model through the find flow', () => {
     await expect(page.locator('#detector-status')).toContainText('ready', {
       timeout: 120_000,
     });
-    await expect(page.locator('#suggestions-status')).toContainText(
-      /Found|No text found/,
-      { timeout: 120_000 },
-    );
+    await expect(findStatus(page)).toContainText(/Found|No text found/, {
+      timeout: 120_000,
+    });
   });
 
-  test('the explicit model button finds text on a real photo', async ({
+  test('finds text on a real photo', async ({
     page,
   }) => {
     test.setTimeout(180_000);
@@ -203,57 +194,29 @@ test.describe('the real model through the find flow', () => {
     await page.setInputFiles('#file', photoContrast2);
     await expect(page.locator('#image-status')).toContainText('Loaded 1280x720');
 
-    const button = page.getByRole('button', {
-      name: 'Find text with the text detection model',
-    });
-    await expect(button).toBeEnabled();
-    await button.click();
-
-    // The model is not downloaded yet, so the explicit flow offers it.
-    await expect(page.locator('#find-text-model')).toBeVisible();
-    await expect(page.locator('#find-text-model-status')).toContainText(
-      'Finding text with the text detection model needs the model.',
-    );
-    await expect(page.locator('#find-text-model-download')).toBeVisible();
-
-    await page.locator('#find-text-model-download').click();
-    await expect(page.getByRole('dialog')).toBeVisible();
-    await page.getByRole('button', { name: 'Download', exact: true }).click();
-    await expect(page.locator('#detector-status')).toContainText('ready', {
+    await ensureModelReady(page);
+    await findButton(page).click();
+    await expect(findStatus(page)).toContainText(/Found|No text found/, {
       timeout: 120_000,
     });
-    await expect(page.locator('#suggestions-status')).toContainText(
-      /Found|No text found/,
-      { timeout: 120_000 },
-    );
+    await expect(page.locator('#missing-text')).toBeVisible();
 
-    // The suggestions come from the model, not the classical detector.
-    await expect(page.locator('#suggestions-model-note')).toBeVisible();
-    await expect(page.locator('#suggestions-classical-note')).toBeHidden();
-    const items = suggestionItems(page);
-    await expect(items.first()).toBeVisible();
-    expect(await items.count()).toBeGreaterThan(0);
-    await expect(items.first()).toContainText('from the text detection model');
-
-    // At least one model box overlaps a labelled line with IoU >= 0.5. This
+    // At least one found area overlaps a labelled line with IoU >= 0.5. This
     // does not require every line to be found.
-    const suggestions = await page.evaluate(() =>
-      JSON.parse(
-        document.getElementById('interactive').dataset.suggestions ?? '[]',
-      ),
-    );
+    const found = await canvasAreas(page);
+    expect(found.length).toBeGreaterThan(0);
     const labelled = JSON.parse(
       fs.readFileSync(photoContrast2Areas, 'utf8'),
     ).areas;
     const best = Math.max(
-      ...suggestions.flatMap((suggestion) =>
-        labelled.map((area) => intersectionOverUnion(area, suggestion)),
+      ...found.flatMap((box) =>
+        labelled.map((area) => intersectionOverUnion(area, box)),
       ),
     );
     expect(best).toBeGreaterThanOrEqual(0.5);
   });
 
-  test('the real model estimates a High suggestion within 16 per channel of the truth', async ({
+  test('the real model estimates a High colour within 16 per channel of the truth', async ({
     page,
   }) => {
     test.setTimeout(180_000);
@@ -271,39 +234,22 @@ test.describe('the real model through the find flow', () => {
       );
       await ensureModelReady(page);
 
-      await page
-        .getByRole('button', {
-          name: 'Find text with the text detection model',
-        })
-        .click();
-      await expect(page.locator('#suggestions-status')).toContainText(
-        /Found|No text found/,
-        { timeout: 120_000 },
-      );
+      await findButton(page).click();
+      await expect(findStatus(page)).toContainText(/Found|No text found/, {
+        timeout: 120_000,
+      });
 
-      const items = suggestionItems(page);
-      const count = await items.count();
-      expect(count).toBeGreaterThan(0);
-
+      // Only a High estimate sets a colour, so every colour here is one.
       const truthRgb = hexToRgb(truth[name]);
-      let highCount = 0;
-      let matched = false;
-      for (let index = 0; index < count; index += 1) {
-        const text = await items.nth(index).textContent();
-        const match = text.match(/Estimated text colour (#[0-9a-f]{6})/i);
-        if (!match) {
-          continue;
-        }
-        highCount += 1;
-        const estimate = hexToRgb(match[1]);
-        const within = estimate.every(
-          (channel, channelIndex) =>
-            Math.abs(channel - truthRgb[channelIndex]) <= 16,
-        );
-        if (within) {
-          matched = true;
-        }
-      }
+      const colours = (await canvasAreas(page))
+        .map((area) => area.colour)
+        .filter((colour) => colour !== null);
+      const highCount = colours.length;
+      const matched = colours.some((colour) =>
+        hexToRgb(colour).every(
+          (channel, index) => Math.abs(channel - truthRgb[index]) <= 16,
+        ),
+      );
 
       // Do not require every line to be found or every line to be High. At
       // least one High estimate must be within 16 per channel of the truth.
@@ -313,139 +259,69 @@ test.describe('the real model through the find flow', () => {
   });
 });
 
-test.describe('the explicit model button with a stubbed detector', () => {
-  test('runs on a flat graphic the classical check would keep', async ({
+test.describe('the find flow with a stubbed detector', () => {
+  test('works on a flat graphic and measures the lines at once', async ({
     page,
   }) => {
     await useStubDetector(page, { status: 'ready', mode: 'boxes' });
     await page.setViewportSize({ width: 1000, height: 900 });
     await loadImage(page, textRowsFixturePath, '400x200');
+    await findText(page);
 
-    await page
-      .getByRole('button', {
-        name: 'Find text with the text detection model',
-      })
-      .click();
-
-    await expect(page.locator('#suggestions-status')).toHaveText(
-      'Found 2 possible text lines. 1 has an estimated text colour.',
+    await expect(findStatus(page)).toHaveText(
+      'Found 2 lines of text. 1 has an estimated colour. 1 needs a text colour.',
     );
-    await expect(page.locator('#suggestions-model-note')).toBeVisible();
-    await expect(page.locator('#suggestions-classical-note')).toBeHidden();
-    const items = suggestionItems(page);
-    await expect(items).toHaveCount(2);
-    await expect(items.nth(0)).toContainText('from the text detection model');
-
-    await items
-      .nth(0)
-      .getByRole('button', { name: 'Add Suggestion 1 as an area' })
-      .click();
-    const area = page.locator('#area-list li').first();
-    // The first half of `text_rows` contains the white text lines, so the
-    // estimator returns a High white estimate and the area is pre-filled with
-    // the estimated marker. This is the new 5c.2-3b behaviour; the not-set
-    // state is covered by the photo fixture in the find-flow tests below.
+    await expect(page.locator('#area-list li')).toHaveCount(2);
+    // The first half of `text_rows` holds the white lines, so it is High.
+    const area = areaItem(page);
     await expect(area.locator('[data-field="colour"]')).toHaveValue('#ffffff');
-    await expect(area.locator('[data-role="colour-estimated"]')).toBeVisible();
-    await expect(area.locator('[data-role="result"]')).not.toContainText(
+    await expect(area.locator('.badge')).not.toContainText('UNVERIFIED');
+    await expect(area.locator('.badge')).not.toContainText('NOT RUN');
+    // The half with no text has no colour, so it is never a pass.
+    await expect(areaItem(page, 1).locator('.badge')).toContainText(
       'UNVERIFIED',
     );
+    await expect(page.locator('#status-badge')).not.toContainText('PASS');
   });
 
-  test('offers the download and runs detection once', async ({ page }) => {
+  test('asks before downloading, then searches once by itself', async ({
+    page,
+  }) => {
     await useStubDetector(page, { status: 'not-downloaded', mode: 'boxes' });
     await page.setViewportSize({ width: 1000, height: 900 });
     await loadImage(page, textRowsFixturePath, '400x200');
 
-    await page
-      .getByRole('button', {
-        name: 'Find text with the text detection model',
-      })
-      .click();
-    await expect(page.locator('#find-text-model')).toBeVisible();
-    await expect(page.locator('#find-text-model-status')).toContainText(
-      'Finding text with the text detection model needs the model.',
-    );
-    await expect(page.locator('#find-text-model-download')).toBeVisible();
+    await findButton(page).click();
+    await expect(page.getByRole('dialog')).toBeVisible();
     expect(await page.evaluate(() => window.__detectorStub.calls)).toBe(0);
 
-    await page.locator('#find-text-model-download').click();
-    await expect(page.getByRole('dialog')).toBeVisible();
+    // Saying no changes nothing and gives focus back.
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: 'Cancel' })
+      .click();
+    await expect(findButton(page)).toBeFocused();
+    await expect(page.locator('#area-list li')).toHaveCount(0);
+    expect(await page.evaluate(() => window.__detectorStub.calls)).toBe(0);
+
+    await findButton(page).click();
     await page.getByRole('button', { name: 'Download', exact: true }).click();
-    await expect(page.locator('#suggestions-status')).toHaveText(
-      'Found 2 possible text lines. 1 has an estimated text colour.',
-    );
+    await expect(findStatus(page)).toContainText('Found 2 lines of text.');
     expect(await page.evaluate(() => window.__detectorStub.calls)).toBe(1);
   });
 
-  test('cancel returns focus to the explicit model button', async ({ page }) => {
-    await useStubDetector(page, { status: 'ready', mode: 'slow' });
-    await page.setViewportSize({ width: 1000, height: 900 });
-    await loadImage(page, textRowsFixturePath, '400x200');
-
-    const button = page.getByRole('button', {
-      name: 'Find text with the text detection model',
-    });
-    await button.click();
-    await expect(page.locator('#find-text-model-status')).toContainText(
-      'Preparing image',
-    );
-    await page.getByRole('button', { name: 'Cancel detection' }).click();
-    await expect(page.locator('#find-text-model-status')).toHaveText(
-      'Detection cancelled. Nothing changed.',
-    );
-    await expect(button).toBeFocused();
-  });
-
-  test('a second press while running is ignored', async ({ page }) => {
-    await useStubDetector(page, { status: 'ready', mode: 'slow' });
-    await page.setViewportSize({ width: 1000, height: 900 });
-    await loadImage(page, textRowsFixturePath, '400x200');
-
-    const button = page.getByRole('button', {
-      name: 'Find text with the text detection model',
-    });
-    await button.click();
-    await expect(page.locator('#find-text-model-status')).toContainText(
-      'Preparing image',
-    );
-    await expect(button).toBeDisabled();
-    await expect(button).toHaveAttribute(
-      'aria-describedby',
-      'find-text-model-status',
-    );
-
-    await button.click({ force: true });
-    expect(await page.evaluate(() => window.__detectorStub.calls)).toBe(1);
-
-    await page.getByRole('button', { name: 'Cancel detection' }).click();
-  });
-});
-
-test.describe('the find flow with a stubbed detector', () => {
-  test('model suggestions support Add as area, colour not set, set colour, Add all and Dismiss', async ({
+  test('a line with no colour is not measured until one is set', async ({
     page,
   }) => {
     await useStubDetector(page, { status: 'ready', mode: 'boxes' });
     await page.setViewportSize({ width: 1000, height: 900 });
     await loadImage(page, photoFixturePath, '400x200');
-    await findAllText(page);
+    await findText(page);
 
-    await expect(page.locator('#suggestions-status')).toHaveText(
-      'Found 2 possible text lines. 0 have an estimated text colour.',
+    await expect(findStatus(page)).toHaveText(
+      'Found 2 lines of text. 2 need a text colour.',
     );
-    await expect(page.locator('#suggestions-model-note')).toBeVisible();
-    const items = suggestionItems(page);
-    await expect(items).toHaveCount(2);
-    await expect(items.nth(0)).toContainText('from the text detection model');
-    await expect(items.nth(0)).not.toContainText('confidence');
-
-    await items
-      .nth(0)
-      .getByRole('button', { name: 'Add Suggestion 1 as an area' })
-      .click();
-    await expect(page.locator('#area-list li')).toHaveCount(1);
-    const area = page.locator('#area-list li').first();
+    const area = areaItem(page);
     await expect(area.locator('[data-field="colour"]')).toHaveValue('');
     await expect(area.locator('.badge')).toContainText('UNVERIFIED');
     await expect(area.locator('[data-role="result"]')).toContainText(
@@ -475,60 +351,85 @@ test.describe('the find flow with a stubbed detector', () => {
     await expect(area.locator('[data-role="result"]')).not.toContainText(
       'Set the text colour',
     );
-
-    await suggestionItems(page)
-      .nth(0)
-      .getByRole('button', { name: 'Dismiss Suggestion 1' })
-      .click();
-    await expect(suggestionItems(page)).toHaveCount(0);
-    await expect(page.locator('#area-list li')).toHaveCount(1);
-
-    await findAllText(page);
-    await expect(suggestionItems(page)).toHaveCount(2);
-    await page.getByRole('button', { name: 'Add all' }).click();
-    await expect(page.locator('#area-list li')).toHaveCount(3);
-    const second = page.locator('#area-list li').nth(1);
-    await expect(second.locator('[data-field="colour"]')).toHaveValue('');
-    await expect(second.locator('[data-role="result"]')).toContainText(
-      'Set the text colour for Area 2 to check it.',
-    );
+    await expect(
+      areaItem(page, 1).locator('[data-role="result"]'),
+    ).toContainText('Set the text colour for Area 2 to check it.');
   });
 
-  test('the model suggestion flow works with the keyboard only', async ({
+  test('a second search adds nothing and causes no overlap error', async ({
     page,
   }) => {
+    await useStubDetector(page, { status: 'ready', mode: 'boxes' });
+    await loadImage(page, textRowsFixturePath, '400x200');
+    await findText(page);
+    const before = await canvasAreas(page);
+    await findText(page);
+    await expect(findStatus(page)).toHaveText(
+      'Found 2 lines of text. They all overlap areas you already have, so nothing was added.',
+    );
+    expect(await canvasAreas(page)).toEqual(before);
+    await expect(findButton(page)).toBeFocused();
+    await expect(page.locator('#error')).toBeEmpty();
+  });
+
+  test('an area the user made is kept, and the line under it is skipped', async ({
+    page,
+  }) => {
+    await useStubDetector(page, { status: 'ready', mode: 'boxes' });
+    await loadImage(page, textRowsFixturePath, '400x200');
+    const mine = { x: 10, y: 10, width: 50, height: 50, colour: '#123456' };
+    await setAreaFields(await addArea(page), mine);
+    await findText(page);
+    await expect(findStatus(page)).toHaveText(
+      'Found 2 lines of text. 1 needs a text colour. 1 was not added because it overlaps another area.',
+    );
+    const areas = await canvasAreas(page);
+    expect(areas).toHaveLength(2);
+    expect(areas[0]).toMatchObject(mine);
+    expect(areas[1]).toMatchObject({ x: 200, y: 0, width: 200, height: 200 });
+    await expect(page.locator('#error')).toBeEmpty();
+  });
+
+  test('missing text can be added without covering the found lines', async ({
+    page,
+  }) => {
+    await useStubDetector(page, {
+      status: 'ready',
+      boxes: [{ x: 40, y: 30, width: 122, height: 24 }],
+    });
+    await loadImage(page, textRowsFixturePath, '400x200');
+    await expect(page.locator('#missing-text')).toBeHidden();
+    await findText(page);
+    await expect(page.locator('#missing-text')).toContainText(
+      'Is any text missing?',
+    );
+    await page.getByRole('button', { name: 'Add missing text' }).click();
+    await expect(page.locator('#area-list li')).toHaveCount(2);
+    await expect(areaItem(page, 1).locator('.area-body')).toBeVisible();
+    // A new area is 120x30 here. The top left corner is free: the line starts
+    // at y 30, and areas that only touch do not overlap.
+    expect((await canvasAreas(page))[1]).toMatchObject({
+      x: 0,
+      y: 0,
+      width: 120,
+      height: 30,
+    });
+    // Longer than the analysis delay, so an overlap error would have shown.
+    await page.waitForTimeout(500);
+    await expect(page.locator('#error')).toBeEmpty();
+  });
+
+  test('works with the keyboard only', async ({ page }) => {
     await useStubDetector(page, { status: 'ready', mode: 'boxes' });
     await page.setViewportSize({ width: 1000, height: 900 });
     await loadImage(page, photoFixturePath, '400x200');
 
     await tabUntil(page, '#find-text');
     await page.keyboard.press('Enter');
-    await expect(page.locator('#suggestions-heading')).toBeFocused();
-    await expect(page.locator('#suggestions-status')).toHaveText(
-      'Found 2 possible text lines. 0 have an estimated text colour.',
-    );
-
-    await tabUntil(
-      page,
-      'li[data-suggestion-index="0"] button[data-action="add"]',
-    );
-    await page.keyboard.press('Enter');
-    await expect(page.locator('#area-list li')).toHaveCount(1);
-    await expect(suggestionItems(page)).toHaveCount(1);
-    await expect(
-      page.locator('li[data-suggestion-index="0"] button[data-action="add"]'),
-    ).toBeFocused();
-
-    await page.keyboard.press('Tab');
-    await expect(
-      page.locator('li[data-suggestion-index="0"] button[data-action="dismiss"]'),
-    ).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(suggestionItems(page)).toHaveCount(0);
-    await expect(page.locator('#area-list li')).toHaveCount(1);
-    expect(
-      await page.evaluate(() => document.activeElement === document.body),
-    ).toBe(false);
+    await expect(page.locator('#result-heading')).toBeFocused();
+    await expect(findStatus(page)).toContainText('Found 2 lines of text.');
+    // The first line needs a colour, so its field is a few tabs away.
+    await tabUntil(page, '[data-field="colour"]', 5);
   });
 
   test('cancel during detection announces it and changes nothing', async ({
@@ -538,7 +439,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await page.setViewportSize({ width: 1000, height: 900 });
     await loadImage(page, photoFixturePath, '400x200');
 
-    await page.getByRole('button', { name: 'Find text automatically' }).click();
+    await findButton(page).click();
     await expect(page.locator('#find-text-model-status')).toContainText(
       'Preparing image',
     );
@@ -549,7 +450,6 @@ test.describe('the find flow with a stubbed detector', () => {
     await expect(page.locator('#find-text-model-status')).toHaveText(
       'Detection cancelled. Nothing changed.',
     );
-    await expect(suggestionItems(page)).toHaveCount(0);
     await expect(page.locator('#area-list li')).toHaveCount(0);
     await expect(page.locator('#find-text')).toBeFocused();
     expect(
@@ -562,7 +462,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await page.setViewportSize({ width: 1000, height: 900 });
     await loadImage(page, photoFixturePath, '400x200');
 
-    await page.getByRole('button', { name: 'Find text automatically' }).click();
+    await findButton(page).click();
     await expect(page.locator('#find-text-model-status')).toContainText(
       'Preparing image',
     );
@@ -582,12 +482,13 @@ test.describe('the find flow with a stubbed detector', () => {
     await useStubDetector(page, { status: 'ready', mode: 'no-text' });
     await page.setViewportSize({ width: 1000, height: 900 });
     await loadImage(page, photoFixturePath, '400x200');
-    await findAllText(page);
+    await findText(page);
 
-    await expect(page.locator('#suggestions-status')).toHaveText(
+    await expect(findStatus(page)).toHaveText(
       'No text found. That does not mean the image passes: add areas yourself where there is text.',
     );
-    await expect(page.locator('#suggestions-model-note')).toBeHidden();
+    await expect(page.locator('#missing-text')).toBeVisible();
+    await expect(findButton(page)).toBeFocused();
     await expect(page.locator('#status-badge')).not.toContainText('PASS');
   });
 
@@ -598,7 +499,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await page.setViewportSize({ width: 1000, height: 900 });
     await loadImage(page, photoFixturePath, '400x200');
 
-    await page.getByRole('button', { name: 'Find text automatically' }).click();
+    await findButton(page).click();
     await expect(page.locator('#find-text-model-status')).toContainText(
       'The model files are missing from browser storage.',
     );
@@ -619,7 +520,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await page.setViewportSize({ width: 1000, height: 900 });
     await loadImage(page, photoFixturePath, '400x200');
 
-    await page.getByRole('button', { name: 'Find text automatically' }).click();
+    await findButton(page).click();
     await expect(page.locator('#find-text-model-status')).toContainText(
       'This browser does not support WebAssembly SIMD',
     );
@@ -634,7 +535,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await page.setViewportSize({ width: 1000, height: 900 });
     await loadImage(page, photoFixturePath, '400x200');
 
-    await page.getByRole('button', { name: 'Find text automatically' }).click();
+    await findButton(page).click();
     await expect(page.locator('#find-text-model-status')).toContainText(
       'The text detection worker failed. Try again.',
     );
@@ -646,7 +547,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await page.setViewportSize({ width: 1000, height: 900 });
     await loadImage(page, photoFixturePath, '400x200');
 
-    await page.getByRole('button', { name: 'Find text automatically' }).click();
+    await findButton(page).click();
     await expect(page.locator('#find-text-model-status')).toContainText(
       'The image is too small to analyse.',
     );
@@ -656,12 +557,8 @@ test.describe('the find flow with a stubbed detector', () => {
     await useStubDetector(page, { status: 'ready', mode: 'boxes' });
     await page.setViewportSize({ width: 1000, height: 900 });
     await loadImage(page, photoFixturePath, '400x200');
-    await findAllText(page);
+    await findText(page);
 
-    await suggestionItems(page)
-      .nth(0)
-      .getByRole('button', { name: 'Add Suggestion 1 as an area' })
-      .click();
     const area = page.locator('#area-list li').first();
     await expect(area.locator('[data-field="colour"]')).toHaveValue('');
 
@@ -679,7 +576,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await page.setInputFiles('#load-areas', savedPath);
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.getByRole('button', { name: 'Replace areas' }).click();
-    await expect(page.locator('#area-list li')).toHaveCount(1);
+    await expect(page.locator('#area-list li')).toHaveCount(2);
 
     const loaded = page.locator('#area-list li').first();
     await expect(loaded.locator('[data-field="colour"]')).toHaveValue('');
