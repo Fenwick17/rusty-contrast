@@ -448,6 +448,7 @@ Written and committed before the rule was run on any corpus image. Neither the r
   4. no line's median ratio moves by more than 0.10;
   5. no line's failing percentage moves by more than 1 point.
 - **If any condition fails,** the rule is not shipped and the failure is logged in `docs/RUN-LOG.md`.
+- **Outcome (2026-12-12): rejected, not shipped.** Conditions 4 and 5 failed on `photo-contrast-5.jpg` and `photo-contrast-4.jpg`. Estimates stay as measured for each line. See `docs/RUN-LOG.md`.
 
 ## Accessibility (WCAG 2.2 AA)
 
