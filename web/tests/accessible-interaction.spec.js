@@ -4,6 +4,7 @@ import {
   areaItem,
   fixturePath,
   loadFixture,
+  openAreaSection,
   readReport,
   saveScreenshot,
   setAreaFields,
@@ -68,12 +69,12 @@ async function expectNoMidWordBreaks(page) {
 }
 
 /** Press Tab until the active element matches `selector`, then assert it did. */
-async function tabUntil(page, selector, limit = 50) {
+async function tabUntil(page, selector, limit = 50, key = 'Tab') {
   for (let press = 0; press < limit; press += 1) {
     if (await page.evaluate((target) => document.activeElement?.matches(target), selector)) {
       return;
     }
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(key);
   }
   const active = await page.evaluate(() => {
     const element = document.activeElement;
@@ -104,6 +105,8 @@ test('the whole flow works with the keyboard only', async ({ page }) => {
   // Walk the tab order to the width field, then edit with the keyboard. This
   // also proves there is no keyboard trap between the image controls and the
   // area controls.
+  await tabUntil(page, 'details[data-group="position"] > summary');
+  await page.keyboard.press('Enter');
   await tabUntil(page, '[data-field="width"]');
   await page.keyboard.press('Control+a');
   await page.keyboard.type('200');
@@ -111,8 +114,8 @@ test('the whole flow works with the keyboard only', async ({ page }) => {
   await expect(page.locator('[data-field="height"]')).toBeFocused();
   await page.keyboard.press('Control+a');
   await page.keyboard.type('200');
-  await page.keyboard.press('Tab');
-  await expect(page.locator('[data-field="colour"]')).toBeFocused();
+  // The text colour comes before the position fields.
+  await tabUntil(page, '[data-field="colour"]', 12, 'Shift+Tab');
   await page.keyboard.press('Control+a');
   await page.keyboard.type('#ffffff');
 
@@ -268,6 +271,7 @@ test('the failing-regions table keeps words whole at 320px and the default width
   // the wrapper keeps focus.
   await expect(areaItem(page, 0).locator('.badge')).toContainText('PASS');
   await expect(areaItem(page, 1).locator('.badge')).toContainText('FAIL');
+  await openAreaSection(right, 'measurements');
   await expect(page.locator('.regions tbody tr').first()).toBeVisible();
 
   // The short first header keeps its full accessible name; the last is

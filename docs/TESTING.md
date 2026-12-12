@@ -1193,9 +1193,8 @@ so no mutation run is required.
   is keyboard operable, has the global focus ring and a 24x24 CSS px target.
 - **No-text alert removed.** The per-area result already carries the message, so
   the page-level `role="alert"` no longer copies it. The alert is reserved for
-  genuine errors. `#error` reserves a minimum height and is hidden with
-  `visibility: hidden` while empty, so showing or clearing a one-line message
-  does not shift the canvas; a longer error can still grow.
+  genuine errors. `#error` sits below the area list and takes no room
+  while empty, so a message never shifts the canvas.
 - **Tests.** `web/tests/estimate-areas.spec.js` uses the real
   `photo-contrast-4.jpg` and the labelled boxes in
   `tests/corpus/real/photo-contrast-4.jpg.areas.json`, with the truth colour

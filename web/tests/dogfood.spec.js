@@ -55,7 +55,7 @@ test('UI text colours pass our own flat-mode check at 4.5:1', async ({
       ['pass badge', '#area-list li:nth-child(1) .badge'],
       ['fail badge', '#area-list li:nth-child(2) .badge'],
       ['add area button', '#add-area'],
-      ['selected area button', '.area-select[aria-pressed="true"]'],
+      ['selected area button', '.area-item.selected .area-number'],
       ['status summary', '#status-summary'],
     ];
 

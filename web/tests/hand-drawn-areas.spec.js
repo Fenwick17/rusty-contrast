@@ -5,6 +5,7 @@ import {
   canvasBox,
   constrainStage,
   loadImage,
+  openArea,
   readReport,
   repoRoot,
   saveScreenshot,
@@ -53,6 +54,7 @@ async function drawTwoSeparatedAreas(page) {
   await expect(page.locator('#area-list li')).toHaveCount(2);
   const items = page.locator('#area-list li');
   for (let index = 0; index < 2; index += 1) {
+    await openArea(items.nth(index));
     await items.nth(index).locator('[data-field="colour"]').fill('#ffffff');
   }
 }
@@ -75,7 +77,7 @@ test('two hand-drawn areas on photo-contrast-4 are unverified, not blank', async
   const items = page.locator('#area-list li');
   for (let index = 0; index < 2; index += 1) {
     const result = items.nth(index).locator('[data-role="result"]');
-    await expect(result.locator('.badge')).toContainText('UNVERIFIED');
+    await expect(items.nth(index).locator('.badge')).toContainText('UNVERIFIED');
     await expect(result).toContainText(NO_TEXT_MESSAGE);
   }
 
@@ -104,13 +106,14 @@ test('typing the red text colour measures that area and leaves the other unverif
   await drawTwoSeparatedAreas(page);
 
   const items = page.locator('#area-list li');
+  await openArea(items.first());
   await items.first().locator('[data-field="colour"]').fill('#fe0003');
 
   await expect(
-    items.first().locator('[data-role="result"] .badge'),
+    items.first().locator('.badge'),
   ).toContainText('FAIL');
   await expect(
-    items.nth(1).locator('[data-role="result"] .badge'),
+    items.nth(1).locator('.badge'),
   ).toContainText('UNVERIFIED');
   await expect(items.nth(1).locator('[data-role="result"]')).toContainText(
     NO_TEXT_MESSAGE,

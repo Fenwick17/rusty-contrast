@@ -112,10 +112,32 @@ export async function addArea(page) {
   const before = await page.locator('#area-list li').count();
   await page.getByRole('button', { name: 'Add area' }).click();
   await expect(page.locator('#area-list li')).toHaveCount(before + 1);
-  return areaItem(page, before);
+  const item = areaItem(page, before);
+  await openArea(item);
+  return item;
+}
+
+/** Open an area's row and its position fields, if they are not open yet. */
+export async function openArea(item) {
+  const row = item.locator('.area-select');
+  if ((await row.getAttribute('aria-expanded')) === 'false') {
+    await row.click();
+  }
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await openAreaSection(item, 'position');
+}
+
+/** Open one of the sections inside an open area: position or measurements. */
+export async function openAreaSection(item, group) {
+  const section = item.locator(`details[data-group="${group}"]`);
+  if ((await section.getAttribute('open')) === null) {
+    await section.locator('summary').click();
+  }
+  await expect(section).toHaveAttribute('open');
 }
 
 export async function setAreaFields(item, area) {
+  await openArea(item);
   // Set the size before the position: a full-image default area has no room to
   // move until its width has been reduced.
   if (area.width !== undefined) {

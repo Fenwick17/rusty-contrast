@@ -447,9 +447,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await expect(page.locator('#area-list li')).toHaveCount(1);
     const area = page.locator('#area-list li').first();
     await expect(area.locator('[data-field="colour"]')).toHaveValue('');
-    await expect(area.locator('[data-role="result"]')).toContainText(
-      'UNVERIFIED',
-    );
+    await expect(area.locator('.badge')).toContainText('UNVERIFIED');
     await expect(area.locator('[data-role="result"]')).toContainText(
       'Set the text colour for Area 1 to check it.',
     );
@@ -685,9 +683,7 @@ test.describe('the find flow with a stubbed detector', () => {
 
     const loaded = page.locator('#area-list li').first();
     await expect(loaded.locator('[data-field="colour"]')).toHaveValue('');
-    await expect(loaded.locator('[data-role="result"]')).toContainText(
-      'UNVERIFIED',
-    );
+    await expect(loaded.locator('.badge')).toContainText('UNVERIFIED');
     await expect(loaded.locator('[data-role="result"]')).toContainText(
       'Set the text colour for Area 1 to check it.',
     );
