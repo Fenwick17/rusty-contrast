@@ -165,23 +165,23 @@ test('a hand-drawn area on photo-text-black line 1 offers a suggestion near the 
     'Possible text colours (low confidence)',
   );
   await expect(item.locator('.colour-suggestions .help')).toHaveText(
-    'These are guesses. Check each one against the image.',
+    'These are guesses. A guess can be the outline or the background instead of the text. Check each one against the image.',
   );
 
   const hex = await buttons.first().getAttribute('data-colour');
   expect(channelDistance(hex, truth)).toBeLessThanOrEqual(16);
   await expect(buttons.first()).toHaveAttribute(
     'aria-label',
-    `Use ${hex} as the text colour for Area 1 (best guess)`,
+    `Use ${hex} as the text colour for Area 1 (option 1 of 2)`,
   );
   await expect(buttons.first().locator('.colour-suggestion-use')).toHaveText(
     `Use ${hex}`,
   );
   await expect(buttons.first().locator('.colour-suggestion-label')).toHaveText(
-    'Best guess',
+    'Option 1',
   );
   await expect(buttons.first()).toContainText(`Use ${hex}`);
-  await expect(buttons.first()).toContainText('Best guess');
+  await expect(buttons.first()).toContainText('Option 1');
   await expect(buttons.first().locator('.colour-suggestion-chip')).toHaveAttribute(
     'aria-hidden',
     'true',
@@ -221,14 +221,14 @@ test('photo-contrast-small line 1 offers two suggestions, one near the truth', a
     1,
   );
   await expect(buttons.nth(0).locator('.colour-suggestion-label')).toHaveText(
-    'Best guess',
+    'Option 1',
   );
   await expect(buttons.nth(1).locator('.colour-suggestion-label')).toHaveText(
-    'Other possibility',
+    'Option 2',
   );
 });
 
-test('the first suggestion is the higher-scoring candidate and is named best guess', async ({
+test('the first suggestion is the higher-scoring candidate and is named option 1', async ({
   page,
 }) => {
   const file = 'photo-contrast-small.jpg';
@@ -251,17 +251,17 @@ test('the first suggestion is the higher-scoring candidate and is named best gue
   expect(channelDistance(secondHex, truth)).toBeLessThanOrEqual(16);
   await expect(first).toHaveAttribute(
     'aria-label',
-    `Use ${firstHex} as the text colour for Area 1 (best guess)`,
+    `Use ${firstHex} as the text colour for Area 1 (option 1 of 2)`,
   );
   await expect(second).toHaveAttribute(
     'aria-label',
-    `Use ${secondHex} as the text colour for Area 1 (other possibility)`,
+    `Use ${secondHex} as the text colour for Area 1 (option 2 of 2)`,
   );
   await expect(first.locator('.colour-suggestion-label')).toHaveText(
-    'Best guess',
+    'Option 1',
   );
   await expect(second.locator('.colour-suggestion-label')).toHaveText(
-    'Other possibility',
+    'Option 2',
   );
 });
 

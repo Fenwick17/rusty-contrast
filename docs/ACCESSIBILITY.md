@@ -123,7 +123,7 @@ The Playwright suite in `web/tests/` also covers:
   per channel of the truth, choosing it sets the colour, shows the chosen note,
   moves focus to the colour input and announces it; `photo-contrast-small.jpg`
   line 1 offers two candidates with one near the truth; the first button is the
-  higher-scoring candidate and is named "best guess"; a typed colour survives
+  higher-scoring candidate and is named "option 1 of 2"; a typed colour survives
   a box move and the explicit button and hides the suggestions; High and None
   show none; the keyboard path works; the areas file round-trips
   `colour_suggested`; the model summary counts possible colours; and axe runs
@@ -255,11 +255,11 @@ checked by the implementation, **M** = left for the manual audit.
   estimate with candidates stores the candidate hex colours on the area as a
   UI-only list. While the area has no colour, a group under the colour field is
   labelled "Possible text colours (low confidence)" and says "These are guesses.
-  Check each one against the image." Each candidate is a real button with a
-  colour chip, the visible text "Use #rrggbb" and the visible label "Best
-  guess" on the first candidate or "Other possibility" on the second. Its
-  accessible name is "Use #rrggbb as the text colour for Area N (best guess)"
-  or "(other possibility)". Choosing one sets the colour, clears the
+  A guess can be the outline or the background instead of the text. Check each
+  one against the image." Each candidate is a real button with a
+  colour chip, the visible text "Use #rrggbb" and the visible label "Option
+  1" or "Option 2". Its accessible name is "Use #rrggbb as the text colour for
+  Area N (option 1 of 2)" or "(option 2 of 2)". Choosing one sets the colour, clears the
   candidates, shows "Chosen from a low-confidence suggestion. Check it." in
   place of the estimated marker, moves focus to the colour input and announces
   the choice immediately. A typed colour, a High estimate or a chosen
