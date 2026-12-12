@@ -271,26 +271,6 @@ pub fn decode_rgb(path: &Path) -> Result<RgbImage> {
     Ok(image.to_rgb8())
 }
 
-/// Resize so the longer side is at most `cap`, preserving aspect ratio.
-/// Images already within the cap are returned unchanged.
-#[must_use]
-pub fn resize_long_side(image: &RgbImage, cap: u32) -> RgbImage {
-    let (width, height) = image.dimensions();
-    let longer = width.max(height);
-    if longer <= cap {
-        return image.clone();
-    }
-    let scale = f64::from(cap) / f64::from(longer);
-    let new_width = ((f64::from(width) * scale).round() as u32).max(1);
-    let new_height = ((f64::from(height) * scale).round() as u32).max(1);
-    image::imageops::resize(
-        image,
-        new_width,
-        new_height,
-        image::imageops::FilterType::Lanczos3,
-    )
-}
-
 /// Resize so the longer side is at most `cap`, then round both dimensions to
 /// the nearest multiple of `multiple` (at least `multiple`). The PP-OCRv6
 /// ONNX models need dimensions that are multiples of 32.
@@ -314,20 +294,6 @@ pub fn resize_long_side_multiple(image: &RgbImage, cap: u32, multiple: u32) -> R
         new_width,
         new_height,
         image::imageops::FilterType::Lanczos3,
-    )
-}
-
-/// Scale a box from a resized image back to the original image.
-#[must_use]
-pub fn scale_box(box_rect: &BoxRect, resized: (u32, u32), original: (u32, u32)) -> BoxRect {
-    let sx = f64::from(original.0) / f64::from(resized.0);
-    let sy = f64::from(original.1) / f64::from(resized.1);
-    BoxRect::new(
-        box_rect.x * sx,
-        box_rect.y * sy,
-        box_rect.width * sx,
-        box_rect.height * sy,
-        box_rect.score,
     )
 }
 
@@ -655,25 +621,14 @@ mod tests {
     #[test]
     fn resize_keeps_aspect_ratio_and_caps_the_longer_side() {
         let image = RgbImage::new(1280, 720);
-        let resized = resize_long_side(&image, 960);
+        let resized = resize_long_side_multiple(&image, 960, 1);
         assert_eq!(resized.dimensions(), (960, 540));
     }
 
     #[test]
     fn resize_leaves_small_images_alone() {
         let image = RgbImage::new(320, 200);
-        let resized = resize_long_side(&image, 960);
+        let resized = resize_long_side_multiple(&image, 960, 1);
         assert_eq!(resized.dimensions(), (320, 200));
-    }
-
-    #[test]
-    fn scale_box_maps_back_to_the_original_pixels() {
-        let b = BoxRect::new(10.0, 20.0, 30.0, 40.0, 0.5);
-        let scaled = scale_box(&b, (960, 540), (1280, 720));
-        assert!((scaled.x - 10.0 * 1280.0 / 960.0).abs() < 1e-9);
-        assert!((scaled.y - 20.0 * 720.0 / 540.0).abs() < 1e-9);
-        assert!((scaled.width - 30.0 * 1280.0 / 960.0).abs() < 1e-9);
-        assert!((scaled.height - 40.0 * 720.0 / 540.0).abs() < 1e-9);
-        assert_eq!(scaled.score, 0.5);
     }
 }

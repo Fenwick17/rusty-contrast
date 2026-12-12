@@ -537,7 +537,7 @@ test('a delete announces the correct singular and plural remaining count', async
       height: 40,
     });
   }
-  await expect(page.locator('#area-list li')).toHaveCount(3);
+  await expect(page.locator('#area-list > li')).toHaveCount(3);
 
   await page.locator('#area-boxes .area-box').first().focus();
   await page.keyboard.press('Delete');
@@ -588,7 +588,7 @@ test('Delete, Backspace and the list Delete button remove an area and focus Add 
   // Delete the first area with Delete while its box is focused; another remains.
   await page.locator('#area-boxes .area-box').first().focus();
   await page.keyboard.press('Delete');
-  await expect(page.locator('#area-list li')).toHaveCount(1);
+  await expect(page.locator('#area-list > li')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Add area' })).toBeFocused();
   await expect(page.locator('#area-announcements')).toHaveText(
     'Area 1 deleted. 1 area remaining.',
@@ -597,7 +597,7 @@ test('Delete, Backspace and the list Delete button remove an area and focus Add 
   // Delete the last area with Backspace.
   await page.locator('#area-boxes .area-box').first().focus();
   await page.keyboard.press('Backspace');
-  await expect(page.locator('#area-list li')).toHaveCount(0);
+  await expect(page.locator('#area-list > li')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Add area' })).toBeFocused();
   await expect(page.locator('#area-announcements')).toHaveText(
     'Area 1 deleted. 0 areas remaining.',
@@ -623,7 +623,7 @@ test('Delete, Backspace and the list Delete button remove an area and focus Add 
   await waitForReportAreas(page, 2);
   await openArea(areaItem(page, 0));
   await page.getByRole('button', { name: 'Delete Area 1' }).click();
-  await expect(page.locator('#area-list li')).toHaveCount(1);
+  await expect(page.locator('#area-list > li')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Add area' })).toBeFocused();
   await expect(page.locator('#area-announcements')).toHaveText(
     'Area 1 deleted. 1 area remaining.',

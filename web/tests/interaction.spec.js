@@ -46,7 +46,7 @@ test('a mouse drag draws a box in exact image pixels', async ({ page }) => {
   await page.mouse.move(box.x + 135, box.y + 55, { steps: 6 });
   await page.mouse.up();
 
-  await expect(page.locator('#area-list li')).toHaveCount(1);
+  await expect(page.locator('#area-list > li')).toHaveCount(1);
   const item = areaItem(page);
   await expect(item.locator('[data-field="x"]')).toHaveValue('170');
   await expect(item.locator('[data-field="y"]')).toHaveValue('40');
@@ -180,7 +180,7 @@ test('deleting an area removes its result', async ({ page }) => {
 
   await openArea(left);
   await left.getByRole('button', { name: 'Delete Area 1' }).click();
-  await expect(page.locator('#area-list li')).toHaveCount(1);
+  await expect(page.locator('#area-list > li')).toHaveCount(1);
   await waitForReportAreas(page, 1);
 
   const report = await readReport(page);

@@ -7,72 +7,35 @@ chosen on evidence. **No detector is integrated into the app in this slice.**
 The tool lives in `tools/detector-eval/`. It is a separate Cargo workspace and a
 separate Node folder, so `cargo test --workspace` and CI never build it.
 
+> **The code for the rejected experiments was removed on 2026-12-12.** Their
+> methods and results stay in this document. Commit `9ed47cd` is the last one
+> that contains the code: the `ocrs`, `classical-edge` and `paddle-small`
+> candidates, the threshold, padding and refinement experiments, colour Methods
+> B, D and E, both unclip experiments, the browser timing and the RTen spike.
+> Commands in those sections need that commit.
+
 ## How to run
 
 From the repository root:
 
 ```sh
-tools/detector-eval/download-models.sh   # optional; the eval reports missing models
+tools/detector-eval/download-models.sh
+(cd tools/detector-eval && npm install)
 cargo eval-detect
 ```
 
-`cargo eval-detect` builds the release binary, regenerates the synthetic corpus,
-runs every available candidate, runs the follow-up experiments, scores the
-results and writes:
+| Flag | What it does |
+| --- | --- |
+| none | Detection scores for `paddle-tiny` and `classical-5c1`, with a visual report |
+| `--colour-method-c` | The shipped colour method on the model's own boxes |
+| `--colour-failures` | One HTML page showing the lines with a wrong or missing colour |
+| `--local-image <path> --box x,y,w,h --truth <hex>` | The colour diagnostic on an image outside the corpus |
+| `--box-robustness` | The 360 moved-box stress test |
+| `--box-robustness-jk` | The same test for the stricter High rules (Methods J and K) |
 
-- `target/detector-eval/index.html` — the visual contact-sheet report;
-- `target/detector-eval/results.json` — the same numbers as JSON;
-- `target/detector-eval/colour-estimate.json` — the text-colour evaluation,
-  including every line and model-box match;
-- `target/detector-eval/experiments/prob/` — 8-bit probability maps;
-- `target/detector-eval/browser-runtime.json` — browser timing, when the browser
-  measurement has been run.
-
-`cargo eval-detect --colour-only` regenerates only the colour evaluation and its
-paddle-tiny probability maps.
-
-The Node side needs its dependencies once:
-
-```sh
-cd tools/detector-eval
-npm install
-```
-
-The browser timing is a separate command because it needs Playwright and a
-headless Chromium download. Run `cargo eval-detect` first so the 960 px input
-exists; otherwise the harness falls back to a deterministic gradient.
-
-```sh
-cd tools/detector-eval
-npx playwright install chromium
-node browser/run.mjs
-```
-
-The RTen spike is separate as well. It needs `rten-convert` (a Python tool), a
-Python 3.12 virtual environment with `onnx`, and the wasm target:
-
-```sh
-cd tools/detector-eval
-# The system Python 3.14 has no compatible onnx wheel. Use a Python 3.12
-# interpreter, for example: uv venv --python 3.12 .venv
-#                         uv pip install --python .venv/bin/python rten-convert
-.venv/bin/rten-convert models/paddle-tiny-det.onnx models/paddle-tiny-det.rten
-./build-rten-wasm.sh
-node browser/rten.mjs
-```
-
-The native RTen-vs-onnxruntime comparison is run from the repository root:
-
-```sh
-# after cargo eval-detect and the raw probability dump
-cargo run --manifest-path tools/detector-eval/Cargo.toml --release \
-  -p detector-eval --bin rten_compare
-```
-
-If a model is missing or a download is blocked, the evaluation prints a clear
-message and continues with the candidates that are available. The report marks
-the unavailable candidate as "not run" with the reason. The follow-up
-experiments do the same.
+Reports go to `target/detector-eval/`. HTML pages that embed image crops go to
+`tools/detector-eval/out/`, which is gitignored. If the model is missing, the
+tool says so.
 
 ## Corpus
 
@@ -1993,39 +1956,13 @@ shadow group to report.
 
 ## Files
 
-- `tools/detector-eval/crates/corpus/` — corpus loading, synthetic generation,
-  resize helpers and the common box type.
-- `tools/detector-eval/crates/eval/` — candidates, scoring, experiments, report
-  and the orchestrator.
-- `tools/detector-eval/crates/eval/src/refine.rs` — the pure large-text
-  refinement prototype and its hand-computed unit tests.
-- `tools/detector-eval/crates/eval/src/colour_estimate.rs` — the Method B
-  prototype and the Method A wrapper that calls
-  `framecheck_core::estimate_text_colour`.
-- `tools/detector-eval/crates/eval/src/colour_eval.rs` — the label-box and
-  model-box colour evaluation and the `--colour-only` entry point.
-- `tests/corpus/colours.toml` — the sampled truth fill and outline colours.
-- `tools/detector-eval/crates/eval/src/bin/rten_compare.rs` — native RTen vs
-  onnxruntime probability-map comparison.
-- `tools/detector-eval/crates/rten-wasm/` — the minimal wasm32 binary with the
-  `.rten` model embedded.
-- `tools/detector-eval/node/paddle_detect.mjs` — PP-OCRv6 ONNX inference and
-  DBNet post-process. Accepts the thresholds and an optional 8-bit or raw
-  float32 probability map dump.
-- `tools/detector-eval/browser/` — the Playwright browser timing harnesses
-  (`run.mjs` for onnxruntime-web, `rten.mjs` for the RTen wasm).
-- `tools/detector-eval/download-models.sh` — pinned model downloads.
-- `target/detector-eval/index.html` and `results.json` — generated output.
-- `target/detector-eval/detections/<candidate>.json` — each candidate's boxes in
-  the common format.
-- `target/detector-eval/experiments/prob/` — 8-bit probability maps.
-- `target/detector-eval/experiments/prob-raw/` — raw float32 probability maps
-  for the colour evaluation and the RTen comparison.
-- `target/detector-eval/browser-runtime.json` — onnxruntime-web timing output.
-- `target/detector-eval/rten-wasm-runtime.json` — RTen wasm timing and size.
-- `target/detector-eval/rten-compare.json` — RTen vs onnxruntime differences.
+`tools/detector-eval/README.md` lists the files.
 
 ## Dependencies
+
+These tables cover everything the evaluation has used. `ocrs`, `rten*`, the
+Python packages, `onnxruntime-web` and `playwright` were removed from this tool
+on 2026-12-12 with the experiments that used them.
 
 Rust (all have an MIT, Apache-2.0 or BSD option):
 

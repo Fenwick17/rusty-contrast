@@ -26,8 +26,6 @@
 //! colours cover at least [`FLAT_COVERAGE_THRESHOLD`] of the pixels. The
 //! threshold is chosen from generated fixtures; see `docs/DECISIONS.md`.
 
-use std::collections::BTreeMap;
-
 use crate::color::Rgb8;
 use crate::frame::Frame;
 
@@ -115,15 +113,15 @@ pub fn dominant_colours_with_min_share(
 ) -> Palette {
     let total = u64::from(frame.width()) * u64::from(frame.height());
 
-    // Count exact colours first. A BTreeMap keeps iteration ordered by packed
-    // RGB, which makes the representative tie-break deterministic.
+    // Count exact colours first. The counts are ordered by packed RGB, which
+    // makes the representative tie-break deterministic.
     let (pixels, remainder) = frame.rgba().as_chunks::<4>();
     debug_assert!(remainder.is_empty());
-    let mut exact: BTreeMap<u32, u64> = BTreeMap::new();
-    for pixel in pixels {
-        let packed = pack(pixel[0], pixel[1], pixel[2]);
-        *exact.entry(packed).or_insert(0) += 1;
-    }
+    let mut packed: Vec<u32> = pixels
+        .iter()
+        .map(|pixel| pack(pixel[0], pixel[1], pixel[2]))
+        .collect();
+    let exact = count_colours(&mut packed);
 
     // Aggregate exact colours into buckets and pick each bucket's
     // representative. Iterating in ascending packed order means a tie keeps the
@@ -131,7 +129,7 @@ pub fn dominant_colours_with_min_share(
     let mut bucket_counts = [0u64; BUCKET_COUNT];
     let mut bucket_rep = [0u32; BUCKET_COUNT];
     let mut bucket_rep_count = [0u64; BUCKET_COUNT];
-    for (&packed, &count) in &exact {
+    for (packed, count) in exact {
         let bucket = bucket_index(packed);
         bucket_counts[bucket] += count;
         if count > bucket_rep_count[bucket] {
@@ -215,6 +213,18 @@ pub fn dominant_colours_with_min_share(
     }
 }
 
+/// Count each packed colour, ordered by ascending packed value.
+///
+/// Sorts `packed` in place: a sort and a scan are much faster than a map
+/// lookup for every pixel of a large image.
+pub(crate) fn count_colours(packed: &mut [u32]) -> Vec<(u32, u64)> {
+    packed.sort_unstable();
+    packed
+        .chunk_by(|a, b| a == b)
+        .map(|run| (run[0], run.len() as u64))
+        .collect()
+}
+
 /// Pack an RGB triple into `0x00rrggbb`.
 pub(crate) const fn pack(r: u8, g: u8, b: u8) -> u32 {
     ((r as u32) << 16) + ((g as u32) << 8) + b as u32
@@ -247,6 +257,16 @@ const fn bucket_coords(index: usize) -> (usize, usize, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn count_colours_counts_each_colour_in_ascending_order() {
+        let mut packed = [0x0000ff, 0xff0000, 0x000001, 0xff0000, 0x0000ff, 0xff0000];
+        assert_eq!(
+            count_colours(&mut packed),
+            [(0x000001, 1), (0x0000ff, 2), (0xff0000, 3)]
+        );
+        assert_eq!(count_colours(&mut []), []);
+    }
     use proptest::prelude::*;
 
     /// Build a frame from a list of opaque RGB colours, row-major.

@@ -445,8 +445,11 @@ fn candidate_lines_in_region(
     colour: Rgb8,
     tolerance: u8,
 ) -> Result<Vec<Line>, CandidateError> {
-    let width = frame.width() as usize;
-    let height = frame.height() as usize;
+    // The buffers cover the area only, so a small box on a large photo stays
+    // cheap. Components are area-local; a line is moved back to frame
+    // coordinates when it is accepted.
+    let width = area.width as usize;
+    let height = area.height as usize;
     let right = u64::from(area.x) + u64::from(area.width);
     let bottom = u64::from(area.y) + u64::from(area.height);
     // A zero-width or zero-height area loops no times and returns no lines,
@@ -461,10 +464,9 @@ fn candidate_lines_in_region(
     let mut mask = vec![false; width * height];
     for y in area.y..area.y + area.height {
         for x in area.x..area.x + area.width {
-            let index = y as usize * width + x as usize;
-            let pixel = pixels[index];
+            let pixel = pixels[y as usize * frame.width() as usize + x as usize];
             if within(pixel[0], pixel[1], pixel[2], colour, tolerance) {
-                mask[index] = true;
+                mask[(y - area.y) as usize * width + (x - area.x) as usize] = true;
             }
         }
     }
@@ -543,6 +545,7 @@ fn candidate_lines_in_region(
         }
         let colour = line_colour(
             frame,
+            area,
             &component_id,
             &components,
             &kept,
@@ -556,10 +559,10 @@ fn candidate_lines_in_region(
         );
         lines.push(Line {
             colour,
-            min_x,
-            min_y,
-            max_x,
-            max_y,
+            min_x: area.x + min_x,
+            min_y: area.y + min_y,
+            max_x: area.x + max_x,
+            max_y: area.y + max_y,
             glyph_count: group.len(),
             fill_ratio,
             median_height,
@@ -740,15 +743,18 @@ pub(crate) fn region_has_accepted_line(
 }
 
 /// The most common exact colour among the line's mask pixels.
+///
+/// `component_id` and `bbox` are local to `area`.
 fn line_colour(
     frame: &Frame,
+    area: crate::report::AreaBox,
     component_id: &[u32],
     components: &[Component],
     kept: &[usize],
     group: &[usize],
     bbox: Rect,
 ) -> Rgb8 {
-    let width = frame.width() as usize;
+    let width = area.width as usize;
     let mut in_line = vec![false; components.len()];
     for &index in group {
         in_line[kept[index]] = true;
@@ -760,7 +766,7 @@ fn line_colour(
             let id = component_id[index];
             if id != u32::MAX && in_line[id as usize] {
                 let pixel = frame
-                    .pixel(x, y)
+                    .pixel(area.x + x, area.y + y)
                     .expect("line pixels were validated to be inside the frame");
                 *counts.entry(pack(pixel.r, pixel.g, pixel.b)).or_insert(0) += 1;
             }

@@ -1042,23 +1042,9 @@ cargo test -p framecheck-wasm
 This slice is web-only; `framecheck-core` and `framecheck-wasm` are unchanged,
 so no mutation run is required.
 
-- **Crop helper.** `web/estimate-crop.js` computes the crop rectangle the slice
-  asked for: the box expanded by `max(4, round(0.3 x box height))` on every
-  side, clipped to the image, with the area offset moved into the crop.
-  `web/tests/unit/estimate-crop.test.js` uses hand-computed rectangles for a box
-  in the middle, at each edge and corner, a box covering the whole image, a
-  1x1 box and a tiny image, and checks that the crop always contains the area.
-- **The crop is not equivalent, so the page uses the full frame.**
-  `web/tests/estimate-crop.spec.js` loads every labelled image in
-  `tests/corpus/real/`, runs the WASM estimator on the full frame and on the
-  crop for each labelled box, and records the result: 32 of 34 boxes match. The
-  two that differ are `photo-contrast-1.jpg` line 1 (same colour and confidence,
-  different runner-up) and `photo-contrast-6.jpg` line 2 (same colour, High in
-  the full frame and Low in the crop). The cause is the estimator's
-  `MAX_COMPONENT_HEIGHT_PERCENT` cap, which is relative to the frame height, so
-  the smaller crop can reject a component the full frame keeps. The page
-  therefore passes the full frame. If the corpus changes and this test fails,
-  re-check the crop before changing the page.
+- **The page passes the full frame, not a crop.** A crop was tried and matched
+  the full frame on 32 of 34 labelled boxes, so it is not equivalent. See
+  `docs/DECISIONS.md`.
 - **Stubbed UI states.** `web/tests/estimate-ui.spec.js` serves the test-only
   detector stub with boxes over `text_rows_400x200.png` chosen so the estimator
   is deterministic: the first white line is High, a box over the second white

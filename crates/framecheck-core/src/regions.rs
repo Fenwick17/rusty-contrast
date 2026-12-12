@@ -147,7 +147,7 @@ fn build_region(pixels: &[FailingPixel], indices: &[usize], threshold: f64) -> R
         max_y = max_y.max(pixel.y);
         ratios.push(pixel.ratio);
     }
-    ratios.sort_by(f64::total_cmp);
+    ratios.sort_unstable_by(f64::total_cmp);
     let worst_ratio = ratios[0];
     Region {
         x: min_x,

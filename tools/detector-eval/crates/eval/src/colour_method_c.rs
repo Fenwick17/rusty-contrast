@@ -14,7 +14,7 @@ use framecheck_core::report::AreaBox;
 use framecheck_core::{Frame, Rgb8, TEXT_COLOUR_TOLERANCE};
 
 use crate::colour_estimate::{self, Confidence, Estimate, HIGH_MARGIN, HIGH_SCORE};
-use crate::colour_method_b::{median_colour, region_has_accepted_line};
+use crate::colour_regions::{median_colour, region_has_accepted_line};
 
 /// Remove a candidate within this many units per channel of the ring median.
 pub const METHOD_C_RING_MEDIAN_TOLERANCE: u8 = 24;

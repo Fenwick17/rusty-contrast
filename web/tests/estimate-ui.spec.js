@@ -33,7 +33,7 @@ async function expectNoViolations(page, state) {
 
 /** The only or first area, with its row open. */
 async function firstArea(page) {
-  const area = page.locator('#area-list li.area-item').first();
+  const area = page.locator('#area-list > li.area-item').first();
   await openArea(area);
   return area;
 }
@@ -110,10 +110,10 @@ test('one search mixes estimated and not-estimated areas', async ({ page }) => {
   await loadImage(page, textRowsFixturePath, '400x200');
   await findText(page);
 
-  await expect(page.locator('#area-list li.area-item')).toHaveCount(2);
+  await expect(page.locator('#area-list > li.area-item')).toHaveCount(2);
 
-  const first = page.locator('#area-list li.area-item').nth(0);
-  const second = page.locator('#area-list li.area-item').nth(1);
+  const first = page.locator('#area-list > li.area-item').nth(0);
+  const second = page.locator('#area-list > li.area-item').nth(1);
   // The line that still needs a colour is the one left open.
   await expect(second.locator('[data-field="colour"]')).toBeVisible();
   await expect(first.locator('[data-field="colour"]')).toBeHidden();
@@ -179,8 +179,8 @@ test('save and load round-trip the marker and a user-set colour', async ({
   await loadImage(page, textRowsFixturePath, '400x200');
   await findText(page);
 
-  await expect(page.locator('#area-list li.area-item')).toHaveCount(2);
-  const second = page.locator('#area-list li.area-item').nth(1);
+  await expect(page.locator('#area-list > li.area-item')).toHaveCount(2);
+  const second = page.locator('#area-list > li.area-item').nth(1);
   await second.locator('[data-field="colour"]').fill('#123456');
 
   const downloadPromise = page.waitForEvent('download');
@@ -203,10 +203,10 @@ test('save and load round-trip the marker and a user-set colour', async ({
   await page.setInputFiles('#load-areas', savedPath);
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('button', { name: 'Replace areas' }).click();
-  await expect(page.locator('#area-list li.area-item')).toHaveCount(2);
+  await expect(page.locator('#area-list > li.area-item')).toHaveCount(2);
 
-  const loadedFirst = page.locator('#area-list li.area-item').nth(0);
-  const loadedSecond = page.locator('#area-list li.area-item').nth(1);
+  const loadedFirst = page.locator('#area-list > li.area-item').nth(0);
+  const loadedSecond = page.locator('#area-list > li.area-item').nth(1);
   await openArea(loadedFirst);
   await expect(loadedFirst.locator('[data-field="colour"]')).toHaveValue(
     '#ffffff',
@@ -267,7 +267,7 @@ test('the estimated states have no accessibility violations', async ({
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadImage(page, textRowsFixturePath, '400x200');
   await findText(page);
-  await expect(page.locator('#area-list li.area-item')).toHaveCount(2);
+  await expect(page.locator('#area-list > li.area-item')).toHaveCount(2);
   await expectNoViolations(page, 'estimated area');
 });
 
@@ -306,8 +306,8 @@ test('the estimated flow works with the keyboard only', async ({ page }) => {
     await page.keyboard.press('Tab');
   }
   await page.keyboard.press('Enter');
-  await expect(page.locator('#area-list li.area-item')).toHaveCount(1);
-  const area = page.locator('#area-list li.area-item').first();
+  await expect(page.locator('#area-list > li.area-item')).toHaveCount(1);
+  const area = page.locator('#area-list > li.area-item').first();
   await expect(area.locator('[data-field="colour"]')).toHaveValue('#ffffff');
   await expect(area.locator('[data-role="colour-estimated"]')).toBeVisible();
   expect(

@@ -916,9 +916,7 @@ function sameCandidates(left, right) {
  *
  * The full frame is passed, not a crop. The estimator's component-height cap
  * is relative to the frame height, so a crop can reject components the full
- * frame keeps and change the confidence. The equivalence test in
- * `web/tests/estimate-crop.spec.js` records the difference; see
- * `docs/DECISIONS.md`. A box is clamped to the image before this is called, so
+ * frame keeps and change the confidence. See `docs/DECISIONS.md`. A box is clamped to the image before this is called, so
  * an error here is unexpected; it is treated as "not estimated" rather than
  * guessing a colour.
  */

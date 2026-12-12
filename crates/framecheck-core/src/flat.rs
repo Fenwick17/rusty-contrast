@@ -25,14 +25,13 @@
 //! method as the text-layer mode. Areas must not overlap, so every pixel has
 //! at most one text colour and the band map stays unambiguous.
 
-use std::collections::BTreeMap;
-
 use serde::Serialize;
 
 use crate::bands::{BAND_NON_TEXT, Severity, classify};
 use crate::color::{Rgb8, Rgba8, contrast_ratio};
 use crate::contrast::percentile;
 use crate::frame::Frame;
+use crate::palette::{count_colours, pack, unpack};
 use crate::regions::{FailingPixel, Region, group_regions};
 use crate::report::BandCounts;
 
@@ -436,7 +435,7 @@ pub fn analyse_flat(
         let mut pass = 0usize;
         let mut fail = 0usize;
         let mut severe = 0usize;
-        let mut background_colours: BTreeMap<[u8; 3], usize> = BTreeMap::new();
+        let mut background_colours: Vec<u32> = Vec::new();
 
         let width = area.width as usize;
         for local_y in 0..area.height as usize {
@@ -459,9 +458,7 @@ pub fn analyse_flat(
                     .pixel(x, y)
                     .expect("area pixels were validated to be inside the frame");
                 let background = Rgb8::new(pixel.r, pixel.g, pixel.b);
-                *background_colours
-                    .entry([background.r, background.g, background.b])
-                    .or_insert(0) += 1;
+                background_colours.push(pack(background.r, background.g, background.b));
                 let ratio = contrast_ratio(area.colour, background);
                 ratios.push(ratio);
                 let severity = classify(ratio, config.threshold);
@@ -486,7 +483,7 @@ pub fn analyse_flat(
             return Err(FlatError::NoBackgroundPixels { index: index + 1 });
         }
 
-        ratios.sort_by(f64::total_cmp);
+        ratios.sort_unstable_by(f64::total_cmp);
         let background_pixel_count = ratios.len();
         let failing_pct = 100.0 * failing as f64 / background_pixel_count as f64;
         let failed = failing_pct > config.max_failing_pct;
@@ -494,7 +491,7 @@ pub fn analyse_flat(
 
         let box_pixels = u64::from(area.width) * u64::from(area.height);
         let share = text_share(text_pixel_count, box_pixels);
-        let dominant_background = dominant_colour(&background_colours);
+        let dominant_background = dominant_colour(&mut background_colours);
         let reliability = reliability(
             share,
             dominant_background,
@@ -618,11 +615,12 @@ pub fn overall_status(statuses: impl IntoIterator<Item = Status>) -> Status {
     overall
 }
 
-fn dominant_colour(counts: &BTreeMap<[u8; 3], usize>) -> Rgb8 {
-    counts
-        .iter()
-        .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
-        .map(|(rgb, _)| Rgb8::new(rgb[0], rgb[1], rgb[2]))
+/// The most common packed colour; a tie keeps the lowest colour value.
+fn dominant_colour(packed: &mut [u32]) -> Rgb8 {
+    count_colours(packed)
+        .into_iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+        .map(|(colour, _)| unpack(colour))
         .expect("background pixels are non-empty")
 }
 

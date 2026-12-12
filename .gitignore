@@ -25,12 +25,11 @@ heat_*.png
 out.*
 
 /web/node_modules/
-web/node_modules/
+/web/test-results/
 
 # Detector evaluation spike (Slice 5c.2-1): heavy build output, downloaded
 # models and Node dependencies are never committed.
 /tools/detector-eval/target/
 /tools/detector-eval/models/
 /tools/detector-eval/node_modules/
-/tools/detector-eval/.venv/
-tools/detector-eval/out/*.html
+/tools/detector-eval/out/

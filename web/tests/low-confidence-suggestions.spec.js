@@ -375,7 +375,7 @@ test('the areas file round-trips colour_suggested', async ({
   await page.setInputFiles('#load-areas', savedPath);
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('button', { name: 'Replace areas' }).click();
-  await expect(page.locator('#area-list li.area-item')).toHaveCount(1);
+  await expect(page.locator('#area-list > li.area-item')).toHaveCount(1);
 
   const loaded = areaItem(page);
   await openArea(loaded);

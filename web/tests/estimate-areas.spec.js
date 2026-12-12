@@ -423,7 +423,7 @@ test('the estimate flow works with the keyboard only and focus is never lost', a
 
   await tabUntil(page, '#add-area');
   await page.keyboard.press('Enter');
-  await expect(page.locator('#area-list li')).toHaveCount(1);
+  await expect(page.locator('#area-list > li')).toHaveCount(1);
   expect(
     await page.evaluate(() => document.activeElement === document.body),
   ).toBe(false);
@@ -470,7 +470,7 @@ async function openPositionByKeyboard(page) {
 async function typeBoxThenTabToColour(page, line) {
   await tabUntil(page, '#add-area');
   await page.keyboard.press('Enter');
-  await expect(page.locator('#area-list li')).toHaveCount(1);
+  await expect(page.locator('#area-list > li')).toHaveCount(1);
   await openPositionByKeyboard(page);
   // The size comes first: a full-image area has no room to move. Width is
   // typed again last because it is nearest to the colour field.
