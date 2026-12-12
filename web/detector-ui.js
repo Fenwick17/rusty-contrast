@@ -307,7 +307,13 @@ export function initDetectorUi({ onDownloaded } = {}) {
 
   dialog.addEventListener('close', () => {
     pendingAutoDetect = false;
-    restoreFocus();
+    // The browser has already returned focus to the control that opened the
+    // dialog, if it can take it. This event comes later, so only step in when
+    // focus was lost: the user may have moved on to another control.
+    const active = document.activeElement;
+    if (!active || active === document.body || dialog.contains(active)) {
+      restoreFocus();
+    }
   });
 
   cancelButton.addEventListener('click', () => {

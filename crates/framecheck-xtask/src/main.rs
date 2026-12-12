@@ -11,7 +11,9 @@
 //!   build. The WASM build is skipped when nothing it depends on changed.
 //! - `cargo mutate` runs mutation testing on `framecheck-core` when the crate
 //!   changed against `main`. `--full` runs every mutant and `--file <path>`
-//!   runs one file.
+//!   runs one file. It runs in the background on a quarter of the cores;
+//!   `--fast` uses the whole machine and `--shard k/n` runs one part of the
+//!   mutants, for CI.
 //! - `cargo check-fast` runs fmt, clippy and the unit tests for the crates that
 //!   changed against `main`. It is a slice-time shortcut, not the full
 //!   definition of done.
@@ -26,6 +28,15 @@ use std::process::{Command, ExitCode};
 /// The most mutant workers to run. Each worker owns a copy of the source tree
 /// and a target directory, so more workers trade memory and disk for time.
 const MAX_MUTANT_JOBS: usize = 4;
+
+/// The most mutant workers in a background run, which has a quarter of the
+/// cores.
+const MAX_BACKGROUND_MUTANT_JOBS: usize = 2;
+
+/// Seconds before a mutant counts as hanging. A timeout counts as caught, so
+/// this is far above the 0.5 s the core tests take: a slowed-down run must not
+/// time out on a mutant the tests would have missed.
+const MUTANT_TEST_TIMEOUT_SECONDS: &str = "20";
 
 /// A conservative memory budget per mutant worker. The measured peak was about
 /// 1 GiB per worker; 2 GiB leaves room for a larger build.
@@ -393,8 +404,20 @@ enum MutateMode {
     File(String),
 }
 
-fn parse_mutate_mode(args: impl IntoIterator<Item = String>) -> Result<MutateMode, String> {
+/// What to mutate and how hard to work the machine.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct MutateOptions {
+    mode: MutateMode,
+    /// Use the whole machine instead of running in the background.
+    fast: bool,
+    /// Run only part `k` of `n`, written `k/n`.
+    shard: Option<String>,
+}
+
+fn parse_mutate_options(args: impl IntoIterator<Item = String>) -> Result<MutateOptions, String> {
     let mut mode = None;
+    let mut fast = false;
+    let mut shard = None;
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let requested = match arg.as_str() {
@@ -405,9 +428,20 @@ fn parse_mutate_mode(args: impl IntoIterator<Item = String>) -> Result<MutateMod
                     .ok_or_else(|| "`--file` needs a path".to_string())?;
                 MutateMode::File(path)
             }
+            "--fast" => {
+                fast = true;
+                continue;
+            }
+            "--shard" => {
+                shard = Some(
+                    args.next()
+                        .ok_or_else(|| "`--shard` needs a value such as `0/4`".to_string())?,
+                );
+                continue;
+            }
             other => {
                 return Err(format!(
-                    "unknown argument {other:?}; expected `--full` or `--file <path>`"
+                    "unknown argument {other:?}; expected `--full`, `--file <path>`, `--fast` or `--shard <k/n>`"
                 ));
             }
         };
@@ -416,13 +450,80 @@ fn parse_mutate_mode(args: impl IntoIterator<Item = String>) -> Result<MutateMod
         }
         mode = Some(requested);
     }
-    Ok(mode.unwrap_or(MutateMode::Changed))
+    Ok(MutateOptions {
+        mode: mode.unwrap_or(MutateMode::Changed),
+        fast,
+        shard,
+    })
 }
 
-/// Half the available cores, clamped to 1..=4, then lowered when the available
+/// The CPUs for a background run: the last quarter of the physical cores, at
+/// least one, with every hardware thread of each.
+///
+/// `siblings` has one entry per CPU: the CPUs that share its core.
+fn background_cpus(siblings: &[String]) -> Vec<String> {
+    let mut cores: Vec<String> = Vec::new();
+    for core in siblings {
+        if !cores.contains(core) {
+            cores.push(core.clone());
+        }
+    }
+    let keep = (cores.len() / 4).max(1);
+    cores.split_off(cores.len().saturating_sub(keep))
+}
+
+/// The hardware threads that share each CPU's core, as Linux lists them.
+fn cpu_siblings() -> Vec<String> {
+    (0..)
+        .map_while(|cpu| {
+            std::fs::read_to_string(format!(
+                "/sys/devices/system/cpu/cpu{cpu}/topology/thread_siblings_list"
+            ))
+            .ok()
+        })
+        .map(|list| list.trim().to_string())
+        .collect()
+}
+
+/// The command prefix that keeps a run out of the way of other programs.
+///
+/// A systemd scope confines the run to a few cores and gives it only the CPU
+/// time nothing else wants. `nice` alone is not enough on a desktop, because
+/// Linux shares CPU time between applications before it looks at niceness, so
+/// it is only the fallback.
+fn background_prefix() -> Vec<String> {
+    let cpus = background_cpus(&cpu_siblings()).join(",");
+    let scope: Vec<String> = [
+        "systemd-run",
+        "--user",
+        "--scope",
+        "--quiet",
+        "-p",
+        "CPUWeight=idle",
+        "-p",
+        &format!("AllowedCPUs={cpus}"),
+    ]
+    .map(str::to_string)
+    .to_vec();
+    let works = !cpus.is_empty()
+        && Command::new(&scope[0])
+            .args(&scope[1..])
+            .arg("true")
+            .output()
+            .is_ok_and(|output| output.status.success());
+    if works {
+        println!("Background run on CPUs {cpus} at idle priority; `--fast` uses the whole machine");
+        scope
+    } else {
+        println!("Background run with `nice`; `--fast` uses normal priority");
+        ["nice", "-n", "19"].map(str::to_string).to_vec()
+    }
+}
+
+/// Half the available cores, clamped to 1..=`max_jobs`, then lowered when the available
 /// memory cannot cover the per-worker budget.
-fn choose_jobs(cores: usize, available_memory_bytes: u64) -> usize {
-    let by_cores = (cores / 2).clamp(1, MAX_MUTANT_JOBS);
+fn choose_jobs(cores: usize, available_memory_bytes: u64, max_jobs: usize) -> usize {
+    let by_cores = (cores / 2).clamp(1, max_jobs);
     let by_memory = usize::try_from(available_memory_bytes / MEMORY_PER_MUTANT_JOB_BYTES)
         .unwrap_or(usize::MAX)
         .max(1);
@@ -481,7 +582,7 @@ fn changed_crates(paths: &[String]) -> Vec<String> {
     crates
 }
 
-fn mutants_args(mode: &MutateMode, jobs: usize, diff_path: Option<&Path>) -> Vec<String> {
+fn mutants_args(options: &MutateOptions, jobs: usize, diff_path: Option<&Path>) -> Vec<String> {
     let mut args = vec![
         "mutants".to_string(),
         "-p".to_string(),
@@ -491,9 +592,9 @@ fn mutants_args(mode: &MutateMode, jobs: usize, diff_path: Option<&Path>) -> Vec
         "--profile".to_string(),
         "mutants".to_string(),
         "--minimum-test-timeout".to_string(),
-        "5".to_string(),
+        MUTANT_TEST_TIMEOUT_SECONDS.to_string(),
     ];
-    match mode {
+    match &options.mode {
         MutateMode::Changed => {
             let path = diff_path.expect("changed mode always has a diff path");
             args.push("--in-diff".to_string());
@@ -505,6 +606,13 @@ fn mutants_args(mode: &MutateMode, jobs: usize, diff_path: Option<&Path>) -> Vec
             args.push(path.clone());
         }
     }
+    if let Some(shard) = &options.shard {
+        args.push("--shard".to_string());
+        args.push(shard.clone());
+    }
+    // Every test target, but not the doc-test pass: core has no doc tests and
+    // the empty pass costs time on every mutant.
+    args.extend(["--", "--lib", "--tests"].map(str::to_string));
     args
 }
 
@@ -537,9 +645,9 @@ fn read_mutant_list(path: &Path) -> Vec<String> {
 }
 
 fn mutate(root: &Path, args: impl IntoIterator<Item = String>) -> Result<(), String> {
-    let mode = parse_mutate_mode(args)?;
+    let options = parse_mutate_options(args)?;
     require_mutants()?;
-    let diff_path = match &mode {
+    let diff_path = match &options.mode {
         MutateMode::Changed => {
             let base = base_ref(root)?;
             let paths = changed_paths(root, &base)?;
@@ -554,12 +662,17 @@ fn mutate(root: &Path, args: impl IntoIterator<Item = String>) -> Result<(), Str
 
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
     let memory = available_memory_bytes();
-    let jobs = choose_jobs(cores, memory);
+    let max_jobs = if options.fast {
+        MAX_MUTANT_JOBS
+    } else {
+        MAX_BACKGROUND_MUTANT_JOBS
+    };
+    let jobs = choose_jobs(cores, memory, max_jobs);
     if memory == u64::MAX {
-        println!("Running cargo mutants with {jobs} job(s) on {cores} cores");
+        println!("Running cargo mutants with {jobs} job(s)");
     } else {
         println!(
-            "Running cargo mutants with {jobs} job(s) on {cores} cores ({} GiB available)",
+            "Running cargo mutants with {jobs} job(s) ({} GiB available)",
             memory / (1024 * 1024 * 1024)
         );
     }
@@ -567,9 +680,15 @@ fn mutate(root: &Path, args: impl IntoIterator<Item = String>) -> Result<(), Str
     let missed_path = root.join("mutants.out/missed.txt");
     let _ = std::fs::remove_file(&missed_path);
 
-    let args = mutants_args(&mode, jobs, diff_path.as_deref());
-    let status = Command::new("cargo")
-        .args(&args)
+    let mut command = if options.fast {
+        Vec::new()
+    } else {
+        background_prefix()
+    };
+    command.push("cargo".to_string());
+    command.extend(mutants_args(&options, jobs, diff_path.as_deref()));
+    let status = Command::new(&command[0])
+        .args(&command[1..])
         .current_dir(root)
         .status()
         .map_err(|error| format!("could not run cargo mutants: {error}"))?;
@@ -816,8 +935,9 @@ fn workspace_root() -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        MutateMode, MutationCounts, Profile, changed_crates, choose_jobs, core_changed,
-        mutants_args, mutation_failed, parse_mutate_mode, parse_profile,
+        MAX_MUTANT_JOBS, MutateMode, MutateOptions, MutationCounts, Profile, background_cpus,
+        changed_crates, choose_jobs, core_changed, mutants_args, mutation_failed,
+        parse_mutate_options, parse_profile,
     };
     use std::path::Path;
 
@@ -826,7 +946,19 @@ mod tests {
     }
 
     fn parse_mode(args: &[&str]) -> Result<MutateMode, String> {
-        parse_mutate_mode(args.iter().map(|arg| (*arg).to_string()))
+        parse_options(args).map(|options| options.mode)
+    }
+
+    fn parse_options(args: &[&str]) -> Result<MutateOptions, String> {
+        parse_mutate_options(args.iter().map(|arg| (*arg).to_string()))
+    }
+
+    fn options(mode: MutateMode) -> MutateOptions {
+        MutateOptions {
+            mode,
+            fast: false,
+            shard: None,
+        }
     }
 
     fn paths(items: &[&str]) -> Vec<String> {
@@ -895,26 +1027,54 @@ mod tests {
 
     #[test]
     fn unknown_mutate_flags_are_rejected() {
-        assert!(parse_mode(&["--fast"]).is_err());
+        assert!(parse_mode(&["--quick"]).is_err());
+    }
+
+    #[test]
+    fn fast_and_shard_combine_with_a_mode() {
+        assert_eq!(
+            parse_options(&["--full", "--fast", "--shard", "1/4"]),
+            Ok(MutateOptions {
+                mode: MutateMode::Full,
+                fast: true,
+                shard: Some("1/4".to_string()),
+            })
+        );
+        assert_eq!(parse_options(&[]), Ok(options(MutateMode::Changed)));
+        assert!(parse_options(&["--shard"]).is_err());
+    }
+
+    #[test]
+    fn a_background_run_gets_the_last_quarter_of_the_cores() {
+        let cpus = |lists: &[&str]| background_cpus(&paths(lists));
+        // 8 cores with 2 threads each: 2 cores, so 4 threads.
+        let sixteen: Vec<String> = (0..16)
+            .map(|cpu| format!("{},{}", cpu % 8, cpu % 8 + 8))
+            .collect();
+        assert_eq!(background_cpus(&sixteen), ["6,14", "7,15"]);
+        // Fewer than 4 cores still leaves one.
+        assert_eq!(cpus(&["0", "1"]), ["1"]);
+        assert!(cpus(&[]).is_empty());
     }
 
     #[test]
     fn jobs_use_half_the_cores_capped_at_four() {
         let plenty = 64 * 1024 * 1024 * 1024;
-        assert_eq!(choose_jobs(16, plenty), 4);
-        assert_eq!(choose_jobs(8, plenty), 4);
-        assert_eq!(choose_jobs(6, plenty), 3);
-        assert_eq!(choose_jobs(4, plenty), 2);
-        assert_eq!(choose_jobs(2, plenty), 1);
-        assert_eq!(choose_jobs(1, plenty), 1);
+        assert_eq!(choose_jobs(16, plenty, MAX_MUTANT_JOBS), 4);
+        assert_eq!(choose_jobs(8, plenty, MAX_MUTANT_JOBS), 4);
+        assert_eq!(choose_jobs(6, plenty, MAX_MUTANT_JOBS), 3);
+        assert_eq!(choose_jobs(4, plenty, MAX_MUTANT_JOBS), 2);
+        assert_eq!(choose_jobs(2, plenty, MAX_MUTANT_JOBS), 1);
+        assert_eq!(choose_jobs(1, plenty, MAX_MUTANT_JOBS), 1);
+        assert_eq!(choose_jobs(16, plenty, 2), 2);
     }
 
     #[test]
     fn jobs_are_lowered_when_memory_is_short() {
         let gib = 1024 * 1024 * 1024;
-        assert_eq!(choose_jobs(16, 3 * gib), 1);
-        assert_eq!(choose_jobs(16, 5 * gib), 2);
-        assert_eq!(choose_jobs(16, 0), 1);
+        assert_eq!(choose_jobs(16, 3 * gib, MAX_MUTANT_JOBS), 1);
+        assert_eq!(choose_jobs(16, 5 * gib, MAX_MUTANT_JOBS), 2);
+        assert_eq!(choose_jobs(16, 0, MAX_MUTANT_JOBS), 1);
     }
 
     #[test]
@@ -963,7 +1123,11 @@ mod tests {
 
     #[test]
     fn mutants_args_for_changed_mode_use_the_diff() {
-        let args = mutants_args(&MutateMode::Changed, 4, Some(Path::new("/tmp/core.diff")));
+        let args = mutants_args(
+            &options(MutateMode::Changed),
+            4,
+            Some(Path::new("/tmp/core.diff")),
+        );
         assert_eq!(
             args,
             vec![
@@ -975,16 +1139,26 @@ mod tests {
                 "--profile",
                 "mutants",
                 "--minimum-test-timeout",
-                "5",
+                "20",
                 "--in-diff",
                 "/tmp/core.diff",
+                "--",
+                "--lib",
+                "--tests",
             ]
         );
     }
 
     #[test]
     fn mutants_args_for_full_mode_have_no_filter() {
-        let args = mutants_args(&MutateMode::Full, 2, None);
+        let args = mutants_args(
+            &MutateOptions {
+                shard: Some("1/4".to_string()),
+                ..options(MutateMode::Full)
+            },
+            2,
+            None,
+        );
         assert_eq!(
             args,
             vec![
@@ -996,7 +1170,12 @@ mod tests {
                 "--profile",
                 "mutants",
                 "--minimum-test-timeout",
-                "5",
+                "20",
+                "--shard",
+                "1/4",
+                "--",
+                "--lib",
+                "--tests",
             ]
         );
     }
@@ -1004,7 +1183,9 @@ mod tests {
     #[test]
     fn mutants_args_for_file_mode_name_the_file() {
         let args = mutants_args(
-            &MutateMode::File("crates/framecheck-core/src/detect.rs".to_string()),
+            &options(MutateMode::File(
+                "crates/framecheck-core/src/detect.rs".to_string(),
+            )),
             1,
             None,
         );
@@ -1019,9 +1200,12 @@ mod tests {
                 "--profile",
                 "mutants",
                 "--minimum-test-timeout",
-                "5",
+                "20",
                 "--file",
                 "crates/framecheck-core/src/detect.rs",
+                "--",
+                "--lib",
+                "--tests",
             ]
         );
     }

@@ -559,9 +559,10 @@ Written and committed before the rule was run on any corpus image. Neither the r
   4. `cargo build -p framecheck-core --target wasm32-unknown-unknown`
   5. `cargo build -p framecheck-wasm --target wasm32-unknown-unknown`
   6. `cargo web-test`
-  7. `cargo mutate` — required when `framecheck-core` changes; run
-     `cargo mutate --full` before merging a slice that changes core, or when
-     asked. Slices that do not touch core skip mutants
+  7. `cargo mutate` — required when `framecheck-core` changes; it tests the
+     changed lines in the background. The full run happens on GitHub and must
+     pass before merging a slice that changes core (2026-12-12: the local full
+     run made the machine unusable, and runners are free for a public repo). Slices that do not touch core skip mutants
 - Work one roadmap slice at a time and stop at the end of each for review
 
 ## Deferred to Phase 2 (video and flash)
