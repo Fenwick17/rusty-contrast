@@ -1189,7 +1189,7 @@ The full command list lives in the root `AGENTS.md`. During a slice,
 `cargo check-fast` covers fmt, clippy and the tests for the crates that
 changed. Before merging, run the full list. `cargo mutate` skips mutation
 testing when `framecheck-core` did not change. The full run happens on GitHub
-(`.github/workflows/mutants.yml`, four parallel parts) for every pull request
+(`.github/workflows/mutants.yml`, eight parallel parts) for every pull request
 that can change core, and must pass before merging. Exclusions in
 `.cargo/mutants.toml` need a written reason and must never be added to get a
 green result without asking.

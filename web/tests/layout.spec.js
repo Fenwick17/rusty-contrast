@@ -191,15 +191,39 @@ test('download progress and cancel show beside the toolbar, not in "More"', asyn
   await saveScreenshot(page, 'layout-downloading');
 });
 
+test('a late dialog close event does not take focus from Cancel', async ({
+  page,
+}) => {
+  // The browser sends `close` some time after the dialog has closed. On a busy
+  // machine the user can already be on another control by then.
+  await page.addInitScript(() => {
+    const add = HTMLDialogElement.prototype.addEventListener;
+    HTMLDialogElement.prototype.addEventListener = function (type, listener) {
+      add.call(this, type, (event) =>
+        type === 'close'
+          ? setTimeout(() => listener(event), 500)
+          : listener(event),
+      );
+    };
+  });
+  await holdModel(page, 3000);
+  await loadFixture(page);
+  await downloadFromToolbar(page);
+  await page.locator('#detector-cancel').focus();
+  await page.waitForTimeout(700);
+  await expect(page.locator('#detector-cancel')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#detector-status')).toContainText(
+    'Download cancelled',
+  );
+});
+
 test('cancelling a toolbar download returns focus to a visible control', async ({
   page,
 }) => {
   await holdModel(page, 3000);
   await loadFixture(page);
   await downloadFromToolbar(page);
-  // Closing the dialog returns focus here a moment later. Wait for it, so it
-  // cannot take focus from Cancel before the key press.
-  await expect(findButton(page)).toBeFocused();
   await page.locator('#detector-cancel').focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('#detector-status')).toContainText(
