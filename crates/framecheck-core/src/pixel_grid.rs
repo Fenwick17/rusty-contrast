@@ -303,3 +303,234 @@ impl Bounds {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const B: [u8; 3] = [0, 0, 0];
+    const W: [u8; 3] = [255, 255, 255];
+
+    /// A grid and mask from rows of text, `#` for inside.
+    fn picture(rows: &[&str]) -> (Grid, Vec<bool>) {
+        let inside: Vec<bool> = rows.concat().chars().map(|c| c == '#').collect();
+        let grid = Grid {
+            width: rows[0].len(),
+            height: rows.len(),
+            pixels: inside.iter().map(|&i| if i { W } else { B }).collect(),
+        };
+        (grid, inside)
+    }
+
+    #[test]
+    fn grid_copies_only_the_asked_rectangle() {
+        // 4x3 frame where red is x and green is y.
+        let bytes: Vec<u8> = (0..3u8)
+            .flat_map(|y| (0..4u8).flat_map(move |x| [x, y, 7, 255]))
+            .collect();
+        let frame = Frame::new(4, 3, &bytes, 0.0).expect("frame");
+        let area = AreaBox {
+            x: 1,
+            y: 1,
+            width: 2,
+            height: 2,
+        };
+        let grid = Grid::new(&frame, area);
+        assert_eq!((grid.width, grid.height), (2, 2));
+        assert_eq!(grid.pixels, [[1, 1, 7], [2, 1, 7], [1, 2, 7], [2, 2, 7]]);
+    }
+
+    #[test]
+    fn distance_is_the_largest_channel_difference() {
+        assert_eq!(distance([10, 20, 30], [13, 20, 30]), 3);
+        assert_eq!(distance([10, 20, 30], [10, 15, 30]), 5);
+        assert_eq!(distance([10, 20, 30], [11, 22, 39]), 9);
+        assert_eq!(distance([1, 2, 3], [1, 2, 3]), 0);
+    }
+
+    #[test]
+    fn medians_take_the_middle_or_the_upper_of_two() {
+        assert_eq!(upper_middle(&mut [9, 1, 5]), 5);
+        assert_eq!(upper_middle(&mut [9, 1, 5, 7]), 7);
+        assert_eq!(upper_middle(&mut [4]), 4);
+        // Each channel on its own.
+        let colours = [[1, 30, 5], [2, 10, 5], [3, 20, 9]];
+        assert_eq!(median(colours.into_iter()), Some([2, 20, 5]));
+        assert_eq!(median(std::iter::empty()), None);
+    }
+
+    #[test]
+    fn bounds_measure_hold_and_overlap() {
+        let b = Bounds {
+            left: 2,
+            right: 4,
+            top: 1,
+            bottom: 5,
+        };
+        assert_eq!((b.width(), b.height()), (3, 5));
+        for inside in [(2, 1), (4, 5), (3, 3)] {
+            assert!(b.contains(inside), "{inside:?}");
+        }
+        for outside in [(1, 3), (5, 3), (3, 0), (3, 6)] {
+            assert!(!b.contains(outside), "{outside:?}");
+        }
+        let at = |left, right, top, bottom| Bounds {
+            left,
+            right,
+            top,
+            bottom,
+        };
+        for touching in [at(4, 9, 5, 9), at(0, 2, 0, 1), at(3, 3, 3, 3)] {
+            assert!(b.overlaps(touching), "{touching:?}");
+            assert!(touching.overlaps(b), "{touching:?}");
+        }
+        for apart in [
+            at(5, 9, 1, 5),
+            at(0, 1, 1, 5),
+            at(2, 4, 6, 9),
+            at(2, 4, 0, 0),
+        ] {
+            assert!(!b.overlaps(apart), "{apart:?}");
+            assert!(!apart.overlaps(b), "{apart:?}");
+        }
+    }
+
+    #[test]
+    fn squares_and_boxes_stop_at_the_edges() {
+        let (grid, _) = picture(&["....", "....", "...."]);
+        // Index 5 is (1, 1).
+        assert_eq!(grid.position(6), (2, 1));
+        assert_eq!(
+            grid.square(5, 1).collect::<Vec<_>>(),
+            [0, 1, 2, 4, 5, 6, 8, 9, 10]
+        );
+        assert_eq!(grid.square(11, 1).collect::<Vec<_>>(), [6, 7, 10, 11]);
+        assert_eq!(grid.square(5, 9).count(), 12);
+        assert_eq!(grid.within(grid.bounds_of_all()).count(), 12);
+    }
+
+    #[test]
+    fn neighbours_are_the_four_sides_inside_the_grid() {
+        let (grid, _) = picture(&["...", "...", "..."]);
+        let sorted = |index| {
+            let mut all: Vec<usize> = grid.neighbours(index).collect();
+            all.sort_unstable();
+            all
+        };
+        assert_eq!(sorted(4), [1, 3, 5, 7]);
+        assert_eq!(sorted(0), [1, 3]);
+        assert_eq!(sorted(8), [5, 7]);
+        assert_eq!(sorted(2), [1, 5]);
+    }
+
+    #[test]
+    fn bounds_of_pixels_hold_them_all() {
+        let (grid, _) = picture(&["....", "....", "...."]);
+        // (3, 0), (1, 1) and (2, 2).
+        assert_eq!(
+            grid.bounds(&[3, 5, 10]),
+            Some(Bounds {
+                left: 1,
+                right: 3,
+                top: 0,
+                bottom: 2
+            })
+        );
+        assert_eq!(grid.bounds(&[]), None);
+    }
+
+    #[test]
+    fn depth_counts_steps_from_the_outside() {
+        let (grid, inside) = picture(&[
+            ".......", //
+            ".#####.", ".#####.", ".#####.", ".#####.", ".#####.", ".......",
+        ]);
+        #[rustfmt::skip]
+        let expected = [
+            0, 0, 0, 0, 0, 0, 0,
+            0, 1, 1, 1, 1, 1, 0,
+            0, 1, 2, 2, 2, 1, 0,
+            0, 1, 2, 3, 2, 1, 0,
+            0, 1, 2, 2, 2, 1, 0,
+            0, 1, 1, 1, 1, 1, 0,
+            0, 0, 0, 0, 0, 0, 0,
+        ];
+        assert_eq!(grid.depth(&inside), expected);
+    }
+
+    #[test]
+    fn beyond_the_grid_counts_as_outside_for_depth() {
+        let (grid, inside) = picture(&["###", "###", "###"]);
+        assert_eq!(grid.depth(&inside), [1, 1, 1, 1, 2, 1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn shapes_join_at_corners_and_leave_out_specks() {
+        let (grid, inside) = picture(&[
+            "####....#",
+            "....####.", // Joined to the first row only at a corner.
+            ".........",
+            "#######..", // Seven pixels: one too few.
+        ]);
+        let shapes = grid.shapes(&inside);
+        assert_eq!(shapes.len(), 1);
+        assert_eq!(shapes[0].len(), 9);
+    }
+
+    #[test]
+    fn similar_groups_split_where_the_colour_jumps() {
+        let grey = |v: u8| [v, v, v];
+        let grid = Grid {
+            width: 6,
+            height: 1,
+            pixels: vec![grey(0), grey(8), grey(16), grey(25), grey(30), grey(30)],
+        };
+        let taken = [false, false, false, false, false, true];
+        // Steps of 8 join, the step of 9 does not, and taken pixels are left out.
+        assert_eq!(grid.similar_groups(&taken, 8), [vec![0, 1, 2], vec![3, 4]]);
+    }
+
+    #[test]
+    fn similar_groups_do_not_join_at_corners() {
+        let (grid, _) = picture(&["#.", ".#"]);
+        assert_eq!(grid.similar_groups(&[false; 4], 0).len(), 4);
+    }
+
+    #[test]
+    fn nearest_gives_the_closest_text_and_how_far_it_is() {
+        let (grid, inside) = picture(&["#.....#"]);
+        let nearest = grid.nearest(&inside);
+        assert_eq!(nearest[0], Some((0, 0)));
+        assert_eq!(nearest[2], Some((0, 2)));
+        assert_eq!(nearest[4], Some((6, 2)));
+        // Diagonal steps count as one.
+        let (grid, inside) = picture(&["#...", "....", "...."]);
+        assert_eq!(grid.nearest(&inside)[10], Some((0, 2)));
+        assert_eq!(grid.nearest(&[false; 12]), vec![None; 12]);
+    }
+
+    #[test]
+    fn counts_give_the_number_in_any_box() {
+        let (grid, inside) = picture(&["#.#.", ".##.", "#..#"]);
+        let counts = grid.counts(&inside);
+        assert_eq!(counts.within(grid.bounds_of_all()), 6);
+        for (index, &is_inside) in inside.iter().enumerate() {
+            let (x, y) = grid.position(index);
+            let one = Bounds {
+                left: x,
+                right: x,
+                top: y,
+                bottom: y,
+            };
+            assert_eq!(counts.within(one), usize::from(is_inside), "{index}");
+        }
+        // Columns 1 and 2 of the first two rows: `.#` over `##`.
+        let middle = Bounds {
+            left: 1,
+            right: 2,
+            top: 0,
+            bottom: 1,
+        };
+        assert_eq!(counts.within(middle), 3);
+    }
+}

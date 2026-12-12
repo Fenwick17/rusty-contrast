@@ -557,4 +557,16 @@ mod tests {
         assert!(report.warnings.is_empty());
         assert_eq!(report.settings.max_regions, 10);
     }
+
+    #[test]
+    fn text_colours_are_reported_as_hex() {
+        let report = TextColoursReport::from(TextColours {
+            from: Rgb8::new(0xff, 0xdd, 0x00),
+            to: Rgb8::new(0xff, 0x9e, 0x00),
+            change: ColourChange::TopToBottom,
+        });
+        assert_eq!(report.from, "#ffdd00");
+        assert_eq!(report.to, "#ff9e00");
+        assert_eq!(report.change, ColourChange::TopToBottom);
+    }
 }

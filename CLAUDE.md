@@ -51,7 +51,7 @@ rule is Adam's pending decision).
 
 | Path | What |
 |---|---|
-| `crates/framecheck-core/src/` | `color.rs`, `contrast.rs`, `flat.rs`, `palette.rs`, `detect.rs` (classical text proposals), `text_model.rs` (DBNet post-process), `text_colour.rs` (colour estimator), `report.rs`, `heatmap.rs` |
+| `crates/framecheck-core/src/` | `color.rs`, `contrast.rs`, `flat.rs`, `palette.rs`, `detect.rs` (classical text proposals), `text_model.rs` (DBNet post-process), `text_colour.rs` (colour estimator), `text_finder.rs` (finds all of the text, including gradients), `pixel_grid.rs` (its helpers), `memory.rs` (answers kept between checks), `report.rs`, `heatmap.rs` |
 | `crates/framecheck-wasm/` | JS exports: `analyse_flat`, `dominant_colours`, `propose_text_areas`, `detector_input_size`, `prepare_detector_input`, `detector_boxes`, `estimate_text_colour`, `parse_colour` |
 | `crates/framecheck-cli/` | binary and integration tests, including the colour parity and truth tests in `tests/colour_method_c.rs` and the model-box fixture `tests/fixtures/colour-method-c-boxes.json` |
 | `web/` | `index.html`, `main.js`, `state.js`, `results.js`, `canvas.js`, `areas-file.js`, `find-text.js`, `detector*.js`, `models/` (committed PP-OCRv6 tiny model and licence), `vendor/` (gitignored, copied by xtask), `tests/` |
@@ -108,14 +108,28 @@ The real state is below.
 7. **Areas file** (`schema_version` 1, additive only): `colour` may be null;
    optional `colour_estimated`, `colour_suggested` and `outlined` booleans.
 
-The colour logic is one colour per area. A line with two colours (for example a
-white headline with a coral word) is measured against the one colour only, and
-the page does not say so. This is a known limitation.
+8. **Gradient text** (`text_finder.rs`, decision "Gradient text"). The finder
+   reads all of the text from what stands out in the area and follows its colour
+   along the letters, so text is compared with the background next to it and
+   never with itself. `estimate_area_colour` tries it first (a clear answer is
+   High) and Method C is the fallback. The page sends `estimated: true` for a
+   colour it estimated; such an area is confirmed only when the text was clearly
+   found, and is otherwise "CAN'T CONFIRM" with a reason (`too_close_to_call`,
+   `text_not_separated`, `steep_gradient`, `looks_outlined`), except that a plain
+   fail stands when the text was not found. Steep gradients (more than 12 levels
+   over 4 px) are never confirmed. Gradients are only read: the colour field stays
+   one colour and there is no gradient picker (Adam's decision).
+
+An area still holds one colour. Text in several colours is found as a whole when
+the colour is estimated. With a typed colour, a second colour counts as text only
+when the finder clearly separates the text; otherwise it is measured as background.
 
 ## Measured performance (shipped configuration)
 
 Corpus: 16 images, 40 labelled lines, model boxes, correct means every RGB
-channel within 16 of the truth.
+channel within 16 of the truth. These are the numbers for Method C alone; since
+gradient support the finder answers first and also reads `photo-contrast-1.jpg`
+line 2. Gradient results are at the end of `docs/DETECTOR-EVAL.md`.
 
 - 31 High answers, all correct. 8 Low (5 correct). 1 None. 36 of 40 lines have
   the right colour as the top pick.
@@ -154,6 +168,8 @@ None of these is in the shipped code.
   one wrong High).
 - Method H (agree across three boxes): 4 wrong High remain because the outline
   wins consistently.
+- Confirming steep gradients (two registered rounds, 4 false passes each). The
+  fallback ships: never a pass or a fail.
 - Method J (raise the High bar) and K (outward walk to detect outlines): see
   below.
 
@@ -266,7 +282,8 @@ Run from the repo root as `cargo eval-detect <flag>` (release build):
 no flag (detection scores for the shipped model and the classical search),
 `--colour-method-c` (the shipped colour method), `--colour-failures` (writes a
 single-file HTML page of failing lines with candidate masks), `--local-image` with `--box` and `--truth`,
-`--box-robustness` and `--box-robustness-jk`. The code for the rejected
+`--box-robustness` and `--box-robustness-jk`, and `--gradient` (generated gradient
+sets and, with `--real`, the corpus; see `docs/TESTING.md` "Gradient text"). The code for the rejected
 experiments was removed; commit `9ed47cd` is the last one that has it. Write
 results into `docs/DETECTOR-EVAL.md` by hand; JSON goes to
 `target/detector-eval/`. The eval

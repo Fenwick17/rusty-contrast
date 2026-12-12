@@ -1,6 +1,6 @@
 """Draw the sets for "Gradient text from the image alone" in docs/DETECTOR-EVAL.md.
 
-Usage: python3 gradient-cases.py <dev|held-out> <output folder>
+Usage: python3 gradient-cases.py <dev|held-out|steep-dev|steep-held-out|steep-final> <output folder>
 Run from the repository root. Needs Pillow and NumPy.
 """
 

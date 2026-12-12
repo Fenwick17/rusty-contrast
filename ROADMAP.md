@@ -31,6 +31,8 @@ Phase 1: still images
 - [x] Slice 5c.1: flat-graphic text proposals — suggestions, never silent results; "no text found" is never a pass; the palette blind spot is documented
 - [x] Slice 5c.2-0: areas JSON — save and load the area boxes, colours and settings for labelling a test set
 - [ ] Slice 5c.2: photos with a detector (in progress; 5c.2-1, 5c.2-2 and 5c.2-3 done): 5c.2-1 detector evaluation spike, 5c.2-2 opt-in local model, 5c.2-3 colour estimation on photos, 5c.2-4 outline and shadow policy
+- [x] Gradient text: text whose colour changes is found as a whole and compared only with the background next to it; steep gradients are measured but not confirmed
+- [ ] Overlapping areas, then vertical and tilted text
 - [ ] Slice 6: GUI polish, docs, distribution (optional Tauri wrapper)
 - [ ] Slice 7: APCA toggle
 

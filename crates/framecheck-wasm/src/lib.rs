@@ -1196,4 +1196,41 @@ mod tests {
                 .contains("looks photographic")
         );
     }
+
+    fn one_area(report: &str) -> serde_json::Value {
+        let report: serde_json::Value = serde_json::from_str(report).expect("valid JSON");
+        report["areas"][0].clone()
+    }
+
+    #[test]
+    fn an_estimated_colour_is_not_trusted_for_a_pass() {
+        // A 60x60 white block is too thick to be letters, so only a colour the
+        // user gives can pass.
+        let rgba = image(100, 100, [0, 0, 0], (20, 20, 60, 60), [255, 255, 255]);
+        let check = |extra: &str| {
+            let request = format!(
+                r##"{{"areas":[{{"x":5,"y":5,"width":90,"height":90,"colour":"#ffffff"{extra}}}],"max_text_share":1}}"##
+            );
+            let output = analyse_flat_impl(&rgba, 100, 100, &request).expect("analysis");
+            one_area(&output.report_json)
+        };
+        assert_eq!(check("")["status"], "pass");
+        let estimated = check(r#","estimated":true"#);
+        assert_eq!(estimated["status"], "unverified");
+        assert_eq!(estimated["reason"], "text_not_separated");
+    }
+
+    #[test]
+    fn answers_are_forgotten_when_the_image_changes() {
+        let request = r##"{"areas":[{"x":0,"y":0,"width":40,"height":40,"colour":"#ffffff"}]}"##;
+        let status = |background: u8| {
+            let rgba = image(40, 40, [background; 3], (10, 10, 4, 20), [255, 255, 255]);
+            let output = analyse_flat_impl(&rgba, 40, 40, request).expect("analysis");
+            one_area(&output.report_json)["status"].clone()
+        };
+        // White on black is 21:1 and on #c8c8c8 1.67:1.
+        assert_eq!(status(0), "pass");
+        assert_eq!(status(200), "fail");
+        assert_eq!(status(0), "pass");
+    }
 }

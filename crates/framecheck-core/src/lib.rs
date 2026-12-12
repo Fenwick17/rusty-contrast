@@ -20,6 +20,8 @@ pub mod palette;
 mod pixel_grid;
 pub mod regions;
 pub mod report;
+#[cfg(test)]
+mod test_letters;
 pub mod text_colour;
 pub mod text_finder;
 pub mod text_model;

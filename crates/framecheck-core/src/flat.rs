@@ -1088,6 +1088,8 @@ mod tests {
     use super::*;
     use crate::bands::BAND_PASS;
     use crate::color::Rgba8;
+    use crate::test_letters::lift;
+    use crate::text_finder::ColourChange;
     use proptest::prelude::*;
 
     fn buffer(width: u32, height: u32, pixels: &[Rgba8]) -> Vec<u8> {
@@ -2433,5 +2435,327 @@ mod tests {
                 }
             }
         }
+    }
+
+    // Text found from the image. The letters are 8 thick, on a 140x60 picture.
+
+    const LETTERS: (u32, u32) = (140, 60);
+
+    fn picture(ink: impl Fn(usize, usize) -> u8, background: u8) -> Vec<u8> {
+        draw(|x, y| if lift(x, y) { ink(x, y) } else { background })
+    }
+
+    fn draw(grey: impl Fn(usize, usize) -> u8) -> Vec<u8> {
+        (0..LETTERS.1 as usize)
+            .flat_map(|y| (0..LETTERS.0 as usize).map(move |x| (x, y)))
+            .flat_map(|(x, y)| {
+                let v = grey(x, y);
+                [v, v, v, 255]
+            })
+            .collect()
+    }
+
+    fn given(v: u8) -> FlatArea {
+        FlatArea::new(4, 4, 132, 52, Rgb8::new(v, v, v))
+    }
+
+    fn check(bytes: &[u8], area: FlatArea) -> FlatAreaFinding {
+        let image = frame(LETTERS.0, LETTERS.1, bytes);
+        let config = FlatConfig::default();
+        let result = analyse_flat(&image, &[area], &config).expect("analysis");
+        result.areas[0].finding
+    }
+
+    fn outcome(bytes: &[u8], area: FlatArea) -> (Status, Option<AreaReason>) {
+        let finding = check(bytes, area);
+        assert_eq!(finding.failed, finding.status == Status::Fail);
+        (finding.status, finding.reason)
+    }
+
+    #[test]
+    fn gradient_text_is_compared_with_the_background_only() {
+        // From 255 at the top to 177 at the bottom, on black: 21 down to 9.79:1.
+        // Compared with itself it would be close to 1:1. Near the bottom the
+        // text colour is read up to 5 rows up, so at most 187, which is 10.94:1.
+        let bytes = picture(|_, y| (255 - 2 * (y - 10)) as u8, 0);
+        for area in [given(255), given(177), given(215).with_estimated_colour()] {
+            let finding = check(&bytes, area);
+            assert_eq!(finding.status, Status::Pass, "{area:?}");
+            assert_eq!(finding.reason, None);
+            let worst = finding.worst_ratio;
+            assert!((9.79..=10.94).contains(&worst), "{worst}");
+            let colours = finding.text_colours.expect("a gradient");
+            assert_eq!(colours.change, ColourChange::TopToBottom);
+            assert!(colours.from.r >= 245 && colours.to.r <= 187, "{colours:?}");
+        }
+    }
+
+    #[test]
+    fn a_gradient_that_is_too_dark_at_one_end_fails() {
+        // From 240, 12.9:1 on 40, to 123, 3.48:1.
+        let bytes = picture(|_, y| (240 - 3 * (y - 10)) as u8, 40);
+        for area in [given(240), given(180).with_estimated_colour()] {
+            let finding = check(&bytes, area);
+            assert_eq!(finding.status, Status::Fail, "{area:?}");
+            assert!(finding.failed);
+            assert!((3.48..4.5).contains(&finding.worst_ratio));
+            assert!(finding.median_ratio > 4.5);
+        }
+    }
+
+    #[test]
+    fn solid_text_is_measured_the_same_whoever_gives_the_colour() {
+        // #fafafa on black is 20.12:1.
+        let bytes = picture(|_, _| 250, 0);
+        for area in [given(250), given(250).with_estimated_colour()] {
+            let finding = check(&bytes, area);
+            assert_eq!(finding.status, Status::Pass);
+            assert!((finding.worst_ratio - 20.119).abs() < 0.001);
+            assert_eq!(finding.text_colours, None);
+            // L is 8 x 40 + 18 x 8, I is 8 x 40, F is L's stroke and two bars
+            // of 18 x 8, T is 30 x 8 and a stroke of 8 x 32.
+            assert_eq!(finding.text_pixel_count, 464 + 320 + 608 + 496);
+        }
+        // #808080 on white is 3.95:1.
+        let bytes = picture(|_, _| 128, 255);
+        for area in [given(128), given(128).with_estimated_colour()] {
+            assert_eq!(outcome(&bytes, area), (Status::Fail, None));
+        }
+    }
+
+    #[test]
+    fn a_close_pass_is_only_confirmed_for_a_given_colour() {
+        // #757575 on white is 4.61:1 and #6e6e6e is 5.10:1. The limit for an
+        // estimate is 1.1 x 4.5 = 4.95:1.
+        let close = picture(|_, _| 0x75, 255);
+        assert_eq!(outcome(&close, given(0x75)), (Status::Pass, None));
+        assert_eq!(
+            outcome(&close, given(0x75).with_estimated_colour()),
+            (Status::Unverified, Some(AreaReason::TooCloseToCall))
+        );
+        let clear = picture(|_, _| 0x6e, 255);
+        assert_eq!(
+            outcome(&clear, given(0x6e).with_estimated_colour()),
+            (Status::Pass, None)
+        );
+    }
+
+    #[test]
+    fn a_steep_gradient_is_never_confirmed() {
+        // Four levels a row, 96 to 252.
+        let bytes = picture(|_, y| (96 + 4 * (y - 10)) as u8, 0);
+        for area in [given(176), given(176).with_estimated_colour()] {
+            let finding = check(&bytes, area);
+            assert_eq!(finding.status, Status::Unverified, "{area:?}");
+            assert_eq!(finding.reason, Some(AreaReason::SteepGradient));
+            assert!(!finding.failed);
+            assert!(finding.text_colours.is_some());
+        }
+    }
+
+    #[test]
+    fn without_clear_letters_a_fail_stands_and_a_pass_does_not() {
+        // A 40x40 block is far too thick to be a letter.
+        let block = |ink: u8, background: u8| {
+            draw(move |x, y| {
+                if (50..90).contains(&x) && (10..50).contains(&y) {
+                    ink
+                } else {
+                    background
+                }
+            })
+        };
+        let pass = block(250, 0);
+        assert_eq!(outcome(&pass, given(250)), (Status::Pass, None));
+        assert_eq!(
+            outcome(&pass, given(250).with_estimated_colour()),
+            (Status::Unverified, Some(AreaReason::TextNotSeparated))
+        );
+        // #808080 on white is 3.95:1.
+        let fail = block(128, 255);
+        for area in [given(128), given(128).with_estimated_colour()] {
+            assert_eq!(outcome(&fail, area), (Status::Fail, None));
+        }
+    }
+
+    #[test]
+    fn an_estimate_for_text_that_looks_outlined_is_never_confirmed() {
+        // White letters with a black line, 2 wide, round them, on mid grey.
+        // White on #808080 is 3.95:1, so on its own the fill fails.
+        let bytes = draw(|x, y| {
+            let near = (x.saturating_sub(2)..=x + 2)
+                .any(|x| (y.saturating_sub(2)..=y + 2).any(|y| lift(x, y)));
+            match (lift(x, y), near) {
+                (true, _) => 255,
+                (false, true) => 0,
+                (false, false) => 128,
+            }
+        });
+        assert_eq!(
+            outcome(&bytes, given(255).with_estimated_colour()),
+            (Status::Unverified, Some(AreaReason::LooksOutlined))
+        );
+    }
+
+    #[test]
+    fn saying_the_text_is_outlined_wins_over_every_other_reason() {
+        let bytes = picture(|_, _| 250, 0);
+        let area = given(250).with_estimated_colour().with_outline();
+        assert_eq!(
+            outcome(&bytes, area),
+            (Status::Unverified, Some(AreaReason::OutlinedFillPasses))
+        );
+    }
+
+    #[test]
+    fn a_result_is_about_the_colour_on_the_area() {
+        // A colour that is in the picture but not in its letters: a 3x3 dot.
+        let bytes = draw(|x, y| match (x, y) {
+            (125..128, 45..48) => 30,
+            _ if lift(x, y) => 250,
+            _ => 0,
+        });
+        let finding = check(&bytes, given(30).with_estimated_colour());
+        // #1e1e1e on black is nowhere near 4.5:1, and that fail stands.
+        assert_eq!(finding.text_pixel_count, 9);
+        assert_eq!((finding.status, finding.reason), (Status::Fail, None));
+        assert_eq!(check(&bytes, given(30)).text_pixel_count, 9);
+    }
+
+    #[test]
+    fn a_second_check_of_the_same_area_is_answered_from_memory() {
+        let config = FlatConfig::default();
+        let mut memory = AreaMemory::default();
+        let mut check = |bytes: &[u8], area: FlatArea| {
+            let image = frame(LETTERS.0, LETTERS.1, bytes);
+            check_flat_again(&image, &[area], &config, &mut memory).expect("analysis")
+        };
+        let black = picture(|_, _| 250, 0);
+        let grey = picture(|_, _| 250, 200);
+        let first = check(&black, given(250));
+        assert_eq!(first.status, Status::Pass);
+        assert_eq!(check(&black, given(250)), first);
+        // Memory is for one image. Handing it another shows it was used.
+        assert_eq!(check(&grey, given(250)), first);
+        // A changed area is a new question.
+        let mut moved = given(250);
+        moved.width -= 1;
+        assert_eq!(check(&grey, moved).status, Status::Fail);
+    }
+
+    // The rules for an estimated colour, one by one.
+
+    fn found_text(thin: bool, rejected: bool, steep: bool) -> FoundText {
+        FoundText {
+            text: vec![true, false, false, false],
+            compare_with: vec![None, Some(Rgb8::WHITE), Some(Rgb8::WHITE), None],
+            colour: Rgb8::WHITE,
+            colours: None,
+            thin,
+            rejected,
+            steep,
+        }
+    }
+
+    fn measured(failing_pct: f64, close_pct: f64) -> Checked {
+        let bytes = [[255; 4], [0, 0, 0, 255], [0, 0, 0, 255], [0, 0, 0, 255]].concat();
+        let area = FlatArea::new(0, 0, 4, 1, Rgb8::WHITE);
+        let mut checked = measure_found(
+            &frame(4, 1, &bytes),
+            &area,
+            &found_text(false, false, false),
+            &FlatConfig::default(),
+        )
+        .expect("background");
+        assert_eq!(checked.result.finding.background_pixel_count, 2);
+        checked.result.finding.failing_pct = failing_pct;
+        checked.close_pct = close_pct;
+        checked
+    }
+
+    #[test]
+    fn trust_follows_the_stroke_and_the_share_that_fails() {
+        // The limit is 5%: thin text fails clearly over 15%, and thick text
+        // passes clearly up to 3%.
+        let config = FlatConfig::default();
+        let is = |thin, failing, close, expected| {
+            let found = found_text(thin, false, false);
+            let trust = trust(&found, &measured(failing, close), &config);
+            assert_eq!(trust, expected, "thin {thin}, {failing}%, {close}%");
+        };
+        is(true, 15.0, 15.0, Trust::TooClose);
+        is(true, 15.1, 15.1, Trust::Clear);
+        is(false, 5.1, 5.1, Trust::Clear);
+        is(true, 5.0, 5.0, Trust::Clear);
+        is(true, 5.0, 5.1, Trust::TooClose);
+        is(false, 3.0, 5.0, Trust::Clear);
+        is(false, 3.1, 5.0, Trust::TooClose);
+        is(false, 0.0, 5.1, Trust::TooClose);
+    }
+
+    #[test]
+    fn trust_needs_clean_letters_for_a_pass_and_no_steep_change() {
+        let config = FlatConfig::default();
+        let is = |rejected, steep, failing, expected| {
+            let found = found_text(false, rejected, steep);
+            assert_eq!(
+                trust(&found, &measured(failing, failing), &config),
+                expected
+            );
+        };
+        is(false, true, 0.0, Trust::Steep);
+        is(false, true, 50.0, Trust::Steep);
+        is(true, false, 0.0, Trust::NotSeparated);
+        is(true, false, 50.0, Trust::Clear);
+        is(true, true, 0.0, Trust::NotSeparated);
+        is(true, true, 50.0, Trust::Clear);
+    }
+
+    #[test]
+    fn the_close_share_counts_ratios_up_to_a_tenth_over_the_limit() {
+        // White on #767676 is 4.54:1, on #6e6e6e 5.10:1 and on black 21:1.
+        let bytes: Vec<u8> = [255u8, 0x76, 0x6e, 0]
+            .iter()
+            .flat_map(|&v| [v, v, v, 255])
+            .collect();
+        let area = FlatArea::new(0, 0, 4, 1, Rgb8::WHITE);
+        let background = Pixel::Background(Rgb8::WHITE);
+        let pixels = [Pixel::Text, background, background, Pixel::Edge];
+        let config = FlatConfig::default();
+        let checked = measure(&frame(4, 1, &bytes), &area, &pixels, &config).expect("measured");
+        assert!(approx_eq(checked.close_pct, 50.0));
+        assert!(approx_eq(checked.result.finding.failing_pct, 0.0));
+    }
+
+    #[test]
+    fn eight_more_pixels_are_more_text_and_edges_do_not_count() {
+        let background = Pixel::Background(Rgb8::WHITE);
+        let found = |count: usize| FoundText {
+            text: (0..20).map(|index| index < count).collect(),
+            compare_with: vec![None; 20],
+            ..found_text(false, false, false)
+        };
+        // Two text pixels and three edges, then background.
+        let mut pixels = vec![background; 20];
+        pixels[..2].fill(Pixel::Text);
+        pixels[2..5].fill(Pixel::Edge);
+        assert!(!adds_text(&found(12), &pixels));
+        assert!(adds_text(&found(13), &pixels));
+        assert!(holds(&found(1), &pixels));
+        assert!(!holds(&found(0), &pixels));
+        pixels[..2].fill(background);
+        assert!(!holds(&found(20), &pixels));
+    }
+
+    #[test]
+    fn unconfirmed_reasons_say_what_to_do() {
+        let says = |reason: AreaReason, part: &str| {
+            let message = reason.message(Rgb8::WHITE, 12);
+            assert!(message.contains(part), "{message}");
+        };
+        says(AreaReason::TooCloseToCall, "too close to call");
+        says(AreaReason::TextNotSeparated, "Try a tighter area");
+        says(AreaReason::SteepGradient, "changes very quickly");
+        says(AreaReason::LooksOutlined, "seems to have an outline");
     }
 }

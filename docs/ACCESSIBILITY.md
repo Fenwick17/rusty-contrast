@@ -221,7 +221,11 @@ checked by the implementation, **M** = left for the manual audit.
   area that needs a colour is open. After a search, "Is any text missing?" shows
   under the image with an Add missing text button. While any colour is
   estimated, a note under the list says "Estimated colours can be wrong,
-  especially for outlined, shadowed or gradient text. Check them."
+  especially for outlined or shadowed text. Check them."
+- **Gradient text and unconfirmed results** (`web/results.js`): the colours of
+  a gradient are given as hex text with a decorative chip each, and the text
+  says which end is which. "CAN'T CONFIRM" is a word with an icon, and the
+  reason follows as normal text, never colour alone.
 - **Estimated text colour** (`web/main.js`, `web/results.js`): a High estimate
   from `estimate_text_colour` pre-fills the area's colour and sets
   `colourEstimated`. The area shows a visible text marker, "Estimated from the
