@@ -108,7 +108,10 @@ test('Low and None estimates leave the colour not set and unverified', async ({
     'Found 2 possible text lines. 0 have an estimated text colour. 1 has possible colours to choose from.',
   );
   const items = suggestionItems(page);
-  await expect(items.nth(0)).toContainText('Text colour not estimated.');
+  await expect(items.nth(0)).toContainText(
+    'Text colour uncertain. Add it as an area to choose from the possible colours.',
+  );
+  await expect(items.nth(0)).not.toContainText('not estimated');
   await expect(items.nth(1)).toContainText('Text colour not estimated.');
   await expect(page.locator('#suggestions-estimate-note')).toBeHidden();
 

@@ -102,7 +102,7 @@ function warningList(warnings) {
  * Render the overall status badge, summary and warnings.
  */
 export function renderOverall(elements, { report, areaCount, stale }) {
-  const { badge, summary, warnings } = elements;
+  const { badge, summary, warnings, warningsHeading } = elements;
   if (report) {
     setBadge(badge, report.status);
     const counts = { pass: 0, fail: 0, unverified: 0 };
@@ -125,6 +125,9 @@ export function renderOverall(elements, { report, areaCount, stale }) {
 
   if (warnings) {
     const next = report?.warnings ?? [];
+    if (warningsHeading) {
+      warningsHeading.hidden = next.length === 0;
+    }
     const signature = JSON.stringify(next);
     if (warnings.dataset.signature !== signature) {
       warnings.dataset.signature = signature;

@@ -467,6 +467,14 @@ Written and committed before the rule was run on any corpus image. Neither the r
 - **If any condition fails,** the rule is not shipped and the failure is logged in `docs/RUN-LOG.md`.
 - **Outcome (2026-12-12): rejected, not shipped.** Conditions 1 and 3 failed: the cloud colour was still suggested, and two stress boxes lost the truth colour. The constant and rule are not in the code. See `docs/RUN-LOG.md`.
 
+## Panel states (2026-12-12)
+
+- **`[hidden]` always wins.** A page-wide rule stops a component's own `display` from showing an element marked `hidden`. Before it, "Add all" and "Dismiss all" stayed visible on an empty list.
+- **Empty suggestions list.** When the last suggestion is added or dismissed, the status changes from "Found N..." to "No suggestions left."
+- **Low suggestions say so.** The list item reads "Text colour uncertain. Add it as an area to choose from the possible colours." None keeps "Text colour not estimated." This replaces the Low wording in Slice 5c.2-3b.
+- **Unset colour picker.** While no colour is set the picker shows a crossed swatch, its name ends ", not set", and its value is `#808080`, not white. A native picker fires no event when the picked colour equals its current value, so white, the most common text colour, could not be picked.
+- **Warnings heading** shows only when there is a warning.
+
 ## Accessibility (WCAG 2.2 AA)
 
 - The web UI targets WCAG 2.2 AA in light, dark and forced-colors modes. The success-criterion checklist, the automated coverage split and the pending manual audit live in `docs/ACCESSIBILITY.md`. That document states "targets WCAG 2.2 AA, manual audit pending"; no conformance is claimed.

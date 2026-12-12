@@ -326,6 +326,13 @@ export function normaliseColour(value) {
   return null;
 }
 
+/**
+ * The colour picker's value while no text colour is set. A native picker
+ * cannot be empty, and it fires no event when the user picks the value it
+ * already holds, so this must not be a likely text colour such as white.
+ */
+export const UNSET_PICKER_COLOUR = '#808080';
+
 /** Return a valid `#rrggbb` colour for a native colour input. */
 export function colourForPicker(value) {
   return normaliseColour(value) ?? DEFAULT_COLOUR;

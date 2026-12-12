@@ -5,6 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Frame Check — flat mode</title>
     <style>
+      /* A component's own display rule must never show a hidden element. */
+      [hidden] {
+        display: none !important;
+      }
+
       :root {
         color-scheme: light dark;
         --border: #767676;
@@ -470,6 +475,25 @@
         height: 2.25rem;
         padding: 0.1rem;
         width: 2.5rem;
+      }
+
+      /* A native colour input cannot be empty, so "not set" is a crossed swatch. */
+      .colour-field input[type="color"].not-set::-webkit-color-swatch {
+        background: linear-gradient(
+          to top right,
+          #ffffff 44%,
+          #b00020 44% 56%,
+          #ffffff 56%
+        ) !important;
+      }
+
+      .colour-field input[type="color"].not-set::-moz-color-swatch {
+        background: linear-gradient(
+          to top right,
+          #ffffff 44%,
+          #b00020 44% 56%,
+          #ffffff 56%
+        ) !important;
       }
 
       .colour-estimated-marker {
@@ -991,7 +1015,7 @@
           <span id="status-summary">No areas yet.</span>
         </div>
         <p id="stale-note" hidden>Showing the last valid result.</p>
-        <h3>Warnings</h3>
+        <h3 id="warnings-heading" hidden>Warnings</h3>
         <ul id="warnings"></ul>
         <details>
           <summary>Report JSON</summary>
