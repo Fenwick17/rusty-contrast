@@ -435,6 +435,22 @@ These are standing product constraints. They apply to every slice, not only the 
 - **No core change.** This slice changes only the web modules, tests and docs. `framecheck-core` and `framecheck-wasm` are unchanged, so no mutation run is required. The estimator, its constants and the analysis are unchanged.
 - **Tests.** `web/tests/low-confidence-suggestions.spec.js` draws the checked-in model boxes for `photo-text-black.jpg` line 1 and `photo-contrast-small.jpg` line 1 and checks the candidates against the truth in `tests/corpus/colours.toml` and the rank table in `docs/DETECTOR-EVAL.md`: a suggestion within 16 per channel of `#0a0a0a`; two suggestions with one within 16 of `#fffdff`; choosing one sets the colour, shows the note, moves focus and announces it; a typed colour survives a box move and the explicit button and hides the suggestions; High and None show none; the keyboard path works; the areas file round-trips `colour_suggested`; the model summary counts possible colours; and axe runs with the suggestions visible. `web/tests/unit/areas-file.test.js` covers the additive marker, and `web/tests/estimate-crop.spec.js` now reads its line count from the checked-in model-box fixture instead of a hard-coded number.
 
+## Same colour across lines (pre-registered 2026-12-12)
+
+Written and committed before the rule was run on any corpus image. Neither the rule, the threshold nor the success conditions may change after the results are seen.
+
+- **Problem.** Lines that share one colour get slightly different estimates (`flat-contrast-1.jpg`: `#0208fd` and `#0107fd`). It looks wrong, and the colour feeds the ratio.
+- **Rule.** After one model run, take the High estimates in list order. An estimate joins the first group where every member is within **12** per channel of it; otherwise it starts a new group. Each group uses one colour: the exact colour most of its lines have, then (on a tie) the one with the highest estimate score, then the earliest in the list.
+- **Why 12.** It is `DEFAULT_TEXT_TOLERANCE`, the distance at which the analysis already treats two pixels as the same text colour. It was proposed in `docs/ISSUES-2026-12.md` before measuring.
+- **Scope.** Web page only, for model suggestions. Low and None estimates, hand-drawn areas, typed colours and loaded files are never changed. Confidence does not change.
+- **Success needs all five,** measured on the model's boxes for all 16 corpus images:
+  1. both lines of `flat-contrast-1.jpg` get the same colour;
+  2. no High answer that was within 16 per channel of the truth moves outside it;
+  3. no line's status (pass, fail or unverified) changes;
+  4. no line's median ratio moves by more than 0.10;
+  5. no line's failing percentage moves by more than 1 point.
+- **If any condition fails,** the rule is not shipped and the failure is logged in `docs/RUN-LOG.md`.
+- **Outcome (2026-12-12): rejected, not shipped.** Conditions 4 and 5 failed on `photo-contrast-5.jpg` and `photo-contrast-4.jpg`. Estimates stay as measured for each line. See `docs/RUN-LOG.md`.
 ## Weak second suggestion (pre-registered 2026-12-12)
 
 Written and committed before the rule was run on any corpus image. Neither the rule, the threshold nor the success conditions may change after the results are seen.
