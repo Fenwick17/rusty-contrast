@@ -73,18 +73,28 @@ export async function loadImage(page, filePath, size) {
   await page.goto('/');
   await page.setInputFiles('#file', filePath);
   await expect(page.locator('#image-status')).toContainText(`Loaded ${size}`);
-  await expect(page.getByRole('button', { name: 'Find text automatically' })).toBeEnabled();
+  await expect(findButton(page)).toBeEnabled();
 }
 
-/** Press the find button and wait for the suggestions panel to settle. */
-export async function findAllText(page) {
-  await page.getByRole('button', { name: 'Find text automatically' }).click();
-  await expect(page.locator('#suggestions-panel')).toBeVisible();
-  await expect(page.locator('#suggestions-status')).not.toHaveText('');
+export function findButton(page) {
+  return page.getByRole('button', { name: 'Find text', exact: true });
 }
 
-export function suggestionItems(page) {
-  return page.locator('#suggestion-list li');
+export function findStatus(page) {
+  return page.locator('#find-text-model-status');
+}
+
+/** Find text with the model and wait for the result message. */
+export async function findText(page) {
+  await findButton(page).click();
+  await expect(findStatus(page)).toHaveText(/^(Found|No text found)/);
+}
+
+/** Find text in a flat graphic, without the model. */
+export async function findTextClassical(page) {
+  await openMore(page, 'more-classical');
+  await page.getByRole('button', { name: 'Search without the model' }).click();
+  await expect(findStatus(page)).not.toHaveText('');
 }
 
 /**

@@ -403,31 +403,23 @@ error mapping for network, HTTP, hash, quota and abort failures.
 set in the idle, dialog-open, downloading, ready and error states and requires
 zero violations with no disabled rules.
 
-`web/tests/find-text-model.spec.js` covers both find-text flows. The real model
-tests load the photographic fixture and press Find text automatically, then load
-`tests/corpus/real/photo-contrast-2.jpg` and press Find text with the text
-detection model. They check that the inline prompt appears and that no model
-file is requested before the dialog is confirmed, confirm the download, and wait
-for the run to finish. The explicit-button test asserts that suggestions appear,
-the permanent note is visible, the items say "from the text detection model",
-and at least one box overlaps a labelled `.areas.json` line with IoU at least
-0.5; it does not require every line to be found. A real end-to-end estimate test
-runs the downloaded model on `photo-contrast-4.jpg` and `photo-contrast-2.jpg`,
-reads the truth `fill` colours from `tests/corpus/colours.toml` (not hard-coded),
-and requires at least one High suggestion's estimate to be within 16 per channel
-of the truth; it does not require every line to be found or every line to be
-High. The remaining tests serve a test-only stub of `./detector.js` through
-`page.route` (see `web/tests/detector-stub.js`) so cancel, a second press, no
-text found, missing files, an unsupported browser, a worker failure and an image
-too small can be exercised without a 16 MB download. They also cover the
-explicit button on a flat graphic, its download-then-run-once path, Add as area,
-the not-set colour state, setting a colour, Add all, Dismiss, a keyboard-only
-run, and a Save areas / Load areas round trip of `"colour": null`.
+`web/tests/find-text-model.spec.js` covers the Find text flow. The real model
+tests confirm that no model file is requested before the dialog is confirmed,
+and that at least one found area on `photo-contrast-2.jpg` overlaps a labelled
+line with IoU at least 0.5. On `photo-contrast-4.jpg` and `photo-contrast-2.jpg`
+at least one estimated colour must be within 16 per channel of the truth in
+`tests/corpus/colours.toml`. They do not require every line to be found. The
+remaining tests use a stub of `./detector.js` served through `page.route` (see
+`web/tests/detector-stub.js`): the download question, cancel, a second press, a
+second search, skipped overlaps, missing text, no text found, missing files, an
+unsupported browser, a worker failure and an image too small.
 
-`web/tests/find-text-model-accessibility.spec.js` runs axe in the inline
-prompt, running, model-suggestions, no-text, missing-files and unsupported
-states, checks that the final model message is announced once, and checks that
-focus is not lost to the page body after Add, Dismiss or cancel.
+`web/tests/find-text-model-accessibility.spec.js` runs axe in the download
+question, running, found, no-text, missing-files and unsupported states, and
+checks that the final message is announced once and that cancel keeps focus.
+
+`web/tests/unit/find-text.test.js` covers the overlap rule, the skip rule, the
+result message and the free space for a new area with hand-worked values.
 
 The unit tests in `web/tests/unit/areas-file.test.js` cover the `null` colour
 round trip and still reject a missing colour. `web/tests/unit/state.test.js`
@@ -505,43 +497,18 @@ fixture, the real image and a gradient:
 - each swatch's accessible name and visible text carry the hex value and the
   share.
 
-`web/tests/suggestions.spec.js` covers automatic text suggestions:
+`web/tests/find-text-classical.spec.js` covers the flat graphics search:
 
-- on `text_rows_400x200.png`, Find text gives three suggestions with the
-  expected colour, position and size (the tight line box plus 7 px padding) and
-  High confidence, and the canvas carries the same three suggestions;
-- Add as area creates an area whose x, y, width, height and colour equal the
-  suggestion, selects it and runs the live analysis;
-- Dismiss removes a suggestion without adding an area;
-- Add all creates every area and empties the list;
-- on `tests/fixtures/real/colour-contrast-test.jpg`, Find text gives three
-  suggestions and Add all gives three areas, each FAIL, with the overall status
-  FAIL and the failing-regions table listing regions;
-- on the gradient and photo fixtures the photographic warning is shown and there
-  are no suggestions;
-- on `detect_blind_spot_400x200.png` the page says "No text found. This is not a
-  pass. You can still add areas yourself.";
-- a keyboard-only run reaches the find button, the Suggestions heading, the
-  list, Add as area, Dismiss and Add all, with the expected focus moves and the
-  search message in the polite live region.
-
-`web/tests/find-text-model.spec.js` and
-`web/tests/find-text-model-accessibility.spec.js` cover finding text on
-photos. The classical detector still runs first: a flat graphic keeps the
-Slice 5c.1 suggestions, makes no model request and creates no detection
-Worker. On a photo, the inline prompt appears; no model file is requested until
-the consent dialog is confirmed; confirming downloads and runs detection once.
-The explicit "Find text with the text detection model" button always runs the
-model, including on a flat graphic, and shares the prompt, cancel, second-press,
-suggestions, permanent-note and colour-not-set behaviour. Model suggestions
-support Add as area, the "text colour not set" unverified state, setting a
-colour, Add all, Dismiss and a keyboard-only run. Cancel, a second press, no
-text found, missing files, an unsupported browser, a worker failure and an
-image too small are covered through a test-only stub of `./detector.js` served
-with `page.route`. The final message is announced once, focus is not lost to
-the page body after Add, Dismiss or cancel, and Save areas / Load areas
-round-trips a `null` colour. axe runs in the inline prompt, the explicit prompt,
-running, model suggestions, no text, missing files and unsupported states.
+- on `text_rows_400x200.png` it adds three areas with the expected colour,
+  position and size (the tight line box plus 7 px padding);
+- on the mixed fixture the low-confidence colour is offered and not measured;
+- on `tests/fixtures/real/colour-contrast-test.jpg` it adds three areas, each
+  FAIL, with the overall status FAIL and a failing-regions table;
+- on the gradient and photo fixtures the photographic warning is shown and no
+  area is added;
+- on `detect_blind_spot_400x200.png` the page says no text was found and does
+  not call it a pass;
+- a keyboard-only run ends with focus on the Result heading.
 
 `web/tests/estimate-areas.spec.js` covers hand-drawn colour estimation on the
 real `photo-contrast-4.jpg`. It draws a box around the labelled "Contrast"
@@ -556,7 +523,7 @@ and cleared states.
 
 `web/tests/corpus-classification.spec.js` loads every image in
 `tests/corpus/real/` and `tests/corpus/synthetic/` through the page's file input
-and calls the same `propose_areas` entry point as "Find text automatically". It
+and calls the same `propose_areas` entry point as "Search without the model". It
 prints and writes `target/web-test/corpus-classification.md`, the source of the
 table in `docs/DETECTOR-EVAL.md`. It is a measurement, not a pass/fail gate.
 
@@ -1097,7 +1064,7 @@ so no mutation run is required.
   is deterministic: the first white line is High, a box over the second white
   and orange lines is Low, and a blank navy box is None. It covers a High
   estimate pre-filling the colour with the marker, Low and None leaving the
-  colour not set and unverified, Add all mixing both, editing with the text
+  colour not set and unverified, one search mixing both, editing with the text
   field or the picker removing the marker, clearing returning to not set, Save
   and Load round-tripping the marker and a user-set colour, the announcement's
   singular and plural forms, axe in the estimated suggestion and area states,

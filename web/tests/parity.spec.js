@@ -90,11 +90,11 @@ test('flat mode matches the CLI for the parity fixture', async ({ page }) => {
   // full-image area needs a colour to join the analysis request, where the
   // overlap is detected.
   await page.getByRole('button', { name: 'Add area' }).click();
-  await page
-    .locator('#area-list li')
-    .nth(1)
-    .locator('[data-field="colour"]')
-    .fill('#ffffff');
+  await setArea(
+    page,
+    { x: 0, y: 0, width: 400, height: 200, colour: '#ffffff' },
+    1,
+  );
   await expect(page.getByRole('alert')).toContainText(/overlap/i);
   expect(await readReport(page)).toEqual(rightReport);
 });

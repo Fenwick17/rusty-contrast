@@ -209,10 +209,17 @@ test('an overlapping area shows an alert and keeps the last good result', async 
   await expect(page.locator('#status-badge')).toContainText('PASS');
   const good = await readReport(page);
 
-  // A second full-image area overlaps the first one. It needs a colour to be
+  // Add area avoids the first area, so enlarge the second to the full image,
+  // which overlaps the first. It needs a colour to be
   // part of the analysis request, where the overlap is detected.
   const overlap = await addArea(page);
-  await setAreaFields(overlap, { colour: '#ffffff' });
+  await setAreaFields(overlap, {
+    x: 0,
+    y: 0,
+    width: 400,
+    height: 200,
+    colour: '#ffffff',
+  });
   await expect(page.getByRole('alert')).toContainText(/overlap/i);
 
   expect(await readReport(page)).toEqual(good);

@@ -3,12 +3,12 @@ import { AxeBuilder } from '@axe-core/playwright';
 
 import { useStubDetector } from './detector-stub.js';
 import {
-  findAllText,
+  findButton,
+  findStatus,
+  findText,
   loadImage,
   photoFixturePath,
   saveScreenshot,
-  suggestionItems,
-  textRowsFixturePath,
 } from './helpers.js';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -28,7 +28,7 @@ test.afterEach(async ({ page }, testInfo) => {
   );
 });
 
-test('the inline model prompt has no accessibility violations', async ({
+test('the download question has no accessibility violations', async ({
   page,
 }) => {
   await useStubDetector(page, { status: 'not-downloaded', mode: 'boxes' });
@@ -36,28 +36,12 @@ test('the inline model prompt has no accessibility violations', async ({
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadImage(page, photoFixturePath, '400x200');
 
-  await page.getByRole('button', { name: 'Find text automatically' }).click();
-  await expect(page.locator('#find-text-model')).toBeVisible();
-  await expect(page.locator('#find-text-model-download')).toBeVisible();
-  await expectNoViolations(page, 'find text model prompt');
-});
-
-test('the explicit model prompt has no accessibility violations', async ({
-  page,
-}) => {
-  await useStubDetector(page, { status: 'not-downloaded', mode: 'boxes' });
-  await page.emulateMedia({ colorScheme: 'light' });
-  await page.setViewportSize({ width: 1000, height: 900 });
-  await loadImage(page, textRowsFixturePath, '400x200');
-
-  await page
-    .getByRole('button', {
-      name: 'Find text with the text detection model',
-    })
-    .click();
-  await expect(page.locator('#find-text-model')).toBeVisible();
-  await expect(page.locator('#find-text-model-download')).toBeVisible();
-  await expectNoViolations(page, 'explicit find text model prompt');
+  await findButton(page).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(page.locator('#detector-confirm-text')).toContainText(
+    'Finding text needs this model.',
+  );
+  await expectNoViolations(page, 'download question');
 });
 
 test('the running model state has no accessibility violations', async ({
@@ -68,7 +52,7 @@ test('the running model state has no accessibility violations', async ({
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadImage(page, photoFixturePath, '400x200');
 
-  await page.getByRole('button', { name: 'Find text automatically' }).click();
+  await findButton(page).click();
   await expect(page.locator('#find-text-model-status')).toContainText(
     'Preparing image',
   );
@@ -76,14 +60,14 @@ test('the running model state has no accessibility violations', async ({
   await page.getByRole('button', { name: 'Cancel detection' }).click();
 });
 
-test('model suggestions have no accessibility violations', async ({ page }) => {
+test('found lines have no accessibility violations', async ({ page }) => {
   await useStubDetector(page, { status: 'ready', mode: 'boxes' });
   await page.emulateMedia({ colorScheme: 'light' });
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadImage(page, photoFixturePath, '400x200');
-  await findAllText(page);
+  await findText(page);
 
-  await expect(page.locator('#suggestions-model-note')).toBeVisible();
+  await expect(page.locator('#missing-text')).toBeVisible();
   await expectNoViolations(page, 'find text model suggestions');
 });
 
@@ -94,9 +78,9 @@ test('the no-text model state has no accessibility violations', async ({
   await page.emulateMedia({ colorScheme: 'light' });
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadImage(page, photoFixturePath, '400x200');
-  await findAllText(page);
+  await findText(page);
 
-  await expect(page.locator('#suggestions-status')).toContainText(
+  await expect(findStatus(page)).toContainText(
     'No text found',
   );
   await expectNoViolations(page, 'find text model no text');
@@ -110,7 +94,7 @@ test('the missing-files state has no accessibility violations', async ({
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadImage(page, photoFixturePath, '400x200');
 
-  await page.getByRole('button', { name: 'Find text automatically' }).click();
+  await findButton(page).click();
   await expect(page.locator('#find-text-model-status')).toContainText(
     'missing from browser storage',
   );
@@ -128,7 +112,7 @@ test('the unsupported state has no accessibility violations', async ({
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadImage(page, photoFixturePath, '400x200');
 
-  await page.getByRole('button', { name: 'Find text automatically' }).click();
+  await findButton(page).click();
   await expect(page.locator('#find-text-model-status')).toContainText(
     'not available',
   );
@@ -152,14 +136,13 @@ test('the final model message is announced once', async ({ page }) => {
         subtree: true,
       });
     };
-    record(document.getElementById('suggestions-status'));
     record(document.getElementById('find-text-model-status'));
   });
 
-  await page.getByRole('button', { name: 'Find text automatically' }).click();
+  await findButton(page).click();
   const finalMessage =
-    'Found 2 possible text lines. 0 have an estimated text colour.';
-  await expect(page.locator('#suggestions-status')).toHaveText(finalMessage);
+    'Found 2 lines of text. 2 need a text colour.';
+  await expect(findStatus(page)).toHaveText(finalMessage);
 
   const announcements = await page.evaluate(() => window.__announcements);
   expect(
@@ -167,37 +150,12 @@ test('the final model message is announced once', async ({ page }) => {
   ).toHaveLength(1);
 });
 
-test('focus is not lost to the page body after Add or Dismiss', async ({
-  page,
-}) => {
-  await useStubDetector(page, { status: 'ready', mode: 'boxes' });
-  await page.setViewportSize({ width: 1000, height: 900 });
-  await loadImage(page, photoFixturePath, '400x200');
-  await findAllText(page);
-
-  await suggestionItems(page)
-    .nth(0)
-    .getByRole('button', { name: 'Add Suggestion 1 as an area' })
-    .click();
-  expect(
-    await page.evaluate(() => document.activeElement === document.body),
-  ).toBe(false);
-
-  await suggestionItems(page)
-    .nth(0)
-    .getByRole('button', { name: 'Dismiss Suggestion 1' })
-    .click();
-  expect(
-    await page.evaluate(() => document.activeElement === document.body),
-  ).toBe(false);
-});
-
 test('focus is not lost to the page body after cancel', async ({ page }) => {
   await useStubDetector(page, { status: 'ready', mode: 'slow' });
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadImage(page, photoFixturePath, '400x200');
 
-  await page.getByRole('button', { name: 'Find text automatically' }).click();
+  await findButton(page).click();
   await expect(page.locator('#find-text-model-status')).toContainText(
     'Preparing image',
   );

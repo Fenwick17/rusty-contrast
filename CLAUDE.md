@@ -66,13 +66,12 @@ The real state is below.
 
 ## State of the photo flow (as of 2026-12-12, `main`)
 
-1. **Detection.** Two buttons. "Find text automatically" runs the classical
-   detector (good on flat graphics). "Find text with the text detection model"
-   always runs the model. The classical flat-versus-photo check
-   (`palette.flat_graphic`, top-16 colours cover at least 70%) classes every real
-   photo in the corpus as flat, so it cannot route photos; the explicit model
-   button is the workaround. Fixing the gate (slice 5c.2-2d) was planned and
-   never done.
+1. **Detection.** One "Find text" button always runs the model, and found lines
+   become areas at once (overlapping ones are skipped and counted). The classical
+   detector is "Search without the model" under More, "Flat graphics". The
+   classical flat-versus-photo check (`palette.flat_graphic`, top-16 colours
+   cover at least 70%) classes every real photo in the corpus as flat, so it
+   cannot route photos. Fixing the gate (slice 5c.2-2d) was never done.
 2. **The model.** PP-OCRv6 tiny DBNet, ONNX, Apache-2.0, 1,780,590 bytes, run by
    onnxruntime-web 1.31.1 (MIT, single thread) in a module Worker. Honest download
    16.7 MB raw (about 4 MB with brotli). Opt-in consent dialog, progress, cancel,
@@ -96,7 +95,7 @@ The real state is below.
    relative to the frame).
 5. **UI behaviour.** High pre-fills the area colour with "Estimated from the
    image. Check it." Low shows a group "Possible text colours (low confidence)"
-   with up to two buttons ("Best guess", "Other possibility"); choosing one sets
+   with up to two buttons ("Option 1", "Option 2"); choosing one sets
    the colour with "Chosen from a low-confidence suggestion. Check it." None leaves
    the colour not set. An area with no colour is UNVERIFIED and never counts as a
    pass. Hand-drawn areas start with no colour and auto-estimate after a 600 ms

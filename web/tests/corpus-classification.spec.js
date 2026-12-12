@@ -2,13 +2,13 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { repoRoot } from './helpers.js';
+import { findButton, repoRoot } from './helpers.js';
 
 // Measure the app's classical flat-graphic check on every corpus image.
 //
 // This is a measurement, not a pass/fail gate: it loads each image through the
 // page's file input and calls the same `propose_areas` WASM entry point that
-// "Find text automatically" uses, then writes a Markdown table to
+// "Search without the model" uses, then writes a Markdown table to
 // `target/web-test/corpus-classification.md`. The table in
 // `docs/DETECTOR-EVAL.md` is copied from that output, never hand-written.
 
@@ -54,7 +54,7 @@ test('the classical check classifies every corpus image', async ({ page }) => {
         // The find button only enables once the image and the WASM module are
         // both ready, so this also waits for `init()` before `propose_areas`.
         await expect(
-          page.getByRole('button', { name: 'Find text automatically' }),
+          findButton(page),
         ).toBeEnabled();
         firstImage = false;
       }
