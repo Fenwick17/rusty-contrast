@@ -9,6 +9,8 @@
 //! candidate is integrated here.
 
 mod candidates;
+mod colour_box_robustness;
+mod colour_box_robustness_jk;
 mod colour_estimate;
 mod colour_eval;
 mod colour_failures;
@@ -89,6 +91,14 @@ fn main() -> Result<()> {
 
     if std::env::args().any(|arg| arg == "--colour-failures") {
         return colour_failures_report(&repo_root, &paths);
+    }
+
+    if std::env::args().any(|arg| arg == "--box-robustness") {
+        return box_robustness(&repo_root, &paths);
+    }
+
+    if std::env::args().any(|arg| arg == "--box-robustness-jk") {
+        return box_robustness_jk(&repo_root, &paths);
     }
 
     if std::env::args().any(|arg| arg == "--unclip-ratio") {
@@ -474,6 +484,31 @@ fn colour_failures_report(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
     let path = colour_failures::run(repo_root, Some(&output))
         .context("writing the colour-failure diagnostic")?;
     println!("\nwrote {}", path.display());
+    Ok(())
+}
+
+fn box_robustness(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
+    let evaluation = colour_box_robustness::run(repo_root).context("evaluating box robustness")?;
+    colour_box_robustness::print(&evaluation);
+    std::fs::create_dir_all(&paths.output_dir)
+        .with_context(|| format!("creating {}", paths.output_dir.display()))?;
+    let json_path = paths.output_dir.join("box-robustness.json");
+    std::fs::write(&json_path, serde_json::to_string_pretty(&evaluation)?)
+        .with_context(|| format!("writing {}", json_path.display()))?;
+    println!("\nwrote {}", json_path.display());
+    Ok(())
+}
+
+fn box_robustness_jk(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
+    let evaluation =
+        colour_box_robustness_jk::run(repo_root).context("evaluating Method J, K and K+J")?;
+    colour_box_robustness_jk::print(&evaluation);
+    std::fs::create_dir_all(&paths.output_dir)
+        .with_context(|| format!("creating {}", paths.output_dir.display()))?;
+    let json_path = paths.output_dir.join("box-robustness-jk.json");
+    std::fs::write(&json_path, serde_json::to_string_pretty(&evaluation)?)
+        .with_context(|| format!("writing {}", json_path.display()))?;
+    println!("\nwrote {}", json_path.display());
     Ok(())
 }
 
