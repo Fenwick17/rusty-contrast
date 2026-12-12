@@ -43,7 +43,7 @@ const BUCKETS_PER_CHANNEL: usize = 1 << TEXT_COLOUR_BUCKET_BITS;
 pub const TEXT_COLOUR_HIGH_SCORE: f64 = 0.05;
 
 /// The best score must be at least this many times the runner-up.
-pub const TEXT_COLOUR_HIGH_MARGIN: f64 = 2.0;
+pub const TEXT_COLOUR_HIGH_MARGIN: f64 = 3.0;
 
 /// Ring padding as a fraction of the box height.
 pub const TEXT_COLOUR_RING_FRACTION: f64 = 0.3;
@@ -523,7 +523,7 @@ mod tests {
         // so each inside share is 96 / 1200 = 0.08. The ring is white, so both
         // scores are 0.08. Neither colour is within 24 of the white ring median
         // and red is far from the white-to-black line, so Method C removes
-        // neither. The margin is 1x, below the 2x high threshold, and the tie
+        // neither. The margin is 1x, below the 3x high threshold, and the tie
         // goes to the lower packed colour, black.
         let white = Rgb8::WHITE;
         let black = Rgb8::BLACK;
@@ -774,8 +774,8 @@ mod tests {
         );
 
         assert_eq!(result.colour, Some(black));
-        // 96/880 is exactly twice 48/880, so the margin rule makes it High.
-        assert_eq!(result.confidence, TextColourConfidence::High);
+        // 96/880 is only twice 48/880, below the 3x margin, so it is Low.
+        assert_eq!(result.confidence, TextColourConfidence::Low);
         assert_eq!(result.candidates.len(), 2);
         assert_eq!(result.candidates[0].colour, black);
         assert!(
@@ -1261,12 +1261,13 @@ mod tests {
         );
         // Just below the floor is Low.
         assert_eq!(confidence_for(0.049_999, 0.0), TextColourConfidence::Low);
-        // Exactly twice the runner-up is High.
-        assert_eq!(confidence_for(0.1, 0.05), TextColourConfidence::High);
-        // Just above twice the runner-up is Low.
-        assert_eq!(confidence_for(0.1, 0.050_001), TextColourConfidence::Low);
-        // Below twice the runner-up is Low.
-        assert_eq!(confidence_for(0.09, 0.05), TextColourConfidence::Low);
+        // Exactly three times the runner-up is High. 0.75 and 0.25 are exact in
+        // binary, so the boundary itself is tested.
+        assert_eq!(confidence_for(0.75, 0.25), TextColourConfidence::High);
+        // A runner-up just over a third of the score is Low.
+        assert_eq!(confidence_for(0.75, 0.250_001), TextColourConfidence::Low);
+        // Twice the runner-up, the old margin, is Low.
+        assert_eq!(confidence_for(0.5, 0.25), TextColourConfidence::Low);
         // A zero score is Low, not None: the candidate was valid.
         assert_eq!(confidence_for(0.0, 0.0), TextColourConfidence::Low);
     }

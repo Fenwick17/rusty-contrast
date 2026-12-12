@@ -1045,7 +1045,7 @@ hand-computed values and one property test.
 - **Candidates.** The rounded bucket mean, the lower-bucket tie-break, and
   hand-computed bucket indices and packed values.
 - **Confidence.** The label strings and the inclusive boundaries at exactly
-  0.05 and exactly 2x the runner-up, plus just-below and just-above cases.
+  0.05 and exactly 3x the runner-up, plus just-below and just-above cases.
 - **Typed errors.** Zero width and zero height return `EmptyArea`; an area past
   the right or bottom edge, including a `u32` overflow, returns
   `AreaOutsideFrame`; an area touching the right and bottom edges is allowed.

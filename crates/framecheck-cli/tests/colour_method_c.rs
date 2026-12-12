@@ -6,6 +6,9 @@
 //! `photo-text-black.jpg` lines added by the 40-line low-confidence follow-up.
 //! They are not generated from `framecheck-core`'s own output.
 //!
+//! Four lines are Low instead of High because the High margin is 3x. They are
+//! the four in the "Wrong High fixes: follow-up" table of the same document.
+//!
 //! The model boxes are checked in at
 //! `crates/framecheck-cli/tests/fixtures/colour-method-c-boxes.json` so this
 //! test runs without the paddle-tiny model. They are the boxes the evaluation
@@ -186,7 +189,7 @@ const EXPECTATIONS: &[Expectation] = &[
         "photo-contrast-people.jpg",
         1,
         Some("fc0202"),
-        TextColourConfidence::High,
+        TextColourConfidence::Low,
     ),
     (
         "photo-contrast-people.jpg",
@@ -205,7 +208,7 @@ const EXPECTATIONS: &[Expectation] = &[
         "flat-contrast-outline-1.jpg",
         1,
         Some("0107fc"),
-        TextColourConfidence::High,
+        TextColourConfidence::Low,
     ),
     (
         "flat-contrast-outline-1.jpg",
@@ -223,7 +226,7 @@ const EXPECTATIONS: &[Expectation] = &[
         "photo-contrast-outline.jpg",
         2,
         Some("0107fc"),
-        TextColourConfidence::High,
+        TextColourConfidence::Low,
     ),
     (
         "photo-contrast-people-outline.jpg",
@@ -235,7 +238,7 @@ const EXPECTATIONS: &[Expectation] = &[
         "photo-contrast-people-outline.jpg",
         2,
         Some("fc0202"),
-        TextColourConfidence::High,
+        TextColourConfidence::Low,
     ),
     (
         "photo-contrast-people-outline.jpg",
@@ -394,9 +397,13 @@ fn core_estimator_matches_method_c_on_every_model_box() {
 
 /// The rank of the truth colour among the kept candidates on the Low/None
 /// lines, hand-written from the rank table in `docs/DETECTOR-EVAL.md`
-/// ("Low-confidence suggestions"). The None line is not listed because it has
+/// ("Low-confidence suggestions") and the 3x margin follow-up table. The None line is not listed because it has
 /// no candidates.
 const TRUTH_RANKS: &[(&str, usize, usize)] = &[
+    ("photo-contrast-people.jpg", 1, 1),
+    ("photo-contrast-people-outline.jpg", 2, 1),
+    ("photo-contrast-outline.jpg", 2, 1),
+    ("flat-contrast-outline-1.jpg", 1, 1),
     ("photo-text-black.jpg", 1, 1),
     ("photo-contrast-6.jpg", 2, 1),
     ("photo-contrast-outline.jpg", 1, 1),
@@ -407,7 +414,7 @@ const TRUTH_RANKS: &[(&str, usize, usize)] = &[
     ("photo-text-cyan.jpg", 1, 2),
 ];
 
-/// The truth colour is the first kept candidate on five Low lines and the
+/// The truth colour is the first kept candidate on nine Low lines and the
 /// second on three more. The expectations are the rank table in
 /// `docs/DETECTOR-EVAL.md`, not this code's output.
 #[test]

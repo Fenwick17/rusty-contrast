@@ -326,7 +326,7 @@ test.describe('the explicit model button with a stubbed detector', () => {
       .click();
 
     await expect(page.locator('#suggestions-status')).toHaveText(
-      'Found 2 possible text lines. 1 has an estimated text colour.',
+      'Found 2 possible text lines. 0 have an estimated text colour. 1 has possible colours to choose from.',
     );
     await expect(page.locator('#suggestions-model-note')).toBeVisible();
     await expect(page.locator('#suggestions-classical-note')).toBeHidden();
@@ -339,12 +339,21 @@ test.describe('the explicit model button with a stubbed detector', () => {
       .getByRole('button', { name: 'Add Suggestion 1 as an area' })
       .click();
     const area = page.locator('#area-list li').first();
-    // The first half of `text_rows` contains the white text lines, so the
-    // estimator returns a High white estimate and the area is pre-filled with
-    // the estimated marker. This is the new 5c.2-3b behaviour; the not-set
-    // state is covered by the photo fixture in the find-flow tests below.
+    // The first half of `text_rows` holds two rows of white glyphs and one
+    // equal row of #f2c400 glyphs, so white scores exactly 2x the gold. That is
+    // below the 3x margin: the estimate is Low, nothing is pre-filled and both
+    // colours are offered, white first. High pre-fill is in estimate-ui.spec.js.
+    await expect(area.locator('[data-field="colour"]')).toHaveValue('');
+    await expect(area.locator('[data-role="colour-estimated"]')).toBeHidden();
+    await expect(area.locator('[data-role="result"]')).toContainText(
+      'UNVERIFIED',
+    );
+    const colours = area.locator('.colour-suggestion');
+    await expect(colours).toHaveCount(2);
+    await expect(colours.nth(0)).toHaveAttribute('data-colour', '#ffffff');
+    await expect(colours.nth(1)).toHaveAttribute('data-colour', '#f2c400');
+    await colours.nth(0).click();
     await expect(area.locator('[data-field="colour"]')).toHaveValue('#ffffff');
-    await expect(area.locator('[data-role="colour-estimated"]')).toBeVisible();
     await expect(area.locator('[data-role="result"]')).not.toContainText(
       'UNVERIFIED',
     );
@@ -371,7 +380,7 @@ test.describe('the explicit model button with a stubbed detector', () => {
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.getByRole('button', { name: 'Download', exact: true }).click();
     await expect(page.locator('#suggestions-status')).toHaveText(
-      'Found 2 possible text lines. 1 has an estimated text colour.',
+      'Found 2 possible text lines. 0 have an estimated text colour. 1 has possible colours to choose from.',
     );
     expect(await page.evaluate(() => window.__detectorStub.calls)).toBe(1);
   });

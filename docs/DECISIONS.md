@@ -433,6 +433,26 @@ These are standing product constraints. They apply to every slice, not only the 
 - **No core change.** This slice changes only the web modules, tests and docs. `framecheck-core` and `framecheck-wasm` are unchanged, so no mutation run is required. The estimator, its constants and the analysis are unchanged.
 - **Tests.** `web/tests/low-confidence-suggestions.spec.js` draws the checked-in model boxes for `photo-text-black.jpg` line 1 and `photo-contrast-small.jpg` line 1 and checks the candidates against the truth in `tests/corpus/colours.toml` and the rank table in `docs/DETECTOR-EVAL.md`: a suggestion within 16 per channel of `#0a0a0a`; two suggestions with one within 16 of `#fffdff`; choosing one sets the colour, shows the note, moves focus and announces it; a typed colour survives a box move and the explicit button and hides the suggestions; High and None show none; the keyboard path works; the areas file round-trips `colour_suggested`; the model summary counts possible colours; and axe runs with the suggestions visible. `web/tests/unit/areas-file.test.js` covers the additive marker, and `web/tests/estimate-crop.spec.js` now reads its line count from the checked-in model-box fixture instead of a hard-coded number.
 
+## High margin 3x (branch `high-margin-3x`, awaiting a decision)
+
+**Not adopted on `main`.** This section applies only if the branch is merged. Adam decides after testing outlined text from outside the corpus.
+
+- **Change.** `TEXT_COLOUR_HIGH_MARGIN` goes from 2 to 3: a High answer must score at least three times its runner-up. The score floor (0.05), candidates, scores and colours do not change; only High can become Low. It replaces the 2x margin in the sections above.
+- **It missed its pre-registered rule.** Method J 0.05 / 3 in `docs/DETECTOR-EVAL.md` ("Wrong High fixes") needed no wrong High and at least 28 correct High. It has 1 and 27. Adopting it would be a product decision made outside that rule.
+- **Before and after, shipped estimator:**
+
+| Set | Margin | Correct High | Wrong High | Low (correct) | None | Truth among suggestions |
+| --- | --- | --- | --- | --- | --- | --- |
+| 40 model boxes | 2x | 31 | 0 | 8 (5) | 1 | 39 |
+| 40 model boxes | 3x | 27 | 0 | 12 (9) | 1 | 39 |
+| 360 stress boxes | 2x | 270 | 6 | 74 (40) | 10 | 336 |
+| 360 stress boxes | 3x | 228 | 1 | 121 (82) | 10 | 336 |
+
+- **Cost.** Four model-box lines become one click instead of none: `flat-contrast-outline-1.jpg` 1, `photo-contrast-outline.jpg` 2, `photo-contrast-people-outline.jpg` 2 and `photo-contrast-people.jpg` 1. The right colour is the first suggestion on all four.
+- **Two text colours in one box.** A box with twice as much of one text colour as another was High at 2x and is Low at 3x, so both colours are offered.
+- **Remaining wrong High.** `photo-text-cyan.jpg` line 1 with the box grown 12% returns the cloud colour. The named hand-drawn box on `photo-contrast-small.jpg` is now Low.
+- **Evaluation tool.** Its own Method C, D and E copies keep the 2x margin, because they reproduce the recorded experiments.
+
 ## Accessibility (WCAG 2.2 AA)
 
 - The web UI targets WCAG 2.2 AA in light, dark and forced-colors modes. The success-criterion checklist, the automated coverage split and the pending manual audit live in `docs/ACCESSIBILITY.md`. That document states "targets WCAG 2.2 AA, manual audit pending"; no conformance is claimed.
