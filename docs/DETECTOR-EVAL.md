@@ -2426,3 +2426,367 @@ Low and wrong, so this is a side effect of the tighter 1.50 boxes, not of the
 shipped configuration. It is recorded here rather than hidden. Ratios 1.00 and
 0.84 change only their overlap pairs; their Method C counts and per-line
 results are unchanged.
+
+## Box robustness
+
+This experiment is evaluation-only. It does not change `framecheck-core` or the
+web app. It uses only the sixteen images in `tests/corpus/real/` (40 labelled
+lines), the shipped estimator `framecheck_core::estimate_text_colour` (Method A)
+and the correctness rule: every RGB channel within 16 of the truth fill in
+`tests/corpus/colours.toml`. The model box for a line is the best-IoU box from
+`paddle-tiny` with the shipped `boxes_from_map` post-process (unclip 1.2,
+overlap resolution), exactly as the model-box evaluation above. The stress set,
+Method H and the success rule below were written down before the experiment was
+run; no percentage, tolerance or rule was changed after seeing a result. The
+code is in `tools/detector-eval/crates/eval/src/colour_box_robustness.rs`; the
+run entry point is `cargo eval-detect --box-robustness`.
+
+### Fixed stress set
+
+For each of the 40 labelled lines, the model box plus eight perturbed boxes,
+each clamped to the image:
+
+- **grow 4%** and **grow 12%**: move the left and right sides outward by 4% or
+  12% of the box width, and the top and bottom sides outward by 4% or 12% of
+  the box height.
+- **shrink 4%** and **shrink 12%**: the same offsets inward.
+- **shift 6% up, down, left, right**: move the whole box by 6% of the box height
+  vertically (up, down) or 6% of the box width horizontally (left, right).
+
+An offset is rounded to the nearest integer pixel (half away from zero). After
+the offset, each side is clamped to the image: the left and top coordinates to
+at least 0, the right and bottom coordinates to at most the image width and
+height. A clamped box is kept at least one pixel wide and one pixel high. The
+offset for a side is a percentage of the box dimension perpendicular to that
+side; this reading keeps every perturbed box non-degenerate.
+
+The named case is `photo-contrast-small.jpg`, box `x=355 y=86 w=156 h=44`
+(image pixels), truth `#fffdff`. It is reported separately and is not one of the
+40 x 9 stress boxes.
+
+### Method H (agreement)
+
+For a box, Method H runs the shipped estimator three times: on the box itself
+(the original), on the box shrunk 8% and on the box grown 8%, using the same
+offset and clamping rules as the stress set. Let `C` be the original estimate.
+
+- If `C` is `None`, the result is `None`.
+- Otherwise the result keeps `C`'s colour. It is `High` only when `C` is `High`
+  and every colour returned by the shrunk and grown estimates (at any
+  confidence, when one exists) is within 16 per channel of `C`'s colour. If a
+  shrunk or grown estimate returns no colour, it does not disqualify `C`.
+- In every other case the result is `Low`, with `C`'s colour and the three
+  estimates' colours recorded as candidates.
+
+No other rule changes: the estimator, its candidates, its scores and its
+High/Low rule are the shipped ones, and Method H only post-processes the
+confidence.
+
+### Success rule
+
+Method H succeeds only if both hold:
+
+1. **No wrong High.** Across all 40 x 9 stress boxes and the named box, no
+   result is `High` with a colour outside 16 per channel of the truth.
+2. **Enough correct High on the model boxes.** On the 40 unperturbed model
+   boxes, at least 28 results are `High` and correct. The current estimator has
+   31 correct High on those boxes.
+
+If either condition fails, Method H is rejected and no percentage or rule is
+changed afterwards.
+
+### Result (2026-12-12)
+
+Run with `cargo run -p detector-eval -- --box-robustness` from
+`tools/detector-eval/`. The tool writes
+`target/detector-eval/box-robustness.json`. The model boxes are reproduced from
+the cached paddle-tiny raw probability maps with the shipped post-process; the
+40 unperturbed model boxes give 31 correct High for the current estimator,
+matching the pre-registered baseline.
+
+#### Step 1: current estimator
+
+| Perturbation | Boxes | Wrong High | Correct High | Low | None |
+| --- | --- | --- | --- | --- | --- |
+| original | 40 | 0 | 31 | 8 | 1 |
+| grow 4% | 40 | 1 | 31 | 7 | 1 |
+| shrink 4% | 40 | 0 | 32 | 7 | 1 |
+| grow 12% | 40 | 3 | 20 | 16 | 1 |
+| shrink 12% | 40 | 1 | 33 | 6 | 0 |
+| shift up | 40 | 0 | 31 | 8 | 1 |
+| shift down | 40 | 1 | 32 | 6 | 1 |
+| shift left | 40 | 0 | 30 | 8 | 2 |
+| shift right | 40 | 0 | 30 | 8 | 2 |
+| **Total** | **360** | **6** | **270** | **74** | **10** |
+
+`Low` counts every Low answer; the JSON records how many of them are correct.
+
+Wrong High answers (6):
+
+| Image | Line | Perturbation | Estimate | Truth |
+| --- | --- | --- | --- | --- |
+| `photo-contrast-6.jpg` | 2 | grow 12% | `#353234` | `#fbfdfa` |
+| `photo-contrast-small.jpg` | 1 | grow 4% | `#030305` | `#fffdff` |
+| `photo-contrast-small.jpg` | 1 | shift down | `#030305` | `#fffdff` |
+| `photo-contrast-small.jpg` | 2 | grow 12% | `#2e4f93` | `#fffdff` |
+| `photo-contrast-small.jpg` | 2 | shrink 12% | `#030305` | `#fffdff` |
+| `photo-text-cyan.jpg` | 1 | grow 12% | `#c8d1da` | `#00d6ff` |
+
+Named case: `photo-contrast-small.jpg`, box `x=355 y=86 w=156 h=44`, truth
+`#fffdff`. The current estimator returns `#030305` with High confidence, a
+wrong High. This reproduces the hand-found failure.
+
+#### Step 2: Method H
+
+| Perturbation | Boxes | Wrong High | Correct High | Low | None |
+| --- | --- | --- | --- | --- | --- |
+| original | 40 | 0 | 28 | 11 | 1 |
+| grow 4% | 40 | 1 | 27 | 11 | 1 |
+| shrink 4% | 40 | 0 | 30 | 9 | 1 |
+| grow 12% | 40 | 1 | 14 | 24 | 1 |
+| shrink 12% | 40 | 1 | 32 | 7 | 0 |
+| shift up | 40 | 0 | 28 | 11 | 1 |
+| shift down | 40 | 1 | 28 | 10 | 1 |
+| shift left | 40 | 0 | 28 | 10 | 2 |
+| shift right | 40 | 0 | 27 | 11 | 2 |
+| **Total** | **360** | **4** | **242** | **104** | **10** |
+
+Wrong High answers (4):
+
+| Image | Line | Perturbation | Estimate | Truth |
+| --- | --- | --- | --- | --- |
+| `photo-contrast-small.jpg` | 1 | grow 4% | `#030305` | `#fffdff` |
+| `photo-contrast-small.jpg` | 1 | shift down | `#030305` | `#fffdff` |
+| `photo-contrast-small.jpg` | 2 | shrink 12% | `#030305` | `#fffdff` |
+| `photo-text-cyan.jpg` | 1 | grow 12% | `#c8d1da` | `#00d6ff` |
+
+Named case: Method H returns `#030305` with High confidence, a wrong High.
+
+#### Success rule
+
+- **(a) No wrong High: no.** Method H has four wrong High answers across the
+  360 stress boxes and one on the named case.
+- **(b) At least 28 correct High on the 40 model boxes: yes.** Method H has 28
+  correct High on the 40 unperturbed model boxes (the current estimator has 31).
+
+Method H **FAILED** condition (a). It is rejected. No percentage, tolerance or
+rule was changed after this result, and the experiment stops here.
+
+## Wrong High fixes
+
+This experiment is evaluation-only. It does not change `framecheck-core` or the
+web app. It uses the same sixteen images, 40 labelled lines, model boxes, stress
+set and correctness rule as "Box robustness" above. The methods, constants and
+success rule below were written down before the experiment was run; no
+threshold, tolerance or rule was changed after seeing a result. The code is in
+`tools/detector-eval/crates/eval/src/colour_box_robustness_jk.rs`; the run entry
+point is `cargo run -p detector-eval -- --box-robustness-jk` from
+`tools/detector-eval/`.
+
+### Fixed stress set and success rule
+
+The stress set is exactly the one in "Box robustness": the 40 model boxes plus
+eight perturbations each (grow 4%, shrink 4%, grow 12%, shrink 12%, shift
+up/down/left/right), 360 boxes, plus the named case `photo-contrast-small.jpg`
+box `x=355 y=86 w=156 h=44`, truth `#fffdff`. Correctness is every RGB channel
+within 16 of the truth fill.
+
+A method succeeds only if both hold:
+
+1. **No wrong High.** Across all 360 stress boxes and the named box, no result
+   is `High` with a colour outside 16 per channel of the truth.
+2. **Enough correct High on the model boxes.** On the 40 unperturbed model
+   boxes, at least 28 results are `High` and correct.
+
+If either condition fails, the method is rejected. No percentage, tolerance or
+rule is changed afterwards.
+
+### Method J: raise the bar
+
+Method J is the shipped estimator (Method A) on the box, with its colour, score
+and runner-up unchanged. Only the confidence rule changes. For a score floor
+`F` and a margin ratio `R`, the result is:
+
+- `None` when Method A returns no colour;
+- `High` when the score is at least `F` and at least `R` times the runner-up;
+- `Low` otherwise.
+
+The six combinations are `F` in {0.05, 0.10} and `R` in {2, 3, 4}. The
+combination (0.05, 2) is the current rule. All six are reported.
+
+### Method K: outward walk
+
+Method K starts from Method C's kept list: the candidates that passed the stroke
+test and were not removed as background-like or blend. The candidate colours and
+scores are Method C's.
+
+For a candidate `X` in the kept list:
+
+- **Mask.** `M_X` is the set of frame pixels inside the box whose red, green and
+  blue channels are each within 16 of `X`'s colour.
+- **Boundary pixel.** A pixel `p` in `M_X` with at least one of its four
+  orthogonal neighbours (up, down, left, right) not in `M_X`. A neighbour
+  outside the frame counts as not in `M_X`.
+- **Distance.** For a pixel `q`, `d(q)` is the largest of the three absolute
+  channel differences between `q` and `X`.
+- **Local gradient direction.** At a boundary pixel `p = (x, y)`, let
+  `gx = d(x+1, y) - d(x-1, y)` and `gy = d(x, y+1) - d(x, y-1)`, where a
+  neighbour outside the frame is replaced by the nearest in-frame pixel
+  (coordinates clamped). If `gx` and `gy` are both zero, use the mask normal:
+  the sum of the unit vectors from `p` to each orthogonal neighbour not in
+  `M_X`. If that sum is also zero, the pixel has no direction and contributes no
+  neighbour colour. Otherwise normalise `(gx, gy)` (or the mask normal) to a
+  unit vector `(ux, uy)`.
+- **Walk.** For `t = 1, 2, ..., 6`, sample the pixel at
+  `(round(x + t*ux), round(y + t*uy))`. If the unrounded sample is outside the
+  frame, the walk stops with no clear transition. If the sampled colour has
+  `d > 24` (at least one channel differs from `X` by more than 24), the
+  neighbour colour of `p` is that sampled colour and the walk stops. If no
+  sample in `t = 1..6` has `d > 24`, `p` has no clear transition and contributes
+  no neighbour colour.
+- **Enclosure.** For two distinct kept candidates `X` and `Y`, let `B_X` be the
+  boundary pixels of `X`. Let `R_X(Y)` be the number of pixels in `B_X` whose
+  neighbour colour is within 16 per channel of `Y`. `X` is enclosed by `Y` when
+  `|B_X| > 0` and `R_X(Y) / |B_X| >= tau`. A pixel with no clear transition
+  counts in `|B_X|` and does not count in `R_X(Y)`.
+- **Outline.** `Y` is an outline when there is an `X` such that `X` is enclosed
+  by `Y` and `|B_Y| > 0` and `R_Y(X) / |B_Y| <= 0.40`, where `R_Y(X)` is the
+  number of pixels in `B_Y` whose neighbour colour is within 16 per channel of
+  `X`. A pixel with no clear transition counts in `|B_Y|` and does not count in
+  `R_Y(X)`.
+- **Removal and ranking.** Every `Y` that is an outline is removed from the kept
+  list. The remaining candidates are ranked as Method C: highest score first,
+  ties by packed RGB ascending. The best is `High` when its score is at least
+  0.05 and at least 2.0 times the runner-up, otherwise `Low`. With no candidate
+  remaining the result is `None`.
+
+`tau` is 0.6 and 0.7; both are reported.
+
+### Method K+J
+
+The J combination used with Method K is chosen on the 40 unperturbed model
+boxes: among the six combinations, keep those with zero wrong High on those
+boxes, then choose the one with the most correct High on those boxes. Ties go to
+the lower score floor, then the lower margin ratio. Method K+J is Method K with
+the chosen combination's score floor and margin ratio in place of 0.05 and 2.0.
+It is reported for both taus, one row per tau, because the task defines K+J on
+the same tau grid as K. The chosen combination is reported.
+
+### Reporting
+
+For the current estimator, the six J rows, the two K rows and the two K+J rows,
+the report gives wrong High, correct High, Low and None over the 360 stress
+boxes, and correct High on the 40 unperturbed model boxes. It lists every
+remaining wrong High (at most 20 rows) and the named box result. If no method
+passes both conditions, the report says so plainly and stops.
+
+### Result (2026-12-12)
+
+Run with `cargo run --release -p detector-eval -- --box-robustness-jk` from
+`tools/detector-eval/`. The tool writes
+`target/detector-eval/box-robustness-jk.json`. The current estimator reproduces
+the pre-registered baseline: 6 wrong High, 270 correct High, 74 Low and 10 None
+over the 360 stress boxes, and 31 correct High on the 40 unperturbed model
+boxes.
+
+#### Totals
+
+| Method | Wrong High | Correct High | Low | None | Model correct High | Passes (a) and (b) |
+| --- | --- | --- | --- | --- | --- | --- |
+| current | 6 | 270 | 74 | 10 | 31 | no |
+| J 0.05 / 2 | 6 | 270 | 74 | 10 | 31 | no |
+| J 0.05 / 3 | 1 | 228 | 121 | 10 | 27 | no |
+| J 0.05 / 4 | 1 | 213 | 136 | 10 | 27 | no |
+| J 0.10 / 2 | 6 | 260 | 84 | 10 | 30 | no |
+| J 0.10 / 3 | 1 | 225 | 124 | 10 | 27 | no |
+| J 0.10 / 4 | 1 | 211 | 138 | 10 | 27 | no |
+| K tau 0.6 | 5 | 276 | 69 | 10 | 32 | no |
+| K tau 0.7 | 5 | 276 | 69 | 10 | 32 | no |
+| K+J tau 0.6 | 5 | 276 | 69 | 10 | 32 | no |
+| K+J tau 0.7 | 5 | 276 | 69 | 10 | 32 | no |
+
+The chosen J combination is 0.05 / 2, the current rule. K+J therefore uses the
+current thresholds and has the same answers as K.
+
+#### Named case
+
+| Method | Named result | Outcome |
+| --- | --- | --- |
+| current | `#030305` high | wrong High |
+| J 0.05 / 2 | `#030305` high | wrong High |
+| J 0.05 / 3 | `#030305` low | Low |
+| J 0.05 / 4 | `#030305` low | Low |
+| J 0.10 / 2 | `#030305` high | wrong High |
+| J 0.10 / 3 | `#030305` low | Low |
+| J 0.10 / 4 | `#030305` low | Low |
+| K tau 0.6 | `#030305` high | wrong High |
+| K tau 0.7 | `#030305` high | wrong High |
+| K+J tau 0.6 | `#030305` high | wrong High |
+| K+J tau 0.7 | `#030305` high | wrong High |
+
+#### Remaining wrong High
+
+The six distinct wrong High answers are unchanged from the current estimator. The
+table names the methods that still produce each one.
+
+| Image | Line | Perturbation | Estimate | Truth | Still wrong High in |
+| --- | --- | --- | --- | --- | --- |
+| `photo-contrast-6.jpg` | 2 | grow 12% | `#353234` | `#fbfdfa` | current, J 0.05/2, J 0.10/2, K 0.6, K 0.7, K+J 0.6, K+J 0.7 |
+| `photo-contrast-small.jpg` | 1 | grow 4% | `#030305` | `#fffdff` | current, J 0.05/2, J 0.10/2, K 0.6, K 0.7, K+J 0.6, K+J 0.7 |
+| `photo-contrast-small.jpg` | 1 | shift down | `#030305` | `#fffdff` | current, J 0.05/2, J 0.10/2, K 0.6, K 0.7, K+J 0.6, K+J 0.7 |
+| `photo-contrast-small.jpg` | 2 | grow 12% | `#2e4f93` | `#fffdff` | current, J 0.05/2, J 0.10/2, K 0.6, K 0.7, K+J 0.6, K+J 0.7 |
+| `photo-contrast-small.jpg` | 2 | shrink 12% | `#030305` | `#fffdff` | current, J 0.05/2, J 0.10/2 |
+| `photo-text-cyan.jpg` | 1 | grow 12% | `#c8d1da` | `#00d6ff` | all eleven methods |
+
+K removes the `photo-contrast-small.jpg` line 2 shrink 12% wrong High (5 wrong
+High instead of 6). It does not remove the other outline cases or the cyan case.
+Raising the J bar to 3 or 4 removes the five outline wrong High answers but keeps
+the cyan one, and drops the unperturbed correct High count to 27, below the
+required 28.
+
+#### Conclusion
+
+**No method passes both conditions.**
+
+- **(a) No wrong High: no.** J 0.05/3, J 0.05/4, J 0.10/3 and J 0.10/4 each
+  leave one wrong High (`photo-text-cyan.jpg` line 1 grow 12%). K and K+J leave
+  five. The named case is still a wrong High for K and K+J.
+- **(b) At least 28 correct High on the 40 model boxes: no for the J rows that
+  reduce the wrong High count.** Those four J rows have 27 correct High. K and
+  K+J have 32, but they fail (a).
+
+Method J, Method K and Method K+J are all rejected. No threshold, tolerance or
+rule was changed after this result, and the experiment stops here.
+
+### Wrong High fixes: follow-up
+
+This follow-up is evaluation-only and does not change any method. It reports the
+J 0.05/3 row in more detail.
+
+#### The one remaining wrong High
+
+| Image | Line | Perturbation | Returned | Truth | Score | Runner-up | Named box |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `photo-text-cyan.jpg` | 1 | grow 12% | `#c8d1da` | `#00d6ff` | 0.1650 | 0.0341 | no |
+
+It is not the named box. The named box is `photo-contrast-small.jpg` box
+`x=355 y=86 w=156 h=44`, truth `#fffdff`.
+
+#### The four model-box lines that lose High
+
+Compared with the current rule, J 0.05/3 returns `Low` on these four lines. The
+returned colour is unchanged; only the confidence drops. The truth rank is the
+position of the first candidate within 16 per channel of the truth in the
+candidate list ordered by score (ties by packed RGB ascending).
+
+| Image | Line | Returned | Confidence | Truth rank |
+| --- | --- | --- | --- | --- |
+| `flat-contrast-outline-1.jpg` | 1 | `#0107fc` | low | 1 |
+| `photo-contrast-outline.jpg` | 2 | `#0107fc` | low | 1 |
+| `photo-contrast-people-outline.jpg` | 2 | `#fc0202` | low | 1 |
+| `photo-contrast-people.jpg` | 1 | `#fc0202` | low | 1 |
+
+All four have the truth at rank 1: the returned colour is the top candidate and
+is within 16 of the truth. The loss is purely the margin test: each score is at
+least 0.05 but less than three times the runner-up (ratios 2.06, 2.39, 2.41 and
+2.82).
