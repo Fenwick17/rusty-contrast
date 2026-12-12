@@ -1,0 +1,283 @@
+# CLAUDE.md: Frame Check (`rusty-contrast`)
+
+Project context for Claude Code. It is written to stand alone: the planning
+chat that produced the current state is not available to you. Where this file
+and the repo docs disagree, `docs/DECISIONS.md` wins, then `AGENTS.md`.
+
+@AGENTS.md
+
+`AGENTS.md` holds the product constraints, standing rules, the definition of
+done and the Rust style pointer. Follow it. The most important points are
+repeated under "Working agreements" below because they have been broken before.
+
+## What this is
+
+Frame Check is a personal (not work) Rust project by Adam. It checks the WCAG 2.x
+colour contrast of text placed over images (thumbnails, banners, overlays,
+screenshots) and shows **where** the text fails and **how badly**.
+
+- A Cargo workspace: `framecheck-core` (pure, WASM-safe logic), `framecheck-cli`,
+  `framecheck-wasm` (wasm-bindgen), `framecheck-xtask` (`cargo web`,
+  `cargo web-test`, `cargo mutate`, `cargo check-fast`).
+- A plain ES-module web UI in `web/` (no bundler), tested with Playwright, axe
+  and `node --test`.
+- A dev-only evaluation workspace in `tools/detector-eval/`.
+- Later and optional: an APCA toggle, a Tauri desktop wrapper. Video, animation
+  and flash detection are deferred.
+
+**The most important feature is the photo flow, and it must be automated:**
+upload a photo, the app finds the text, estimates each line's colour and measures
+the contrast. A person typing hex values defeats the point. The corpus colour
+labels are only a one-time answer key used for evaluation.
+
+Adam is a web developer and digital accessibility specialist. The web UI must be
+fully accessible (WCAG 2.2 AA target; he will do the manual NVDA and Orca audit
+himself). He wants a low-cost, robust workflow with automated and visual
+testing, and dislikes terminal loops. Plain, direct explanations and short
+PR descriptions.
+
+## Product constraints (from AGENTS.md, do not weaken)
+
+No paid, metered or hosted services; no LLM or AI API; no accounts, keys or
+analytics. User images never leave the device. Any ML model runs locally, is
+opt-in, downloads once with a visible size, is cached, is clearable and has
+weights licensed for free commercial use. Prefer classical methods. UI wording
+must be honest about what is downloaded and what runs on the device. Dependencies
+are permissive-licence only (MIT, Apache-2.0, BSD; ISC for a transitive
+dependency is recorded, and adding ISC and similar permissive licences to the
+rule is Adam's pending decision).
+
+## Where things are
+
+| Path | What |
+|---|---|
+| `crates/framecheck-core/src/` | `color.rs`, `contrast.rs`, `flat.rs`, `palette.rs`, `detect.rs` (classical text proposals), `text_model.rs` (DBNet post-process), `text_colour.rs` (colour estimator), `report.rs`, `heatmap.rs` |
+| `crates/framecheck-wasm/` | JS exports: `analyse_flat`, `dominant_colours`, `propose_text_areas`, `detector_input_size`, `prepare_detector_input`, `detector_boxes`, `estimate_text_colour`, `parse_colour` |
+| `crates/framecheck-cli/` | binary and integration tests, including the colour parity and truth tests in `tests/colour_method_c.rs` and the model-box fixture `tests/fixtures/colour-method-c-boxes.json` |
+| `web/` | `index.html`, `main.js`, `state.js`, `results.js`, `canvas.js`, `areas-file.js`, `detector*.js`, `estimate-crop.js`, `models/` (committed PP-OCRv6 tiny model and licence), `vendor/` (gitignored, copied by xtask), `tests/` |
+| `tests/corpus/real/` | 16 of Adam's own images with `.areas.json` boxes; 40 labelled text lines |
+| `tests/corpus/colours.toml` | truth text fill colours (eyedropper-sampled, a few units off) |
+| `tests/corpus/corpus.toml` | tags per image and `scene_text` (true only if the photo itself contains real text such as signs) |
+| `tools/detector-eval/` | separate workspace; run from the root with `cargo eval-detect <flag>` or from `tools/detector-eval` with `cargo run --release -p detector-eval -- <flag>` |
+| `docs/` | `DECISIONS.md` (sources of truth), `TESTING.md`, `ACCESSIBILITY.md`, `DETECTOR-EVAL.md` (long; every experiment, method and result) |
+
+`ROADMAP.md` is out of date on slice status (it still shows 5c.2 as 1 to 3 done).
+The real state is below.
+
+## State of the photo flow (as of 2026-12-12, `main`)
+
+1. **Detection.** Two buttons. "Find text automatically" runs the classical
+   detector (good on flat graphics). "Find text with the text detection model"
+   always runs the model. The classical flat-versus-photo check
+   (`palette.flat_graphic`, top-16 colours cover at least 70%) classes every real
+   photo in the corpus as flat, so it cannot route photos; the explicit model
+   button is the workaround. Fixing the gate (slice 5c.2-2d) was planned and
+   never done.
+2. **The model.** PP-OCRv6 tiny DBNet, ONNX, Apache-2.0, 1,780,590 bytes, run by
+   onnxruntime-web 1.31.1 (MIT, single thread) in a module Worker. Honest download
+   16.7 MB raw (about 4 MB with brotli). Opt-in consent dialog, progress, cancel,
+   Cache Storage (name versioned `-v1`; no update path yet), a remove button,
+   SHA-256 verified before storing. RTen is the documented fallback runtime.
+3. **Boxes.** `boxes_from_map` in `text_model.rs`: threshold 0.3, box threshold
+   0.6, **unclip ratio 1.2** (chosen by a pre-registered experiment; 1.5 was the
+   PaddleOCR default), 8-connected components, line merge (horizontal gap measured
+   against the shorter box), then **overlap resolution** (split at the midpoint of
+   the shared strip; leave pairs with more than 50% overlap or boxes that would
+   become too small). Hand-drawn areas are never touched.
+4. **Colour estimate** (`text_colour.rs`, "Method C"). Top 8 colours in the box
+   on a 5-bit grid; each must pass the `detect.rs` component and fill-ratio
+   tests; scored as inside share minus ring share (ring = `max(4, round(0.3 x
+   box height))`); candidates within 24 per channel of the ring median
+   (background-like) or within distance 12 of the line from the ring median to a
+   stronger candidate (blend) are removed. **High** needs score at least 0.05 and
+   at least 2x the runner-up; **Low** if valid but the margin is smaller; **None**
+   if no candidate is valid. The result carries up to two `candidates`.
+   The page passes the full frame, not a crop (the component-height cap is
+   relative to the frame).
+5. **UI behaviour.** High pre-fills the area colour with "Estimated from the
+   image. Check it." Low shows a group "Possible text colours (low confidence)"
+   with up to two buttons ("Best guess", "Other possibility"); choosing one sets
+   the colour with "Chosen from a low-confidence suggestion. Check it." None leaves
+   the colour not set. An area with no colour is UNVERIFIED and never counts as a
+   pass. Hand-drawn areas start with no colour and auto-estimate after a 600 ms
+   settle; typed colours are never replaced automatically. Overlapping areas are
+   rejected with "Areas X and Y overlap...". "No text found" is never a pass.
+6. **Areas file** (`schema_version` 1, additive only): `colour` may be null;
+   optional `colour_estimated` and `colour_suggested` booleans.
+
+The colour logic is one colour per area. A line with two colours (for example a
+white headline with a coral word) is measured against the one colour only, and
+the page does not say so. This is a known limitation.
+
+## Measured performance (shipped configuration)
+
+Corpus: 16 images, 40 labelled lines, model boxes, correct means every RGB
+channel within 16 of the truth.
+
+- 31 High answers, all correct. 8 Low (5 correct). 1 None. 36 of 40 lines have
+  the right colour as the top pick.
+- Wrong or missing: `photo-contrast-small.jpg` lines 1 and 2 (black outline beats
+  the white fill), `photo-text-cyan.jpg` line 1 (cloud colours), and
+  `photo-contrast-1.jpg` line 2 (None: the model box covers only part of a huge
+  letter).
+- Of the 9 Low or None lines, the truth is the first candidate on 5, the second on
+  3, absent on 1. That is why the page offers two suggestions.
+- Local-only checks: a stock lake photo with five text lines went from 2 of 5
+  colours at the start to 4 of 5; the script line "not to escape life," between
+  two headline lines still gets no colour. The black "A very" line is Low (the
+  right colour is the best guess).
+
+**Box sensitivity (known safety hole).** Moving the box a few percent can flip
+an answer. Over 360 perturbed boxes (`docs/DETECTOR-EVAL.md` "Box robustness") the
+estimator gives 6 wrong High answers, all on the four hard lines above. The
+hand-found case: `photo-contrast-small.jpg`, box `x=355 y=86 w=156 h=44`, returns
+High `#030305` (the black outline); truth is `#fffdff`. Correct High lines stay
+correct or drop to Low when the box moves; they do not turn wrong.
+
+## Experiments tried and rejected (do not re-run them)
+
+Every experiment was pre-registered in `docs/DETECTOR-EVAL.md` before running.
+None of these is in the shipped code.
+
+- Classical-edge detection, ocrs (CC-BY-SA model), paddle-small (size), a hybrid
+  large-text refinement (broke a small-text image, lost held-out).
+- Colour Method B (median of pixels furthest from the background): picks the
+  outline on outlined text, nine wrong High answers.
+- D1 ring clean-up (excluding other lines' boxes): helps (33 of 37) but gave a
+  wrong High. D2 edge crispness: no gain. D3 and D3' enclosure (fill versus
+  outline) never fired because thin outlines leave too much background in the
+  band. Method E (D1 plus D3') and the combined Method D were rejected.
+- Unclip 1.0 (cuts text on `photo-contrast-6.jpg` line 3) and 0.84 (cuts more and
+  one wrong High).
+- Method H (agree across three boxes): 4 wrong High remain because the outline
+  wins consistently.
+- Method J (raise the High bar) and K (outward walk to detect outlines): see
+  below.
+
+**Open decision, evidence in `docs/DETECTOR-EVAL.md` "Wrong High fixes":** J with
+score floor 0.05 and margin 3x cuts wrong High from 6 to 1 over the stress set
+and fixes the named hand-found box. The one that remains is `photo-text-cyan.jpg`
+line 1 with the box grown 12%. It costs four model-box High answers
+(`flat-contrast-outline-1` 1, `photo-contrast-outline` 2,
+`photo-contrast-people-outline` 2, `photo-contrast-people` 1), and in all four the
+truth is already the top candidate, so each becomes one click as "Best guess". It
+missed its own pre-registered "at least 28 correct High" rule by one (27), so
+adopting it is a product decision made outside that rule, to be recorded as such.
+Method K did not fix the outline cases. Recommended, not yet done: adopt the 3x
+margin in `framecheck-core` once Adam has tested real images.
+
+## Next candidates (in the order Adam and the planner discussed)
+
+1. Adam tests 10 to 15 of his own real thumbnails and overlays and records, per
+   image: lines found, lines missed, colour right first try, right after one
+   click, wrong confident colour, and the text style (outline, script, slanted,
+   shadow, game art). Issues found this way are the work queue. Start from a
+   reproduced real failure, not from a new method idea.
+2. Adopt the 3x margin (above).
+3. Slice 7c: always show the "other possibility" after any estimate, including
+   High, so a wrong confident colour is one click from fixed.
+4. Show the reason on an area result when the page cannot run ("NOT RUN: Area 2
+   overlaps Area 3"). Today it says only "No result yet."
+5. Detection gaps: very large text where the model box covers part of a letter
+   (`photo-contrast-1.jpg`), low-contrast text the model does not see, script text
+   between large headline lines (the neighbouring line's letters sit inside the
+   box). A contrast-enhanced second detection pass was proposed but never run.
+6. Outline and shadow policy (5c.2-4): which contrast to measure for outlined
+   text (fill against outline, or outline against background) is undecided.
+7. Mixed-colour test image: `colours.toml` supports an optional per-line
+   `line_fills` array and the eval tool reads it, but the web manifest unit test
+   and the CLI truth test do not yet. Finish that before adding a multi-colour
+   corpus image.
+8. Possible later: a "show where this colour matches" highlight for suggestions
+   (needs a text alternative); estimating on several slightly inset boxes was
+   tried (Method H) and is not enough alone.
+9. Still open from earlier: fix the flat-versus-photo gate (5c.2-2d); a cache
+   update path for the model; hosting is undecided (Adam uses Netlify for another
+   domain) and server compression of the `.wasm` is unverified until deployed;
+   report export; fix suggestions; APCA toggle; Tauri wrapper; the manual
+   NVDA/Orca audit; a favicon 404 in the dev server; tighten the
+   `.cargo/mutants.toml` exclusion so it names the function or mutation.
+
+## Working agreements (lessons from this project)
+
+- **Reproduce first.** Fix a real, reproduced failure. Do not invent a new
+  estimator method to chase a handful of corpus lines: six experiments in a row
+  fitted four lines and all failed.
+- **Pre-register experiments.** Write the method, the thresholds, the choices
+  from a fixed small set, and the success rule in `docs/DETECTOR-EVAL.md` before
+  running. Never change a threshold or the rule after seeing results. If the
+  rule itself was badly specified, say so, keep the old result, and run a new,
+  newly pre-registered experiment. At most two rounds per problem, then stop and
+  change approach (often the interface, not the estimator).
+- **Honest results.** If an experiment fails its rule, report it and stop. Do not
+  ship it. A wrong confident colour is worse than none: it gives a false pass or
+  fail. Any change that could add one needs the corpus truth test and the
+  box-robustness sweep.
+- **Tests.** Expected values come from hand calculations or published tables,
+  never from the code's own output. Never loosen an assertion, never add
+  `#[allow]`, never disable an axe rule. Update a test only when the behaviour it
+  describes changed on purpose, and say so. When a corpus image is added, run
+  `cargo web-test` before merging; a hard-coded line count once broke the web
+  suite silently.
+- **Accessibility.** New UI is checked with axe and the keyboard. Colour is never
+  the only cue. Announcements for automatic estimates are delayed and aggregated;
+  announcements for a direct user action are immediate. Focus must not be lost
+  when content re-renders.
+- **Definition of done** is in `AGENTS.md`. Core changes also need
+  `cargo mutate --full` with 0 missed and no new exclusions. Use
+  `cargo check-fast` during a slice.
+- **Branches and PRs.** One slice per branch. Commit messages are one line. PR
+  descriptions are two or three sentences. Check `git status` before and after
+  `git add`.
+- **Output size.** Never print a whole file or a whole command log; redirect long
+  output to a file and show at most 40 lines. Never open binary files (`.onnx`,
+  `.wasm`, images). An 8 MB request limit has been hit before.
+- **Never commit** generated pages (`tools/detector-eval/out/*.html` is
+  gitignored; they embed image crops), stock or downloaded images, or Adam's
+  local-only test images.
+- **Do not search the filesystem for inputs.** If a path, box or colour you need
+  is missing, stop and ask. An agent once substituted a different image for an
+  empty placeholder and produced a meaningless report.
+
+## Local-only test images
+
+These live on Adam's machine only and must never be copied into the repo, added
+to the corpus, or described in committed docs beyond numbers:
+
+- A stock lake photo with five lines of script and headline text
+  (`how-to-add-text-to-picture.jpg`, 1080x720).
+- The original black, cyan and yellow three-line lake image.
+
+When a diagnostic needs one, Adam supplies the path, the box (x, y, w, h) and the
+eyedropper truth colour. The eval tool has `--local-image <path>`, repeatable
+`--box x,y,w,h` and matching `--truth <hex>` for this.
+
+**Unresolved:** the lake background in `photo-text-cyan.jpg` and
+`photo-text-black.jpg` (committed to the corpus) may not be Adam's own photo.
+He has not confirmed it. Do not add more images made from that background until
+he does. If it is not his, replace both images with versions on his own photo.
+
+## Eval tool quick reference
+
+Run from the repo root as `cargo eval-detect <flag>` (release build):
+`--colour-method-b|c|d|e` (colour methods), `--unclip-ratio`,
+`--unclip-recall`, `--colour-failures` (writes a single-file HTML page of
+failing lines with candidate masks), `--local-image` with `--box` and `--truth`,
+`--box-robustness` and `--box-robustness-jk`. Results append to
+`docs/DETECTOR-EVAL.md`; JSON goes to `target/detector-eval/`. The eval
+workspace is separate, so `cargo test --workspace` at the root never builds it:
+run `cargo fmt`, `clippy` and `cargo test` inside `tools/detector-eval` too when
+you change it.
+
+## Commands
+
+```
+cargo web                  # build WASM (release) and serve the page
+cargo web-test             # node unit tests, then Playwright incl. axe
+cargo check-fast           # fmt, clippy, tests for crates changed vs main
+cargo mutate               # mutants on changed core code; add --full before merge
+cargo fixtures | cargo visual
+```
+
+Dev server note: after a core change, hard refresh the page (Ctrl+Shift+R) so the
+browser does not serve an old `.wasm`.
