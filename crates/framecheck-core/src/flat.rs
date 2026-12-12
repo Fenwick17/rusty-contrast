@@ -144,6 +144,9 @@ pub enum AreaReason {
     /// The text colour was estimated, and the text could not be told apart from
     /// the picture behind it.
     TextNotSeparated,
+    /// The text colour changes so quickly that something behind the text could
+    /// be missed.
+    SteepGradient,
     /// The text colour was estimated, and the text seems to have an outline,
     /// shadow or glow.
     LooksOutlined,
@@ -166,6 +169,9 @@ impl AreaReason {
             }
             Self::TextNotSeparated => {
                 "The text could not be clearly told apart from the picture behind it, so this cannot be confirmed. Try a tighter area, or set the text colour yourself.".to_string()
+            }
+            Self::SteepGradient => {
+                "The text colour changes very quickly, so this cannot be confirmed. The numbers are a guide. Use your own judgement.".to_string()
             }
             Self::LooksOutlined => {
                 "The text seems to have an outline, shadow or glow, so this cannot be confirmed. If it does not have one, set the text colour yourself.".to_string()
@@ -595,7 +601,14 @@ fn check_area(
         .flatten()
         .filter(|found| !found.rejected && holds(found, &one_colour))
         .find(|found| adds_text(found, &one_colour))
-        .and_then(|found| measure_found(frame, area, &found, config));
+        .and_then(|found| {
+            let checked = measure_found(frame, area, &found, config)?;
+            Some(if found.steep {
+                checked.unverified(AreaReason::SteepGradient)
+            } else {
+                checked
+            })
+        });
     let mut checked = match found {
         Some(checked) => checked,
         None => measure_one_colour(frame, area, &one_colour, config)?,
@@ -620,9 +633,14 @@ fn holds(found: &FoundText, one_colour: &[Pixel]) -> bool {
 
 /// Whether the text found is more than the area's own colour and its edges.
 fn adds_text(found: &FoundText, one_colour: &[Pixel]) -> bool {
-    (found.text.iter().zip(one_colour))
-        .any(|(&is_text, pixel)| is_text && matches!(pixel, Pixel::Background(_)))
+    let added = (found.text.iter().zip(one_colour))
+        .filter(|&(&is_text, pixel)| is_text && matches!(pixel, Pixel::Background(_)))
+        .count();
+    added >= MIN_ADDED_TEXT
 }
+
+/// Fewer pixels than this are specks, not more text.
+const MIN_ADDED_TEXT: usize = 8;
 
 /// Measure an area whose colour is an estimate.
 ///
@@ -649,6 +667,9 @@ fn check_estimated(
                     Trust::TooClose => {
                         return Some(checked.unverified(AreaReason::TooCloseToCall));
                     }
+                    Trust::Steep => {
+                        return Some(checked.unverified(AreaReason::SteepGradient));
+                    }
                     Trust::NotSeparated => AreaReason::TextNotSeparated,
                 },
                 None => AreaReason::TextNotSeparated,
@@ -670,6 +691,7 @@ fn check_estimated(
 enum Trust {
     Clear,
     TooClose,
+    Steep,
     NotSeparated,
 }
 
@@ -682,6 +704,9 @@ const THICK_PASS_FACTOR: f64 = 0.6;
 const CLOSE_FACTOR: f64 = 1.1;
 
 fn trust(found: &FoundText, checked: &Checked, config: &FlatConfig) -> Trust {
+    if found.steep && !found.rejected {
+        return Trust::Steep;
+    }
     let limit = config.max_failing_pct;
     let failing = checked.result.finding.failing_pct;
     if failing > limit {

@@ -3282,3 +3282,36 @@ Passes, 54 and 28. The estimated colour is High and right on 281 boxes (270 befo
 High and wrong on 6 (6 before); none of those 6 passes.
 
 The method is frozen here.
+
+### Final result (2026-12-12): failed, so the fallback ships
+
+Run once after the freeze.
+
+| Rule | Needed | Result |
+| --- | --- | --- |
+| 1. False passes | 0 | **4 of 1,016** |
+| 2. Neat boxes, readable text | 90%, and 75% per font, size and fill | 120 of 120 |
+| 3. Other boxes | 80% each | 100% each |
+| 4. False fails | at most 2% | 0 of 720 |
+
+The 4 are solid text with patches of almost its own colour drawn behind it. The looser edge
+check no longer saw the patches. That breaks the rule, so the registered fallback applies:
+
+- The strict edge check is back. A change of more than 12 over 4 px counts as an edge.
+- A letter that fails only that check, in text that does change colour overall and with no
+  sudden step, is a **steep** letter. Text with one is measured and its numbers are shown,
+  but it is never a pass or a fail.
+
+The shipped version on every set. The sets were used to find the fallback's cost, not to
+choose it, so only the "final" row is close to a held-out result.
+
+| Set | False passes | Pass | Can't confirm or no colour | False fails |
+| --- | --- | --- | --- | --- |
+| Gentle, first | 0 of 1,028 | 1,392 of 1,432 (97.2%) | 40 | 0 |
+| Gentle, second | 0 of 998 | 1,384 of 1,440 (96.1%) | 49 | 7 |
+| Steep, first | 0 of 1,072 | 579 of 700 (82.7%) | 119 | 2 |
+| Steep, second | 0 of 1,004 | 494 of 720 (68.6%) | 224 | 2 |
+| Steep, final | 0 of 1,016 | 684 of 720 (95.0%) | 36 | 0 |
+
+This problem has had its two rounds. Confirming steep gradients needs a different idea,
+not another threshold.

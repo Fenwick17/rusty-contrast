@@ -160,6 +160,9 @@ pub(crate) struct FoundText {
     pub(crate) thin: bool,
     /// Part of what was followed does not look like letters and was dropped.
     pub(crate) rejected: bool,
+    /// The colour changes so quickly along the letters that something behind
+    /// them could be missed.
+    pub(crate) steep: bool,
 }
 
 /// How pixels near the text are treated. Both are settings of the check.
@@ -176,6 +179,7 @@ struct Letters {
     text: Vec<bool>,
     typical_depth: f64,
     rejected: bool,
+    steep: bool,
 }
 
 /// One area of a frame and everything known about its surroundings.
@@ -489,11 +493,16 @@ impl TextFinder {
             tallest,
         };
         let mut rejected = false;
+        let mut steep = false;
         for shape in &shapes {
-            if !self.is_letter(shape, &depth, &usual) {
-                rejected = true;
-                for &index in &shape.pixels {
-                    text[index] = false;
+            match self.look_at(shape, &depth, &usual) {
+                Look::Letter => {}
+                Look::SteepLetter => steep = true,
+                Look::Other => {
+                    rejected = true;
+                    for &index in &shape.pixels {
+                        text[index] = false;
+                    }
                 }
             }
         }
@@ -504,18 +513,32 @@ impl TextFinder {
             text,
             typical_depth,
             rejected,
+            steep,
         })
     }
 
-    fn is_letter(&self, shape: &Shape, depth: &[usize], usual: &Usual) -> bool {
+    fn look_at(&self, shape: &Shape, depth: &[usize], usual: &Usual) -> Look {
         let mut inside = vec![false; depth.len()];
         for &index in &shape.pixels {
             inside[index] = true;
         }
-        self.has_sharp_edges(shape, &inside)
+        let looks_like_letter = self.has_sharp_edges(shape, &inside)
             && !usual.is_too_thick(shape.deepest)
-            && self.longest_run(shape, &inside) as f64 <= MAX_RUN_HEIGHTS * usual.tallest as f64
-            && self.inner_edge(shape, &inside, depth) as f64 <= usual.depth * usual.depth
+            && self.longest_run(shape, &inside) as f64 <= MAX_RUN_HEIGHTS * usual.tallest as f64;
+        if !looks_like_letter {
+            return Look::Other;
+        }
+        let allowed = usual.depth * usual.depth;
+        let changes = self.inner_changes(shape, &inside, depth);
+        if changes.len() as f64 <= allowed {
+            return Look::Letter;
+        }
+        let sudden = changes.iter().filter(|colours| is_sudden(colours)).count();
+        if sudden as f64 <= allowed {
+            Look::SteepLetter
+        } else {
+            Look::Other
+        }
     }
 
     /// Whether nearly all of the outline is a clear change of colour.
@@ -549,10 +572,11 @@ impl TextFinder {
         longest
     }
 
-    /// How many pixels of a shape sit on a colour edge inside it. Two things of
-    /// different colour that touch, such as a letter and a lamp behind it, have
-    /// one. A gradient does not.
-    fn inner_edge(&self, shape: &Shape, inside: &[bool], depth: &[usize]) -> usize {
+    /// The short rows and columns deep inside a shape whose colour changes
+    /// clearly. Two things of different colour that touch, such as a letter and
+    /// a lamp behind it, have them where they meet. So does a steep gradient,
+    /// nearly everywhere.
+    fn inner_changes(&self, shape: &Shape, inside: &[bool], depth: &[usize]) -> Vec<Vec<[u8; 3]>> {
         let grid = &self.grid;
         let deep = |index: usize| inside[index] && depth[index] >= INNER_DEPTH;
         let mut smooth: Vec<Option<[u8; 3]>> = vec![None; grid.pixels.len()];
@@ -561,15 +585,23 @@ impl TextFinder {
         }
         // Pixels this deep never reach the side of the grid, so stepping past
         // the end of a row always meets one that is not deep.
-        let changes = |index: usize, stride: usize| {
-            let colours: Option<Vec<[u8; 3]>> = (0..=INNER_SPAN)
+        let change = |index: usize, stride: usize| -> Option<Vec<[u8; 3]>> {
+            let colours: Vec<[u8; 3]> = (0..=INNER_SPAN)
                 .map(|step| smooth.get(index + step * stride).copied().flatten())
-                .collect();
-            colours.is_some_and(|colours| is_sudden(&colours))
+                .collect::<Option<_>>()?;
+            (distance(colours[0], colours[INNER_SPAN]) > INNER_CHANGE).then_some(colours)
         };
+        // One pixel counts once: the more sudden of its row and its column.
         (shape.pixels.iter())
-            .filter(|&&index| changes(index, 1) || changes(index, grid.width))
-            .count()
+            .filter_map(|&index| {
+                let across = change(index, 1);
+                let down = change(index, grid.width);
+                match (across, down) {
+                    (Some(across), Some(down)) if is_sudden(&down) => Some(down).or(Some(across)),
+                    (across, down) => across.or(down),
+                }
+            })
+            .collect()
     }
 
     /// Read the text colour next to every pixel that will be measured.
@@ -579,6 +611,7 @@ impl TextFinder {
             text,
             typical_depth,
             rejected,
+            steep,
         } = letters;
         let colours = self.text_colours(&text);
         let half_side = patch(typical_depth, colours.is_some());
@@ -599,7 +632,9 @@ impl TextFinder {
             colour,
             colours,
             thin: typical_depth <= THIN_DEPTH,
-            rejected,
+            // In text of one colour, a change inside a letter is not a gradient.
+            rejected: rejected || (steep && colours.is_none()),
+            steep,
             text: grid.within(self.area).map(|index| text[index]).collect(),
         }
     }
@@ -687,6 +722,14 @@ struct Shape {
     pixels: Vec<usize>,
     deepest: usize,
     bounds: Bounds,
+}
+
+/// What a shape looks like.
+enum Look {
+    Letter,
+    /// A letter, but its colour changes quickly.
+    SteepLetter,
+    Other,
 }
 
 /// What the shapes of one text have in common.
@@ -817,18 +860,15 @@ fn patch(typical_depth: f64, changes_colour: bool) -> usize {
     (typical_depth as usize + 1).max(if changes_colour { 3 } else { 4 })
 }
 
-/// Whether colours in a row change clearly, and mostly in one step. A gradient
-/// changes by about the same in every step.
+/// Whether colours in a row change mostly in one step. A gradient changes by
+/// about the same in every step.
 fn is_sudden(colours: &[[u8; 3]]) -> bool {
-    let (Some(&first), Some(&last)) = (colours.first(), colours.last()) else {
-        return false;
-    };
-    let change = distance(first, last);
+    let change = distance(colours[0], colours[INNER_SPAN]);
     let largest_step = (colours.windows(2))
         .map(|pair| distance(pair[0], pair[1]))
         .max()
         .unwrap_or(0);
-    change > INNER_CHANGE && f64::from(largest_step) >= SUDDEN_SHARE * f64::from(change)
+    f64::from(largest_step) >= SUDDEN_SHARE * f64::from(change)
 }
 
 /// Whether a brightness is clearly outside the range between two others.

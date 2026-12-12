@@ -750,7 +750,7 @@ fn palette_gradient() -> RgbaImage {
 ///
 /// The first line starts at (100, 20) and goes from #ffdd00 to #ff9e00, which
 /// is readable from top to bottom. The second starts at (100, 120) and goes
-/// from white to #406070, which is too close to the background at the bottom.
+/// from #e0e8ec to #406070, which is too close to the background at the bottom.
 fn gradient_lines() -> RgbaImage {
     type Rect = (u32, u32, u32, u32);
     const LETTERS: [(u32, &[Rect]); 4] = [
@@ -762,7 +762,7 @@ fn gradient_lines() -> RgbaImage {
     let mut image = RgbaImage::from_pixel(400, 200, Rgba([0x12, 0x34, 0x3f, 255]));
     for (top, from, to) in [
         (20, [0xff, 0xdd, 0x00], [0xff, 0x9e, 0x00]),
-        (120, [0xff, 0xff, 0xff], [0x40, 0x60, 0x70]),
+        (120, [0xe0, 0xe8, 0xec], [0x40, 0x60, 0x70]),
     ] {
         for (left, strokes) in LETTERS {
             for &(x, y, width, height) in strokes {

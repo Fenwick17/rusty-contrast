@@ -2,7 +2,7 @@
 //!
 //! The fixture is `gradient_lines_400x200.png`: two lines of drawn letters on
 //! #12343f. Hand-calculated with the WCAG formula: #ffdd00 is 9.82:1 on that
-//! background and #ff9e00 is 6.38:1. White is 13.2:1 and #406070 is 1.97:1.
+//! background and #ff9e00 is 6.38:1. #406070 is 1.97:1.
 
 mod common;
 
@@ -44,7 +44,7 @@ fn a_readable_gradient_passes_from_either_end() {
 /// The bottom third of these letters is under 4.5:1.
 #[test]
 fn a_gradient_that_fades_into_the_background_fails() {
-    let (code, area) = check("90,110,180,80", "#ffffff");
+    let (code, area) = check("90,110,180,80", "#e0e8ec");
     assert_eq!(code, 1);
     assert_eq!(area["status"], "fail");
     let worst = area["worst_ratio"].as_f64().expect("a number");
