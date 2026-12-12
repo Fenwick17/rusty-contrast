@@ -1,6 +1,6 @@
 // Result rendering helpers: status badges, per-area numbers and warnings.
 
-import { hasTextColour } from './state.js';
+import { hasColourSuggestions, hasTextColour } from './state.js';
 
 const STATUS_ICON = {
   pass: '✓',
@@ -247,7 +247,10 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     header.append(createBadge('unverified'));
     const message = document.createElement('p');
     message.className = 'area-empty';
-    message.textContent = `Set the text colour for Area ${areaNumber ?? index + 1} to check it.`;
+    const number = areaNumber ?? index + 1;
+    message.textContent = hasColourSuggestions(area)
+      ? `Choose a possible text colour or set the text colour for Area ${number} to check it.`
+      : `Set the text colour for Area ${number} to check it.`;
     nodes.push(header, message);
     reconcileChildren(container, nodes);
     return;

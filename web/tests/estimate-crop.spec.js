@@ -6,6 +6,18 @@ import { estimateCropRect } from '../estimate-crop.js';
 import { loadImage, repoRoot, saveScreenshot } from './helpers.js';
 
 const REAL_DIR = path.join(repoRoot, 'tests/corpus/real');
+// The checked-in model boxes are the corpus manifest for the labelled lines.
+// The count comes from the fixture so adding a line does not need a magic
+// number here.
+const MODEL_BOXES = JSON.parse(
+  fs.readFileSync(
+    path.join(
+      repoRoot,
+      'crates/framecheck-cli/tests/fixtures/colour-method-c-boxes.json',
+    ),
+    'utf8',
+  ),
+);
 
 function corpusImages() {
   return fs
@@ -115,8 +127,9 @@ test('the crop matches the full frame except where the component cap is frame-re
     });
   }
 
-  // 40 labelled boxes over the sixteen real images.
-  expect(checked).toBe(40);
+  // Every labelled box in the corpus, counted from the checked-in model-box
+  // fixture rather than a hard-coded number.
+  expect(checked).toBe(MODEL_BOXES.lines.length);
   // The crop is equivalent on 39 boxes. On this one the smaller frame height
   // makes the component cap reject a runner-up component the full frame keeps.
   expect(mismatches.map((mismatch) => mismatch.name)).toEqual([

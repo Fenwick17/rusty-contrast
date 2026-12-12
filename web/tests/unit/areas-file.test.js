@@ -273,6 +273,152 @@ test('parseAreasFile rejects an estimated colour with no colour', () => {
   );
 });
 
+test('buildAreasFile writes the suggested marker only when it is set', () => {
+  const built = buildAreasFile({
+    imageName: 'photo.png',
+    imageWidth: 400,
+    imageHeight: 200,
+    areas: [
+      {
+        x: 1,
+        y: 2,
+        width: 10,
+        height: 20,
+        colour: '#fe0003',
+        colourSuggested: true,
+      },
+      {
+        x: 3,
+        y: 4,
+        width: 10,
+        height: 20,
+        colour: '#ffffff',
+        colourSuggested: false,
+      },
+      { x: 5, y: 6, width: 10, height: 20, colour: '#ffffff' },
+    ],
+    settings: {},
+  });
+  assert.deepEqual(built.areas, [
+    {
+      x: 1,
+      y: 2,
+      width: 10,
+      height: 20,
+      colour: '#fe0003',
+      colour_suggested: true,
+    },
+    { x: 3, y: 4, width: 10, height: 20, colour: '#ffffff' },
+    { x: 5, y: 6, width: 10, height: 20, colour: '#ffffff' },
+  ]);
+});
+
+test('parseAreasFile restores the suggested marker', () => {
+  const result = parse(
+    file({
+      areas: [
+        {
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          colour: '#fe0003',
+          colour_suggested: true,
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(result, {
+    ok: true,
+    imageName: 'photo.png',
+    areas: [
+      {
+        x: 0,
+        y: 0,
+        width: 10,
+        height: 10,
+        colour: '#fe0003',
+        colourSuggested: true,
+      },
+    ],
+    settings: { threshold: 4.5 },
+  });
+});
+
+test('parseAreasFile treats colour_suggested false as user-set', () => {
+  const result = parse(
+    file({
+      areas: [
+        {
+          x: 0,
+          y: 0,
+          width: 10,
+          height: 10,
+          colour: '#ffffff',
+          colour_suggested: false,
+        },
+      ],
+    }),
+  );
+  assert.deepEqual(result, {
+    ok: true,
+    imageName: 'photo.png',
+    areas: [{ x: 0, y: 0, width: 10, height: 10, colour: '#ffffff' }],
+    settings: { threshold: 4.5 },
+  });
+});
+
+test('parseAreasFile rejects a non-boolean colour_suggested', () => {
+  for (const value of ['yes', 1, null, {}]) {
+    assert.deepEqual(
+      parse(
+        file({
+          areas: [
+            {
+              x: 0,
+              y: 0,
+              width: 10,
+              height: 10,
+              colour: '#ffffff',
+              colour_suggested: value,
+            },
+          ],
+        }),
+      ),
+      {
+        ok: false,
+        error:
+          `Area 1 has an invalid colour_suggested value ${JSON.stringify(
+            value,
+          )}. Use true or false.`,
+      },
+    );
+  }
+});
+
+test('parseAreasFile rejects a suggested colour with no colour', () => {
+  assert.deepEqual(
+    parse(
+      file({
+        areas: [
+          {
+            x: 0,
+            y: 0,
+            width: 10,
+            height: 10,
+            colour: null,
+            colour_suggested: true,
+          },
+        ],
+      }),
+    ),
+    {
+      ok: false,
+      error: 'Area 1 says its colour is suggested but has no colour.',
+    },
+  );
+});
+
 test('parseAreasFile still rejects a missing colour', () => {
   assert.deepEqual(
     parse(file({ areas: [{ x: 0, y: 0, width: 10, height: 10 }] })),

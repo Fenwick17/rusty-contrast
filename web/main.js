@@ -11,6 +11,7 @@ import {
   clampArea,
   colourForPicker,
   handlePositions,
+  hasColourSuggestions,
   hasTextColour,
   nextAreaId,
   normaliseColour,
@@ -838,10 +839,41 @@ function applySwatch(colour) {
   }
   const index = state.areas.findIndex((current) => current.id === area.id);
   cancelEstimate(area.id);
-  updateArea({ ...area, colour, colourEstimated: false });
+  updateArea({
+    ...area,
+    colour,
+    colourEstimated: false,
+    colourSuggested: false,
+    colourCandidates: [],
+  });
   render();
   scheduleAnalysis();
   announce(`Area ${index + 1} colour set to ${colour}`, { immediate: true });
+}
+
+/** Apply a low-confidence candidate the person chose, then focus the field. */
+function applySuggestion(areaId, colour) {
+  const area = areaById(areaId);
+  const index = state.areas.findIndex((current) => current.id === areaId);
+  if (!area || index < 0) {
+    return;
+  }
+  cancelEstimate(areaId);
+  updateArea({
+    ...area,
+    colour,
+    colourEstimated: false,
+    colourSuggested: true,
+    colourCandidates: [],
+  });
+  render();
+  scheduleAnalysis();
+  announce(
+    `Area ${index + 1} text colour set to ${colour} from a suggestion. Check it.`,
+    { immediate: true },
+  );
+  const item = areaList.querySelector(`li[data-area-id="${areaId}"]`);
+  item?.querySelector('[data-field="colour"]')?.focus();
 }
 
 /** True when a model suggestion carries a High-confidence colour estimate. */
@@ -851,6 +883,33 @@ function hasEstimatedColour(suggestion) {
     suggestion.estimate?.confidence === 'high' &&
     typeof suggestion.estimate.colour === 'string'
   );
+}
+
+/** True when a model suggestion has low-confidence colours to choose from. */
+function hasPossibleColours(suggestion) {
+  return (
+    suggestion?.source === 'model' &&
+    suggestion.estimate?.confidence === 'low' &&
+    Array.isArray(suggestion.estimate.candidates) &&
+    suggestion.estimate.candidates.length > 0
+  );
+}
+
+/** The candidate hex colours from an estimate, in score order. */
+function candidateColours(estimate) {
+  if (!Array.isArray(estimate?.candidates)) {
+    return [];
+  }
+  return estimate.candidates
+    .map((candidate) => candidate?.colour)
+    .filter((colour) => typeof colour === 'string' && colour !== '');
+}
+
+/** True when two candidate lists hold the same colours in the same order. */
+function sameCandidates(left, right) {
+  const a = Array.isArray(left) ? left : [];
+  const b = Array.isArray(right) ? right : [];
+  return a.length === b.length && a.every((value, index) => value === b[index]);
 }
 
 /**
@@ -929,8 +988,10 @@ function scheduleEstimate(areaId) {
  *
  * The same rules as a model suggestion: a High estimate sets the colour and
  * the estimated marker; Low or None leaves the colour not set (and clears an
- * old estimate). A colour the user entered is never changed by the automatic
- * run. The explicit button may replace a user colour, and says so.
+ * old estimate). A Low estimate with candidates stores them so the page can
+ * offer them as suggestions; None stores none. A colour the user entered is
+ * never changed by the automatic run. The explicit button may replace a user
+ * colour, and says so.
  */
 function runEstimate(areaId, { explicit = false } = {}) {
   const area = areaById(areaId);
@@ -946,12 +1007,24 @@ function runEstimate(areaId, { explicit = false } = {}) {
   const estimate = estimateForBox(area);
   const high =
     estimate.confidence === 'high' && typeof estimate.colour === 'string';
+  const candidates = candidateColours(estimate);
+  const low = estimate.confidence === 'low' && candidates.length > 0;
 
   if (high) {
     const nextColour = estimate.colour;
-    const changed = area.colour !== nextColour || area.colourEstimated !== true;
+    const changed =
+      area.colour !== nextColour ||
+      area.colourEstimated !== true ||
+      area.colourSuggested === true ||
+      (area.colourCandidates?.length ?? 0) > 0;
     if (changed) {
-      updateArea({ ...area, colour: nextColour, colourEstimated: true });
+      updateArea({
+        ...area,
+        colour: nextColour,
+        colourEstimated: true,
+        colourSuggested: false,
+        colourCandidates: [],
+      });
       render();
       scheduleAnalysis();
     }
@@ -978,9 +1051,21 @@ function runEstimate(areaId, { explicit = false } = {}) {
     }
     return;
   }
-  const changed = area.colour !== null || area.colourEstimated === true;
+
+  const nextCandidates = low ? candidates : [];
+  const changed =
+    area.colour !== null ||
+    area.colourEstimated === true ||
+    area.colourSuggested === true ||
+    !sameCandidates(area.colourCandidates, nextCandidates);
   if (changed) {
-    updateArea({ ...area, colour: null, colourEstimated: false });
+    updateArea({
+      ...area,
+      colour: null,
+      colourEstimated: false,
+      colourSuggested: false,
+      colourCandidates: nextCandidates,
+    });
     render();
     scheduleAnalysis();
   }
@@ -1183,6 +1268,13 @@ async function runModelDetection() {
     state.suggestionsSearched = true;
     state.suggestionsWarnings = [];
     const estimated = state.suggestions.filter(hasEstimatedColour).length;
+    const possible = state.suggestions.filter(hasPossibleColours).length;
+    const possibleText =
+      possible > 0
+        ? ` ${possible} ${
+            possible === 1 ? 'has' : 'have'
+          } possible colours to choose from.`
+        : '';
     state.suggestionsMessage =
       boxes.length === 0
         ? 'No text found. That does not mean the image passes: add areas ' +
@@ -1191,7 +1283,7 @@ async function runModelDetection() {
             boxes.length === 1 ? '' : 's'
           }. ${estimated} ${
             estimated === 1 ? 'has' : 'have'
-          } an estimated text colour.`;
+          } an estimated text colour.${possibleText}`;
     render();
     suggestionsHeading.focus();
     hideFindTextModel();
@@ -1388,6 +1480,7 @@ function addSuggestion(index) {
     return;
   }
   const estimated = hasEstimatedColour(suggestion);
+  const possible = hasPossibleColours(suggestion);
   const id = addArea({
     x: suggestion.x,
     y: suggestion.y,
@@ -1400,6 +1493,8 @@ function addSuggestion(index) {
           : null
         : suggestion.colour,
     colourEstimated: estimated,
+    colourSuggested: false,
+    colourCandidates: possible ? candidateColours(suggestion.estimate) : [],
   });
   state.suggestions = state.suggestions.filter(
     (_, current) => current !== index,
@@ -1437,6 +1532,7 @@ function addAllSuggestions() {
   let estimated = 0;
   for (const suggestion of state.suggestions) {
     const high = hasEstimatedColour(suggestion);
+    const possible = hasPossibleColours(suggestion);
     if (high) {
       estimated += 1;
     }
@@ -1452,6 +1548,8 @@ function addAllSuggestions() {
             : null
           : suggestion.colour,
       colourEstimated: high,
+      colourSuggested: false,
+      colourCandidates: possible ? candidateColours(suggestion.estimate) : [],
     });
   }
   state.suggestions = [];
@@ -1586,26 +1684,49 @@ function rebuildList() {
     colourInput.autocomplete = 'off';
     colourInput.placeholder = 'Not set';
     colourInput.setAttribute('aria-label', `Area ${index + 1} text colour (hex)`);
-    colourInput.setAttribute(
-      'aria-describedby',
-      area.colourEstimated
-        ? `colour-help area-${area.id}-colour-estimated`
-        : 'colour-help',
-    );
     const picker = document.createElement('input');
     picker.type = 'color';
     picker.id = `area-${area.id}-colour-picker`;
     picker.dataset.field = 'colour-picker';
     picker.setAttribute('aria-label', `Area ${index + 1} text colour picker`);
     // A visible text marker, never colour alone. It is hidden for a user-set
-    // colour and shown again when a loaded file restores the estimate.
+    // colour and shown again when a loaded file restores the estimate or the
+    // colour was chosen from a low-confidence suggestion.
     const marker = document.createElement('span');
     marker.className = 'colour-estimated-marker';
     marker.dataset.role = 'colour-estimated';
     marker.id = `area-${area.id}-colour-estimated`;
-    marker.textContent = 'Estimated from the image. Check it.';
-    marker.hidden = !area.colourEstimated;
-    colourWrap.append(colourLabel, colourInput, picker, marker);
+    marker.textContent = area.colourSuggested
+      ? 'Chosen from a low-confidence suggestion. Check it.'
+      : 'Estimated from the image. Check it.';
+    marker.hidden = !area.colourEstimated && !area.colourSuggested;
+    colourInput.setAttribute(
+      'aria-describedby',
+      area.colourEstimated || area.colourSuggested
+        ? `colour-help area-${area.id}-colour-estimated`
+        : 'colour-help',
+    );
+
+    const suggestions = document.createElement('div');
+    suggestions.className = 'colour-suggestions';
+    suggestions.dataset.role = 'colour-suggestions';
+    suggestions.hidden = true;
+    const suggestionsHeading = document.createElement('p');
+    suggestionsHeading.className = 'colour-suggestions-heading';
+    suggestionsHeading.id = `area-${area.id}-suggestions-heading`;
+    suggestionsHeading.textContent = 'Possible text colours (low confidence)';
+    const suggestionsHelp = document.createElement('p');
+    suggestionsHelp.className = 'help';
+    suggestionsHelp.textContent =
+      'These are guesses. Check each one against the image.';
+    const suggestionsButtons = document.createElement('div');
+    suggestionsButtons.className = 'colour-suggestion-buttons';
+    suggestionsButtons.dataset.role = 'colour-suggestion-buttons';
+    suggestionsButtons.setAttribute('role', 'group');
+    suggestionsButtons.setAttribute('aria-labelledby', suggestionsHeading.id);
+    suggestions.append(suggestionsHeading, suggestionsHelp, suggestionsButtons);
+
+    colourWrap.append(colourLabel, colourInput, picker, marker, suggestions);
     controls.append(colourWrap);
 
     const estimate = document.createElement('button');
@@ -1659,15 +1780,68 @@ function syncList(skipInput) {
     }
     const marker = item.querySelector('[data-role="colour-estimated"]');
     if (marker) {
-      marker.hidden = !area.colourEstimated;
+      const suggested = area.colourSuggested === true;
+      const estimated = area.colourEstimated === true;
+      marker.hidden = !suggested && !estimated;
+      const text = suggested
+        ? 'Chosen from a low-confidence suggestion. Check it.'
+        : 'Estimated from the image. Check it.';
+      if (marker.textContent !== text) {
+        marker.textContent = text;
+      }
     }
     if (colourInput) {
       colourInput.setAttribute(
         'aria-describedby',
-        area.colourEstimated && marker
+        (area.colourEstimated || area.colourSuggested) && marker
           ? `colour-help ${marker.id}`
           : 'colour-help',
       );
+    }
+    const suggestions = item.querySelector('[data-role="colour-suggestions"]');
+    if (suggestions) {
+      const colours = hasColourSuggestions(area) ? area.colourCandidates : [];
+      const signature = JSON.stringify(colours);
+      if (suggestions.dataset.signature !== signature) {
+        suggestions.dataset.signature = signature;
+        const buttons = suggestions.querySelector(
+          '[data-role="colour-suggestion-buttons"]',
+        );
+        buttons.replaceChildren();
+        colours.forEach((colour, candidateIndex) => {
+          const best = candidateIndex === 0;
+          const label = best ? 'Best guess' : 'Other possibility';
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'colour-suggestion';
+          button.dataset.colour = colour;
+          button.setAttribute(
+            'aria-label',
+            `Use ${colour} as the text colour for Area ${index + 1} (${
+              best ? 'best guess' : 'other possibility'
+            })`,
+          );
+          const chip = document.createElement('span');
+          chip.className = 'colour-suggestion-chip';
+          chip.style.backgroundColor = colour;
+          chip.setAttribute('aria-hidden', 'true');
+          const text = document.createElement('span');
+          text.className = 'colour-suggestion-text';
+          const use = document.createElement('span');
+          use.className = 'colour-suggestion-use';
+          use.textContent = `Use ${colour}`;
+          const labelElement = document.createElement('span');
+          labelElement.className = 'colour-suggestion-label';
+          labelElement.textContent = label;
+          text.append(use, labelElement);
+          button.append(chip, text);
+          button.addEventListener('click', () =>
+            applySuggestion(area.id, colour),
+          );
+          buttons.append(button);
+        });
+      }
+      suggestions.hidden = colours.length === 0;
     }
     const picker = item.querySelector('[data-field="colour-picker"]');
     if (picker && picker !== skipInput) {
@@ -1701,6 +1875,11 @@ function addArea(rect) {
       // fills it in after the box settles. An explicit colour (a suggestion)
       // is kept as given.
       colour: rect.colour === undefined ? null : rect.colour,
+      colourEstimated: rect.colourEstimated === true,
+      colourSuggested: rect.colourSuggested === true,
+      colourCandidates: Array.isArray(rect.colourCandidates)
+        ? rect.colourCandidates
+        : [],
     },
     image.width,
     image.height,
@@ -1905,7 +2084,13 @@ function handleAreaInput(event, commit) {
     // An empty text field means "text colour not set", not an invalid value.
     if (field === 'colour' && target.value.trim() === '') {
       target.removeAttribute('aria-invalid');
-      updateArea({ ...area, colour: null, colourEstimated: false });
+      updateArea({
+        ...area,
+        colour: null,
+        colourEstimated: false,
+        colourSuggested: false,
+        colourCandidates: [],
+      });
       render({ skipInput: target });
       scheduleAnalysis({ immediate: commit });
       return;
@@ -1920,7 +2105,13 @@ function handleAreaInput(event, commit) {
     }
     target.removeAttribute('aria-invalid');
     // Any edit makes the colour the user's, so the estimated marker goes away.
-    updateArea({ ...area, colour, colourEstimated: false });
+    updateArea({
+      ...area,
+      colour,
+      colourEstimated: false,
+      colourSuggested: false,
+      colourCandidates: [],
+    });
     render({ skipInput: target });
     scheduleAnalysis({ immediate: commit });
     return;

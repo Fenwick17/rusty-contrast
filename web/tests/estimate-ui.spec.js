@@ -105,7 +105,7 @@ test('Low and None estimates leave the colour not set and unverified', async ({
   await findTextWithModel(page);
 
   await expect(page.locator('#suggestions-status')).toHaveText(
-    'Found 2 possible text lines. 0 have an estimated text colour.',
+    'Found 2 possible text lines. 0 have an estimated text colour. 1 has possible colours to choose from.',
   );
   const items = suggestionItems(page);
   await expect(items.nth(0)).toContainText('Text colour not estimated.');
@@ -117,8 +117,9 @@ test('Low and None estimates leave the colour not set and unverified', async ({
   await expect(area.locator('[data-role="colour-estimated"]')).toBeHidden();
   await expect(area.locator('[data-role="result"]')).toContainText('UNVERIFIED');
   await expect(area.locator('[data-role="result"]')).toContainText(
-    'Set the text colour for Area 1 to check it.',
+    'Choose a possible text colour or set the text colour for Area 1 to check it.',
   );
+  await expect(area.locator('.colour-suggestion').first()).toBeVisible();
 });
 
 test('Add all mixes estimated and not-estimated areas', async ({ page }) => {

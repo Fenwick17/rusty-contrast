@@ -342,6 +342,21 @@ export function hasTextColour(area) {
 }
 
 /**
+ * True when an area has no colour but a low-confidence estimate offered
+ * possible colours to choose from.
+ *
+ * The candidates are a UI-only field on the area. They are never sent to the
+ * analysis and never saved in the areas file.
+ */
+export function hasColourSuggestions(area) {
+  return (
+    !hasTextColour(area) &&
+    Array.isArray(area?.colourCandidates) &&
+    area.colourCandidates.length > 0
+  );
+}
+
+/**
  * The index of an area in the analysis request, or -1 when it has no colour.
  *
  * Areas without a colour are left out of the request, so the report's area

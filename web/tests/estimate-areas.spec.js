@@ -279,13 +279,14 @@ test('a box over empty sky stays not set with the message', async ({ page }) => 
   await setAreaFields(item, EMPTY_SKY);
 
   // The estimate runs after the box settles and does not return High, so the
-  // colour stays not set. There is no state change, so no estimate announcement.
+  // colour stays not set. The low-confidence candidates are offered instead.
   await page.waitForTimeout(900);
   await expect(item.locator('[data-field="colour"]')).toHaveValue('');
   await expect(item.locator('[data-role="colour-estimated"]')).toBeHidden();
   await expect(item.locator('[data-role="result"]')).toContainText(
-    'Set the text colour for Area 1 to check it.',
+    'Choose a possible text colour or set the text colour for Area 1 to check it.',
   );
+  await expect(item.locator('.colour-suggestion').first()).toBeVisible();
   // The per-area result carries the message; the page-level alert stays empty.
   await expect(page.locator('#error')).toBeEmpty();
 
@@ -352,8 +353,9 @@ test('a box moved from a High line to empty sky clears the old estimate', async 
   await expect(colourInput).toHaveValue('', { timeout: 5000 });
   await expect(item.locator('[data-role="colour-estimated"]')).toBeHidden();
   await expect(item.locator('[data-role="result"]')).toContainText(
-    'Set the text colour for Area 1 to check it.',
+    'Choose a possible text colour or set the text colour for Area 1 to check it.',
   );
+  await expect(item.locator('.colour-suggestion').first()).toBeVisible();
   await expect(page.locator('#area-announcements')).toHaveText(
     'Area 1: could not estimate the text colour. Set it yourself.',
   );
