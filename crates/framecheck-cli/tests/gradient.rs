@@ -1,6 +1,6 @@
 //! Text whose colour changes is measured against the background, not itself.
 //!
-//! The fixture is `gradient_lines_400x200.png`: two lines of drawn letters on
+//! The fixture is `gradient_lines_400x300.png`: three lines of drawn letters on
 //! #12343f. Hand-calculated with the WCAG formula: #ffdd00 is 9.82:1 on that
 //! background and #ff9e00 is 6.38:1. #406070 is 1.97:1.
 
@@ -13,7 +13,7 @@ use serde_json::Value;
 
 fn check(area: &str, colour: &str) -> (i32, Value) {
     let image = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/generated/gradient_lines_400x200.png");
+        .join("../../tests/fixtures/generated/gradient_lines_400x300.png");
     let output = run_cli(&[
         "contrast",
         "--image",
@@ -49,4 +49,14 @@ fn a_gradient_that_fades_into_the_background_fails() {
     assert_eq!(area["status"], "fail");
     let worst = area["worst_ratio"].as_f64().expect("a number");
     assert!((1.97..4.5).contains(&worst), "{worst}");
+}
+
+/// The numbers are right, 13.22:1 down to 5.34:1, but it is never confirmed.
+#[test]
+fn a_very_steep_gradient_is_measured_but_not_confirmed() {
+    let (_, area) = check("90,210,180,80", "#ffffff");
+    assert_eq!(area["status"], "unverified");
+    assert_eq!(area["reason"], "steep_gradient");
+    let worst = area["worst_ratio"].as_f64().expect("a number");
+    assert!((5.34..13.22).contains(&worst), "{worst}");
 }

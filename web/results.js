@@ -251,6 +251,7 @@ const CANNOT_CONFIRM = new Set([
   'outlined_fill_fails',
   'outlined_fill_passes',
   'too_close_to_call',
+  'steep_gradient',
   'text_not_separated',
   'looks_outlined',
 ]);

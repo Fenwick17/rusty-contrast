@@ -10,13 +10,15 @@ import {
   setAreaFields,
 } from './helpers.js';
 
-// Two lines on #12343f: #ffdd00 down to #ff9e00, which passes everywhere
-// (9.82:1 to 6.38:1 by hand), and #e0e8ec down to #406070 (1.97:1), which fails.
+// Three lines on #12343f: #ffdd00 down to #ff9e00, which passes everywhere
+// (9.82:1 to 6.38:1 by hand), and #e0e8ec down to #406070 (1.97:1), which fails,
+// and white down to #c8a000, which changes too quickly to be confirmed.
 const READABLE = { x: 90, y: 10, width: 180, height: 80 };
 const FADING = { x: 90, y: 110, width: 180, height: 80 };
+const STEEP = { x: 90, y: 210, width: 180, height: 80 };
 
 test.beforeEach(async ({ page }) => {
-  await loadImage(page, gradientLinesPath, '400x200');
+  await loadImage(page, gradientLinesPath, '400x300');
 });
 
 test('gradient text is read from the image and passes', async ({ page }) => {
@@ -62,4 +64,34 @@ test('one colour of the gradient, set by hand, finds all of it', async ({
   await expect(item.locator('.badge')).toHaveText(/PASS/);
   await expect(item.locator('.area-text-colours')).toBeVisible();
   await expect(item.locator('[data-role="colour-estimated"]')).toBeHidden();
+});
+
+test('a very steep gradient is measured but says why it is not confirmed', async ({
+  page,
+}) => {
+  const item = await addArea(page);
+  await setAreaFields(item, STEEP);
+
+  await expect(item.locator('.badge')).toHaveText(/CAN’T CONFIRM/);
+  await expect(item.locator('.area-unconfirmed')).toContainText(
+    'The text colour changes very quickly, so this cannot be confirmed.',
+  );
+  await expect(item.locator('.area-text-colours')).toBeVisible();
+  await saveScreenshot(page, 'gradient-text-steep');
+
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations).toEqual([]);
+});
+
+test('gradient results keep keyboard focus in the field being edited', async ({
+  page,
+}) => {
+  const item = await addArea(page);
+  await setAreaFields(item, READABLE);
+  const height = item.locator('[data-field="height"]');
+  await height.focus();
+  await page.keyboard.press('ArrowUp');
+  await expect(item.locator('.area-text-colours')).toBeVisible();
+  await page.waitForTimeout(900);
+  await expect(height).toBeFocused();
 });

@@ -150,7 +150,7 @@ pub fn generate() -> Vec<Fixture> {
         image_fixture("palette_gradient_400x200.png", palette_gradient()),
         image_fixture("palette_photo_400x200.png", palette_photo()),
         // Two lines of drawn letters whose colour changes from top to bottom.
-        image_fixture("gradient_lines_400x200.png", gradient_lines()),
+        image_fixture("gradient_lines_400x300.png", gradient_lines()),
         // Automatic-detection fixtures. `text_rows` is a flat navy graphic with
         // three rows of solid 12x24 glyphs, 10 px apart: two white rows and one
         // orange row. The 10 px gap keeps the fill ratio at 0.590, inside the
@@ -746,11 +746,13 @@ fn palette_gradient() -> RgbaImage {
 
 /// 400x200 photo-like image: layered gradients plus deterministic per-pixel
 /// noise. There is no RNG and no clock input, so the fixture is reproducible.
-/// "LIFT" twice on #12343f, as rectangles with 8 px strokes, 60 px high.
+/// "LIFT" three times on #12343f, as rectangles with 8 px strokes, 60 px high.
 ///
 /// The first line starts at (100, 20) and goes from #ffdd00 to #ff9e00, which
 /// is readable from top to bottom. The second starts at (100, 120) and goes
 /// from #e0e8ec to #406070, which is too close to the background at the bottom.
+/// The third starts at (100, 220) and goes from white to #c8a000, more than 4
+/// levels of blue per pixel.
 fn gradient_lines() -> RgbaImage {
     type Rect = (u32, u32, u32, u32);
     const LETTERS: [(u32, &[Rect]); 4] = [
@@ -759,10 +761,11 @@ fn gradient_lines() -> RgbaImage {
         (68, &[(0, 0, 8, 60), (8, 0, 28, 8), (8, 26, 22, 8)]),
         (116, &[(0, 0, 40, 8), (16, 8, 8, 52)]),
     ];
-    let mut image = RgbaImage::from_pixel(400, 200, Rgba([0x12, 0x34, 0x3f, 255]));
+    let mut image = RgbaImage::from_pixel(400, 300, Rgba([0x12, 0x34, 0x3f, 255]));
     for (top, from, to) in [
         (20, [0xff, 0xdd, 0x00], [0xff, 0x9e, 0x00]),
         (120, [0xe0, 0xe8, 0xec], [0x40, 0x60, 0x70]),
+        (220, [0xff, 0xff, 0xff], [0xc8, 0xa0, 0x00]),
     ] {
         for (left, strokes) in LETTERS {
             for &(x, y, width, height) in strokes {

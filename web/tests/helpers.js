@@ -15,7 +15,7 @@ export const fixturePath = path.join(
 
 export const gradientLinesPath = path.join(
   repoRoot,
-  'tests/fixtures/generated/gradient_lines_400x200.png',
+  'tests/fixtures/generated/gradient_lines_400x300.png',
 );
 export const gradientFixturePath = path.join(
   repoRoot,

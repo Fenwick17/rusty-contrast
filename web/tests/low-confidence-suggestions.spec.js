@@ -5,11 +5,13 @@ import path from 'node:path';
 
 import { useStubDetector } from './detector-stub.js';
 import {
+  addArea,
   areaItem,
   canvasBox,
   constrainStage,
   findStatus,
   findText,
+  gradientLinesPath,
   loadImage,
   openArea,
   openMore,
@@ -318,9 +320,10 @@ test('High and None estimates show no suggestions', async ({ page }) => {
   await expect(item.locator('.colour-suggestion')).toHaveCount(0);
   await expect(item.locator('[data-role="colour-suggestions"]')).toBeHidden();
 
-  // None: photo-contrast-1 line 2 has no kept candidate.
-  await loadPhoto(page, 'photo-contrast-1.jpg', '1280x720');
-  item = await drawModelLine(page, 'photo-contrast-1.jpg', 2);
+  // None: there is nothing but background in this box.
+  await loadImage(page, gradientLinesPath, '400x300');
+  item = await addArea(page);
+  await setAreaFields(item, { x: 290, y: 20, width: 90, height: 60 });
   await page.waitForTimeout(900);
   await expect(item.locator('[data-field="colour"]')).toHaveValue('');
   await expect(item.locator('.colour-suggestion')).toHaveCount(0);

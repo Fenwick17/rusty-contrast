@@ -64,8 +64,8 @@ for (const { name, colour, before, message } of [
     await page.keyboard.press('Space');
     await expect(badge).toContainText('CAN’T CONFIRM');
     await expect(outlineBox(page)).toBeFocused();
-    await expect(item.locator('.area-outlined')).toContainText(message);
-    await expect(item.locator('.area-outlined')).toContainText(
+    await expect(item.locator('.area-unconfirmed')).toContainText(message);
+    await expect(item.locator('.area-unconfirmed')).toContainText(
       'cannot confirm WCAG colour contrast for text with these effects. Use your own judgement.',
     );
     await expect(page.locator('#status-summary')).toContainText('1 unverified');
@@ -79,7 +79,7 @@ for (const { name, colour, before, message } of [
 
     await page.keyboard.press('Space');
     await expect(badge).toContainText(before);
-    await expect(item.locator('.area-outlined')).toHaveCount(0);
+    await expect(item.locator('.area-unconfirmed')).toHaveCount(0);
   });
 }
 
