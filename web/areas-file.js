@@ -40,9 +40,11 @@ export function areasFileName(imageName) {
  * `colour` may be `null` for an area whose text colour is not set; that state
  * round-trips unchanged. An area whose colour was estimated from the image
  * carries `colourEstimated: true`, written as the optional additive
- * `colour_estimated: true`. `settings` is the analysis request without the
- * areas; only finite numbers are kept, so the file stays small and
- * deterministic.
+ * `colour_estimated: true`. An area whose colour was chosen from a
+ * low-confidence suggestion carries `colourSuggested: true`, written as the
+ * optional additive `colour_suggested: true`. `settings` is the analysis
+ * request without the areas; only finite numbers are kept, so the file stays
+ * small and deterministic.
  */
 export function buildAreasFile({
   imageName,
@@ -64,21 +66,26 @@ export function buildAreasFile({
       width: Math.round(imageWidth),
       height: Math.round(imageHeight),
     },
-    areas: areas.map(({ x, y, width, height, colour, colourEstimated }) => {
-      const area = {
-        x: Math.round(x),
-        y: Math.round(y),
-        width: Math.round(width),
-        height: Math.round(height),
-        colour,
-      };
-      // The marker is additive and optional: omit it for a user-set colour so
-      // older readers and existing files are unchanged.
-      if (colourEstimated === true) {
-        area.colour_estimated = true;
-      }
-      return area;
-    }),
+    areas: areas.map(
+      ({ x, y, width, height, colour, colourEstimated, colourSuggested }) => {
+        const area = {
+          x: Math.round(x),
+          y: Math.round(y),
+          width: Math.round(width),
+          height: Math.round(height),
+          colour,
+        };
+        // The markers are additive and optional: omit them for a user-set
+        // colour so older readers and existing files are unchanged.
+        if (colourEstimated === true) {
+          area.colour_estimated = true;
+        }
+        if (colourSuggested === true) {
+          area.colour_suggested = true;
+        }
+        return area;
+      },
+    ),
     settings: cleanSettings,
   };
 }
@@ -147,6 +154,7 @@ export function parseAreasFile(text, { imageWidth, imageHeight, parseColour }) {
     }
     const { x, y, width: boxWidth, height: boxHeight, colour } = raw;
     const colourEstimatedRaw = raw.colour_estimated;
+    const colourSuggestedRaw = raw.colour_suggested;
     if (![x, y, boxWidth, boxHeight].every(isInteger)) {
       return {
         ok: false,
@@ -214,6 +222,29 @@ export function parseAreasFile(text, { imageWidth, imageHeight, parseColour }) {
       };
     }
 
+    // The suggested marker is optional and additive, with the same rules as
+    // the estimated marker: a missing field means the colour is the user's, a
+    // present field must be a boolean, and a suggested colour with no colour
+    // is contradictory.
+    let colourSuggested = false;
+    if (colourSuggestedRaw !== undefined) {
+      if (typeof colourSuggestedRaw !== 'boolean') {
+        return {
+          ok: false,
+          error:
+            `${label} has an invalid colour_suggested value ` +
+            `${JSON.stringify(colourSuggestedRaw)}. Use true or false.`,
+        };
+      }
+      colourSuggested = colourSuggestedRaw;
+    }
+    if (colourSuggested && normalised === null) {
+      return {
+        ok: false,
+        error: `${label} says its colour is suggested but has no colour.`,
+      };
+    }
+
     const area = {
       x,
       y,
@@ -223,6 +254,9 @@ export function parseAreasFile(text, { imageWidth, imageHeight, parseColour }) {
     };
     if (colourEstimated) {
       area.colourEstimated = true;
+    }
+    if (colourSuggested) {
+      area.colourSuggested = true;
     }
     areas.push(area);
   }

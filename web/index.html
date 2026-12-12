@@ -478,6 +478,47 @@
         font-size: 0.9rem;
       }
 
+      .colour-suggestions {
+        flex-basis: 100%;
+        margin-top: 0.35rem;
+      }
+
+      .colour-suggestions-heading {
+        font-weight: 600;
+        margin: 0;
+      }
+
+      .colour-suggestions .help {
+        margin: 0.15rem 0 0.35rem;
+      }
+
+      .colour-suggestion-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+
+      .colour-suggestion {
+        align-items: center;
+        display: inline-flex;
+        gap: 0.5rem;
+        min-height: 2.5rem;
+        padding: 0.35rem 0.6rem;
+        text-align: left;
+      }
+
+      .colour-suggestion-chip {
+        border: 1px solid var(--border);
+        border-radius: 0.2rem;
+        flex: none;
+        height: 1.5rem;
+        width: 1.5rem;
+      }
+
+      .colour-suggestion-text {
+        font-family: ui-monospace, monospace;
+      }
+
       .area-estimated {
         color: var(--muted);
         font-size: 0.9rem;
@@ -746,6 +787,10 @@
         }
 
         .swatch-chip {
+          border: 2px solid CanvasText;
+        }
+
+        .colour-suggestion-chip {
           border: 2px solid CanvasText;
         }
 
