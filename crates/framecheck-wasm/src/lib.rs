@@ -23,9 +23,12 @@
 //!
 //! Every field except `areas` is optional and defaults to the CLI value.
 
+use std::cell::RefCell;
+use std::hash::{DefaultHasher, Hasher};
+
 use framecheck_core::{
-    AreaBox, DetectConfig, DetectorParams, FlatArea, FlatConfig, Frame, ModelBox, Rgb8,
-    analyse_flat as core_analyse_flat, boxes_from_map as core_boxes_from_map, build_flat_report,
+    AreaBox, AreaMemory, DetectConfig, DetectorParams, FlatArea, FlatConfig, Frame, ModelBox, Rgb8,
+    boxes_from_map as core_boxes_from_map, build_flat_report, check_flat_again,
     detector_input_size as core_detector_input_size, dominant_colours as core_dominant_colours,
     estimate_area_colour as core_estimate_area_colour, hex_colour,
     prepare_input as core_prepare_input, propose_text_areas as core_propose_text_areas,
@@ -142,8 +145,10 @@ fn analyse_flat_impl(
 ) -> Result<FlatOutput, String> {
     let request = parse_request(request_json)?;
     let frame = make_frame(rgba, width, height)?;
-    let result = core_analyse_flat(&frame, &request.areas, &request.config)
-        .map_err(|error| error.to_string())?;
+    let result = with_memory(&frame, |memory| {
+        check_flat_again(&frame, &request.areas, &request.config, memory)
+    })
+    .map_err(|error| error.to_string())?;
     let report = build_flat_report(&result, &request.config, request.max_regions);
     let report_json = serde_json::to_string(&report)
         .map_err(|error| format!("could not serialise report: {error}"))?;
@@ -154,6 +159,26 @@ fn analyse_flat_impl(
         heatmap_rgba,
         width,
         height,
+    })
+}
+
+thread_local! {
+    /// What was worked out for the image in use, and which image that is.
+    static MEMORY: RefCell<(u64, AreaMemory)> = RefCell::default();
+}
+
+/// Use what is remembered about this image, and forget any other image.
+fn with_memory<T>(frame: &Frame<'_>, work: impl FnOnce(&mut AreaMemory) -> T) -> T {
+    let mut hasher = DefaultHasher::new();
+    hasher.write_u32(frame.width());
+    hasher.write(frame.rgba());
+    let image = hasher.finish();
+    MEMORY.with_borrow_mut(|(remembered, memory)| {
+        if *remembered != image {
+            *remembered = image;
+            *memory = AreaMemory::default();
+        }
+        work(memory)
     })
 }
 
@@ -497,7 +522,10 @@ fn estimate_text_colour_impl(
         width: area_width,
         height: area_height,
     };
-    let estimate = core_estimate_area_colour(&frame, area).map_err(|error| error.to_string())?;
+    let estimate = with_memory(&frame, |memory| {
+        core_estimate_area_colour(&frame, area, memory)
+    })
+    .map_err(|error| error.to_string())?;
     let json = TextColourJson {
         colour: estimate.colour.map(hex_colour),
         confidence: estimate.confidence.label(),

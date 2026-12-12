@@ -9,7 +9,8 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use framecheck_core::report::AreaBox;
 use framecheck_core::{
-    FlatArea, FlatConfig, Frame, Rgb8, TextColourConfidence, analyse_flat, estimate_area_colour,
+    AreaMemory, FlatArea, FlatConfig, Frame, Rgb8, TextColourConfidence, analyse_flat,
+    estimate_area_colour,
 };
 use serde::Deserialize;
 
@@ -56,7 +57,7 @@ fn check(frame: &Frame, area: AreaBox, colour: Rgb8, estimated: bool) -> Result<
 
 /// What the page shows when nobody gives a colour.
 fn automatic(frame: &Frame, area: AreaBox) -> Result<&'static str> {
-    let estimate = estimate_area_colour(frame, area)?;
+    let estimate = estimate_area_colour(frame, area, &mut AreaMemory::default())?;
     match (estimate.confidence, estimate.colour) {
         (TextColourConfidence::High, Some(colour)) => check(frame, area, colour, true),
         _ => Ok("no colour"),
@@ -201,7 +202,7 @@ fn real_images(repo_root: &Path) -> Result<()> {
                     format!("automatic: given colour says {given}"),
                     alone,
                 );
-                let estimate = estimate_area_colour(&frame, area)?;
+                let estimate = estimate_area_colour(&frame, area, &mut AreaMemory::default())?;
                 let right = estimate.colour.is_some_and(|colour| {
                     colour.r.abs_diff(label.colour.r) <= 16
                         && colour.g.abs_diff(label.colour.g) <= 16

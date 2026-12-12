@@ -16,6 +16,22 @@ pub(crate) struct Grid {
     pub(crate) pixels: Vec<[u8; 3]>,
 }
 
+/// How many chosen pixels lie above and to the left of every point, which gives
+/// the number in any box without looking at its pixels.
+pub(crate) struct Counts {
+    across: usize,
+    above_left: Vec<usize>,
+}
+
+impl Counts {
+    pub(crate) fn within(&self, b: Bounds) -> usize {
+        let at = |x: usize, y: usize| self.above_left[y * self.across + x];
+        at(b.right + 1, b.bottom + 1) + at(b.left, b.top)
+            - at(b.left, b.bottom + 1)
+            - at(b.right + 1, b.top)
+    }
+}
+
 /// The largest difference between two colours in any one channel.
 pub(crate) fn distance(a: [u8; 3], b: [u8; 3]) -> u8 {
     let [r, g, bl] = std::array::from_fn(|channel| a[channel].abs_diff(b[channel]));
@@ -58,6 +74,13 @@ impl Bounds {
         self.bottom - self.top + 1
     }
 
+    pub(crate) fn overlaps(&self, other: Self) -> bool {
+        self.left <= other.right
+            && other.left <= self.right
+            && self.top <= other.bottom
+            && other.top <= self.bottom
+    }
+
     pub(crate) fn contains(&self, (x, y): (usize, usize)) -> bool {
         (self.left..=self.right).contains(&x) && (self.top..=self.bottom).contains(&y)
     }
@@ -78,6 +101,15 @@ impl Grid {
             width: area.width as usize,
             height: area.height as usize,
             pixels,
+        }
+    }
+
+    pub(crate) fn bounds_of_all(&self) -> Bounds {
+        Bounds {
+            left: 0,
+            right: self.width - 1,
+            top: 0,
+            bottom: self.height - 1,
         }
     }
 
@@ -194,6 +226,20 @@ impl Grid {
             |index| self.neighbours(index),
             |a, b| distance(self.pixels[a], self.pixels[b]) <= step,
         )
+    }
+
+    /// Prepare to count pixels of `inside` in many boxes.
+    pub(crate) fn counts(&self, inside: &[bool]) -> Counts {
+        let across = self.width + 1;
+        let mut above_left = vec![0; across * (self.height + 1)];
+        for (index, &is_inside) in inside.iter().enumerate() {
+            let (x, y) = self.position(index);
+            let at = (y + 1) * across + x + 1;
+            above_left[at] = above_left[at - 1] + above_left[at - across]
+                - above_left[at - across - 1]
+                + usize::from(is_inside);
+        }
+        Counts { across, above_left }
     }
 
     /// Split the `waiting` pixels into connected groups.

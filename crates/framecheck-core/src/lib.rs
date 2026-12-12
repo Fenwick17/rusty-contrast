@@ -15,6 +15,7 @@ pub mod detect;
 pub mod flat;
 pub mod frame;
 pub mod heatmap;
+pub mod memory;
 pub mod palette;
 mod pixel_grid;
 pub mod regions;
@@ -42,10 +43,11 @@ pub use flat::{
     AreaReason, CLASS_BACKGROUND, CLASS_EDGE, CLASS_OUTSIDE, CLASS_TEXT, DEFAULT_MAX_TEXT_SHARE,
     DEFAULT_TEXT_TOLERANCE, FlatArea, FlatAreaFinding, FlatAreaResult, FlatConfig, FlatConfigError,
     FlatError, FlatResult, NEAR_TEXT_TOLERANCE, Reliability, Status, analyse_flat, area_status,
-    hex_colour, overall_status, reliability, text_share,
+    check_flat_again, hex_colour, overall_status, reliability, text_share,
 };
 pub use frame::{Frame, FrameError};
 pub use heatmap::{HEATMAP_STRENGTH, HeatmapError, render_flat_heatmap, render_heatmap};
+pub use memory::AreaMemory;
 pub use palette::{
     BUCKET_BITS, BUCKET_COUNT, BUCKETS_PER_CHANNEL, DominantColour, FLAT_COVERAGE_THRESHOLD,
     FLAT_TOP_COLOURS, MIN_SHARE, Palette, dominant_colours, dominant_colours_with_min_share,

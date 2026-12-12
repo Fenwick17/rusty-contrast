@@ -29,7 +29,8 @@ use serde::Serialize;
 use crate::color::Rgb8;
 use crate::flat::DEFAULT_TEXT_TOLERANCE;
 use crate::frame::Frame;
-use crate::pixel_grid::{Bounds, Grid, MIN_SHAPE_PIXELS, distance, upper_middle};
+use crate::memory::{AreaMemory, StandingOut};
+use crate::pixel_grid::{Bounds, Counts, Grid, MIN_SHAPE_PIXELS, distance, upper_middle};
 use crate::report::AreaBox;
 use crate::text_colour::{
     TextColourConfidence, TextColourError, TextColourEstimate, estimate_text_colour,
@@ -122,13 +123,14 @@ pub struct TextColours {
 pub fn estimate_area_colour(
     frame: &Frame,
     area: AreaBox,
+    memory: &mut AreaMemory,
 ) -> Result<TextColourEstimate, TextColourError> {
     let mut estimate = estimate_text_colour(frame, area)?;
     let config = FinderConfig {
         tolerance: DEFAULT_TEXT_TOLERANCE,
         edge_radius: EDGE,
     };
-    if let Ok(found) = TextFinder::new(frame, area, config).in_image(None) {
+    if let Ok(found) = TextFinder::new(frame, area, config).in_image(None, memory) {
         estimate.colour = Some(found.colour);
         estimate.confidence = TextColourConfidence::High;
     }
@@ -184,6 +186,8 @@ struct Letters {
 
 /// One area of a frame and everything known about its surroundings.
 pub(crate) struct TextFinder {
+    /// The area in the frame.
+    asked: AreaBox,
     grid: Grid,
     /// The area inside the grid. The rest is a margin round it.
     area: Bounds,
@@ -213,6 +217,7 @@ impl TextFinder {
         let grid = Grid::new(frame, window);
         let left = (area.x - x) as usize;
         let top = (area.y - y) as usize;
+        let asked = area;
         let area = Bounds {
             left,
             right: left + area.width as usize - 1,
@@ -227,6 +232,7 @@ impl TextFinder {
             .filter(|&index| contrast[index] > STANDS_OUT)
             .collect();
         Self {
+            asked,
             grid,
             area,
             config,
@@ -248,9 +254,19 @@ impl TextFinder {
     ///
     /// What stands out is tried first, because it must account for nearly all
     /// of itself. `estimate` is the fallback, and only when it stands out.
-    pub(crate) fn in_image(&self, estimate: Option<Rgb8>) -> Result<FoundText, NotFound> {
+    pub(crate) fn in_image(
+        &self,
+        estimate: Option<Rgb8>,
+        memory: &mut AreaMemory,
+    ) -> Result<FoundText, NotFound> {
         let mut rejected = false;
-        if let Some((text, colour)) = self.everything_standing_out() {
+        let question = (self.asked, self.config.tolerance);
+        let standing_out = memory.standing_out.get(&question).unwrap_or_else(|| {
+            let answer = self.everything_standing_out();
+            memory.standing_out.keep(question, answer.clone());
+            answer
+        });
+        if let Some((text, colour)) = standing_out {
             self.check_outline(&text)?;
             let letters = self.letters(text)?;
             if !letters.rejected {
@@ -293,22 +309,49 @@ impl TextFinder {
         let mut waiting: Vec<Group> = (self.grid.similar_groups(&seed, STEP).into_iter())
             .filter_map(|pixels| self.group(pixels))
             .collect();
+        let mut owner = vec![usize::MAX; self.grid.pixels.len()];
+        for group in &waiting {
+            for &index in &group.pixels {
+                owner[index] = group.id();
+            }
+        }
         // Tiny groups are mostly blurred edges: they join, but nothing joins to
         // them unless they stand out a lot, as a row of a steep gradient does.
         let mut helpers = seed.clone();
         let mut text = seed;
+        // Looking at a group again can only change the answer when text was found
+        // in the part of the picture that answer came from.
+        let mut new_text = vec![self.grid.bounds_of_all()];
         loop {
-            let (joined, rest): (Vec<Group>, Vec<Group>) =
-                (waiting.into_iter()).partition(|group| self.joins(group, &helpers));
+            let so_far = SoFar {
+                counts: self.grid.counts(&helpers),
+                text: &helpers,
+                owner: &owner,
+            };
+            let mut joined = Vec::new();
+            let mut rest = Vec::new();
+            for mut group in waiting {
+                if (new_text.iter()).any(|new| new.overlaps(group.looked_at)) {
+                    match self.joins(&group, &so_far) {
+                        Ok(()) => {
+                            joined.push(group);
+                            continue;
+                        }
+                        Err(looked_at) => group.looked_at = looked_at,
+                    }
+                }
+                rest.push(group);
+            }
             if joined.is_empty() {
                 return text;
             }
-            for group in joined {
+            for group in &joined {
                 for &index in &group.pixels {
                     text[index] = true;
                     helpers[index] |= group.is_large() || self.contrast[index] > 2 * STANDS_OUT;
                 }
             }
+            new_text = joined.iter().map(|group| group.bounds).collect();
             waiting = rest;
         }
     }
@@ -323,14 +366,35 @@ impl TextFinder {
         Some(Group {
             colour: self.grid.median(pixels.iter().copied())?,
             bounds: self.grid.bounds(&pixels)?,
+            looked_at: self.grid.bounds_of_all(),
             pixels,
         })
     }
 
     /// Whether a group continues the text: it touches it with almost no change
-    /// of colour, or its colour is close to that of the nearest text.
-    fn joins(&self, group: &Group, text: &[bool]) -> bool {
+    /// of colour, or its colour is close to that of the nearest text. If not,
+    /// the error is the part of the picture that was looked at.
+    fn joins(&self, group: &Group, so_far: &SoFar) -> Result<(), Bounds> {
         let grid = &self.grid;
+        let close_by = group.bounds.grown(NEAR, grid);
+        if so_far.counts.within(close_by) > 0 && self.continues_next_to(group, so_far) {
+            return Ok(());
+        }
+        if !group.is_large() {
+            return Err(close_by);
+        }
+        let (difference, looked_at) = self.facing_difference(group, so_far);
+        if difference.is_some_and(|difference| difference <= JUMP) {
+            Ok(())
+        } else {
+            Err(looked_at)
+        }
+    }
+
+    /// Whether a group continues text that it touches or nearly touches.
+    fn continues_next_to(&self, group: &Group, so_far: &SoFar) -> bool {
+        let grid = &self.grid;
+        let text = so_far.text;
         let touches = group.pixels.iter().any(|&index| {
             (grid.neighbours(index))
                 .any(|next| text[next] && distance(grid.pixels[index], grid.pixels[next]) <= STEP)
@@ -338,55 +402,54 @@ impl TextFinder {
         if touches {
             return true;
         }
-        let mut near: Vec<usize> = (group.pixels.iter())
-            .flat_map(|&index| grid.square(index, NEAR))
-            .filter(|&index| text[index])
-            .collect();
-        near.sort_unstable();
-        near.dedup();
-        let continues_near = (grid.median(near.into_iter()))
-            .is_some_and(|near| distance(group.colour, near) <= JUMP);
-        continues_near
-            || (group.is_large()
-                && (self.facing_difference(group, text))
-                    .is_some_and(|difference| difference <= JUMP))
+        let near = (grid.within(group.bounds.grown(NEAR, grid))).filter(|&index| {
+            text[index] && (grid.square(index, NEAR)).any(|near| so_far.owner[near] == group.id())
+        });
+        (grid.median(near)).is_some_and(|near| distance(group.colour, near) <= JUMP)
     }
 
     /// How far a group's colour is from the closest text, comparing the two
-    /// sides that face each other. Text further away than the height of the
-    /// area is not looked at.
-    fn facing_difference(&self, group: &Group, text: &[bool]) -> Option<u8> {
+    /// sides that face each other, and the part of the picture looked at. Text
+    /// further away than the height of the area is not looked for.
+    fn facing_difference(&self, group: &Group, so_far: &SoFar) -> (Option<u8>, Bounds) {
         let grid = &self.grid;
         let mut look = 4;
         loop {
             let look_now = look.min(self.reach);
-            let found: Vec<usize> = (grid.within(group.bounds.grown(look_now, grid)))
-                .filter(|&index| text[index])
-                .collect();
-            if found.len() >= MIN_SHAPE_PIXELS {
-                let facing = grid.bounds(&found)?.grown(look_now + 4, grid);
-                let side: Vec<usize> = (group.pixels.iter().copied())
-                    .filter(|&index| facing.contains(grid.position(index)))
+            let looked_at = group.bounds.grown(look_now, grid);
+            if so_far.counts.within(looked_at) >= MIN_SHAPE_PIXELS {
+                let found: Vec<usize> = (grid.within(looked_at))
+                    .filter(|&index| so_far.text[index])
                     .collect();
-                let side = if side.len() >= MIN_SHAPE_PIXELS {
-                    grid.median(side.into_iter())?
-                } else {
-                    group.colour
-                };
-                return Some(distance(side, grid.median(found.into_iter())?));
+                return (self.difference(group, &found, look_now), looked_at);
             }
             if look >= self.reach {
-                return None;
+                return (None, looked_at);
             }
             look += look / 2;
         }
+    }
+
+    /// Compare the side of a group that faces some text with that text.
+    fn difference(&self, group: &Group, found: &[usize], look: usize) -> Option<u8> {
+        let grid = &self.grid;
+        let facing = grid.bounds(found)?.grown(look + 4, grid);
+        let side: Vec<usize> = (group.pixels.iter().copied())
+            .filter(|&index| facing.contains(grid.position(index)))
+            .collect();
+        let side = if side.len() >= MIN_SHAPE_PIXELS {
+            grid.median(side.into_iter())?
+        } else {
+            group.colour
+        };
+        Some(distance(side, grid.median(found.iter().copied())?))
     }
 
     /// Find the text from the commonest colour that stands out, then pick up
     /// further colours while something that stands out is left over. Returns
     /// the text and its commonest colour, or `None` when too much stays left
     /// over or what was found is mostly background.
-    fn everything_standing_out(&self) -> Option<(Vec<bool>, [u8; 3])> {
+    fn everything_standing_out(&self) -> StandingOut {
         let total = self.standing_out.len() as f64;
         let mut text = vec![false; self.grid.pixels.len()];
         let mut first = None;
@@ -709,9 +772,24 @@ struct Group {
     pixels: Vec<usize>,
     colour: [u8; 3],
     bounds: Bounds,
+    /// What decided that this group does not join the text found so far.
+    looked_at: Bounds,
+}
+
+/// The text found so far, while following a colour.
+struct SoFar<'a> {
+    text: &'a [bool],
+    counts: Counts,
+    /// The group each pixel belongs to.
+    owner: &'a [usize],
 }
 
 impl Group {
+    /// Pixels belong to one group at most, so the first one names it.
+    fn id(&self) -> usize {
+        self.pixels[0]
+    }
+
     fn is_large(&self) -> bool {
         self.pixels.len() >= MIN_SHAPE_PIXELS
     }

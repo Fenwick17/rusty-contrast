@@ -38,6 +38,7 @@ use crate::bands::{BAND_NON_TEXT, Severity, classify};
 use crate::color::{Rgb8, contrast_ratio};
 use crate::contrast::percentile;
 use crate::frame::Frame;
+use crate::memory::AreaMemory;
 use crate::palette::{count_colours, pack, unpack};
 use crate::regions::{FailingPixel, Region, group_regions};
 use crate::report::{AreaBox, BandCounts};
@@ -468,6 +469,21 @@ pub fn analyse_flat(
     areas: &[FlatArea],
     config: &FlatConfig,
 ) -> Result<FlatResult, FlatError> {
+    check_flat_again(frame, areas, config, &mut AreaMemory::default())
+}
+
+/// [`analyse_flat`], using the answers in `memory` for areas that were checked
+/// before. `memory` must only have been used with this image.
+///
+/// # Errors
+///
+/// The same as [`analyse_flat`].
+pub fn check_flat_again(
+    frame: &Frame,
+    areas: &[FlatArea],
+    config: &FlatConfig,
+    memory: &mut AreaMemory,
+) -> Result<FlatResult, FlatError> {
     validate_areas(frame, areas)?;
 
     let frame_width = frame.width() as usize;
@@ -487,8 +503,13 @@ pub fn analyse_flat(
             continue;
         }
 
-        let checked = check_area(frame, area, one_colour, config)
-            .ok_or(FlatError::NoBackgroundPixels { index: index + 1 })?;
+        let question = (*area, *config);
+        let checked = memory.checked.get(&question).unwrap_or_else(|| {
+            let answer = check_area(frame, area, one_colour, config, memory);
+            memory.checked.keep(question, answer.clone());
+            answer
+        });
+        let checked = checked.ok_or(FlatError::NoBackgroundPixels { index: index + 1 })?;
         for ((x, y), (class, band)) in area_pixels(area).zip(checked.maps) {
             let pixel = y as usize * frame_width + x as usize;
             classification_map[pixel] = class;
@@ -555,7 +576,8 @@ enum Pixel {
 }
 
 /// One measured area.
-struct Checked {
+#[derive(Clone)]
+pub(crate) struct Checked {
     result: FlatAreaResult,
     /// The classification and band of each pixel of the area.
     maps: Vec<(u8, u8)>,
@@ -573,6 +595,7 @@ fn check_area(
     area: &FlatArea,
     one_colour: Vec<Pixel>,
     config: &FlatConfig,
+    memory: &mut AreaMemory,
 ) -> Option<Checked> {
     let bounds = AreaBox {
         x: area.x,
@@ -591,16 +614,17 @@ fn check_area(
     // The user has said what an outlined text is, so its fill is measured like a
     // given colour; the result is never confirmed either way.
     if area.estimated && !area.outlined {
-        return check_estimated(frame, area, &finder, one_colour, config);
+        return check_estimated(frame, area, &finder, one_colour, config, memory);
     }
     // What stands out in the image comes first, because it sees the whole of a
     // strong gradient. It must hold the given colour, and only matters when it
     // is more text than that one colour.
-    let found = [finder.in_image(None), finder.starting_from(area.colour)]
-        .into_iter()
-        .flatten()
-        .filter(|found| !found.rejected && holds(found, &one_colour))
-        .find(|found| adds_text(found, &one_colour))
+    let more_text = |found: &FoundText| {
+        !found.rejected && holds(found, &one_colour) && adds_text(found, &one_colour)
+    };
+    let found = (finder.in_image(None, memory).ok())
+        .filter(more_text)
+        .or_else(|| finder.starting_from(area.colour).ok().filter(more_text))
         .and_then(|found| {
             let checked = measure_found(frame, area, &found, config)?;
             Some(if found.steep {
@@ -652,8 +676,9 @@ fn check_estimated(
     finder: &TextFinder,
     one_colour: Vec<Pixel>,
     config: &FlatConfig,
+    memory: &mut AreaMemory,
 ) -> Option<Checked> {
-    let reason = match finder.in_image(Some(area.colour)) {
+    let reason = match finder.in_image(Some(area.colour), memory) {
         Err(NotFound::LooksOutlined) => AreaReason::LooksOutlined,
         Err(NotFound::NotSeparated) => AreaReason::TextNotSeparated,
         Ok(found) => {
