@@ -90,11 +90,12 @@ pub fn run(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
     if asked("--real") {
         return real_images(repo_root);
     }
-    let name = match (asked("--steep"), asked("--held-out")) {
-        (false, false) => "gradient-dev",
-        (false, true) => "gradient-held-out",
-        (true, false) => "steep-dev",
-        (true, true) => "steep-held-out",
+    let name = match (asked("--steep"), asked("--held-out"), asked("--final")) {
+        (_, _, true) => "steep-final",
+        (true, false, _) => "steep-dev",
+        (true, true, _) => "steep-held-out",
+        (false, false, _) => "gradient-dev",
+        (false, true, _) => "gradient-held-out",
     };
     let folder = paths.output_dir.join(name);
     let cases: Vec<Case> = serde_json::from_str(
@@ -154,6 +155,13 @@ fn check_cases(folder: &Path, cases: &[Case]) -> Result<Tally> {
                             add(&mut tally, format!("{route}: neat, {part}"), status);
                         }
                     }
+                }
+                let missed = truth == "readable pass" && status != "pass" && route == "automatic";
+                if std::env::args().any(|arg| arg == "--missed") && missed {
+                    println!(
+                        "missed, {status}: {}.{extension} {}",
+                        case.name, case.box_kind
+                    );
                 }
                 if (truth.ends_with("fail") && status == "pass")
                     || (truth == "readable pass" && status == "fail" && route == "automatic")

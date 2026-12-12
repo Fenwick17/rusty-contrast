@@ -71,6 +71,7 @@ const TALL_SHARE: f64 = 0.40;
 /// of them at least this deep.
 const INNER_CHANGE: u8 = 12;
 const INNER_SPAN: usize = 4;
+const SUDDEN_SHARE: f64 = 0.60;
 const INNER_DEPTH: usize = 3;
 
 /// Blurred edges lie between the text and its background in brightness. A pixel
@@ -174,7 +175,6 @@ pub(crate) struct FinderConfig {
 struct Letters {
     text: Vec<bool>,
     typical_depth: f64,
-    tallest: usize,
     rejected: bool,
 }
 
@@ -289,7 +289,8 @@ impl TextFinder {
         let mut waiting: Vec<Group> = (self.grid.similar_groups(&seed, STEP).into_iter())
             .filter_map(|pixels| self.group(pixels))
             .collect();
-        // Tiny groups are blurred edges: they join, but nothing joins to them.
+        // Tiny groups are mostly blurred edges: they join, but nothing joins to
+        // them unless they stand out a lot, as a row of a steep gradient does.
         let mut helpers = seed.clone();
         let mut text = seed;
         loop {
@@ -301,7 +302,7 @@ impl TextFinder {
             for group in joined {
                 for &index in &group.pixels {
                     text[index] = true;
-                    helpers[index] |= group.is_large();
+                    helpers[index] |= group.is_large() || self.contrast[index] > 2 * STANDS_OUT;
                 }
             }
             waiting = rest;
@@ -502,7 +503,6 @@ impl TextFinder {
         Ok(Letters {
             text,
             typical_depth,
-            tallest,
             rejected,
         })
     }
@@ -561,21 +561,11 @@ impl TextFinder {
         }
         // Pixels this deep never reach the side of the grid, so stepping past
         // the end of a row always meets one that is not deep.
-        let change = |from: Option<usize>, stride: usize| -> Option<u8> {
-            let from = from?;
-            let colour = |step: usize| smooth.get(from + step * stride).copied().flatten();
-            let deep_all_along = (1..INNER_SPAN).all(|step| colour(step).is_some());
-            let (near, far) = colour(0).zip(colour(INNER_SPAN))?;
-            deep_all_along.then(|| distance(near, far))
-        };
         let changes = |index: usize, stride: usize| {
-            let Some(here) = change(Some(index), stride) else {
-                return false;
-            };
-            // A steep gradient changes as much before or after. An edge does not.
-            let before = change(index.checked_sub(INNER_SPAN * stride), stride).unwrap_or(0);
-            let after = change(Some(index + INNER_SPAN * stride), stride).unwrap_or(0);
-            here.saturating_sub(before.max(after)) > INNER_CHANGE
+            let colours: Option<Vec<[u8; 3]>> = (0..=INNER_SPAN)
+                .map(|step| smooth.get(index + step * stride).copied().flatten())
+                .collect();
+            colours.is_some_and(|colours| is_sudden(&colours))
         };
         (shape.pixels.iter())
             .filter(|&&index| changes(index, 1) || changes(index, grid.width))
@@ -588,7 +578,6 @@ impl TextFinder {
         let Letters {
             text,
             typical_depth,
-            tallest,
             rejected,
         } = letters;
         let colours = self.text_colours(&text);
@@ -823,9 +812,23 @@ fn brightness([r, g, b]: [u8; 3]) -> f64 {
 /// of them are blurred.
 fn patch(typical_depth: f64, changes_colour: bool) -> usize {
     if typical_depth <= 1.0 {
-        return 5;
+        return if changes_colour { 4 } else { 5 };
     }
     (typical_depth as usize + 1).max(if changes_colour { 3 } else { 4 })
+}
+
+/// Whether colours in a row change clearly, and mostly in one step. A gradient
+/// changes by about the same in every step.
+fn is_sudden(colours: &[[u8; 3]]) -> bool {
+    let (Some(&first), Some(&last)) = (colours.first(), colours.last()) else {
+        return false;
+    };
+    let change = distance(first, last);
+    let largest_step = (colours.windows(2))
+        .map(|pair| distance(pair[0], pair[1]))
+        .max()
+        .unwrap_or(0);
+    change > INNER_CHANGE && f64::from(largest_step) >= SUDDEN_SHARE * f64::from(change)
 }
 
 /// Whether a brightness is clearly outside the range between two others.

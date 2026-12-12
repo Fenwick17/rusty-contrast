@@ -3233,3 +3233,52 @@ every pixel is blurred. Seven variants were tried, on the development sets only.
 | False fails | 0 | 4 |
 
 The method is frozen here, in `crates/framecheck-core/src/text_finder.rs`.
+
+### Held-out result (2026-12-12): failed
+
+Run once after the freeze. **4 false passes of 1,004**, all boxes of one picture (small
+script text in a JPEG, fading into its background), so the rule was not met. Neat boxes
+passed in 95 of 120 (79.2%), and `rainbow` in 16 of 40, because 22 were not read at all.
+False fails were 6 of 720. On the earlier held-out set the same version had no false pass
+and passed 1,404 of 1,440 readable boxes.
+
+## Steep gradients, round 2 (pre-registered 2026-12-12)
+
+This is the last round. Both held-out sets above now count as development sets.
+
+**The change.** The bars of letters are too short to have a "before" and an "after", so
+steady gradients across them were still taken for edges. An edge is sudden, a gradient is
+not, so a pixel now counts as an inner edge when the colour changes by more than 12 over
+the next 4 px **and** a large share of that change happens in one single step. And
+hairlines that change colour no longer get the wide patch that let the 4 boxes pass. The
+share and the patch are chosen on the development sets.
+
+**Set.** `gradient-cases.py steep-final`: words, colours, noise, JPEG quality and font
+choice that no other set uses, drawn after the freeze and run once.
+
+**Success rule:** the same as the first steep round. If it fails, text whose colour changes
+quickly from top to bottom is never a pass or a fail in the app, only "can't confirm".
+
+### Development result and the frozen method (2026-12-12)
+
+- **Sudden share:** 60% (45% still rejected JPEG gradients, whose colour changes in 2 px
+  steps).
+- **Patch:** 4 px for hairlines that change colour (3 px lost more readable text).
+- **Steep rows:** in small letters each row of a steep gradient is a tiny group, and tiny
+  groups could not lead to others. Now they can where they stand out by more than 96.
+- **Possible outline:** when the text looks outlined the plain measurement no longer
+  counts as a Fail either. Nothing is confirmed, as for text the user marks as outlined.
+
+| Development sets | False passes | Readable text that passes | False fails |
+| --- | --- | --- | --- |
+| Gentle, first | 0 of 1,028 | 1,405 of 1,432 (98.1%) | 0 |
+| Gentle, second | 0 of 998 | 1,393 of 1,440 (96.7%) | 7 |
+| Steep, first | 0 of 1,072 | 659 of 700 (94.1%) | 2 |
+| Steep, second | 0 of 1,004 | 646 of 720 (89.7%) | 2 |
+
+Corpus, 360 boxes: with the true fill given, all keep today's result. From the image alone
+there is no opposite answer: of 278 Fails, 196 stay Fail and 82 are not confirmed; of 82
+Passes, 54 and 28. The estimated colour is High and right on 281 boxes (270 before) and
+High and wrong on 6 (6 before); none of those 6 passes.
+
+The method is frozen here.

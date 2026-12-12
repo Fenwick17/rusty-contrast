@@ -656,7 +656,9 @@ fn check_estimated(
         }
     };
     let plain = measure_one_colour(frame, area, &one_colour, config)?;
-    Some(if plain.result.finding.failed {
+    // Nothing is ever a pass or a fail when the text may have an outline.
+    let fails = plain.result.finding.failed && reason != AreaReason::LooksOutlined;
+    Some(if fails {
         plain
     } else {
         plain.unverified(reason)

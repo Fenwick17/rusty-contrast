@@ -79,6 +79,26 @@ SETS["steep-held-out"] = SETS["held-out"] | {
     "rainbow": ("#ffc1f0", "#ffb62e", "#7fe8ff"),
     "sink": ("#fff0c0", "#4d3b5c"),
 }
+SETS["steep-final"] = SETS["held-out"] | {
+    "words": "Fresh juice",
+    "first": "Fresh",
+    "quality": 88,
+    "noise": 83,
+    "dark": "#10261a",
+    "photo": "#1d2f3f",
+    "pale": "#dfe3d4",
+    "fonts": {
+        "sans": "/usr/share/fonts/Adwaita/AdwaitaSans-Regular.ttf",
+        "condensed": "/usr/share/fonts/TTF/FiraSansCompressed-Bold.ttf",
+        "serif": "/usr/share/fonts/liberation/LiberationSerif-Regular.ttf",
+        "italic": "/usr/share/fonts/liberation/LiberationSans-BoldItalic.ttf",
+        "wide": "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+    },
+    "solid": "#ffe1ec",
+    "steep": ("#fffbe0", "#ff9a3d"),
+    "rainbow": ("#c8ff6a", "#ffd94a", "#ff9fc4"),
+    "sink": ("#e0ffd0", "#2c4a52"),
+}
 
 
 def gradient(stops, direction):
