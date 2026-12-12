@@ -53,6 +53,15 @@ fn main() -> Result<()> {
 
     // `--local-image` runs the colour diagnostic on explicit boxes on a local
     // image that is not in the corpus.
+    if std::env::args().any(|arg| arg == "--text-methods") {
+        text_variety::compare(&paths, "text-variety").context("comparing on text variety")?;
+        return colour_drift::compare_other_sets(
+            &repo_root,
+            &paths.output_dir.join("colour-drift"),
+        )
+        .context("comparing on the other sets");
+    }
+
     if std::env::args().any(|arg| arg == "--text-variety") {
         return text_variety::run(&paths).context("evaluating text variety");
     }

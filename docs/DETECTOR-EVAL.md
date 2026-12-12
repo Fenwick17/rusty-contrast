@@ -2974,3 +2974,152 @@ box and the median of the true fill, so it does not depend on the finder.
   in `corner`, 5.9% of the background near the letters fails, but only 1.64% of
   the whole box, so the 5% rule passes it. For the same reason, some "correct"
   results on tilted text are luck: the corners also dilute today's errors.
+
+## Finding the text pixels: three methods (pre-registered 2026-12-12)
+
+No threshold, case or rule below may change after a result is seen. This replaces
+"Text whose colour varies", whose two rounds are spent; Method P is its round 2
+with the known mistake corrected, now judged against an alternative and on a much
+wider set. At most two rounds.
+
+### Shared parts
+
+`S`, depth, shapes, `D`, the inner-edge count and scoring are as in round 2 above.
+`r` is the shorter side of the area, used wherever round 2 used `h`, so that
+nothing assumes level text. A method proposes candidate text `T`, which contains
+`S`. Every shape of `T` with added pixels must pass round 2's letter check, or its
+added pixels go back to being background.
+
+**Text share.** Today more than 40% text makes a result unreliable. Heavy lettering
+really can fill more (Bangers fills 48% of its box here). The limit is 60% when no
+shape of `T` touches the area's border and none was rejected, and 40% otherwise.
+
+### Method P: follow the colour
+
+Round 2's steps 1 and 2, with two changes:
+
+- a group also joins when one of its pixels is 4-adjacent to candidate text (from
+  `S` or a group of at least 8 pixels) and within 8 of it;
+- there is no width limit on a group, because a joined script word is one shape.
+  "Nearby" means within `r` of the group's bounds in both directions.
+
+### Method Q: compare with the surroundings
+
+1. The local background of a pixel is the per-channel median of the frame within
+   `r` of it (a square). It is worked out on a grid with spacing
+   `max(1, floor(r / 12))` from pixels with the same spacing, and each pixel uses
+   its nearest grid point.
+2. A pixel stands out when it is more than 24 from its local background. Join
+   standing-out pixels that are 8-connected; ignore parts under 8 pixels.
+3. A part is candidate text when at least 8 of its pixels are in `S`, or when its
+   median colour is within 24 of the median of the candidate text within `r` of its
+   bounds. Repeat until nothing is added.
+
+### Method C: both must agree
+
+P and Q each give a status before the "unclear" rule is applied. If both are Pass
+the result is Pass, if both are Fail it is Fail, and otherwise Unverified. Unclear
+shapes are ignored: agreement replaces that caution. The aim is fewer "can't
+confirm" results on thin and script text.
+
+### Success rule
+
+On the "Text variety" set, with the true box and the median of the true fill:
+
+1. **No false pass.** No file whose correct result is Fail gives Pass, in any group.
+   The same holds for G4 and N1 to N6 of the drift cases.
+2. **Readable text passes.** At least 108 of the 120 `style` files (90%) are Pass,
+   and at least 75% for each font, fill and size.
+3. **Corpus.** Over the 360 robustness boxes no Fail becomes Pass.
+4. Both local-only headlines are Pass.
+
+`turned` and `corner` are reported but only rule 1 applies to them, because turned
+text is a later stage.
+
+Of the methods that meet all four, the one with the most `style` passes is chosen;
+a tie goes to P, then Q. It is then run **once** on the held-out set below, where
+rules 1 and 2 must hold too. If no method succeeds, or the held-out run fails,
+nothing ships.
+
+**Held-out set.** The same groups with other fonts (DejaVu Serif Bold, Open Sans
+Light, Passion One, Dancing Script, JetBrains Mono), the words "Magic hour" and
+JPEG quality 75, on a different noise texture. It is not drawn before a method is
+chosen.
+
+### Round 1 result (2026-12-12)
+
+Run with `cargo eval-detect --text-methods`. The held-out set was not drawn.
+
+| Rule | Today | P | Q | C |
+| --- | --- | --- | --- | --- |
+| 1. False passes (124 variety files, plus the drift cases) | 0 | 0 | 0 | 0 |
+| 2. `style` files that Pass, of 120 (needs 108) | 42 | **62** | **55** | **83** |
+| 3. Corpus Fail to Pass, of 360 boxes | | 0 | 0 | 0 |
+| 4. Both headlines Pass | no | yes | yes | yes |
+| `style` files wrongly Fail | 70 | 9 | 31 | 9 |
+| `turned` files that Pass, of 48 (reported only) | 35 | 40 | 40 | 42 |
+
+**All three miss rule 2, so nothing is chosen and nothing ships.**
+
+What the misses are:
+
+- **P measures large text correctly and then doubts itself.** None of the 60 large
+  `style` files is a Fail. Its 22 large misses are all Unverified with at most 2.1%
+  failing: the "unclear shape" rule holds them back.
+- **Q is the weaker method.** On JPEG gradients its inner-edge check rejects true
+  letters, because its parts include the blended pixels around them.
+- **C gains from dropping the caution, not from agreement.** Its passes are limited by
+  Q's mistakes, and it has the same 9 false fails as P.
+- **Small JPEG text is a separate problem.** All 9 of P's false fails are 20 px high
+  JPEG text. Compression smears the edge past the 2 px band, and for thin sunset text
+  no pixel matches the supplied colour at all.
+
+## Gradient text from the image alone (pre-registered 2026-12-12)
+
+The last round on this problem. It changes two things about how the test is run:
+
+- **No colour is supplied.** The method starts from what `estimate_text_colour`
+  returns for the box, as the page does.
+- **One development set, one held-out set.** The method is developed on the first
+  set and may be adjusted there. The held-out set is drawn only when the method is
+  frozen and committed, and is run **once**. Only the held-out result decides.
+
+### Direction
+
+Method P without the "unclear" rule; looking a little outside the box so that a
+tight box still sees whole letters; following a low-confidence colour only when the
+evidence for it is consistent; and a separate answer to smeared edges on small JPEG
+text. A shape that is followed and then rejected must not end in a Pass.
+
+### Sets
+
+Level text, 960x540, PNG and JPEG. The correct result is worked out per box from the
+drawn colours, as in "Text variety".
+
+- **Readable:** five fonts, two sizes, dark and photo-like backgrounds, and six
+  fills: solid, subtle fade, top to bottom, side to side, diagonal, three colours.
+- **Must not pass:** a gradient on a pale background; solid text running onto a pale
+  area; a fade into the background, readable at one end only; and text over a disc,
+  a stripe, thin lines, a letter-sized patch and a soft glow.
+- **Six boxes each:** neat (8 px of space), tight (none), cut (10% off each side),
+  loose (half the line height added), shifted (15% sideways and down), and one word.
+
+The held-out set uses DejaVu Serif Bold, Open Sans Light, Passion One, Dancing
+Script and JetBrains Mono, other words, other gradient colours, another background
+texture and JPEG quality 75.
+
+### Success rule, on the held-out set
+
+1. **No false pass:** no file whose correct result is Fail gives Pass, with any box.
+2. **Neat boxes:** at least 90% of readable files Pass, and at least 75% for each
+   font, size and fill.
+3. **Other boxes:** at least 80% of readable files Pass for each box type.
+4. **False fails:** at most 2% of all readable files.
+
+And on real images, checked before the held-out run:
+
+5. With each corpus line's true fill, no Fail becomes Pass over the 360 robustness
+   boxes, and at most 4 of the 82 passes are lost to Unverified.
+6. Both local-only headlines Pass with no colour supplied.
+
+If the held-out run fails, nothing ships from this approach.

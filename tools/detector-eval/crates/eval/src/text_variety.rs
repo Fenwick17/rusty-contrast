@@ -14,7 +14,7 @@ use framecheck_core::{
 use serde::{Deserialize, Serialize};
 
 use crate::candidates::{self, EvalPaths};
-use crate::colour_eval;
+use crate::{colour_drift, colour_eval};
 
 /// A line counts as found when one box overlaps the true box at least this much.
 const FOUND_IOU: f64 = 0.5;
@@ -197,6 +197,72 @@ pub fn run(paths: &EvalPaths) -> Result<()> {
         );
     }
     let path = paths.output_dir.join("text-variety.json");
+    std::fs::write(&path, serde_json::to_string_pretty(&rows)?)?;
+    println!("wrote {}", path.display());
+    Ok(())
+}
+
+/// Run Methods P, Q and C on every case in `folder`.
+///
+/// # Errors
+///
+/// Returns an error if the cases were not drawn or an image cannot be read.
+pub fn compare(paths: &EvalPaths, folder_name: &str) -> Result<()> {
+    let folder = paths.output_dir.join(folder_name);
+    let cases: Vec<Case> =
+        serde_json::from_str(&std::fs::read_to_string(folder.join("cases.json"))?)?;
+    // Per key and method: files, pass, fail, unverified, false pass.
+    let mut tallies: BTreeMap<(String, &str), [usize; 5]> = BTreeMap::new();
+    let mut rows = Vec::new();
+    for case in &cases {
+        let value = u32::from_str_radix(&case.colour, 16).context("case colour")?;
+        let [_, r, g, b] = value.to_be_bytes();
+        let [x, y, width, height] = case.area;
+        let area = AreaBox {
+            x,
+            y,
+            width,
+            height,
+        };
+        for extension in ["png", "jpg"] {
+            let file = format!("{}.{extension}", case.name);
+            let rgb = decode_rgb(&folder.join(&file))?;
+            let rgba: Vec<u8> = rgb.pixels().flat_map(|p| [p[0], p[1], p[2], 255]).collect();
+            let frame = Frame::new(rgb.width(), rgb.height(), &rgba, 0.0)?;
+            let result = colour_drift::compare(&frame, area, Rgb8::new(r, g, b))?;
+            let expected = case.truth.whole_box.status.as_str();
+            for (method, status) in [
+                ("today", result.today.status),
+                ("P", result.p.status),
+                ("Q", result.q.status),
+                ("C", result.c),
+            ] {
+                for key in [
+                    case.group.clone(),
+                    format!("{} font {}", case.group, case.font),
+                    format!("{} size {}", case.group, case.size),
+                    format!("{} fill {}", case.group, case.fill),
+                    format!("{} direction {}", case.group, case.direction),
+                ] {
+                    let tally = tallies.entry((key, method)).or_default();
+                    tally[0] += 1;
+                    tally[1] += usize::from(status == "pass");
+                    tally[2] += usize::from(status == "fail");
+                    tally[3] += usize::from(status == "unverified");
+                    tally[4] += usize::from(status == "pass" && expected == "fail");
+                }
+            }
+            rows.push((file, expected.to_string(), result));
+        }
+    }
+    println!("{:36} method files  pass  fail unver false-pass", "");
+    for ((key, method), t) in &tallies {
+        println!(
+            "{key:36} {method:6} {:5} {:5} {:5} {:5} {:10}",
+            t[0], t[1], t[2], t[3], t[4]
+        );
+    }
+    let path = paths.output_dir.join(format!("{folder_name}-compare.json"));
     std::fs::write(&path, serde_json::to_string_pretty(&rows)?)?;
     println!("wrote {}", path.display());
     Ok(())

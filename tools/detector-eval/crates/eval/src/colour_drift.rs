@@ -36,6 +36,7 @@ const INNER_SPAN: usize = 4;
 const INNER_CHANGE: u8 = 12;
 const MIN_TYPICAL_DEPTH: f64 = 5.0;
 const MIN_SHAPES: usize = 3;
+const HEAVY_TEXT_SHARE: f64 = 0.60;
 
 /// The methods that can be run: round 1 at each step, then round 2.
 #[derive(Debug, Clone, Copy)]
@@ -750,6 +751,268 @@ fn score(
     })
 }
 
+/// The three methods of "Finding the text pixels" in `docs/DETECTOR-EVAL.md`.
+#[derive(Debug, Clone, Serialize)]
+pub struct Compared {
+    pub today: Measured,
+    pub p: Measured,
+    pub q: Measured,
+    pub c: &'static str,
+}
+
+/// Measure one area with Methods P, Q and C.
+///
+/// # Errors
+///
+/// Returns an error if the area is outside the frame or has no background.
+pub fn compare(frame: &Frame, area: AreaBox, colour: Rgb8) -> Result<Compared> {
+    let config = FlatConfig::default();
+    let (today, grid, seed) = measure_today(frame, area, colour, &config)?;
+    if !seed.contains(&true) {
+        return Ok(Compared {
+            c: today.status,
+            p: today.clone(),
+            q: today.clone(),
+            today,
+        });
+    }
+    let follow = follow_colour(&grid, &seed);
+    let stand_out = stands_out(frame, area, &grid, &seed)?;
+    let (p, p_raw) = check_and_score(&grid, &seed, follow, &today, colour, &config)?;
+    let (q, q_raw) = check_and_score(&grid, &seed, stand_out, &today, colour, &config)?;
+    Ok(Compared {
+        c: if p_raw == q_raw {
+            p_raw
+        } else {
+            Status::Unverified.label()
+        },
+        today,
+        p,
+        q,
+    })
+}
+
+/// Candidate text pixels within `reach` of some bounds, in both directions.
+fn median_near(grid: &Grid, text: &[bool], extent: &Bounds, reach: usize) -> Option<[u8; 3]> {
+    let columns = extent.left.saturating_sub(reach)..=(extent.right + reach).min(grid.width - 1);
+    let rows = extent.top.saturating_sub(reach)..=(extent.bottom + reach).min(grid.height - 1);
+    grid.median(
+        rows.flat_map(|y| columns.clone().map(move |x| y * grid.width + x))
+            .filter(|&index| text[index]),
+    )
+}
+
+/// Method P: the seed plus every group that continues its colour.
+fn follow_colour(grid: &Grid, seed: &[bool]) -> Vec<bool> {
+    let reach = grid.width.min(grid.height);
+    let mut text = seed.to_vec();
+    let mut helpers = seed.to_vec();
+    let mut waiting: Vec<(Vec<usize>, [u8; 3], Bounds)> = similar_groups(grid, seed, ROUND_2_STEP)
+        .into_iter()
+        .filter_map(|group| {
+            let extent = bounds(grid.width, group.iter().copied())?;
+            let median = grid.median(group.iter().copied())?;
+            (!at_border(grid, &extent)).then_some((group, median, extent))
+        })
+        .collect();
+    loop {
+        let mut joined = Vec::new();
+        waiting.retain(|(group, median, extent)| {
+            let continues = |text: Option<[u8; 3]>| {
+                text.is_some_and(|text| distance(*median, text) <= COLOUR_JUMP)
+            };
+            let touches = group.iter().any(|&index| {
+                grid.neighbours(index).any(|next| {
+                    helpers[next] && distance(grid.pixels[index], grid.pixels[next]) <= ROUND_2_STEP
+                })
+            });
+            let joins = touches
+                || {
+                    let near: BTreeSet<usize> = group
+                        .iter()
+                        .flat_map(|&index| grid.square(index, SHARP_REACH))
+                        .filter(|&index| helpers[index])
+                        .collect();
+                    continues(grid.median(near.into_iter()))
+                }
+                || (group.len() >= MIN_PIECE_PIXELS
+                    && continues(median_near(grid, &helpers, extent, reach)));
+            if joins {
+                joined.push(group.clone());
+            }
+            !joins
+        });
+        if joined.is_empty() {
+            return text;
+        }
+        for group in joined {
+            for &index in &group {
+                text[index] = true;
+                helpers[index] |= group.len() >= MIN_PIECE_PIXELS;
+            }
+        }
+    }
+}
+
+/// Method Q: the seed plus every part that differs from its surroundings and
+/// either holds seed text or has the colour of nearby text.
+fn stands_out(frame: &Frame, area: AreaBox, grid: &Grid, seed: &[bool]) -> Result<Vec<bool>> {
+    let reach = grid.width.min(grid.height);
+    let spacing = (reach / 12).max(1);
+    let background = LocalBackground::new(frame, area, reach as u32, spacing)?;
+    let different: Vec<bool> = (0..seed.len())
+        .map(|index| {
+            let local = background.at(index % grid.width, index / grid.width);
+            distance(grid.pixels[index], local) > COLOUR_JUMP
+        })
+        .collect();
+    let mut text = seed.to_vec();
+    let mut waiting = Vec::new();
+    for part in shapes(grid, &different) {
+        if part.iter().filter(|&&index| seed[index]).count() >= MIN_PIECE_PIXELS {
+            for index in part {
+                text[index] = true;
+            }
+        } else if let (Some(median), Some(extent)) = (
+            grid.median(part.iter().copied()),
+            bounds(grid.width, part.iter().copied()),
+        ) {
+            waiting.push((part, median, extent));
+        }
+    }
+    loop {
+        let mut joined = Vec::new();
+        waiting.retain(|(part, median, extent)| {
+            let joins = median_near(grid, &text, extent, reach)
+                .is_some_and(|near| distance(*median, near) <= COLOUR_JUMP);
+            if joins {
+                joined.extend_from_slice(part);
+            }
+            !joins
+        });
+        if joined.is_empty() {
+            return Ok(text);
+        }
+        for index in joined {
+            text[index] = true;
+        }
+    }
+}
+
+/// The median colour around each point of a coarse grid over an area.
+struct LocalBackground {
+    spacing: usize,
+    columns: usize,
+    rows: usize,
+    colours: Vec<[u8; 3]>,
+}
+
+impl LocalBackground {
+    fn new(frame: &Frame, area: AreaBox, reach: u32, spacing: usize) -> Result<Self> {
+        let columns = (area.width as usize).div_ceil(spacing);
+        let rows = (area.height as usize).div_ceil(spacing);
+        let mut colours = Vec::with_capacity(columns * rows);
+        for row in 0..rows {
+            for column in 0..columns {
+                let x = area.x + (column * spacing) as u32;
+                let y = area.y + (row * spacing) as u32;
+                let mut channels: [Vec<u8>; 3] = Default::default();
+                let down = y.saturating_sub(reach)..=(y + reach).min(frame.height() - 1);
+                for near_y in down.step_by(spacing) {
+                    let across = x.saturating_sub(reach)..=(x + reach).min(frame.width() - 1);
+                    for near_x in across.step_by(spacing) {
+                        let p = frame.pixel(near_x, near_y).context("inside the frame")?;
+                        channels[0].push(p.r);
+                        channels[1].push(p.g);
+                        channels[2].push(p.b);
+                    }
+                }
+                colours.push(channels.map(|mut channel| {
+                    channel.sort_unstable();
+                    channel[channel.len() / 2]
+                }));
+            }
+        }
+        Ok(Self {
+            spacing,
+            columns,
+            rows,
+            colours,
+        })
+    }
+
+    fn at(&self, x: usize, y: usize) -> [u8; 3] {
+        let nearest =
+            |value: usize, count: usize| ((value + self.spacing / 2) / self.spacing).min(count - 1);
+        self.colours[nearest(y, self.rows) * self.columns + nearest(x, self.columns)]
+    }
+}
+
+fn at_border(grid: &Grid, extent: &Bounds) -> bool {
+    extent.left == 0
+        || extent.top == 0
+        || extent.right + 1 == grid.width
+        || extent.bottom + 1 == grid.height
+}
+
+/// Check every shape with added pixels, then score. Returns the result and its
+/// status before the unclear-shape rule.
+fn check_and_score(
+    grid: &Grid,
+    seed: &[bool],
+    mut text: Vec<bool>,
+    today: &Measured,
+    colour: Rgb8,
+    config: &FlatConfig,
+) -> Result<(Measured, &'static str)> {
+    let depth = grid.depth(&text);
+    let shapes = shapes(grid, &text);
+    let mut depths: Vec<u32> = shapes
+        .iter()
+        .map(|shape| shape.iter().map(|&i| depth[i]).max().unwrap_or(0))
+        .collect();
+    depths.sort_unstable();
+    let typical_depth = match depths.len() {
+        0 => return Ok((today.clone(), today.status)),
+        n if n % 2 == 1 => f64::from(depths[n / 2]),
+        n => f64::from(depths[n / 2 - 1] + depths[n / 2]) / 2.0,
+    };
+    let (mut clear, mut unclear) = (0usize, 0usize);
+    let mut rejected = BTreeMap::new();
+    let mut touches_border = false;
+    for shape in &shapes {
+        touches_border |=
+            bounds(grid.width, shape.iter().copied()).is_some_and(|b| at_border(grid, &b));
+        if shape.iter().all(|&index| seed[index]) {
+            continue;
+        }
+        match shape_check(grid, shape, &depth, typical_depth, shapes.len()) {
+            Ok(true) => clear += 1,
+            Ok(false) => unclear += 1,
+            Err(reason) => {
+                *rejected.entry(reason).or_insert(0) += 1;
+                for &index in shape {
+                    text[index] = seed[index];
+                }
+            }
+        }
+    }
+    let mut config = *config;
+    if !touches_border && rejected.is_empty() {
+        config.max_text_share = HEAVY_TEXT_SHARE;
+    }
+    let reach = grid.width.min(grid.height) as f64;
+    let mut measured = score(grid, &text, reach, colour, &config)?;
+    let raw = measured.status;
+    if raw == Status::Pass.label() && unclear > 0 && today.status != Status::Pass.label() {
+        measured.status = Status::Unverified.label();
+    }
+    measured.clear_pieces = clear;
+    measured.unclear_pieces = unclear;
+    measured.rejected = rejected;
+    Ok((measured, raw))
+}
+
 fn parse_colour(hex: &str) -> Result<Rgb8> {
     let value = u32::from_str_radix(hex.trim_start_matches('#'), 16).context("colour hex")?;
     let [_, r, g, b] = value.to_be_bytes();
@@ -874,6 +1137,75 @@ pub fn run(repo_root: &Path, folder: &Path, methods: &[Method]) -> Result<Vec<Ro
     Ok(rows)
 }
 
+/// Compare the three methods on the drift cases and the 360 corpus boxes.
+///
+/// # Errors
+///
+/// Returns an error if the cases or the cached probability maps are missing.
+pub fn compare_other_sets(repo_root: &Path, drift: &Path) -> Result<()> {
+    let cases: Vec<Case> =
+        serde_json::from_str(&std::fs::read_to_string(drift.join("cases.json"))?)?;
+    println!("\ndrift cases: file, required, today, P, Q, C");
+    for case in &cases {
+        let (width, height, rgba) = load(&drift.join(&case.file))?;
+        let frame = Frame::new(width, height, &rgba, 0.0)?;
+        let [x, y, width, height] = case.area;
+        let area = AreaBox {
+            x,
+            y,
+            width,
+            height,
+        };
+        let result = compare(&frame, area, parse_colour(&case.colour)?)?;
+        println!(
+            "  {:8} {:9} {:10} {:10} {:10} {:10}",
+            case.file,
+            case.required,
+            result.today.status,
+            result.p.status,
+            result.q.status,
+            result.c
+        );
+    }
+
+    let images = colour_eval::load_images(repo_root)?;
+    let output = cached_model_output(repo_root, &images)?;
+    let mut changes: BTreeMap<String, usize> = BTreeMap::new();
+    println!("\ncorpus boxes that change from fail to pass");
+    for image in &images {
+        let (width, height, rgba) = load(&image.path)?;
+        let frame = Frame::new(width, height, &rgba, 0.0)?;
+        let boxes = colour_eval::model_boxes(image, &output)?.context("no cached boxes")?;
+        for (index, label) in image.labels.iter().enumerate() {
+            let (_, _, area) = colour_eval::best_model_match(&boxes, label.area, width, height);
+            let area = area.context("labelled line has no model box")?;
+            for kind in Perturbation::ALL {
+                let result = compare(&frame, perturb(area, kind, width, height), label.colour)?;
+                for (name, status) in [
+                    ("P", result.p.status),
+                    ("Q", result.q.status),
+                    ("C", result.c),
+                ] {
+                    let before = result.today.status;
+                    *changes
+                        .entry(format!("{name}: {before} to {status}"))
+                        .or_insert(0) += 1;
+                    if before == "fail" && status == "pass" {
+                        println!(
+                            "  {name} {} line {} {}",
+                            image.name,
+                            index + 1,
+                            kind.label()
+                        );
+                    }
+                }
+            }
+        }
+    }
+    println!("corpus totals {changes:#?}");
+    Ok(())
+}
+
 /// Print both steps for one box on an image that is not in the corpus.
 ///
 /// # Errors
@@ -882,6 +1214,8 @@ pub fn run(repo_root: &Path, folder: &Path, methods: &[Method]) -> Result<Vec<Ro
 pub fn print_local(path: &Path, area: AreaBox, colour: Rgb8) -> Result<()> {
     let (width, height, rgba) = load(path)?;
     let frame = Frame::new(width, height, &rgba, 0.0)?;
+    let result = compare(&frame, area, colour)?;
+    println!("P {:?}\nQ {:?}\nC {}", result.p, result.q, result.c);
     for method_kind in METHODS {
         let (today, method) = method_kind.measure(&frame, area, colour)?;
         println!(
