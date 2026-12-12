@@ -447,6 +447,7 @@ Written and committed before the rule was run on any corpus image. Neither the r
   3. no box of the 360-box stress set in `docs/DETECTOR-EVAL.md` loses a truth colour from its suggestions;
   4. High, Low and None counts and every top colour are unchanged on both sets.
 - **If any condition fails,** the rule is not shipped and the failure is logged in `docs/RUN-LOG.md`.
+- **Outcome (2026-12-12): rejected, not shipped.** Conditions 1 and 3 failed: the cloud colour was still suggested, and two stress boxes lost the truth colour. The constant and rule are not in the code. See `docs/RUN-LOG.md`.
 
 ## Accessibility (WCAG 2.2 AA)
 
