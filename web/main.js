@@ -1808,14 +1808,18 @@ function syncList(skipInput) {
           '[data-role="colour-suggestion-buttons"]',
         );
         buttons.replaceChildren();
-        for (const colour of colours) {
+        colours.forEach((colour, candidateIndex) => {
+          const best = candidateIndex === 0;
+          const label = best ? 'Best guess' : 'Other possibility';
           const button = document.createElement('button');
           button.type = 'button';
           button.className = 'colour-suggestion';
           button.dataset.colour = colour;
           button.setAttribute(
             'aria-label',
-            `Use ${colour} as the text colour for Area ${index + 1}`,
+            `Use ${colour} as the text colour for Area ${index + 1} (${
+              best ? 'best guess' : 'other possibility'
+            })`,
           );
           const chip = document.createElement('span');
           chip.className = 'colour-suggestion-chip';
@@ -1823,13 +1827,19 @@ function syncList(skipInput) {
           chip.setAttribute('aria-hidden', 'true');
           const text = document.createElement('span');
           text.className = 'colour-suggestion-text';
-          text.textContent = `Use ${colour}`;
+          const use = document.createElement('span');
+          use.className = 'colour-suggestion-use';
+          use.textContent = `Use ${colour}`;
+          const labelElement = document.createElement('span');
+          labelElement.className = 'colour-suggestion-label';
+          labelElement.textContent = label;
+          text.append(use, labelElement);
           button.append(chip, text);
           button.addEventListener('click', () =>
             applySuggestion(area.id, colour),
           );
           buttons.append(button);
-        }
+        });
       }
       suggestions.hidden = colours.length === 0;
     }

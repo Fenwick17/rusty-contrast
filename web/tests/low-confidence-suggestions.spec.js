@@ -33,6 +33,11 @@ const COLOURS_TOML = fs.readFileSync(
 
 const STAGE_WIDTH = 400;
 
+// The rank table in docs/DETECTOR-EVAL.md ("Low-confidence suggestions")
+// lists #030305 as the top kept candidate for photo-contrast-small.jpg line 1,
+// with the truth #fffdff at rank 2.
+const TOP_KEPT_SMALL_LINE_ONE = '#030305';
+
 function truthFor(file) {
   const escaped = file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const match = COLOURS_TOML.match(
@@ -167,9 +172,16 @@ test('a hand-drawn area on photo-text-black line 1 offers a suggestion near the 
   expect(channelDistance(hex, truth)).toBeLessThanOrEqual(16);
   await expect(buttons.first()).toHaveAttribute(
     'aria-label',
-    `Use ${hex} as the text colour for Area 1`,
+    `Use ${hex} as the text colour for Area 1 (best guess)`,
+  );
+  await expect(buttons.first().locator('.colour-suggestion-use')).toHaveText(
+    `Use ${hex}`,
+  );
+  await expect(buttons.first().locator('.colour-suggestion-label')).toHaveText(
+    'Best guess',
   );
   await expect(buttons.first()).toContainText(`Use ${hex}`);
+  await expect(buttons.first()).toContainText('Best guess');
   await expect(buttons.first().locator('.colour-suggestion-chip')).toHaveAttribute(
     'aria-hidden',
     'true',
@@ -207,6 +219,49 @@ test('photo-contrast-small line 1 offers two suggestions, one near the truth', a
   expect(hexes).toHaveLength(2);
   expect(hexes.filter((hex) => channelDistance(hex, truth) <= 16)).toHaveLength(
     1,
+  );
+  await expect(buttons.nth(0).locator('.colour-suggestion-label')).toHaveText(
+    'Best guess',
+  );
+  await expect(buttons.nth(1).locator('.colour-suggestion-label')).toHaveText(
+    'Other possibility',
+  );
+});
+
+test('the first suggestion is the higher-scoring candidate and is named best guess', async ({
+  page,
+}) => {
+  const file = 'photo-contrast-small.jpg';
+  const truth = truthFor(file);
+  await loadPhoto(page, file, '1280x720');
+  const item = await drawModelLine(page, file, 1);
+
+  const buttons = item.locator('.colour-suggestion');
+  await expect(buttons).toHaveCount(2, { timeout: 5000 });
+  const first = buttons.nth(0);
+  const second = buttons.nth(1);
+  const firstHex = await first.getAttribute('data-colour');
+  const secondHex = await second.getAttribute('data-colour');
+
+  // The first button is the top kept candidate from the rank table; the second
+  // is the truth at rank 2. That is the score order the estimator returns.
+  expect(channelDistance(firstHex, TOP_KEPT_SMALL_LINE_ONE)).toBeLessThanOrEqual(
+    16,
+  );
+  expect(channelDistance(secondHex, truth)).toBeLessThanOrEqual(16);
+  await expect(first).toHaveAttribute(
+    'aria-label',
+    `Use ${firstHex} as the text colour for Area 1 (best guess)`,
+  );
+  await expect(second).toHaveAttribute(
+    'aria-label',
+    `Use ${secondHex} as the text colour for Area 1 (other possibility)`,
+  );
+  await expect(first.locator('.colour-suggestion-label')).toHaveText(
+    'Best guess',
+  );
+  await expect(second.locator('.colour-suggestion-label')).toHaveText(
+    'Other possibility',
   );
 });
 

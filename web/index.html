@@ -516,7 +516,18 @@
       }
 
       .colour-suggestion-text {
+        display: flex;
+        flex-direction: column;
+        line-height: 1.2;
+      }
+
+      .colour-suggestion-use {
         font-family: ui-monospace, monospace;
+      }
+
+      .colour-suggestion-label {
+        color: var(--muted);
+        font-size: 0.85rem;
       }
 
       .area-estimated {
@@ -782,6 +793,7 @@
         .regions-omitted,
         .swatch-share,
         .colour-estimated-marker,
+        .colour-suggestion-label,
         .area-estimated {
           color: CanvasText;
         }
