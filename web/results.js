@@ -109,12 +109,18 @@ export function renderOverall(elements, { report, areaCount, stale }) {
     for (const area of report.areas) {
       counts[area.status] = (counts[area.status] ?? 0) + 1;
     }
-    setText(
-      summary,
+    const text =
       `${report.areas.length} area${report.areas.length === 1 ? '' : 's'}: ` +
-        `${counts.pass} pass, ${counts.fail} fail, ${counts.unverified} unverified.` +
-        (stale ? ' Showing the last valid result.' : ''),
-    );
+      `${counts.pass} pass, ${counts.fail} fail, ${counts.unverified} unverified.`;
+    const staleText = stale ? ' Showing the last valid result.' : '';
+    if (summary.textContent !== text + staleText) {
+      // Sighted users get the stale note under the list. Showing it here too
+      // would wrap this line and move the field being edited.
+      const note = document.createElement('span');
+      note.className = 'visually-hidden';
+      note.textContent = staleText;
+      summary.replaceChildren(text, note);
+    }
   } else {
     setBadge(badge, 'none');
     setText(
@@ -238,93 +244,128 @@ function reconcileChildren(container, nodes) {
   }
 }
 
-/** Render one area's status badge, numbers, regions, reliability and warnings. */
+/** The result to show for an area: "none" until a colour has been measured. */
+function areaStatus(area, areaResult) {
+  if (!hasTextColour(area)) {
+    return 'unverified';
+  }
+  return areaResult?.status ?? 'none';
+}
+
+/** Fill in the always-visible row: the typical contrast and the status. */
+export function renderAreaRow(row, { report, index, area }) {
+  const areaResult = report?.areas?.[index];
+  const measured =
+    hasTextColour(area) && typeof areaResult?.median_ratio === 'number'
+      && areaResult.reason !== 'no_text_pixels';
+  setText(
+    row.querySelector('.area-ratio'),
+    measured ? `${areaResult.median_ratio.toFixed(2)}:1` : '',
+  );
+  setBadge(row.querySelector('.badge'), areaStatus(area, areaResult));
+}
+
+function textNode(className, text) {
+  const paragraph = document.createElement('p');
+  paragraph.className = className;
+  paragraph.textContent = text;
+  return paragraph;
+}
+
+/**
+ * Render one area's numbers, warnings and the closed "Measurement details"
+ * section. The status itself is in the row above, so it is not repeated here.
+ */
 export function renderAreaResult(container, { report, index, area, areaNumber }) {
-  // Keep the focusable regions wrapper across renders. It is the only
-  // focusable element in this panel, so reusing it keeps focus where it was.
-  const existingScroll = container.querySelector(':scope > .regions-scroll');
-  const nodes = [];
+  const number = areaNumber ?? index + 1;
   if (area && !hasTextColour(area)) {
-    const header = document.createElement('p');
-    header.className = 'area-result-header';
-    header.append(createBadge('unverified'));
-    const message = document.createElement('p');
-    message.className = 'area-empty';
-    const number = areaNumber ?? index + 1;
-    message.textContent = hasColourSuggestions(area)
+    const message = hasColourSuggestions(area)
       ? `Choose a possible text colour or set the text colour for Area ${number} to check it.`
       : `Set the text colour for Area ${number} to check it.`;
-    nodes.push(header, message);
-    reconcileChildren(container, nodes);
+    reconcileChildren(container, [textNode('area-empty', message)]);
     return;
   }
   const areaResult = report?.areas?.[index];
   if (!areaResult) {
-    const empty = document.createElement('p');
-    empty.className = 'area-empty';
-    empty.textContent = 'No result yet.';
-    nodes.push(createBadge('none'), empty);
-    reconcileChildren(container, nodes);
+    reconcileChildren(container, [textNode('area-empty', 'No result yet.')]);
     return;
   }
-
-  const header = document.createElement('p');
-  header.className = 'area-result-header';
-  header.append(createBadge(areaResult.status));
-  nodes.push(header);
-
   if (areaResult.reason === 'no_text_pixels') {
+    const nodes = [];
     if (area.colourEstimated) {
-      const estimated = document.createElement('p');
-      estimated.className = 'area-estimated';
-      estimated.textContent = 'Colour estimated from the image.';
-      nodes.push(estimated);
+      nodes.push(textNode('area-estimated', 'Colour estimated from the image.'));
     }
-    const message = document.createElement('p');
-    message.className = 'area-empty';
-    message.textContent =
-      areaResult.message ??
-      'No pixels in this area match the text colour. Check the colour, or raise the text tolerance.';
-    nodes.push(message);
+    nodes.push(
+      textNode(
+        'area-empty',
+        areaResult.message ??
+          'No pixels in this area match the text colour. Check the colour, or raise the text tolerance.',
+      ),
+    );
     reconcileChildren(container, nodes);
     return;
   }
 
-  const list = document.createElement('dl');
-  list.className = 'area-stats';
-  list.append(
-    ...definition('Median ratio', `${areaResult.median_ratio.toFixed(2)}:1`),
-    ...definition('Worst ratio', `${areaResult.worst_ratio.toFixed(2)}:1`),
-    ...definition('Failing', `${areaResult.failing_pct.toFixed(2)}%`),
-    ...definition('Text share', `${(areaResult.text_share * 100).toFixed(2)}%`),
-    ...definition('Reliability', areaResult.reliability),
-  );
-
-  if (area.colourEstimated) {
-    const estimated = document.createElement('p');
-    estimated.className = 'area-estimated';
-    estimated.textContent = 'Colour estimated from the image.';
-    nodes.push(estimated);
+  const stats = document.createElement('dl');
+  stats.className = 'area-stats';
+  for (const [label, value] of [
+    ['Typical contrast', `${areaResult.median_ratio.toFixed(2)}:1`],
+    ['Worst point', `${areaResult.worst_ratio.toFixed(2)}:1`],
+    ['Failing', `${areaResult.failing_pct.toFixed(2)}%`],
+  ]) {
+    const group = document.createElement('div');
+    group.append(...definition(label, value));
+    stats.append(group);
   }
-  nodes.push(list);
-
-  if (areaResult.regions.length > 0) {
-    nodes.push(regionsTable(areaResult, index, areaNumber, existingScroll));
-    if (areaResult.regions_omitted > 0) {
-      const omitted = document.createElement('p');
-      omitted.className = 'regions-omitted';
-      omitted.textContent =
-        `${areaResult.regions_omitted} more failing region` +
-        `${areaResult.regions_omitted === 1 ? '' : 's'} not listed ` +
-        `(raise Max regions in Advanced settings to see them).`;
-      nodes.push(omitted);
-    }
-  }
+  const nodes = [stats];
 
   const warnings = areaWarnings(report, index);
   if (warnings.length > 0) {
     nodes.push(warningList(warnings));
   }
+
+  // The section, its summary and the regions wrapper can hold focus, so they
+  // are kept across renders and only their contents change.
+  let details = container.querySelector(':scope > .area-measurements');
+  if (!details) {
+    details = document.createElement('details');
+    details.className = 'area-measurements';
+    details.dataset.group = 'measurements';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Measurement details';
+    details.append(summary);
+  }
+  const content = [details.querySelector(':scope > summary')];
+  if (area.colourEstimated) {
+    content.push(textNode('area-estimated', 'Colour estimated from the image.'));
+  }
+  const extra = document.createElement('dl');
+  extra.append(
+    ...definition('Text share', `${(areaResult.text_share * 100).toFixed(2)}%`),
+    ...definition('Reliability', areaResult.reliability),
+  );
+  content.push(extra);
+  if (areaResult.regions.length > 0) {
+    content.push(
+      regionsTable(
+        areaResult,
+        index,
+        areaNumber,
+        details.querySelector(':scope > .regions-scroll'),
+      ),
+    );
+    if (areaResult.regions_omitted > 0) {
+      content.push(
+        textNode(
+          'regions-omitted',
+          `${areaResult.regions_omitted} more failing region` +
+            `${areaResult.regions_omitted === 1 ? '' : 's'} not listed.`,
+        ),
+      );
+    }
+  }
+  reconcileChildren(details, content);
+  nodes.push(details);
   reconcileChildren(container, nodes);
 }
 

@@ -9,6 +9,8 @@ import {
   canvasBox,
   constrainStage,
   loadImage,
+  openArea,
+  openAreaSection,
   readReport,
   repoRoot,
   saveScreenshot,
@@ -158,8 +160,11 @@ async function prepareFocusScenario(page) {
   const areaA = await drawLabelledLine(page, HIGH_LINE);
   await expectColourNear(areaA.locator('[data-field="colour"]'), TRUTH);
   await expect(areaA.locator('.badge')).toContainText('FAIL');
-  await expect(areaA.locator('.regions-scroll')).toBeVisible();
   const areaB = await addQuietLine(page, TEST_LINE);
+  // Adding Area 2 closed Area 1. Open it again so its controls can take focus.
+  await openArea(areaA);
+  await openAreaSection(areaA, 'measurements');
+  await expect(areaA.locator('.regions-scroll')).toBeVisible();
   return { areaA, areaB };
 }
 
@@ -192,7 +197,7 @@ async function loadPhoto(page) {
   await page.locator('#interactive').scrollIntoViewIfNeeded();
 }
 
-async function tabUntil(page, selector, limit = 80) {
+async function tabUntil(page, selector, limit = 80, key = 'Tab') {
   for (let press = 0; press < limit; press += 1) {
     if (
       await page.evaluate(
@@ -202,7 +207,7 @@ async function tabUntil(page, selector, limit = 80) {
     ) {
       return;
     }
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(key);
   }
   const active = await page.evaluate(() => {
     const element = document.activeElement;
@@ -424,6 +429,7 @@ test('the estimate flow works with the keyboard only and focus is never lost', a
   ).toBe(false);
 
   const item = areaItem(page);
+  await openPositionByKeyboard(page);
   for (const [field, value] of [
     ['width', HIGH_LINE.width],
     ['height', HIGH_LINE.height],
@@ -454,25 +460,32 @@ test('the estimate flow works with the keyboard only and focus is never lost', a
   ).toBe(false);
 });
 
-/** Set a labelled box with the keyboard, ending by tabbing out of Height. */
+/** Reach the closed "Position and size" section and open it with Enter. */
+async function openPositionByKeyboard(page) {
+  await tabUntil(page, 'details[data-group="position"] > summary');
+  await page.keyboard.press('Enter');
+}
+
+/** Set a labelled box with the keyboard, then go back to the colour field. */
 async function typeBoxThenTabToColour(page, line) {
   await tabUntil(page, '#add-area');
   await page.keyboard.press('Enter');
   await expect(page.locator('#area-list li')).toHaveCount(1);
-  // The size comes first: a full-image area has no room to move. Height is
-  // typed again last so the next Tab lands in the colour field.
+  await openPositionByKeyboard(page);
+  // The size comes first: a full-image area has no room to move. Width is
+  // typed again last because it is nearest to the colour field.
   for (const [field, value] of [
     ['width', line.width],
     ['height', line.height],
     ['x', line.x],
     ['y', line.y],
-    ['height', line.height],
+    ['width', line.width],
   ]) {
     await tabUntil(page, `[data-field="${field}"]`);
     await page.keyboard.press('Control+a');
     await page.keyboard.type(String(value));
   }
-  await page.keyboard.press('Tab');
+  await tabUntil(page, '[data-field="colour"]', 12, 'Shift+Tab');
   await expect(
     areaItem(page).locator('[data-field="colour"]'),
   ).toBeFocused();
@@ -520,7 +533,10 @@ test('a re-render does not overwrite a colour the user is part way through typin
   await colourInput.focus();
   await page.keyboard.press('Control+a');
   await page.keyboard.type('#12');
-  await expect(areaB.locator('[data-role="colour-estimated"]')).toBeVisible();
+  // Area 2's row is closed, so its field is read, not looked at.
+  await expect(areaB.locator('[data-field="colour"]')).toHaveValue(
+    /#[0-9a-f]{6}/,
+  );
   await expect(colourInput).toHaveValue('#12');
   await expect(colourInput).toBeFocused();
   await expect(colourInput).toHaveAttribute('aria-invalid', 'true');
@@ -598,6 +614,7 @@ test('a pending estimate does not replace a delete announcement', async ({
   await addQuietLine(page, TEST_LINE);
 
   // Delete Area 1 before Area 2's 600 ms estimate completes.
+  await openArea(doomed);
   await doomed.getByRole('button', { name: 'Delete Area 1' }).click();
   await expect(page.locator('#area-announcements')).toHaveText(
     'Area 1 deleted. 1 area remaining.',

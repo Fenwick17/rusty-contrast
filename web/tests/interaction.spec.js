@@ -6,6 +6,7 @@ import {
   canvasBox,
   constrainStage,
   loadFixture,
+  openArea,
   readReport,
   saveScreenshot,
   screenshotSlug,
@@ -177,6 +178,7 @@ test('deleting an area removes its result', async ({ page }) => {
   });
   await waitForReportAreas(page, 2);
 
+  await openArea(left);
   await left.getByRole('button', { name: 'Delete Area 1' }).click();
   await expect(page.locator('#area-list li')).toHaveCount(1);
   await waitForReportAreas(page, 1);

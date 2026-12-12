@@ -29,7 +29,9 @@ import { mapDownloadError } from './detector-helpers.js';
 import { initDetectorUi } from './detector-ui.js';
 import { friendlyError } from './errors.js';
 import {
+  createBadge,
   renderAreaResult,
+  renderAreaRow,
   renderOverall,
   renderReportJson,
 } from './results.js';
@@ -71,6 +73,8 @@ const maxFailingInput = document.getElementById('max-failing-pct');
 const maxTextShareInput = document.getElementById('max-text-share');
 
 const emptyState = document.getElementById('empty-state');
+const chooseImageButton = document.getElementById('choose-image');
+const fileLabel = document.getElementById('file-label');
 const previewFigure = document.getElementById('preview-figure');
 const interactiveCanvas = document.getElementById('interactive');
 const areaBoxes = document.getElementById('area-boxes');
@@ -120,6 +124,8 @@ const state = {
   image: null,
   areas: [],
   selectedId: null,
+  // Only the selected area shows its details, unless the user closed the row.
+  rowClosed: false,
   nextId: 1,
   preview: null,
   report: null,
@@ -175,6 +181,7 @@ const controller = createCanvasController({
   getSelectedId: () => state.selectedId,
   onSelect: (id) => {
     state.selectedId = id;
+    state.rowClosed = false;
   },
   onPreview: (rect) => {
     state.preview = rect;
@@ -294,6 +301,7 @@ function applyLoadedAreas(result) {
   state.areas = result.areas.map((area, index) => ({ id: index + 1, ...area }));
   state.nextId = nextAreaId(state.areas);
   state.selectedId = state.areas[0]?.id ?? null;
+  state.rowClosed = true;
   state.preview = null;
   state.report = null;
   state.heatmap = null;
@@ -399,11 +407,38 @@ function updateCanvasLabel() {
 }
 
 function selectArea(id) {
-  if (state.selectedId === id) {
+  if (state.selectedId === id && !state.rowClosed) {
     return;
   }
   state.selectedId = id;
+  state.rowClosed = false;
   render();
+}
+
+function isRowOpen(id) {
+  return state.selectedId === id && !state.rowClosed;
+}
+
+/** Open an area's row, or close it when it is already open. */
+function toggleRow(id) {
+  if (isRowOpen(id)) {
+    state.rowClosed = true;
+    render();
+    return;
+  }
+  selectArea(id);
+  // Closing the row above can move this one out of view.
+  areaList
+    .querySelector(`li[data-area-id="${id}"] .area-select`)
+    ?.scrollIntoView({ block: 'nearest' });
+}
+
+/** After adding several areas, open the first that needs a colour, if any. */
+function openFirstUnset(ids) {
+  const added = state.areas.filter((area) => ids.includes(area.id));
+  const unset = added.find((area) => !hasTextColour(area));
+  state.selectedId = (unset ?? added[0])?.id ?? state.selectedId;
+  state.rowClosed = unset === undefined;
 }
 
 /** The step size in image pixels from the labelled select (1, 10 or 50). */
@@ -1547,13 +1582,14 @@ function addAllSuggestions() {
   }
   const count = state.suggestions.length;
   let estimated = 0;
+  const added = [];
   for (const suggestion of state.suggestions) {
     const high = hasEstimatedColour(suggestion);
     const possible = hasPossibleColours(suggestion);
     if (high) {
       estimated += 1;
     }
-    addArea({
+    const id = addArea({
       x: suggestion.x,
       y: suggestion.y,
       width: suggestion.width,
@@ -1568,7 +1604,9 @@ function addAllSuggestions() {
       colourSuggested: false,
       colourCandidates: possible ? candidateColours(suggestion.estimate) : [],
     });
+    added.push(id);
   }
+  openFirstUnset(added);
   setRemainingSuggestions([]);
   render();
   scheduleAnalysis();
@@ -1648,15 +1686,25 @@ function rebuildList() {
     item.className = 'area-item';
     item.dataset.areaId = String(area.id);
 
-    const header = document.createElement('div');
+    const header = document.createElement('h3');
     header.className = 'area-header';
 
     const select = document.createElement('button');
     select.type = 'button';
     select.className = 'area-select';
     select.dataset.action = 'select';
-    select.setAttribute('aria-pressed', 'false');
-    select.textContent = `Area ${index + 1}`;
+    select.setAttribute('aria-expanded', 'false');
+    select.setAttribute('aria-controls', `area-${area.id}-details`);
+    const number = document.createElement('span');
+    number.className = 'area-number';
+    number.textContent = `Area ${index + 1}`;
+    const crop = document.createElement('canvas');
+    crop.className = 'area-crop';
+    crop.setAttribute('aria-hidden', 'true');
+    const ratio = document.createElement('span');
+    ratio.className = 'area-ratio';
+    const badge = createBadge('none');
+    select.append(number, crop, ratio, badge);
 
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -1665,16 +1713,24 @@ function rebuildList() {
     remove.setAttribute('aria-label', `Delete Area ${index + 1}`);
     remove.textContent = 'Delete';
 
-    header.append(select, remove);
+    header.append(select);
 
     const controls = document.createElement('div');
     controls.className = 'area-controls';
+    const position = document.createElement('details');
+    position.className = 'area-position';
+    position.dataset.group = 'position';
+    const positionSummary = document.createElement('summary');
+    positionSummary.textContent = 'Position and size';
+    const positionFields = document.createElement('div');
+    positionFields.className = 'area-position-fields';
+    position.append(positionSummary, positionFields);
 
     const numberFields = [
-      ['x', 'x', '0'],
-      ['y', 'y', '0'],
-      ['width', 'w', '1'],
-      ['height', 'h', '1'],
+      ['x', 'Left', '0'],
+      ['y', 'Top', '0'],
+      ['width', 'Width', '1'],
+      ['height', 'Height', '1'],
     ];
     for (const [field, label, min] of numberFields) {
       const wrap = document.createElement('div');
@@ -1690,14 +1746,14 @@ function rebuildList() {
       input.dataset.field = field;
       input.setAttribute('aria-label', `Area ${index + 1} ${field} (px)`);
       wrap.append(labelElement, input);
-      controls.append(wrap);
+      positionFields.append(wrap);
     }
 
     const colourWrap = document.createElement('div');
     colourWrap.className = 'colour-field';
     const colourLabel = document.createElement('label');
     colourLabel.htmlFor = `area-${area.id}-colour`;
-    colourLabel.textContent = 'Colour';
+    colourLabel.textContent = 'Text colour';
     const colourInput = document.createElement('input');
     colourInput.type = 'text';
     colourInput.id = `area-${area.id}-colour`;
@@ -1760,13 +1816,20 @@ function rebuildList() {
       'aria-label',
       `Estimate text colour for Area ${index + 1}`,
     );
-    controls.append(estimate);
+    const actions = document.createElement('div');
+    actions.className = 'area-actions';
+    actions.append(estimate, remove);
 
     const result = document.createElement('div');
     result.className = 'area-result';
     result.dataset.role = 'result';
 
-    item.append(header, controls, result);
+    const body = document.createElement('div');
+    body.className = 'area-body';
+    body.id = `area-${area.id}-details`;
+    body.append(controls, result, position, actions);
+
+    item.append(header, body);
     areaList.append(item);
   });
 }
@@ -1805,13 +1868,13 @@ function syncList(skipInput) {
     item.classList.toggle('selected', area.id === state.selectedId);
     const select = item.querySelector('.area-select');
     if (select) {
-      const selected = area.id === state.selectedId;
-      const label = `Area ${index + 1}${selected ? ' (selected)' : ''}`;
-      if (select.textContent !== label) {
-        select.textContent = label;
-      }
-      select.setAttribute('aria-pressed', String(selected));
+      select.setAttribute('aria-expanded', String(isRowOpen(area.id)));
+      select.setAttribute('aria-current', String(area.id === state.selectedId));
+      drawAreaCrop(select.querySelector('.area-crop'), area);
     }
+    const body = item.querySelector('.area-body');
+    const rowOpened = body.hidden && isRowOpen(area.id);
+    body.hidden = !isRowOpen(area.id);
 
     for (const field of ['x', 'y', 'width', 'height']) {
       const input = item.querySelector(`[data-field="${field}"]`);
@@ -1911,6 +1974,11 @@ function syncList(skipInput) {
     if (result) {
       result.classList.toggle('stale', state.stale);
       const requestIndex = requestIndexForArea(state.areas, index);
+      renderAreaRow(select, {
+        report: requestIndex >= 0 ? state.report : null,
+        index: requestIndex,
+        area,
+      });
       renderAreaResult(result, {
         report: requestIndex >= 0 ? state.report : null,
         index: requestIndex,
@@ -1918,7 +1986,71 @@ function syncList(skipInput) {
         areaNumber: index + 1,
       });
     }
+    // After the result, which can add a section of its own. Only when a section
+    // first appears: `toggle` fires late, so restoring the state on every render
+    // would close a section the user has just opened.
+    for (const group of item.querySelectorAll('details[data-group]')) {
+      if (rowOpened || group.dataset.restored !== 'true') {
+        group.dataset.restored = 'true';
+        group.open = openGroups.has(group.dataset.group);
+      }
+    }
   });
+}
+
+/**
+ * Sections the user has opened inside an area. They stay open for every area,
+ * so checking several positions in turn does not need a click for each.
+ */
+const openGroups = new Set();
+
+areaList.addEventListener(
+  'toggle',
+  (event) => {
+    const group = event.target.dataset?.group;
+    // Rebuilding the list also fires this, for elements no longer in the page.
+    if (!group || !event.target.isConnected) {
+      return;
+    }
+    if (event.target.open) {
+      openGroups.add(group);
+    } else {
+      openGroups.delete(group);
+    }
+  },
+  // `toggle` does not bubble.
+  true,
+);
+
+const CROP_HEIGHT = 80;
+const CROP_MAX_WIDTH = 480;
+
+/** Draw the part of the image an area covers. It is decorative. */
+function drawAreaCrop(canvas, area) {
+  const image = state.image;
+  const signature = [area.x, area.y, area.width, area.height].join();
+  if (!image || canvas.dataset.signature === signature) {
+    return;
+  }
+  canvas.dataset.signature = signature;
+  canvas.height = CROP_HEIGHT;
+  canvas.width = Math.max(
+    1,
+    Math.min(CROP_MAX_WIDTH, Math.round((area.width / area.height) * CROP_HEIGHT)),
+  );
+  canvas
+    .getContext('2d')
+    ?.drawImage(
+      image.canvas,
+      area.x,
+      area.y,
+      area.width,
+      area.height,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
 }
 
 function addArea(rect) {
@@ -1946,6 +2078,7 @@ function addArea(rect) {
   state.nextId = nextAreaId([...state.areas, area]);
   state.areas = [...state.areas, area];
   state.selectedId = area.id;
+  state.rowClosed = false;
   rebuildList();
   if (rect.colour === undefined) {
     scheduleEstimate(area.id);
@@ -1963,6 +2096,7 @@ function deleteArea(id) {
   state.areas = state.areas.filter((area) => area.id !== id);
   if (state.selectedId === id) {
     state.selectedId = state.areas[0]?.id ?? null;
+    state.rowClosed = true;
   }
   rebuildList();
   render();
@@ -2239,7 +2373,12 @@ fileInput.addEventListener('change', async () => {
     state.suggestionsWarnings = [];
     hideFindTextModel();
     clearHeatmap();
+    if (emptyState.contains(document.activeElement)) {
+      fileInput.focus();
+    }
     emptyState.hidden = true;
+    document.body.classList.remove('no-image');
+    fileLabel.textContent = 'Change image';
     previewFigure.style.setProperty(
       '--image-ratio',
       String(bitmap.width / bitmap.height),
@@ -2263,6 +2402,8 @@ fileInput.addEventListener('change', async () => {
     render();
   }
 });
+
+chooseImageButton.addEventListener('click', () => fileInput.click());
 
 addAreaButton.addEventListener('click', () => {
   if (!state.image) {
@@ -2364,7 +2505,7 @@ areaList.addEventListener('click', (event) => {
   }
   const id = Number(item.dataset.areaId);
   if (button.dataset.action === 'select') {
-    selectArea(id);
+    toggleRow(id);
   } else if (button.dataset.action === 'delete') {
     deleteArea(id);
   } else if (button.dataset.action === 'estimate') {

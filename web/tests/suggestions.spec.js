@@ -1,9 +1,12 @@
 import { test, expect } from '@playwright/test';
 import {
+  areaItem,
   blindSpotFixturePath,
   findAllText,
   gradientFixturePath,
   loadImage,
+  openArea,
+  openAreaSection,
   photoFixturePath,
   realFixturePath,
   saveScreenshot,
@@ -180,6 +183,8 @@ test('the real image gives three failing areas', async ({ page }) => {
   }
   await expect(page.locator('#status-badge')).toContainText('FAIL');
   // The failing regions table lists at least one region.
+  await openArea(areaItem(page, 0));
+  await openAreaSection(areaItem(page, 0), 'measurements');
   await expect(page.locator('.regions tbody tr').first()).toBeVisible();
 });
 

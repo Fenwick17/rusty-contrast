@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { useStubDetector } from './detector-stub.js';
 import {
   loadImage,
+  openArea,
   openMore,
   saveScreenshot,
   suggestionItems,
@@ -119,7 +120,7 @@ test('Low and None estimates leave the colour not set and unverified', async ({
   const area = await addFirstSuggestion(page);
   await expect(area.locator('[data-field="colour"]')).toHaveValue('');
   await expect(area.locator('[data-role="colour-estimated"]')).toBeHidden();
-  await expect(area.locator('[data-role="result"]')).toContainText('UNVERIFIED');
+  await expect(area.locator('.badge')).toContainText('UNVERIFIED');
   await expect(area.locator('[data-role="result"]')).toContainText(
     'Choose a possible text colour or set the text colour for Area 1 to check it.',
   );
@@ -140,8 +141,13 @@ test('Add all mixes estimated and not-estimated areas', async ({ page }) => {
 
   const first = page.locator('#area-list li.area-item').nth(0);
   const second = page.locator('#area-list li.area-item').nth(1);
+  // The line that still needs a colour is the one left open.
+  await expect(second.locator('[data-field="colour"]')).toBeVisible();
+  await expect(first.locator('[data-field="colour"]')).toBeHidden();
+  await openArea(first);
   await expect(first.locator('[data-field="colour"]')).toHaveValue('#ffffff');
   await expect(first.locator('[data-role="colour-estimated"]')).toBeVisible();
+  await openArea(second);
   await expect(second.locator('[data-field="colour"]')).toHaveValue('');
   await expect(second.locator('[data-role="colour-estimated"]')).toBeHidden();
   await expect(page.locator('#area-announcements')).toHaveText(
@@ -171,7 +177,7 @@ test('editing the colour removes the marker and clearing returns to not set', as
   await area.locator('[data-field="colour"]').fill('');
   await expect(area.locator('[data-field="colour"]')).toHaveValue('');
   await expect(marker).toBeHidden();
-  await expect(area.locator('[data-role="result"]')).toContainText('UNVERIFIED');
+  await expect(area.locator('.badge')).toContainText('UNVERIFIED');
   await expect(area.locator('[data-role="result"]')).toContainText(
     'Set the text colour for Area 1 to check it.',
   );
@@ -232,6 +238,7 @@ test('save and load round-trip the marker and a user-set colour', async ({
 
   const loadedFirst = page.locator('#area-list li.area-item').nth(0);
   const loadedSecond = page.locator('#area-list li.area-item').nth(1);
+  await openArea(loadedFirst);
   await expect(loadedFirst.locator('[data-field="colour"]')).toHaveValue(
     '#ffffff',
   );
@@ -241,6 +248,7 @@ test('save and load round-trip the marker and a user-set colour', async ({
   await expect(
     loadedFirst.locator('[data-role="result"]'),
   ).toContainText('Colour estimated from the image.');
+  await openArea(loadedSecond);
   await expect(loadedSecond.locator('[data-field="colour"]')).toHaveValue(
     '#123456',
   );

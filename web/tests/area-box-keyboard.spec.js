@@ -1,9 +1,11 @@
 import { test, expect } from '@playwright/test';
 import {
   addArea,
+  areaItem,
   canvasAreas,
   constrainStage,
   loadFixture,
+  openArea,
   openMore,
   saveScreenshot,
   screenshotSlug,
@@ -147,7 +149,7 @@ test('focusing a box selects it and keeps the list in sync', async ({ page }) =>
   await waitForReportAreas(page, 2);
 
   // The second area is selected after it is added, so only its box is in the tab order.
-  await expect(second.locator('.area-select')).toHaveAttribute('aria-pressed', 'true');
+  await expect(second.locator('.area-select')).toHaveAttribute('aria-expanded', 'true');
   const boxes = page.locator('#area-boxes .area-box');
   await expect(boxes.nth(0)).toHaveAttribute('tabindex', '-1');
   await expect(boxes.nth(1)).toHaveAttribute('tabindex', '0');
@@ -155,8 +157,8 @@ test('focusing a box selects it and keeps the list in sync', async ({ page }) =>
   // Focusing the first box selects the first area and moves the roving tabindex.
   await boxes.nth(0).focus();
   await expect(boxes.nth(0)).toBeFocused();
-  await expect(first.locator('.area-select')).toHaveAttribute('aria-pressed', 'true');
-  await expect(second.locator('.area-select')).toHaveAttribute('aria-pressed', 'false');
+  await expect(first.locator('.area-select')).toHaveAttribute('aria-expanded', 'true');
+  await expect(second.locator('.area-select')).toHaveAttribute('aria-expanded', 'false');
   await expect(boxes.nth(0)).toHaveAttribute('tabindex', '0');
   await expect(boxes.nth(1)).toHaveAttribute('tabindex', '-1');
 });
@@ -619,6 +621,7 @@ test('Delete, Backspace and the list Delete button remove an area and focus Add 
     colour: '#ffffff',
   });
   await waitForReportAreas(page, 2);
+  await openArea(areaItem(page, 0));
   await page.getByRole('button', { name: 'Delete Area 1' }).click();
   await expect(page.locator('#area-list li')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Add area' })).toBeFocused();

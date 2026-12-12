@@ -9,6 +9,7 @@ import {
   canvasBox,
   constrainStage,
   loadImage,
+  openArea,
   openMore,
   repoRoot,
   saveScreenshot,
@@ -375,6 +376,7 @@ test('the areas file round-trips colour_suggested', async ({
   await expect(page.locator('#area-list li.area-item')).toHaveCount(1);
 
   const loaded = areaItem(page);
+  await openArea(loaded);
   await expect(loaded.locator('[data-field="colour"]')).toHaveValue(hex);
   const marker = loaded.locator('[data-role="colour-estimated"]');
   await expect(marker).toBeVisible();
