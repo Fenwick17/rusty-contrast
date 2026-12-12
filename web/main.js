@@ -1718,7 +1718,7 @@ function rebuildList() {
     const suggestionsHelp = document.createElement('p');
     suggestionsHelp.className = 'help';
     suggestionsHelp.textContent =
-      'These are guesses. Check each one against the image.';
+      'These are guesses. A guess can be the outline or the background instead of the text. Check each one against the image.';
     const suggestionsButtons = document.createElement('div');
     suggestionsButtons.className = 'colour-suggestion-buttons';
     suggestionsButtons.dataset.role = 'colour-suggestion-buttons';
@@ -1809,17 +1809,16 @@ function syncList(skipInput) {
         );
         buttons.replaceChildren();
         colours.forEach((colour, candidateIndex) => {
-          const best = candidateIndex === 0;
-          const label = best ? 'Best guess' : 'Other possibility';
+          // Neutral names: the higher-scoring colour can be the outline.
+          const option = candidateIndex + 1;
+          const label = `Option ${option}`;
           const button = document.createElement('button');
           button.type = 'button';
           button.className = 'colour-suggestion';
           button.dataset.colour = colour;
           button.setAttribute(
             'aria-label',
-            `Use ${colour} as the text colour for Area ${index + 1} (${
-              best ? 'best guess' : 'other possibility'
-            })`,
+            `Use ${colour} as the text colour for Area ${index + 1} (option ${option} of ${colours.length})`,
           );
           const chip = document.createElement('span');
           chip.className = 'colour-suggestion-chip';
