@@ -70,6 +70,7 @@ const edgeRadiusInput = document.getElementById('edge-radius');
 const maxFailingInput = document.getElementById('max-failing-pct');
 const maxTextShareInput = document.getElementById('max-text-share');
 
+const emptyState = document.getElementById('empty-state');
 const previewFigure = document.getElementById('preview-figure');
 const interactiveCanvas = document.getElementById('interactive');
 const areaBoxes = document.getElementById('area-boxes');
@@ -2238,6 +2239,11 @@ fileInput.addEventListener('change', async () => {
     state.suggestionsWarnings = [];
     hideFindTextModel();
     clearHeatmap();
+    emptyState.hidden = true;
+    previewFigure.style.setProperty(
+      '--image-ratio',
+      String(bitmap.width / bitmap.height),
+    );
     previewFigure.hidden = false;
     rebuildList();
     render();

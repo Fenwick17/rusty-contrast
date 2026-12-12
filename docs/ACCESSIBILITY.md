@@ -325,7 +325,7 @@ before making any conformance statement.
   step size, and delete with Delete and Backspace. Confirm focus returns to the
   Add area button after every delete and that the announcement fires once after
   a burst of key presses.
-- Tab to the Text detection model panel. Open the download dialog with Enter,
+- Open Text detection model under More and Tab into it. Open the download dialog with Enter,
   confirm with Download, and cancel a download with the Cancel download button.
   Confirm focus moves to the dialog heading on open, returns to the invoking
   button on close, and returns to the download button after a cancel.
@@ -359,7 +359,7 @@ before making any conformance statement.
 - An overlap or invalid value announces immediately through the alert role.
 - Navigate the areas list and the failing-regions table: captions, column
   headers, rows and the selected state must be understandable.
-- In the Text detection model panel, confirm the status live region announces
+- With Text detection model under More closed, confirm the toolbar status live region announces
   "not downloaded", the download milestones, "ready" and errors once each, and
   that the progress element's label and value text are read.
 - On a photo, confirm the inline prompt is read once, the run announces
@@ -373,6 +373,10 @@ before making any conformance statement.
   is read as text, the extra note sentence is read, and the area's "Estimated
   from the image. Check it." marker is read with the colour field. Confirm the
   marker announcement is read once and does not move focus.
+
+- Focus an area box with Keyboard help closed and confirm its short keyboard
+  description is read. Confirm each section under More announces whether it is
+  expanded or collapsed.
 
 ### 200% zoom
 

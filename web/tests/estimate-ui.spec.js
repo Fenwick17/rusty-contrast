@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { useStubDetector } from './detector-stub.js';
 import {
   loadImage,
+  openMore,
   saveScreenshot,
   suggestionItems,
   textRowsFixturePath,
@@ -208,6 +209,7 @@ test('save and load round-trip the marker and a user-set colour', async ({
   await second.locator('[data-field="colour"]').fill('#123456');
 
   const downloadPromise = page.waitForEvent('download');
+  await openMore(page, 'more-files');
   await page.getByRole('button', { name: 'Save areas' }).click();
   const download = await downloadPromise;
   const savedPath = testInfo.outputPath('estimated.areas.json');

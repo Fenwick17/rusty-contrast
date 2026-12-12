@@ -5,6 +5,7 @@ import {
   addArea,
   canvasAreas,
   loadImage,
+  openMore,
   readReport,
   saveScreenshot,
   setAreaFields,
@@ -86,6 +87,7 @@ test('areas, colours and results survive a save and load round trip', async ({
 
   // Save: a download, no network request.
   const downloadPromise = page.waitForEvent('download');
+  await openMore(page, 'more-files');
   await page.getByRole('button', { name: 'Save areas' }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe(`${IMAGE_NAME}.areas.json`);

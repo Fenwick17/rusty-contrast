@@ -9,6 +9,7 @@ import {
   loadFixture,
   loadImage,
   mixedFixturePath,
+  openMore,
   saveScreenshot,
   setAreaFields,
   textRowsFixturePath,
@@ -124,6 +125,7 @@ test('the photographic note has no accessibility violations', async ({ page }) =
   await page.goto('/');
   await page.setInputFiles('#file', gradientFixturePath);
   await expect(page.locator('#image-status')).toContainText('Loaded 400x200');
+  await openMore(page, 'more-colours');
   await expect(page.locator('#palette-photo-note')).toBeVisible();
   await expectNoViolations(page, 'photographic note');
   await saveScreenshot(page, 'axe-photographic-note');
@@ -174,6 +176,7 @@ test('the areas file controls have no accessibility violations', async ({ page }
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadFixture(page);
   await addArea(page);
+  await openMore(page, 'more-files');
   await expect(page.getByRole('button', { name: 'Save areas' })).toBeEnabled();
   await expect(page.locator('#load-areas')).toBeEnabled();
   await expectNoViolations(page, 'areas file controls');

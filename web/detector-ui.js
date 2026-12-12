@@ -30,6 +30,10 @@ export function initDetectorUi({ onDownloaded } = {}) {
   const progress = document.getElementById('detector-progress');
   const progressText = document.getElementById('detector-progress-text');
   const cancelButton = document.getElementById('detector-cancel');
+  const toolbarDownload = document.getElementById('find-text-model-download');
+  const findButton = document.getElementById('find-text-model-button');
+  const toolbar = document.getElementById('toolbar');
+  const fileInput = document.getElementById('file');
   const dialog = document.getElementById('detector-confirm');
   const dialogHeading = document.getElementById('detector-confirm-heading');
   const dialogText = document.getElementById('detector-confirm-text');
@@ -82,6 +86,9 @@ export function initDetectorUi({ onDownloaded } = {}) {
       case 'not-downloaded':
         return (
           'Text detection model not downloaded.' +
+          (manifest
+            ? ` It is an optional one-time download (${formatMegabytes(manifestTotalBytes(manifest))} MB) and runs on this device.`
+            : '') +
           (state.note ? ` ${state.note}` : '') +
           (state.sessionOnly
             ? ' This browser cannot store it, so it will only be kept for this session.'
@@ -120,8 +127,28 @@ export function initDetectorUi({ onDownloaded } = {}) {
     }
   }
 
+  /**
+   * Move focus to the control that opened the dialog, or to the next best one.
+   * A control can be hidden, disabled or inside a closed "More" section.
+   */
+  function restoreFocus() {
+    const target = [
+      dialogInvoker,
+      cancelButton,
+      removeButton,
+      findButton,
+      fileInput,
+    ].find((element) => !element.disabled && element.checkVisibility());
+    target?.focus();
+  }
+
   function render() {
     const downloading = state.kind === 'downloading';
+    // Either control can stop taking focus below: the download button is
+    // disabled once the model is ready, and Cancel is hidden with the progress.
+    const hadFocus =
+      document.activeElement === downloadButton ||
+      progressWrap.contains(document.activeElement);
     downloadButton.disabled =
       state.kind === 'checking' ||
       state.kind === 'unsupported' ||
@@ -131,8 +158,16 @@ export function initDetectorUi({ onDownloaded } = {}) {
     // return to it when the dialog closes, but do not let it start a second
     // download.
     downloadButton.setAttribute('aria-disabled', String(downloading));
+    toolbarDownload.setAttribute('aria-disabled', String(downloading));
     removeButton.disabled = state.kind !== 'ready';
     progressWrap.hidden = !downloading;
+    toolbar.classList.toggle('downloading', downloading);
+    // The progress row shows the same text. The live region stays, unseen, so
+    // the milestones are still announced.
+    status.classList.toggle('visually-hidden', downloading);
+    if (hadFocus && (downloadButton.disabled || !downloading)) {
+      restoreFocus();
+    }
     if (downloading) {
       renderProgress();
     }
@@ -221,7 +256,7 @@ export function initDetectorUi({ onDownloaded } = {}) {
           note: 'Download cancelled; nothing was stored.',
         };
         render();
-        downloadButton.focus();
+        restoreFocus();
         return;
       }
       state = { kind: 'error', message: mapDownloadError(error) };
@@ -271,7 +306,7 @@ export function initDetectorUi({ onDownloaded } = {}) {
 
   dialog.addEventListener('close', () => {
     pendingAutoDetect = false;
-    dialogInvoker.focus();
+    restoreFocus();
   });
 
   cancelButton.addEventListener('click', () => {
