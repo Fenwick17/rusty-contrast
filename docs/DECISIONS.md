@@ -433,6 +433,21 @@ These are standing product constraints. They apply to every slice, not only the 
 - **No core change.** This slice changes only the web modules, tests and docs. `framecheck-core` and `framecheck-wasm` are unchanged, so no mutation run is required. The estimator, its constants and the analysis are unchanged.
 - **Tests.** `web/tests/low-confidence-suggestions.spec.js` draws the checked-in model boxes for `photo-text-black.jpg` line 1 and `photo-contrast-small.jpg` line 1 and checks the candidates against the truth in `tests/corpus/colours.toml` and the rank table in `docs/DETECTOR-EVAL.md`: a suggestion within 16 per channel of `#0a0a0a`; two suggestions with one within 16 of `#fffdff`; choosing one sets the colour, shows the note, moves focus and announces it; a typed colour survives a box move and the explicit button and hides the suggestions; High and None show none; the keyboard path works; the areas file round-trips `colour_suggested`; the model summary counts possible colours; and axe runs with the suggestions visible. `web/tests/unit/areas-file.test.js` covers the additive marker, and `web/tests/estimate-crop.spec.js` now reads its line count from the checked-in model-box fixture instead of a hard-coded number.
 
+## Weak second suggestion (pre-registered 2026-12-12)
+
+Written and committed before the rule was run on any corpus image. Neither the rule, the threshold nor the success conditions may change after the results are seen.
+
+- **Problem.** On `photo-text-black.jpg` line 1 the second suggestion is a cloud colour. A cut-off on the score cannot fix this: the wrong second there scores 80 percent of the first, while the correct second on `photo-contrast-small.jpg` line 1 scores 52 percent.
+- **Rule.** Let `inside` be the candidate's share of the box pixels and `ring` its share of the ring pixels, both as already computed for the score. Drop the **second** candidate when `ring >= 0.5 x inside`. The constant is `TEXT_COLOUR_SECOND_RING_RATIO = 0.5`.
+- **Why 0.5.** Text is concentrated inside its box, so its share falls sharply in the ring. Background runs through both. A colour at least half as common around the box as inside it is not concentrated in the text. One half is the round midpoint between "absent from the ring" (0) and "equally common in both" (1). It was not derived from corpus values. A lower value would risk dropping a real text colour when a neighbouring line of the same colour falls in the ring.
+- **Scope.** The first candidate is never dropped. The third candidate is not promoted in place of a dropped second. `colour`, `confidence`, `score` and `runner_up` do not change, so the rule cannot create or remove a High answer.
+- **Success needs all four:**
+  1. the cloud colour is no longer suggested on `photo-text-black.jpg` line 1 (model box);
+  2. no line of the 40 model boxes loses a truth colour (within 16 per channel) from its suggestions;
+  3. no box of the 360-box stress set in `docs/DETECTOR-EVAL.md` loses a truth colour from its suggestions;
+  4. High, Low and None counts and every top colour are unchanged on both sets.
+- **If any condition fails,** the rule is not shipped and the failure is logged in `docs/RUN-LOG.md`.
+
 ## Accessibility (WCAG 2.2 AA)
 
 - The web UI targets WCAG 2.2 AA in light, dark and forced-colors modes. The success-criterion checklist, the automated coverage split and the pending manual audit live in `docs/ACCESSIBILITY.md`. That document states "targets WCAG 2.2 AA, manual audit pending"; no conformance is claimed.
