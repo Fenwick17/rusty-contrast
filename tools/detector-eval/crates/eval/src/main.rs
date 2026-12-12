@@ -17,6 +17,7 @@ mod colour_eval;
 mod colour_failures;
 mod colour_method_c;
 mod colour_regions;
+mod gradient;
 mod local_box_diagnostic;
 mod report;
 mod score;
@@ -53,6 +54,10 @@ fn main() -> Result<()> {
 
     // `--local-image` runs the colour diagnostic on explicit boxes on a local
     // image that is not in the corpus.
+    if std::env::args().any(|arg| arg == "--gradient") {
+        return gradient::run(&repo_root, &paths).context("evaluating gradient text");
+    }
+
     if std::env::args().any(|arg| arg == "--text-methods") {
         text_variety::compare(&paths, "text-variety").context("comparing on text variety")?;
         return colour_drift::compare_other_sets(
@@ -334,6 +339,7 @@ fn colour_drift_report(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
         .skip(1)
         .collect();
     if let [image, area, colour] = args.as_slice() {
+        gradient::print_local(Path::new(image), parse_box(area)?, colour)?;
         return colour_drift::print_local(Path::new(image), parse_box(area)?, parse_truth(colour)?);
     }
     // `--held-out` uses the second set of cases and only the round 2 method.

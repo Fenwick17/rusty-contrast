@@ -3108,6 +3108,11 @@ The held-out set uses DejaVu Serif Bold, Open Sans Light, Passion One, Dancing
 Script and JetBrains Mono, other words, other gradient colours, another background
 texture and JPEG quality 75.
 
+**Answer key corrected during development, before the held-out set was drawn.** The
+key first compared background with the nearest text even when that text was outside
+the box. For a box round one word of a fading line, it failed the box because of the
+next word. It now uses only the text inside the box.
+
 ### Success rule, on the held-out set
 
 1. **No false pass:** no file whose correct result is Fail gives Pass, with any box.
@@ -3123,3 +3128,49 @@ And on real images, checked before the held-out run:
 6. Both local-only headlines Pass with no colour supplied.
 
 If the held-out run fails, nothing ships from this approach.
+
+### The frozen method (Method G)
+
+The exact constants are at the top of `tools/detector-eval/crates/eval/src/gradient.rs`.
+Colour distance is the largest per-channel difference; `r` is the box's shorter side.
+
+1. **Look a little outside the box**, by `max(8, r / 4)` px, so cut letters are whole.
+   Only pixels in the box are scored.
+2. **Find what stands out.** Each pixel's surroundings are the median colour within
+   `r` of it. A pixel more than 48 from that stands out.
+3. **Follow the colour.** Start from the commonest colour at stroke centres. Join
+   neighbouring groups that touch it with a small step (8), or whose facing side is
+   within 24 of the nearest text. A group must itself differ from its surroundings
+   by more than 24. If more than 3% of what stands out is left, start again from the
+   commonest colour in the rest, up to five more times.
+4. **Accept it only if it explains the box:** the text must account for 80% of what
+   stands out, and 80% of the text must stand out. Otherwise use a High colour
+   estimate, if that colour stands out, and failing that the answer is Unverified.
+5. **Check each shape is a letter.** It is rejected for a soft edge, a stroke much
+   thicker than the others, a long straight run, or an edge inside it. With any shape
+   rejected the answer is never Pass.
+6. **Look for an outline.** Pixels beside the text that are darker or lighter than
+   both the text and its surroundings suggest one, and the answer is Unverified.
+7. **Score** background more than 2 px from the text against the nearby text colour,
+   read from the quarter of it that stands out most. More than 5% under 4.5:1 fails.
+   Near the limit the answer is Unverified: thin text failing 5% to 15%, thicker text
+   failing 3% to 5%, or more than 5% of pixels under 4.95:1.
+
+With a colour typed by the user, only that colour and its gradual changes are text,
+and if a shape is rejected or the answer is Unverified, today's result stands.
+
+### Development result (2026-12-12)
+
+| Rule | Result |
+| --- | --- |
+| 1. False passes | 0 of 1,028 |
+| 2. Neat boxes, readable text | 236 of 240 (98.3%); lowest font 93.8%, size 97.5%, fill 95.0% |
+| 3. Other boxes | cut 94.2%, loose 96.2%, shifted 98.3%, tight 90.4%, one word 99.2% |
+| 4. False fails | 4 of 1,432 (0.3%) |
+| 5. Corpus with the true fill | all 360 unchanged |
+| 6. Both headlines, no colour supplied | Pass |
+
+From the image alone, no corpus box gets the opposite answer to its true fill: of
+278 Fails, 188 stay Fail and 90 become Unverified; of 82 Passes, 54 and 28.
+
+This set was used to develop the method, so it proves little. The held-out run does.

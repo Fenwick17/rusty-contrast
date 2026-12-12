@@ -91,7 +91,12 @@ def draw_text(font_name, cap, fill, direction):
         mask = Image.new("L", (box[2] - box[0] + 8, box[3] - box[1] + 8))
         ImageDraw.Draw(mask).text((4 - box[0], 4 - box[1]), WORDS, font=font, fill=255)
     mask = mask.crop(mask.getbbox())
-    start, end, vertical = FILLS[fill]
+    if callable(FILLS[fill]):
+        colour = Image.fromarray(FILLS[fill](mask.height, mask.width))
+        start, end, vertical = "#000000", "#000000", False
+    else:
+        colour = None
+        start, end, vertical = FILLS[fill]
     if direction == "stacked" and vertical:
         # Each stacked letter has its own full gradient.
         t = np.clip((np.arange(mask.height) % step) / cap, 0, 1)[:, None]
@@ -100,7 +105,8 @@ def draw_text(font_name, cap, fill, direction):
     else:
         t = np.linspace(0, 1, mask.width)[None, :]
     t = np.broadcast_to(t, (mask.height, mask.width))[..., None]
-    colour = Image.fromarray(np.round(rgb(start) * (1 - t) + rgb(end) * t).astype(np.uint8))
+    if colour is None:
+        colour = Image.fromarray(np.round(rgb(start) * (1 - t) + rgb(end) * t).astype(np.uint8))
     if direction in TILTS:
         # Rotate the colour on an edge-filled canvas so no black bleeds in.
         edge = 200
@@ -129,22 +135,28 @@ def luminance(colour):
 
 def spread(known, values):
     """Give each unknown pixel the value of a known pixel one step closer."""
-    distance = np.where(known, 0, -1)
-    values = values.copy()
-    step = 0
-    while (distance < 0).any():
+    height, width = known.shape
+    stride = width + 2
+    distance = np.full((height + 2, stride), 0)  # the rim is never unknown
+    distance[1:-1, 1:-1] = np.where(known, 1, -1)
+    padded = np.zeros((height + 2, stride, 3))
+    padded[1:-1, 1:-1] = values
+    flat_distance, flat_values = distance.reshape(-1), padded.reshape(-1, 3)
+    offsets = (-stride, stride, -1, 1, -stride - 1, 1 - stride, stride - 1, stride + 1)
+    front = np.flatnonzero(flat_distance == 1)
+    step = 1
+    while front.size:
         step += 1
-        before = distance.copy()
-        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)):
-            source = np.roll(before, (dy, dx), (0, 1))
-            if dy:
-                source[0 if dy > 0 else -1, :] = -1
-            if dx:
-                source[:, 0 if dx > 0 else -1] = -1
-            take = (distance < 0) & (source >= 0)
-            values[take] = np.roll(values, (dy, dx), (0, 1))[take]
-            distance[take] = step
-    return distance, values
+        reached = []
+        for offset in offsets:
+            targets = front + offset
+            take = flat_distance[targets] == -1
+            targets = targets[take]
+            flat_values[targets] = flat_values[front[take]]
+            flat_distance[targets] = step
+            reached.append(targets)
+        front = np.concatenate(reached)
+    return distance[1:-1, 1:-1] - 1, padded[1:-1, 1:-1]
 
 
 def truth(mask, colours, background, area, cap):
@@ -246,4 +258,5 @@ def main():
     print(len(entries), "cases")
 
 
-main()
+if __name__ == "__main__":
+    main()

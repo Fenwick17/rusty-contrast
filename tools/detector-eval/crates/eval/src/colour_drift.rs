@@ -92,14 +92,14 @@ pub struct Row {
     pub method: Measured,
 }
 
-struct Grid {
-    width: usize,
-    height: usize,
-    pixels: Vec<[u8; 3]>,
+pub(crate) struct Grid {
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) pixels: Vec<[u8; 3]>,
 }
 
 impl Grid {
-    fn new(frame: &Frame, area: AreaBox) -> Result<Self> {
+    pub(crate) fn new(frame: &Frame, area: AreaBox) -> Result<Self> {
         let mut pixels = Vec::with_capacity(area.width as usize * area.height as usize);
         for y in area.y..area.y + area.height {
             for x in area.x..area.x + area.width {
@@ -115,7 +115,11 @@ impl Grid {
     }
 
     /// The pixels within `radius` (Chebyshev) of `index`, including itself.
-    fn square(&self, index: usize, radius: usize) -> impl Iterator<Item = usize> + use<> {
+    pub(crate) fn square(
+        &self,
+        index: usize,
+        radius: usize,
+    ) -> impl Iterator<Item = usize> + use<> {
         let (x, y, width) = (index % self.width, index / self.width, self.width);
         let columns = x.saturating_sub(radius)..=(x + radius).min(self.width - 1);
         (y.saturating_sub(radius)..=(y + radius).min(self.height - 1))
@@ -123,7 +127,7 @@ impl Grid {
     }
 
     /// The up, down, left and right neighbours inside the area.
-    fn neighbours(&self, index: usize) -> impl Iterator<Item = usize> + use<> {
+    pub(crate) fn neighbours(&self, index: usize) -> impl Iterator<Item = usize> + use<> {
         let (x, y) = (index % self.width, index / self.width);
         [
             (y > 0).then(|| index - self.width),
@@ -135,7 +139,7 @@ impl Grid {
         .flatten()
     }
 
-    fn median(&self, indices: impl Iterator<Item = usize>) -> Option<[u8; 3]> {
+    pub(crate) fn median(&self, indices: impl Iterator<Item = usize>) -> Option<[u8; 3]> {
         let mut channels: [Vec<u8>; 3] = Default::default();
         for index in indices {
             for (channel, value) in channels.iter_mut().zip(self.pixels[index]) {
@@ -152,7 +156,7 @@ impl Grid {
     }
 
     /// Chebyshev distance to the nearest non-text pixel. Outside is non-text.
-    fn depth(&self, text: &[bool]) -> Vec<u32> {
+    pub(crate) fn depth(&self, text: &[bool]) -> Vec<u32> {
         let (w, h) = (self.width, self.height);
         let mut depth = vec![0u32; w * h];
         let at = |depth: &[u32], x: isize, y: isize| {
@@ -185,7 +189,7 @@ impl Grid {
     }
 }
 
-fn distance(a: [u8; 3], b: [u8; 3]) -> u8 {
+pub(crate) fn distance(a: [u8; 3], b: [u8; 3]) -> u8 {
     a.iter()
         .zip(b)
         .map(|(a, b)| a.abs_diff(b))
@@ -193,14 +197,14 @@ fn distance(a: [u8; 3], b: [u8; 3]) -> u8 {
         .unwrap_or(0)
 }
 
-struct Bounds {
-    left: usize,
-    right: usize,
-    top: usize,
-    bottom: usize,
+pub(crate) struct Bounds {
+    pub(crate) left: usize,
+    pub(crate) right: usize,
+    pub(crate) top: usize,
+    pub(crate) bottom: usize,
 }
 
-fn bounds(width: usize, indices: impl Iterator<Item = usize>) -> Option<Bounds> {
+pub(crate) fn bounds(width: usize, indices: impl Iterator<Item = usize>) -> Option<Bounds> {
     indices.fold(None, |found, index| {
         let (x, y) = (index % width, index / width);
         let b = found.unwrap_or(Bounds {
@@ -225,7 +229,7 @@ fn pieces(grid: &Grid, seed: &[bool], step: u8) -> Vec<Vec<usize>> {
     pieces
 }
 
-fn similar_groups(grid: &Grid, seed: &[bool], step: u8) -> Vec<Vec<usize>> {
+pub(crate) fn similar_groups(grid: &Grid, seed: &[bool], step: u8) -> Vec<Vec<usize>> {
     let mut seen = seed.to_vec();
     let mut pieces = Vec::new();
     for start in 0..seen.len() {
@@ -420,7 +424,7 @@ fn candidate_text(grid: &Grid, seed: &[bool]) -> Vec<bool> {
 }
 
 /// Round 2 step 3: the 8-connected parts of the text, ignoring specks.
-fn shapes(grid: &Grid, text: &[bool]) -> Vec<Vec<usize>> {
+pub(crate) fn shapes(grid: &Grid, text: &[bool]) -> Vec<Vec<usize>> {
     let mut waiting = text.to_vec();
     let mut shapes = Vec::new();
     for start in 0..waiting.len() {
@@ -447,7 +451,12 @@ fn shapes(grid: &Grid, text: &[bool]) -> Vec<Vec<usize>> {
 }
 
 /// How many pixels of a shape sit on a colour edge inside it.
-fn inner_edge_pixels(grid: &Grid, inside: &[bool], shape: &[usize], depth: &[u32]) -> usize {
+pub(crate) fn inner_edge_pixels(
+    grid: &Grid,
+    inside: &[bool],
+    shape: &[usize],
+    depth: &[u32],
+) -> usize {
     let deep = |index: usize| inside[index] && depth[index] >= INNER_DEPTH;
     let smooth: BTreeMap<usize, [u8; 3]> = shape
         .iter()
@@ -900,7 +909,7 @@ fn stands_out(frame: &Frame, area: AreaBox, grid: &Grid, seed: &[bool]) -> Resul
 }
 
 /// The median colour around each point of a coarse grid over an area.
-struct LocalBackground {
+pub(crate) struct LocalBackground {
     spacing: usize,
     columns: usize,
     rows: usize,
@@ -908,7 +917,7 @@ struct LocalBackground {
 }
 
 impl LocalBackground {
-    fn new(frame: &Frame, area: AreaBox, reach: u32, spacing: usize) -> Result<Self> {
+    pub(crate) fn new(frame: &Frame, area: AreaBox, reach: u32, spacing: usize) -> Result<Self> {
         let columns = (area.width as usize).div_ceil(spacing);
         let rows = (area.height as usize).div_ceil(spacing);
         let mut colours = Vec::with_capacity(columns * rows);
@@ -941,7 +950,7 @@ impl LocalBackground {
         })
     }
 
-    fn at(&self, x: usize, y: usize) -> [u8; 3] {
+    pub(crate) fn at(&self, x: usize, y: usize) -> [u8; 3] {
         let nearest =
             |value: usize, count: usize| ((value + self.spacing / 2) / self.spacing).min(count - 1);
         self.colours[nearest(y, self.rows) * self.columns + nearest(x, self.columns)]
@@ -1013,13 +1022,13 @@ fn check_and_score(
     Ok((measured, raw))
 }
 
-fn parse_colour(hex: &str) -> Result<Rgb8> {
+pub(crate) fn parse_colour(hex: &str) -> Result<Rgb8> {
     let value = u32::from_str_radix(hex.trim_start_matches('#'), 16).context("colour hex")?;
     let [_, r, g, b] = value.to_be_bytes();
     Ok(Rgb8::new(r, g, b))
 }
 
-fn load(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
+pub(crate) fn load(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
     let rgb = decode_rgb(path).with_context(|| format!("decoding {}", path.display()))?;
     let rgba = rgb.pixels().flat_map(|p| [p[0], p[1], p[2], 255]).collect();
     Ok((rgb.width(), rgb.height(), rgba))
