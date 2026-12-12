@@ -6,6 +6,7 @@ import { useStubDetector } from './detector-stub.js';
 import {
   findAllText,
   loadImage,
+  openMore,
   photoFixturePath,
   repoRoot,
   saveScreenshot,
@@ -67,6 +68,7 @@ async function ensureModelReady(page) {
   );
   const status = await page.locator('#detector-status').textContent();
   if (status.includes('not downloaded')) {
+    await openMore(page, 'more-model');
     await page.locator('#detector-download').click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.getByRole('button', { name: 'Download', exact: true }).click();
@@ -666,6 +668,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await expect(area.locator('[data-field="colour"]')).toHaveValue('');
 
     const downloadPromise = page.waitForEvent('download');
+    await openMore(page, 'more-files');
     await page.getByRole('button', { name: 'Save areas' }).click();
     const download = await downloadPromise;
     const savedPath = testInfo.outputPath('not-set.areas.json');

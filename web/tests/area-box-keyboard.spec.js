@@ -4,6 +4,7 @@ import {
   canvasAreas,
   constrainStage,
   loadFixture,
+  openMore,
   saveScreenshot,
   screenshotSlug,
   setAreaFields,
@@ -190,6 +191,7 @@ test('plain and Ctrl arrows move by the step size and clamp to the image', async
   await expect(item.locator('[data-field="y"]')).toHaveValue('41');
 
   // Step 10.
+  await openMore(page, 'more-keyboard');
   await page.locator('#step-size').selectOption('10');
   await box.focus();
   await page.keyboard.press('ArrowRight');
@@ -198,6 +200,7 @@ test('plain and Ctrl arrows move by the step size and clamp to the image', async
   await expect(item.locator('[data-field="y"]')).toHaveValue('51');
 
   // Step 50.
+  await openMore(page, 'more-keyboard');
   await page.locator('#step-size').selectOption('50');
   await box.focus();
   await page.keyboard.press('ArrowRight');
@@ -257,6 +260,7 @@ test('Shift and Shift+Alt arrows resize to exact hand-computed rectangles', asyn
 
   const box = firstBox(page);
   await box.focus();
+  await openMore(page, 'more-keyboard');
   await page.locator('#step-size').selectOption('10');
   await box.focus();
 
@@ -321,6 +325,7 @@ test('resizing stops at a minimum of 1x1', async ({ page }) => {
 
   const box = firstBox(page);
   await box.focus();
+  await openMore(page, 'more-keyboard');
   await page.locator('#step-size').selectOption('50');
   await box.focus();
 
@@ -390,6 +395,7 @@ test('keyboard adjustments announce one standard message after the debounce', as
 
   const box = firstBox(page);
   await box.focus();
+  await openMore(page, 'more-keyboard');
   await page.locator('#step-size').selectOption('10');
   await box.focus();
 
@@ -456,6 +462,7 @@ test('the box aria-label updates on the debounce, not on every key press', async
 
   const box = firstBox(page);
   await box.focus();
+  await openMore(page, 'more-keyboard');
   await page.locator('#step-size').selectOption('10');
   await box.focus();
   await expect(box).toHaveAttribute('aria-label', 'Area 1, x 100, y 40, 80 by 60');
@@ -486,6 +493,7 @@ test('an adjustment blocked by the image edge or minimum size says why', async (
 
   const box = firstBox(page);
   await box.focus();
+  await openMore(page, 'more-keyboard');
   await page.locator('#step-size').selectOption('10');
   await box.focus();
 

@@ -9,6 +9,7 @@ import {
   canvasBox,
   constrainStage,
   loadImage,
+  openMore,
   repoRoot,
   saveScreenshot,
   setAreaFields,
@@ -353,6 +354,7 @@ test('the areas file round-trips colour_suggested', async ({
   await expect(item.locator('[data-field="colour"]')).toHaveValue(hex);
 
   const downloadPromise = page.waitForEvent('download');
+  await openMore(page, 'more-files');
   await page.getByRole('button', { name: 'Save areas' }).click();
   const download = await downloadPromise;
   const savedPath = testInfo.outputPath('suggested.areas.json');

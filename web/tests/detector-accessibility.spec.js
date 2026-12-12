@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
 
+import { openMore } from './helpers.js';
+
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
 async function expectNoViolations(page, state) {
@@ -13,6 +15,7 @@ async function expectNoViolations(page, state) {
 
 async function openDownloadDialog(page) {
   await expect(page.locator('#detector-status')).toContainText('not downloaded');
+  await openMore(page, 'more-model');
   await page
     .getByRole('button', { name: 'Download text detection model' })
     .click();

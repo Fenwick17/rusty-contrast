@@ -2,7 +2,10 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { repoRoot } from './helpers.js';
+import {
+  openMore,
+  repoRoot,
+} from './helpers.js';
 
 const CACHE_NAME = 'framecheck-detector-v1';
 const MODEL_URLS = [
@@ -34,6 +37,7 @@ async function cachedPaths(page) {
 
 async function openDownloadDialog(page) {
   await expect(page.locator('#detector-status')).toContainText('not downloaded');
+  await openMore(page, 'more-model');
   await page
     .getByRole('button', { name: 'Download text detection model' })
     .click();
@@ -127,6 +131,7 @@ test('the download shows progress, stores the files and survives a reload', asyn
   modelRequests.length = 0;
   assetRequests.length = 0;
   await page.reload();
+  await openMore(page, 'more-model');
   await expect(page.locator('#detector-status')).toContainText('ready');
   await expect(
     page.getByRole('button', { name: 'Remove downloaded model' }),

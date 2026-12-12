@@ -69,7 +69,7 @@
         font-family: system-ui, sans-serif;
         line-height: 1.5;
         margin: 0 auto;
-        max-width: 72rem;
+        max-width: 90rem;
         padding: 1rem;
       }
 
@@ -102,8 +102,57 @@
 
       .field.checkbox {
         align-items: center;
-        display: flex;
+        flex-direction: row;
         gap: 0.5rem;
+      }
+
+      .page-header {
+        align-items: center;
+        border-bottom: 1px solid var(--border);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem 1.5rem;
+        padding-bottom: 0.75rem;
+      }
+
+      .page-header h1,
+      .page-header p,
+      .page-header .field {
+        margin: 0;
+      }
+
+      .page-header h1 {
+        font-size: 1.5rem;
+      }
+
+      .page-header .file-field {
+        align-items: center;
+        flex-flow: row wrap;
+        gap: 0.25rem 0.5rem;
+      }
+
+      .page-header .file-field input {
+        width: auto;
+      }
+
+      #image-status {
+        color: var(--muted);
+        overflow-wrap: anywhere;
+      }
+
+      .toolbar {
+        padding: 0.75rem 0;
+      }
+
+      .toolbar-row {
+        align-items: center;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem 0.75rem;
+      }
+
+      .toolbar .field {
+        margin: 0;
       }
 
       .field-actions {
@@ -170,6 +219,13 @@
         padding: 0.4rem 0.8rem;
       }
 
+      button.primary {
+        background: var(--selected-bg);
+        border-color: var(--focus);
+        color: var(--selected-text);
+        font-weight: 600;
+      }
+
       button:disabled {
         cursor: not-allowed;
         opacity: 0.6;
@@ -226,9 +282,9 @@
 
       #error {
         border-left: 4px solid var(--fail-border);
-        margin: 0 0 1rem;
+        margin: 0 0 0.5rem;
         /* Reserve room for one line so showing or clearing a one-line message
-           does not shift the canvas below. */
+           does not move the area controls below while they are in use. */
         min-height: 2.75rem;
         padding: 0.5rem 0.75rem;
       }
@@ -248,22 +304,36 @@
       }
 
       #detector-status {
-        margin: 0 0 0.75rem;
+        color: var(--muted);
+        font-size: 0.9rem;
+        margin: 0.5rem 0 0;
       }
 
       #detector-progress-wrap {
-        margin: 0.75rem 0;
+        align-items: center;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem 0.75rem;
+        margin: 0.5rem 0 0;
+      }
+
+      /* The progress row replaces the offer to download while it runs. */
+      .toolbar.downloading #find-text-model {
+        display: none;
       }
 
       #detector-progress {
-        display: block;
         height: 1rem;
-        max-width: 24rem;
-        width: 100%;
+        max-width: 100%;
+        width: 16rem;
       }
 
       #detector-progress-text {
-        margin: 0.25rem 0 0.5rem;
+        margin: 0;
+      }
+
+      #warnings:empty {
+        display: none;
       }
 
       #stale-note {
@@ -301,25 +371,63 @@
         align-items: start;
         display: grid;
         gap: 1rem;
-        grid-template-columns: minmax(0, 1fr) 22rem;
+        grid-template-columns: minmax(0, 1fr);
       }
 
-      @media (max-width: 900px) {
-        .workspace {
-          grid-template-columns: minmax(0, 1fr);
-        }
-      }
-
-      .image-panel {
+      .image-panel,
+      .side-panel {
         min-width: 0;
       }
 
-      .overlay-controls {
-        align-items: end;
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0 1rem;
+      .side-panel h2 {
+        font-size: 1.2rem;
+        margin: 0 0 0.5rem;
+      }
+
+      .side-panel > section {
+        margin-bottom: 1rem;
+      }
+
+      /* The image stays in view while the list beside it scrolls. */
+      @media (min-width: 901px) {
+        .workspace {
+          grid-template-columns: minmax(0, 3fr) minmax(22rem, 2fr);
+        }
+
+        .image-panel {
+          position: sticky;
+          top: 1rem;
+        }
+      }
+
+      .empty-state {
+        border: 2px dashed var(--border);
+        padding: 2rem 1.5rem;
+      }
+
+      .empty-state p {
+        margin: 0;
+        max-width: 34rem;
+      }
+
+      .empty-state .empty-title {
+        font-size: 1.2rem;
+        font-weight: 700;
         margin-bottom: 0.5rem;
+      }
+
+      .more details {
+        border-top: 1px solid var(--border);
+      }
+
+      .more summary {
+        cursor: pointer;
+        font-weight: 600;
+        padding: 0.6rem 0.25rem;
+      }
+
+      .more-body {
+        padding: 0.25rem 0.25rem 1rem;
       }
 
       figure {
@@ -327,10 +435,13 @@
         max-width: 100%;
       }
 
+      /* A tall image is scaled to the window height, so the whole picture is
+         visible at once. `--image-ratio` is width / height, set on load. The
+         floor keeps the image usable in a short or zoomed window. */
       #stage {
         max-width: 100%;
         position: relative;
-        width: 100%;
+        width: max(12rem, calc((100vh - 8rem) * var(--image-ratio, 100)));
       }
 
       #interactive {
@@ -840,61 +951,260 @@
   </head>
   <body>
     <main>
-      <h1>Frame Check</h1>
-      <p>
-        Load a flattened image, draw one or more area boxes over the text, and
-        check the contrast of each area's background against its text colour.
-        This page runs the same core analysis as the CLI.
-      </p>
+      <header class="page-header">
+        <h1>Frame Check</h1>
+        <div class="field file-field">
+          <label for="file">Image (PNG or JPEG)</label>
+          <input id="file" type="file" accept="image/png,image/jpeg" />
+        </div>
+        <p id="image-status" aria-live="polite">No image loaded.</p>
+      </header>
 
-      <section aria-labelledby="input-heading">
-        <h2 id="input-heading">Image and settings</h2>
-        <fieldset>
-          <legend>Input</legend>
-          <div class="field">
-            <label for="file">Image (PNG or JPEG)</label>
-            <input id="file" type="file" accept="image/png,image/jpeg" />
-          </div>
+      <section id="toolbar" class="toolbar" aria-label="Tools">
+        <div class="toolbar-row">
+          <button id="find-text" class="primary" type="button" disabled>
+            Find text automatically
+          </button>
+          <button
+            id="find-text-model-button"
+            class="primary"
+            type="button"
+            disabled
+          >
+            Find text with the text detection model
+          </button>
+          <button id="add-area" type="button" disabled>Add area</button>
           <div class="field checkbox">
             <input id="large-text" type="checkbox" />
             <label for="large-text">Large text (3:1)</label>
           </div>
+          <div class="field checkbox">
+            <input id="show-heatmap" type="checkbox" checked />
+            <label for="show-heatmap">Show failing areas</label>
+          </div>
+        </div>
+        <div id="find-text-model" class="find-text-model" hidden>
+          <p
+            id="find-text-model-status"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          ></p>
           <div class="field-actions">
-            <button id="add-area" type="button" disabled>Add area</button>
-            <button id="find-text" type="button" disabled>
-              Find text automatically
+            <button id="find-text-model-download" type="button" hidden>
+              Download text detection model
             </button>
-            <button id="find-text-model-button" type="button" disabled>
-              Find text with the text detection model
+            <button id="find-text-model-cancel" type="button" hidden>
+              Cancel detection
             </button>
           </div>
-          <div id="find-text-model" class="find-text-model" hidden>
+        </div>
+        <!-- Outside "More": a live region in a closed section is not announced,
+             and a download error must be seen. -->
+        <p id="detector-status" role="status" aria-live="polite" aria-atomic="true">
+          Checking the text detection model…
+        </p>
+        <div id="detector-progress-wrap" hidden>
+          <label for="detector-progress" id="detector-progress-label">
+            Downloading the text detection model
+          </label>
+          <progress
+            id="detector-progress"
+            max="100"
+            value="0"
+            aria-describedby="detector-progress-text"
+          ></progress>
+          <p id="detector-progress-text">0.0 of 0.0 MB (0%)</p>
+          <button id="detector-cancel" type="button">Cancel download</button>
+        </div>
+      </section>
+
+      <div class="workspace">
+        <section class="image-panel" aria-labelledby="image-heading">
+          <h2 id="image-heading" class="visually-hidden">Image</h2>
+          <div id="empty-state" class="empty-state">
+            <p class="empty-title">Check the text on an image</p>
+            <p>
+              Choose a PNG or JPEG above. Frame Check shows where the text is
+              hard to read, and by how much. Your image never leaves this
+              device.
+            </p>
+          </div>
+          <figure id="preview-figure" hidden>
+            <div id="stage">
+              <canvas
+                id="interactive"
+                role="img"
+                width="1"
+                height="1"
+                aria-label="No image loaded."
+              ></canvas>
+              <div id="area-boxes" class="area-boxes" hidden></div>
+              <div id="resize-handles" class="resize-handles" hidden></div>
+            </div>
+            <figcaption>
+              Drag on the image to draw an area. To use the keyboard, see
+              Keyboard help under More.
+            </figcaption>
+          </figure>
+          <!-- Describes each area box. It is outside "More" because the browser
+               does not read a description from a closed section. -->
+          <p id="area-keyboard-help" hidden>
+            Arrow keys move it by the step size. Shift plus an arrow key resizes
+            from the top-left corner, Shift+Alt plus an arrow key from the
+            bottom-right corner. Delete or Backspace removes it.
+          </p>
+          <canvas id="heatmap" hidden aria-hidden="true"></canvas>
+        </section>
+
+        <div class="side-panel">
+          <section id="results-panel" aria-labelledby="result-heading">
+            <h2 id="result-heading">Result</h2>
+            <div id="status" role="status" aria-live="polite" aria-atomic="true">
+              <span id="status-badge" class="badge none">
+                <span class="badge-icon" aria-hidden="true">—</span>
+                <span>NOT RUN</span>
+              </span>
+              <span id="status-summary">No areas yet.</span>
+            </div>
+            <div id="error" role="alert" aria-atomic="true"></div>
+            <p id="stale-note" hidden>Showing the last valid result.</p>
+            <h3 id="warnings-heading" hidden>Warnings</h3>
+            <ul id="warnings"></ul>
+          </section>
+
+          <section id="suggestions-panel" aria-labelledby="suggestions-heading" hidden>
+            <h2 id="suggestions-heading" tabindex="-1">Suggestions</h2>
             <p
-              id="find-text-model-status"
+              id="suggestions-status"
               role="status"
               aria-live="polite"
               aria-atomic="true"
             ></p>
+            <p id="suggestions-model-note" class="help" hidden>
+              These suggestions are a starting point. They can miss text or cover
+              only part of a long line, especially very large text. Check each one
+              before relying on it.
+              <span id="suggestions-estimate-note" hidden>
+                Estimated colours can be wrong, especially for outlined, shadowed
+                or gradient text. Check them.
+              </span>
+            </p>
+            <div id="suggestions-warnings" class="suggestions-warnings"></div>
+            <div id="suggestions-actions" class="suggestions-actions" hidden>
+              <button id="add-all-suggestions" type="button">Add all</button>
+              <button id="dismiss-all-suggestions" type="button">Dismiss all</button>
+            </div>
+            <ol id="suggestion-list" aria-label="Text suggestions" hidden></ol>
+            <p id="suggestions-classical-note" class="help" hidden>
+              If this image is a photo, try Find text with the text detection
+              model.
+            </p>
+          </section>
+
+          <section class="areas-panel" aria-labelledby="areas-heading">
+            <h2 id="areas-heading">Areas</h2>
+            <p id="areas-empty">No areas yet. Add an area or drag on the image.</p>
+            <ol id="area-list" aria-label="Areas" hidden></ol>
+            <p id="colour-help" class="help">
+              Colours are three or six hex digits, with or without a leading #.
+            </p>
+          </section>
+        </div>
+      </div>
+
+      <section class="more" aria-labelledby="more-heading">
+        <h2 id="more-heading">More</h2>
+
+        <details id="more-files">
+          <summary>Save or load areas</summary>
+          <div class="more-body">
             <div class="field-actions">
-              <button id="find-text-model-download" type="button" hidden>
+              <button id="save-areas" type="button" disabled>Save areas</button>
+            </div>
+            <div class="field">
+              <label for="load-areas">Load areas (JSON)</label>
+              <input
+                id="load-areas"
+                type="file"
+                accept="application/json,.json"
+                disabled
+              />
+            </div>
+            <p class="help">
+              Save writes a small JSON file with the area boxes and settings. It
+              never includes image pixels and never leaves your device. Loading a
+              file replaces the current areas after you confirm.
+            </p>
+          </div>
+        </details>
+
+        <details id="more-model">
+          <summary>Text detection model</summary>
+          <div class="more-body">
+            <div class="field-actions">
+              <button id="detector-download" type="button" disabled>
                 Download text detection model
               </button>
-              <button id="find-text-model-cancel" type="button" hidden>
-                Cancel detection
+              <button id="detector-remove" type="button" disabled>
+                Remove downloaded model
               </button>
             </div>
+            <p class="help">
+              The text detection model is an optional download. It runs on this
+              device; your images never leave it. It is stored in your browser and
+              can be removed at any time.
+            </p>
           </div>
-          <div class="field">
-            <label for="step-size">Step size (image px)</label>
-            <select id="step-size">
-              <option value="1" selected>1</option>
-              <option value="10">10</option>
-              <option value="50">50</option>
-            </select>
+        </details>
+
+        <details id="more-keyboard">
+          <summary>Keyboard help</summary>
+          <div class="more-body">
+            <div class="field">
+              <label for="step-size">Step size (image px)</label>
+              <select id="step-size">
+                <option value="1" selected>1</option>
+                <option value="10">10</option>
+                <option value="50">50</option>
+              </select>
+            </div>
+            <ul class="help">
+              <li>Drag on the image to draw an area, or use the Add area button.</li>
+              <li>Select an area in the list or focus its box on the image. The arrow keys or Ctrl plus an arrow key move it by the step size.</li>
+              <li>Shift plus an arrow key resizes from the top-left corner: Right and Down grow the width and height, Left and Up shrink them.</li>
+              <li>Shift+Alt plus an arrow key resizes from the bottom-right corner.</li>
+              <li>Delete or Backspace removes the focused area and moves focus to the Add area button.</li>
+              <li>The number inputs edit the same position and size without dragging.</li>
+              <li>Estimate text colour fills the colour from the image. It replaces a colour you typed.</li>
+            </ul>
           </div>
-          <p id="image-status" aria-live="polite">No image loaded.</p>
-          <details>
-            <summary>Advanced settings</summary>
+        </details>
+
+        <details id="more-colours">
+          <summary><span id="palette-heading">Colours in this image</span></summary>
+          <div class="more-body">
+            <p id="palette-empty">Load an image to see its colours.</p>
+            <p id="palette-hint" class="help" hidden>
+              Select an area to use a colour.
+            </p>
+            <p id="palette-photo-note" class="help" hidden>
+              This image looks photographic. Colour suggestions work best on flat
+              graphics with solid-colour text.
+            </p>
+            <div
+              id="palette-swatches"
+              class="palette-swatches"
+              role="group"
+              aria-labelledby="palette-heading"
+              hidden
+            ></div>
+          </div>
+        </details>
+
+        <details id="more-advanced">
+          <summary>Advanced settings</summary>
+          <div class="more-body">
             <fieldset>
               <legend>Detection and grouping</legend>
               <div class="field">
@@ -946,96 +1256,8 @@
                 of the report, so it stays blank until you set it.
               </p>
             </fieldset>
-          </details>
-        </fieldset>
-
-        <fieldset>
-          <legend>Areas file</legend>
-          <div class="field-actions">
-            <button id="save-areas" type="button" disabled>Save areas</button>
-          </div>
-          <div class="field">
-            <label for="load-areas">Load areas (JSON)</label>
-            <input
-              id="load-areas"
-              type="file"
-              accept="application/json,.json"
-              disabled
-            />
-          </div>
-          <p class="help">
-            Save writes a small JSON file with the area boxes and settings. It
-            never includes image pixels and never leaves your device. Loading a
-            file replaces the current areas after you confirm.
-          </p>
-        </fieldset>
-      </section>
-
-      <section aria-labelledby="detector-heading">
-        <h2 id="detector-heading">Text detection model</h2>
-        <p id="detector-status" role="status" aria-live="polite" aria-atomic="true">
-          Checking the text detection model…
-        </p>
-        <div class="field-actions">
-          <button id="detector-download" type="button" disabled>
-            Download text detection model
-          </button>
-          <button id="detector-remove" type="button" disabled>
-            Remove downloaded model
-          </button>
-        </div>
-        <div id="detector-progress-wrap" hidden>
-          <label for="detector-progress" id="detector-progress-label">
-            Downloading the text detection model
-          </label>
-          <progress
-            id="detector-progress"
-            max="100"
-            value="0"
-            aria-describedby="detector-progress-text"
-          ></progress>
-          <p id="detector-progress-text">0.0 of 0.0 MB (0%)</p>
-          <button id="detector-cancel" type="button">Cancel download</button>
-        </div>
-        <p class="help">
-          The text detection model is an optional download. It runs on this
-          device; your images never leave it. It is stored in your browser and
-          can be removed at any time.
-        </p>
-      </section>
-
-      <section id="results-panel" aria-labelledby="result-heading">
-        <h2 id="result-heading">Result</h2>
-        <div id="error" role="alert" aria-atomic="true"></div>
-        <div id="status" role="status" aria-live="polite" aria-atomic="true">
-          <span id="status-badge" class="badge none">
-            <span class="badge-icon" aria-hidden="true">—</span>
-            <span>NOT RUN</span>
-          </span>
-          <span id="status-summary">No areas yet.</span>
-        </div>
-        <p id="stale-note" hidden>Showing the last valid result.</p>
-        <h3 id="warnings-heading" hidden>Warnings</h3>
-        <ul id="warnings"></ul>
-        <details>
-          <summary>Report JSON</summary>
-          <pre id="report-json" tabindex="0"></pre>
-        </details>
-      </section>
-
-      <section aria-labelledby="workspace-heading">
-        <h2 id="workspace-heading">Areas and preview</h2>
-        <div class="workspace">
-          <div class="image-panel">
-            <div
-              class="overlay-controls"
-              role="group"
-              aria-label="Heatmap overlay controls"
-            >
-              <div class="field checkbox">
-                <input id="show-heatmap" type="checkbox" checked />
-                <label for="show-heatmap">Show heatmap</label>
-              </div>
+            <fieldset>
+              <legend>Failing areas on the image</legend>
               <div class="field">
                 <label for="heatmap-opacity">Heatmap opacity</label>
                 <input
@@ -1048,95 +1270,20 @@
                 />
                 <output id="heatmap-opacity-value" for="heatmap-opacity">60%</output>
               </div>
-            </div>
-            <figure id="preview-figure" hidden>
-              <div id="stage">
-                <canvas
-                  id="interactive"
-                  role="img"
-                  width="1"
-                  height="1"
-                  aria-label="No image loaded."
-                ></canvas>
-                <div id="area-boxes" class="area-boxes" hidden></div>
-                <div id="resize-handles" class="resize-handles" hidden></div>
-              </div>
-              <figcaption>
-                <span class="visually-hidden">How to edit the boxes:</span>
-                <ul class="help" id="area-keyboard-help">
-                  <li>Drag on the image to draw an area, or use the Add area button.</li>
-                  <li>Select an area in the list or focus its box on the image. The arrow keys or Ctrl plus an arrow key move it by the step size.</li>
-                  <li>Shift plus an arrow key resizes from the top-left corner: Right and Down grow the width and height, Left and Up shrink them.</li>
-                  <li>Shift+Alt plus an arrow key resizes from the bottom-right corner.</li>
-                  <li>Delete or Backspace removes the focused area and moves focus to the Add area button.</li>
-                  <li>The number inputs edit the same position and size without dragging.</li>
-                  <li>Estimate text colour fills the colour from the image. It replaces a colour you typed.</li>
-                </ul>
-                <p class="help">
-                  The heatmap is decorative; the failing regions table lists its information as text.
-                </p>
-              </figcaption>
-            </figure>
-            <canvas id="heatmap" hidden aria-hidden="true"></canvas>
+              <p class="help">
+                The heatmap is decorative; the failing regions table lists its
+                information as text.
+              </p>
+            </fieldset>
           </div>
+        </details>
 
-          <div class="areas-panel" role="group" aria-labelledby="areas-heading">
-            <h3 id="areas-heading">Areas</h3>
-            <p id="areas-empty">No areas yet. Add an area or drag on the image.</p>
-            <ol id="area-list" aria-label="Areas" hidden></ol>
-            <p id="colour-help" class="help">
-              Colours are three or six hex digits, with or without a leading #.
-            </p>
+        <details id="more-report">
+          <summary>Full report (JSON)</summary>
+          <div class="more-body">
+            <pre id="report-json" tabindex="0"></pre>
           </div>
-        </div>
-      </section>
-
-      <section id="suggestions-panel" aria-labelledby="suggestions-heading" hidden>
-        <h2 id="suggestions-heading" tabindex="-1">Suggestions</h2>
-        <p
-          id="suggestions-status"
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-        ></p>
-        <p id="suggestions-model-note" class="help" hidden>
-          These suggestions are a starting point. They can miss text or cover
-          only part of a long line, especially very large text. Check each one
-          before relying on it.
-          <span id="suggestions-estimate-note" hidden>
-            Estimated colours can be wrong, especially for outlined, shadowed
-            or gradient text. Check them.
-          </span>
-        </p>
-        <div id="suggestions-warnings" class="suggestions-warnings"></div>
-        <div id="suggestions-actions" class="suggestions-actions" hidden>
-          <button id="add-all-suggestions" type="button">Add all</button>
-          <button id="dismiss-all-suggestions" type="button">Dismiss all</button>
-        </div>
-        <ol id="suggestion-list" aria-label="Text suggestions" hidden></ol>
-        <p id="suggestions-classical-note" class="help" hidden>
-          If this image is a photo, try Find text with the text detection
-          model.
-        </p>
-      </section>
-
-      <section aria-labelledby="palette-heading">
-        <h2 id="palette-heading">Colours in this image</h2>
-        <p id="palette-empty">Load an image to see its colours.</p>
-        <p id="palette-hint" class="help" hidden>
-          Select an area to use a colour.
-        </p>
-        <p id="palette-photo-note" class="help" hidden>
-          This image looks photographic. Colour suggestions work best on flat
-          graphics with solid-colour text.
-        </p>
-        <div
-          id="palette-swatches"
-          class="palette-swatches"
-          role="group"
-          aria-labelledby="palette-heading"
-          hidden
-        ></div>
+        </details>
       </section>
     </main>
 
