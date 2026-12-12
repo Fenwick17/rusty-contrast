@@ -101,10 +101,10 @@ The real state is below.
    pass. Hand-drawn areas start with no colour and auto-estimate after a 600 ms
    settle; typed colours are never replaced automatically. Overlapping areas are
    rejected with "Areas X and Y overlap...". "No text found" is never a pass.
-6. **Outlined text.** The user ticks "This text has an outline" on an area. Its
-   result is then always "CAN'T CONFIRM" (core status unverified), never a pass
+6. **Outlined text.** The user ticks "This text has an outline, shadow or glow"
+   on an area (`outlined` in code and files covers all three). Its result is then always "CAN'T CONFIRM" (core status unverified), never a pass
    or fail, with a message saying whether the fill would pass on its own. The
-   page cannot detect outlines.
+   page cannot detect these effects.
 7. **Areas file** (`schema_version` 1, additive only): `colour` may be null;
    optional `colour_estimated`, `colour_suggested` and `outlined` booleans.
 
@@ -185,8 +185,8 @@ margin in `framecheck-core` once Adam has tested real images.
    (`photo-contrast-1.jpg`), low-contrast text the model does not see, script text
    between large headline lines (the neighbouring line's letters sit inside the
    box). A contrast-enhanced second detection pass was proposed but never run.
-6. Shadow and glow policy: outlined text is decided (never a pass or fail, see
-   "Outlined text" above); shadows are not.
+6. Fine-tune the interface for outlined, shadowed and glowing text. The policy is
+   decided: never a pass or fail (see "Outlined text" above).
 7. Mixed-colour test image: `colours.toml` supports an optional per-line
    `line_fills` array and the eval tool reads it, but the web manifest unit test
    and the CLI truth test do not yet. Finish that before adding a multi-colour

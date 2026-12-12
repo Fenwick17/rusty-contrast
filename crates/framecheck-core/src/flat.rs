@@ -126,9 +126,9 @@ impl Status {
 pub enum AreaReason {
     /// No pixel in the area matched the text colour within tolerance.
     NoTextPixels,
-    /// The text has an outline, and its fill colour would fail on its own.
+    /// The text has an outline, shadow or glow, and its fill colour would fail on its own.
     OutlinedFillFails,
-    /// The text has an outline, and its fill colour would pass on its own.
+    /// The text has an outline, shadow or glow, and its fill colour would pass on its own.
     OutlinedFillPasses,
 }
 
@@ -145,11 +145,11 @@ impl AreaReason {
                 hex_colour(colour)
             ),
             Self::OutlinedFillFails => format!(
-                "On its own, the text colour {} does not have enough contrast with what is around it. The outline may make the text easier to read, but this tool cannot confirm WCAG colour contrast for outlined text. Use your own judgement.",
+                "On its own, the text colour {} does not have enough contrast with what is around it. The outline, shadow or glow may make the text easier to read, but this tool cannot confirm WCAG colour contrast for text with these effects. Use your own judgement.",
                 hex_colour(colour)
             ),
             Self::OutlinedFillPasses => format!(
-                "On its own, the text colour {} has enough contrast with what is around it. The outline changes how the text looks, so this tool cannot confirm WCAG colour contrast for outlined text. Use your own judgement.",
+                "On its own, the text colour {} has enough contrast with what is around it. The outline, shadow or glow changes how the text looks, so this tool cannot confirm WCAG colour contrast for text with these effects. Use your own judgement.",
                 hex_colour(colour)
             ),
         }
@@ -172,8 +172,8 @@ pub struct FlatArea {
     pub height: u32,
     /// The solid colour of the text in this area.
     pub colour: Rgb8,
-    /// Whether the user says the text has an outline. Outlined text is measured
-    /// but is always [`Status::Unverified`].
+    /// Whether the user says the text has an outline, shadow or glow. Such text
+    /// is measured but is always [`Status::Unverified`].
     pub outlined: bool,
 }
 
@@ -190,7 +190,7 @@ impl FlatArea {
         }
     }
 
-    /// Mark the text in this area as outlined.
+    /// Mark the text in this area as having an outline, shadow or glow.
     #[must_use]
     pub const fn with_outline(mut self) -> Self {
         self.outlined = true;
@@ -1452,11 +1452,11 @@ mod tests {
     fn outlined_reasons_have_messages() {
         assert_eq!(
             AreaReason::OutlinedFillFails.message(Rgb8::WHITE, 12),
-            "On its own, the text colour #ffffff does not have enough contrast with what is around it. The outline may make the text easier to read, but this tool cannot confirm WCAG colour contrast for outlined text. Use your own judgement."
+            "On its own, the text colour #ffffff does not have enough contrast with what is around it. The outline, shadow or glow may make the text easier to read, but this tool cannot confirm WCAG colour contrast for text with these effects. Use your own judgement."
         );
         assert_eq!(
             AreaReason::OutlinedFillPasses.message(Rgb8::WHITE, 12),
-            "On its own, the text colour #ffffff has enough contrast with what is around it. The outline changes how the text looks, so this tool cannot confirm WCAG colour contrast for outlined text. Use your own judgement."
+            "On its own, the text colour #ffffff has enough contrast with what is around it. The outline, shadow or glow changes how the text looks, so this tool cannot confirm WCAG colour contrast for text with these effects. Use your own judgement."
         );
     }
 

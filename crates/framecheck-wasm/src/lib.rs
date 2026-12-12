@@ -66,7 +66,7 @@ struct AreaRequest {
     width: u32,
     height: u32,
     colour: String,
-    /// The text has an outline, so its result cannot be confirmed.
+    /// The text has an outline, shadow or glow, so its result cannot be confirmed.
     #[serde(default)]
     outlined: bool,
 }
