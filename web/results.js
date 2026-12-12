@@ -6,6 +6,7 @@ const STATUS_ICON = {
   pass: '✓',
   fail: '✕',
   unverified: '?',
+  outlined: '?',
   none: '—',
 };
 
@@ -13,10 +14,11 @@ const STATUS_TEXT = {
   pass: 'PASS',
   fail: 'FAIL',
   unverified: 'UNVERIFIED',
+  outlined: 'CAN’T CONFIRM',
   none: 'NOT RUN',
 };
 
-const KNOWN_STATUSES = new Set(['pass', 'fail', 'unverified']);
+const KNOWN_STATUSES = new Set(['pass', 'fail', 'unverified', 'outlined']);
 
 function badgeStatus(status) {
   return KNOWN_STATUSES.has(status) ? status : 'none';
@@ -244,10 +246,21 @@ function reconcileChildren(container, nodes) {
   }
 }
 
+/** True when the result cannot be confirmed because the text is outlined. */
+function isOutlinedResult(areaResult) {
+  return (
+    areaResult?.reason === 'outlined_fill_fails' ||
+    areaResult?.reason === 'outlined_fill_passes'
+  );
+}
+
 /** The result to show for an area: "none" until a colour has been measured. */
 function areaStatus(area, areaResult) {
   if (!hasTextColour(area)) {
     return 'unverified';
+  }
+  if (isOutlinedResult(areaResult)) {
+    return 'outlined';
   }
   return areaResult?.status ?? 'none';
 }
@@ -317,7 +330,9 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     group.append(...definition(label, value));
     stats.append(group);
   }
-  const nodes = [stats];
+  const nodes = isOutlinedResult(areaResult)
+    ? [textNode('area-outlined', areaResult.message), stats]
+    : [stats];
 
   const warnings = areaWarnings(report, index);
   if (warnings.length > 0) {

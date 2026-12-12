@@ -507,6 +507,14 @@ Written and committed before the rule was run on any corpus image. Neither the r
 - **Rejected experiments removed.** `tools/detector-eval/` keeps only the shipped detector and colour method, the classical search, the diagnostics and both box-robustness sweeps. The rest is in commit `9ed47cd`; the methods and results stay in `docs/DETECTOR-EVAL.md`. This also drops `ocrs`, `rten`, `rten-imageproc`, `playwright` and `onnxruntime-web` from that workspace.
 - **Faster measuring, same results.** Core counts colours by sorting instead of a map lookup per pixel, looks up sRGB linear values in a 256-entry table, and searches for text components in buffers the size of the area instead of the whole frame. On a 4000x3000 image in Chromium the palette went from 1.9 s to 0.26 s, measuring five areas from 1.2 s to 0.45 s and one colour estimate from 0.26 s to 0.17 s. Every output was compared before and after on 96 corpus and fixture images and was identical.
 
+## Outlined text (2026-12-12)
+
+- **Outlined text is never a pass or a fail.** Adam's decision: the fill colour is measured as usual, but the result is "CAN'T CONFIRM" with a message that says whether the fill would have enough contrast on its own, that the tool cannot confirm WCAG colour contrast for outlined text, and that the user must use their own judgement.
+- **The user says which text is outlined.** Each area has a "This text has an outline" checkbox. The page cannot detect outlines: the enclosure and outward-walk experiments failed (`docs/DETECTOR-EVAL.md`). A note under the areas says so, because an unticked outlined line can still show PASS or FAIL.
+- **The rule is in core, so the saved report agrees with the page.** `FlatArea::outlined` gives `Status::Unverified`, `failed: false` and the reason `outlined_fill_fails` or `outlined_fill_passes`. Another failing area still makes the overall result fail. The numbers, regions and failing-area overlay are unchanged.
+- **Areas file.** An optional, additive `outlined: true`. The schema version stays 1.
+- **Not covered.** The CLI has no flag for it. Shadows and glows are not mentioned in the checkbox.
+
 ## Accessibility (WCAG 2.2 AA)
 
 - The web UI targets WCAG 2.2 AA in light, dark and forced-colors modes. The success-criterion checklist, the automated coverage split and the pending manual audit live in `docs/ACCESSIBILITY.md`. That document states "targets WCAG 2.2 AA, manual audit pending"; no conformance is claimed.

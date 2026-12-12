@@ -127,6 +127,9 @@ The Playwright suite in `web/tests/` also covers:
   clears the old estimate; the estimate is announced once per settled change;
   axe in the estimated, not-set, user-colour and cleared states; and a
   keyboard-only run with focus never lost;
+- outlined text (`web/tests/outlined-text.spec.js`): the checkbox works from the
+  keyboard, keeps focus, has the area number in its name and is at least 24 px;
+  the "CAN'T CONFIRM" badge and message pass axe;
 - the crop finding: a crop around the box
   matches the full frame on 32 of 34 labelled boxes and differs on two because
   the estimator's component-height cap is relative to the frame height, which is

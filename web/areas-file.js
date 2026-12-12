@@ -42,7 +42,8 @@ export function areasFileName(imageName) {
  * carries `colourEstimated: true`, written as the optional additive
  * `colour_estimated: true`. An area whose colour was chosen from a
  * low-confidence suggestion carries `colourSuggested: true`, written as the
- * optional additive `colour_suggested: true`. `settings` is the analysis
+ * optional additive `colour_suggested: true`. An area the user marked as
+ * outlined text carries `outlined: true`. `settings` is the analysis
  * request without the areas; only finite numbers are kept, so the file stays
  * small and deterministic.
  */
@@ -67,7 +68,16 @@ export function buildAreasFile({
       height: Math.round(imageHeight),
     },
     areas: areas.map(
-      ({ x, y, width, height, colour, colourEstimated, colourSuggested }) => {
+      ({
+        x,
+        y,
+        width,
+        height,
+        colour,
+        colourEstimated,
+        colourSuggested,
+        outlined,
+      }) => {
         const area = {
           x: Math.round(x),
           y: Math.round(y),
@@ -82,6 +92,9 @@ export function buildAreasFile({
         }
         if (colourSuggested === true) {
           area.colour_suggested = true;
+        }
+        if (outlined === true) {
+          area.outlined = true;
         }
         return area;
       },
@@ -245,6 +258,16 @@ export function parseAreasFile(text, { imageWidth, imageHeight, parseColour }) {
       };
     }
 
+    // The outline marker is optional and additive. It does not need a colour.
+    if (raw.outlined !== undefined && typeof raw.outlined !== 'boolean') {
+      return {
+        ok: false,
+        error:
+          `${label} has an invalid outlined value ` +
+          `${JSON.stringify(raw.outlined)}. Use true or false.`,
+      };
+    }
+
     const area = {
       x,
       y,
@@ -257,6 +280,9 @@ export function parseAreasFile(text, { imageWidth, imageHeight, parseColour }) {
     }
     if (colourSuggested) {
       area.colourSuggested = true;
+    }
+    if (raw.outlined) {
+      area.outlined = true;
     }
     areas.push(area);
   }

@@ -97,8 +97,9 @@ pub enum Status {
     Pass,
     /// The measured result fails.
     Fail,
-    /// The measured result would pass, but the separation is unreliable, so
-    /// the result cannot be verified.
+    /// The result cannot be verified: the measured result would pass but the
+    /// separation is unreliable, there was nothing to measure, or the text has
+    /// an outline.
     Unverified,
 }
 
@@ -116,14 +117,19 @@ impl Status {
 
 /// Machine-readable reason an area could not be verified.
 ///
-/// A measured area has no reason. An area that could not be measured carries
-/// one, and the report also carries the matching human-readable message.
+/// An area with a confirmed result has no reason. An area that could not be
+/// measured, or that holds outlined text, carries one, and the report also
+/// carries the matching human-readable message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum AreaReason {
     /// No pixel in the area matched the text colour within tolerance.
     NoTextPixels,
+    /// The text has an outline, and its fill colour would fail on its own.
+    OutlinedFillFails,
+    /// The text has an outline, and its fill colour would pass on its own.
+    OutlinedFillPasses,
 }
 
 impl AreaReason {
@@ -136,6 +142,14 @@ impl AreaReason {
         match self {
             Self::NoTextPixels => format!(
                 "No pixels in this area match the text colour {} within tolerance {tolerance}. Check the colour, or raise the text tolerance.",
+                hex_colour(colour)
+            ),
+            Self::OutlinedFillFails => format!(
+                "On its own, the text colour {} does not have enough contrast with what is around it. The outline may make the text easier to read, but this tool cannot confirm WCAG colour contrast for outlined text. Use your own judgement.",
+                hex_colour(colour)
+            ),
+            Self::OutlinedFillPasses => format!(
+                "On its own, the text colour {} has enough contrast with what is around it. The outline changes how the text looks, so this tool cannot confirm WCAG colour contrast for outlined text. Use your own judgement.",
                 hex_colour(colour)
             ),
         }
@@ -158,6 +172,9 @@ pub struct FlatArea {
     pub height: u32,
     /// The solid colour of the text in this area.
     pub colour: Rgb8,
+    /// Whether the user says the text has an outline. Outlined text is measured
+    /// but is always [`Status::Unverified`].
+    pub outlined: bool,
 }
 
 impl FlatArea {
@@ -169,7 +186,15 @@ impl FlatArea {
             width,
             height,
             colour,
+            outlined: false,
         }
+    }
+
+    /// Mark the text in this area as outlined.
+    #[must_use]
+    pub const fn with_outline(mut self) -> Self {
+        self.outlined = true;
+        self
     }
 }
 
@@ -291,9 +316,11 @@ pub struct FlatAreaFinding {
     pub reliability: Reliability,
     /// The area's outcome: pass, fail, or unverified.
     pub status: Status,
-    /// Whether this area failed (`failing_pct > max_failing_pct`).
+    /// Whether this area failed (`failing_pct > max_failing_pct`). Always false
+    /// for outlined text.
     pub failed: bool,
-    /// Why this area could not be verified, when it could not be measured.
+    /// Why this area could not be verified, when it was not measured or its
+    /// text has an outline.
     pub reason: Option<AreaReason>,
 }
 
@@ -486,7 +513,13 @@ pub fn analyse_flat(
         ratios.sort_unstable_by(f64::total_cmp);
         let background_pixel_count = ratios.len();
         let failing_pct = 100.0 * failing as f64 / background_pixel_count as f64;
-        let failed = failing_pct > config.max_failing_pct;
+        let over_limit = failing_pct > config.max_failing_pct;
+        let reason = match (area.outlined, over_limit) {
+            (false, _) => None,
+            (true, true) => Some(AreaReason::OutlinedFillFails),
+            (true, false) => Some(AreaReason::OutlinedFillPasses),
+        };
+        let failed = over_limit && reason.is_none();
         any_failed |= failed;
 
         let box_pixels = u64::from(area.width) * u64::from(area.height);
@@ -498,7 +531,11 @@ pub fn analyse_flat(
             area.colour,
             config.max_text_share,
         );
-        let status = area_status(failed, reliability);
+        let status = if reason.is_some() {
+            Status::Unverified
+        } else {
+            area_status(failed, reliability)
+        };
         if reliability == Reliability::Low {
             warnings.push(low_reliability_warning(
                 index + 1,
@@ -525,7 +562,7 @@ pub fn analyse_flat(
                 reliability,
                 status,
                 failed,
-                reason: None,
+                reason,
             },
             regions,
             bands,
@@ -1368,6 +1405,59 @@ mod tests {
         assert_eq!(result.status, Status::Unverified);
         assert!(!result.failed);
         assert!(result.warnings.is_empty());
+    }
+
+    /// 4x1: one text pixel and three background pixels, measured exactly.
+    fn outlined_result(text: Rgb8, background: Rgb8) -> FlatResult {
+        let background = Rgba8::opaque(background);
+        let pixels = [Rgba8::opaque(text), background, background, background];
+        let bytes = buffer(4, 1, &pixels);
+        let config = FlatConfig {
+            text_tolerance: 0,
+            edge_radius: 0,
+            ..FlatConfig::default()
+        };
+        let area = FlatArea::new(0, 0, 4, 1, text).with_outline();
+        analyse_flat(&frame(4, 1, &bytes), &[area], &config).expect("analysis")
+    }
+
+    #[test]
+    fn outlined_text_never_passes() {
+        // White on black is exactly 21:1, the best possible contrast.
+        let result = outlined_result(Rgb8::WHITE, Rgb8::BLACK);
+        let finding = result.areas[0].finding;
+        assert!(approx_eq(finding.median_ratio, 21.0));
+        assert_eq!(finding.status, Status::Unverified);
+        assert_eq!(finding.reason, Some(AreaReason::OutlinedFillPasses));
+        assert!(!finding.failed);
+        assert_eq!(result.status, Status::Unverified);
+        assert!(!result.failed);
+    }
+
+    #[test]
+    fn outlined_text_never_fails_but_says_the_fill_would() {
+        // White on white would match as text, so use #eeeeee on white. Its
+        // contrast is about 1.16:1, so every background pixel fails 4.5:1.
+        let result = outlined_result(Rgb8::new(0xee, 0xee, 0xee), Rgb8::WHITE);
+        let finding = result.areas[0].finding;
+        assert!(approx_eq(finding.failing_pct, 100.0));
+        assert_eq!(finding.status, Status::Unverified);
+        assert_eq!(finding.reason, Some(AreaReason::OutlinedFillFails));
+        assert!(!finding.failed);
+        assert_eq!(result.status, Status::Unverified);
+        assert!(!result.failed);
+    }
+
+    #[test]
+    fn outlined_reasons_have_messages() {
+        assert_eq!(
+            AreaReason::OutlinedFillFails.message(Rgb8::WHITE, 12),
+            "On its own, the text colour #ffffff does not have enough contrast with what is around it. The outline may make the text easier to read, but this tool cannot confirm WCAG colour contrast for outlined text. Use your own judgement."
+        );
+        assert_eq!(
+            AreaReason::OutlinedFillPasses.message(Rgb8::WHITE, 12),
+            "On its own, the text colour #ffffff has enough contrast with what is around it. The outline changes how the text looks, so this tool cannot confirm WCAG colour contrast for outlined text. Use your own judgement."
+        );
     }
 
     #[test]

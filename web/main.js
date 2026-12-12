@@ -89,6 +89,7 @@ const areasEmpty = document.getElementById('areas-empty');
 const missingText = document.getElementById('missing-text');
 const addMissingButton = document.getElementById('add-missing-text');
 const estimateNote = document.getElementById('estimate-note');
+const outlineNote = document.getElementById('outline-note');
 const resultHeading = document.getElementById('result-heading');
 
 const paletteEmpty = document.getElementById('palette-empty');
@@ -1314,6 +1315,7 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
   renderBoxes({ skipLabels: skipBoxLabels });
   renderHandles();
   missingText.hidden = !state.searched;
+  outlineNote.hidden = state.areas.length === 0;
   estimateNote.hidden = !state.areas.some((area) => area.colourEstimated);
   updateCanvasLabel();
   updatePaletteState();
@@ -1479,6 +1481,19 @@ function rebuildList() {
     colourWrap.append(colourLabel, colourInput, picker, marker, suggestions);
     controls.append(colourWrap);
 
+    const outlined = document.createElement('label');
+    outlined.className = 'outlined-field';
+    const outlinedInput = document.createElement('input');
+    outlinedInput.type = 'checkbox';
+    outlinedInput.dataset.field = 'outlined';
+    const outlinedArea = document.createElement('span');
+    outlinedArea.className = 'visually-hidden';
+    outlinedArea.textContent = ` (Area ${index + 1})`;
+    const outlinedText = document.createElement('span');
+    outlinedText.append('This text has an outline', outlinedArea);
+    outlined.append(outlinedInput, outlinedText);
+    controls.append(outlined);
+
     const estimate = document.createElement('button');
     estimate.type = 'button';
     estimate.className = 'estimate-colour';
@@ -1554,6 +1569,9 @@ function syncList(skipInput) {
         input.value = String(area[field]);
       }
     }
+
+    item.querySelector('[data-field="outlined"]').checked =
+      area.outlined === true;
 
     const colourInput = item.querySelector('[data-field="colour"]');
     if (
@@ -1798,6 +1816,7 @@ function buildRequest() {
       width: area.width,
       height: area.height,
       colour: area.colour,
+      ...(area.outlined ? { outlined: true } : {}),
     })),
     threshold: largeTextInput.checked ? 3.0 : 4.5,
   };
@@ -1939,6 +1958,16 @@ function handleAreaInput(event, commit) {
   }
   const area = areaById(Number(item.dataset.areaId));
   if (!area) {
+    return;
+  }
+
+  if (field === 'outlined') {
+    // `input` and `change` both fire; act once.
+    if (commit) {
+      updateArea({ ...area, outlined: target.checked });
+      render();
+      scheduleAnalysis({ immediate: true });
+    }
     return;
   }
 
