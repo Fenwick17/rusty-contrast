@@ -1718,7 +1718,7 @@ function rebuildList() {
     const suggestionsHelp = document.createElement('p');
     suggestionsHelp.className = 'help';
     suggestionsHelp.textContent =
-      'These are guesses. Check each one against the image.';
+      'These are guesses. A guess can be the outline or the background instead of the text. Check each one against the image.';
     const suggestionsButtons = document.createElement('div');
     suggestionsButtons.className = 'colour-suggestion-buttons';
     suggestionsButtons.dataset.role = 'colour-suggestion-buttons';
@@ -1749,6 +1749,31 @@ function rebuildList() {
   });
 }
 
+/** The colour each input last showed, so a user's edit can be told apart. */
+const renderedColours = new WeakMap();
+
+/** True when the user has changed the field since it was last rendered. */
+function hasUnrenderedEdit(input) {
+  return input.value !== (renderedColours.get(input) ?? input.defaultValue);
+}
+
+/**
+ * Show `value` in a colour field or picker. A focused input is filled too, so
+ * an estimate that arrives after the user tabs in is not lost. A field's text
+ * is selected, as it is when tabbing into a filled field, so typing replaces it.
+ */
+function renderColourInput(input, value) {
+  renderedColours.set(input, value);
+  input.removeAttribute('aria-invalid');
+  if (input.value === value) {
+    return;
+  }
+  input.value = value;
+  if (input === document.activeElement) {
+    input.select();
+  }
+}
+
 function syncList(skipInput) {
   state.areas.forEach((area, index) => {
     const item = areaList.querySelector(`li[data-area-id="${area.id}"]`);
@@ -1774,9 +1799,11 @@ function syncList(skipInput) {
     }
 
     const colourInput = item.querySelector('[data-field="colour"]');
-    if (colourInput && colourInput !== skipInput) {
-      colourInput.value = hasTextColour(area) ? area.colour : '';
-      colourInput.removeAttribute('aria-invalid');
+    if (
+      colourInput &&
+      (colourInput !== skipInput || !hasUnrenderedEdit(colourInput))
+    ) {
+      renderColourInput(colourInput, hasTextColour(area) ? area.colour : '');
     }
     const marker = item.querySelector('[data-role="colour-estimated"]');
     if (marker) {
@@ -1809,17 +1836,16 @@ function syncList(skipInput) {
         );
         buttons.replaceChildren();
         colours.forEach((colour, candidateIndex) => {
-          const best = candidateIndex === 0;
-          const label = best ? 'Best guess' : 'Other possibility';
+          // Neutral names: the higher-scoring colour can be the outline.
+          const option = candidateIndex + 1;
+          const label = `Option ${option}`;
           const button = document.createElement('button');
           button.type = 'button';
           button.className = 'colour-suggestion';
           button.dataset.colour = colour;
           button.setAttribute(
             'aria-label',
-            `Use ${colour} as the text colour for Area ${index + 1} (${
-              best ? 'best guess' : 'other possibility'
-            })`,
+            `Use ${colour} as the text colour for Area ${index + 1} (option ${option} of ${colours.length})`,
           );
           const chip = document.createElement('span');
           chip.className = 'colour-suggestion-chip';
@@ -1844,8 +1870,8 @@ function syncList(skipInput) {
       suggestions.hidden = colours.length === 0;
     }
     const picker = item.querySelector('[data-field="colour-picker"]');
-    if (picker && picker !== skipInput) {
-      picker.value = colourForPicker(area.colour);
+    if (picker && (picker !== skipInput || !hasUnrenderedEdit(picker))) {
+      renderColourInput(picker, colourForPicker(area.colour));
     }
 
     const result = item.querySelector('[data-role="result"]');

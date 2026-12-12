@@ -454,6 +454,78 @@ test('the estimate flow works with the keyboard only and focus is never lost', a
   ).toBe(false);
 });
 
+/** Set a labelled box with the keyboard, ending by tabbing out of Height. */
+async function typeBoxThenTabToColour(page, line) {
+  await tabUntil(page, '#add-area');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#area-list li')).toHaveCount(1);
+  // The size comes first: a full-image area has no room to move. Height is
+  // typed again last so the next Tab lands in the colour field.
+  for (const [field, value] of [
+    ['width', line.width],
+    ['height', line.height],
+    ['x', line.x],
+    ['y', line.y],
+    ['height', line.height],
+  ]) {
+    await tabUntil(page, `[data-field="${field}"]`);
+    await page.keyboard.press('Control+a');
+    await page.keyboard.type(String(value));
+  }
+  await page.keyboard.press('Tab');
+  await expect(
+    areaItem(page).locator('[data-field="colour"]'),
+  ).toBeFocused();
+}
+
+test('an estimate fills the colour field that already has keyboard focus', async ({
+  page,
+}) => {
+  await loadPhoto(page);
+  await typeBoxThenTabToColour(page, HIGH_LINE);
+
+  const item = areaItem(page);
+  const colourInput = item.locator('[data-field="colour"]');
+  await expect(item.locator('[data-role="colour-estimated"]')).toBeVisible();
+  await expectColourNear(colourInput, TRUTH);
+  await expect(colourInput).toBeFocused();
+  await expectNoViolations(page, 'estimate in the focused colour field');
+
+  // Typing replaces the estimate, as it does when tabbing into a filled field.
+  await page.keyboard.type('#123456');
+  await expect(colourInput).toHaveValue('#123456');
+  await expect(item.locator('[data-role="colour-estimated"]')).toBeHidden();
+});
+
+test('an estimate fills the colour picker that already has keyboard focus', async ({
+  page,
+}) => {
+  await loadPhoto(page);
+  await typeBoxThenTabToColour(page, HIGH_LINE);
+  await page.keyboard.press('Tab');
+
+  const item = areaItem(page);
+  const picker = item.locator('[data-field="colour-picker"]');
+  await expect(picker).toBeFocused();
+  await expect(item.locator('[data-role="colour-estimated"]')).toBeVisible();
+  await expectColourNear(picker, TRUTH);
+  await expect(picker).toBeFocused();
+});
+
+test('a re-render does not overwrite a colour the user is part way through typing', async ({
+  page,
+}) => {
+  const { areaA, areaB } = await prepareFocusScenario(page);
+  const colourInput = areaA.locator('[data-field="colour"]');
+  await colourInput.focus();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('#12');
+  await expect(areaB.locator('[data-role="colour-estimated"]')).toBeVisible();
+  await expect(colourInput).toHaveValue('#12');
+  await expect(colourInput).toBeFocused();
+  await expect(colourInput).toHaveAttribute('aria-invalid', 'true');
+});
+
 // An estimate finishing re-renders the whole areas panel. Each of these tests
 // puts focus on a different control in Area 1, lets Area 2's pending estimate
 // finish, and requires the same element to still be document.activeElement.
