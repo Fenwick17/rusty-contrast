@@ -3215,3 +3215,21 @@ boxes at least 90%, and at least 75% for every font, size and fill; every other 
 least 80%; at most 2% false fails. Also, on both earlier sets there is still no false
 pass and neat boxes lose at most 1 point, and with each corpus line's true fill all 360
 boxes keep today's result. If it fails, the app keeps Method G without this change.
+
+### Development result and the frozen method (2026-12-12)
+
+The inner-edge change alone let 15 boxes pass that should not, all on the development
+set. The text colour beside each background pixel was read from a patch of up to a
+quarter of the letter height, which makes the dark end of a steep gradient look lighter.
+So the patch became about one stroke wide: the stroke depth plus 1 px, at least 4 px,
+or 3 px when the text changes colour, and 5 px for hairlines (depth 1), where nearly
+every pixel is blurred. Seven variants were tried, on the development sets only.
+
+| | Steep set | Earlier development set |
+| --- | --- | --- |
+| False passes | 0 of 1,072 | 0 of 1,028 |
+| Neat boxes, readable text | 112 of 120 (93.3%) | 237 of 240 (98.8%) |
+| All boxes, readable text | 649 of 700 (92.7%) | 1,383 of 1,432 (96.6%) |
+| False fails | 0 | 4 |
+
+The method is frozen here, in `crates/framecheck-core/src/text_finder.rs`.

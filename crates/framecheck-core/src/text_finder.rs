@@ -591,14 +591,15 @@ impl TextFinder {
             tallest,
             rejected,
         } = letters;
-        let half_side = ((2.0 * typical_depth) as usize).max(tallest / 4).max(2);
+        let colours = self.text_colours(&text);
+        let half_side = patch(typical_depth, colours.is_some());
         let nearest = grid.nearest(&text);
-        let mut colours: BTreeMap<usize, Option<Rgb8>> = BTreeMap::new();
+        let mut nearby: BTreeMap<usize, Option<Rgb8>> = BTreeMap::new();
         let compare_with = (grid.within(self.area))
             .map(|index| {
                 let (source, _) =
                     nearest[index].filter(|&(_, far)| far > self.config.edge_radius)?;
-                *colours.entry(source).or_insert_with(|| {
+                *nearby.entry(source).or_insert_with(|| {
                     let near = grid.square(source, half_side).filter(|&near| text[near]);
                     self.unblurred(near).map(rgb)
                 })
@@ -607,7 +608,7 @@ impl TextFinder {
         FoundText {
             compare_with,
             colour,
-            colours: self.text_colours(&text),
+            colours,
             thin: typical_depth <= THIN_DEPTH,
             rejected,
             text: grid.within(self.area).map(|index| text[index]).collect(),
@@ -814,6 +815,17 @@ fn rgb([r, g, b]: [u8; 3]) -> Rgb8 {
 /// Perceived brightness, 0 to 255 (Rec. 601 weights, as JPEG stores it).
 fn brightness([r, g, b]: [u8; 3]) -> f64 {
     0.299 * f64::from(r) + 0.587 * f64::from(g) + 0.114 * f64::from(b)
+}
+
+/// How far from a point its text colour is read, in pixels either way. This is
+/// about one stroke, because a wider patch makes the dark end of a steep
+/// gradient look lighter than it is. Hairlines need more pixels, as nearly all
+/// of them are blurred.
+fn patch(typical_depth: f64, changes_colour: bool) -> usize {
+    if typical_depth <= 1.0 {
+        return 5;
+    }
+    (typical_depth as usize + 1).max(if changes_colour { 3 } else { 4 })
 }
 
 /// Whether a brightness is clearly outside the range between two others.

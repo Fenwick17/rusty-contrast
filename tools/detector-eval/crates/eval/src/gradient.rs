@@ -101,8 +101,32 @@ pub fn run(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
         &std::fs::read_to_string(folder.join("cases.json"))
             .context("reading cases.json; run gradient-cases.py first")?,
     )?;
+    let threads = std::thread::available_parallelism()?.get();
+    let parts: Vec<Result<Tally>> = std::thread::scope(|scope| {
+        let workers: Vec<_> = cases
+            .chunks(cases.len().div_ceil(threads).max(1))
+            .map(|part| scope.spawn(|| check_cases(&folder, part)))
+            .collect();
+        (workers.into_iter())
+            .map(|worker| worker.join().expect("a worker panicked"))
+            .collect()
+    });
     let mut tally = Tally::new();
-    for case in &cases {
+    for part in parts {
+        for (key, counts) in part? {
+            let total = tally.entry(key).or_default();
+            for (total, count) in total.iter_mut().zip(counts) {
+                *total += count;
+            }
+        }
+    }
+    print(name, &tally);
+    Ok(())
+}
+
+fn check_cases(folder: &Path, cases: &[Case]) -> Result<Tally> {
+    let mut tally = Tally::new();
+    for case in cases {
         for extension in ["png", "jpg"] {
             let path = folder.join(format!("{}.{extension}", case.name));
             let (width, height, rgba) = load(&path)?;
@@ -125,18 +149,24 @@ pub fn run(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
                     for part in [&case.box_kind, &case.font, &case.size, &case.fill] {
                         add(&mut tally, format!("{route}: {truth}, {part}"), status);
                     }
+                    if case.box_kind == "neat" {
+                        for part in [&case.font, &case.size, &case.fill] {
+                            add(&mut tally, format!("{route}: neat, {part}"), status);
+                        }
+                    }
                 }
-                if truth.ends_with("fail") && status == "pass" {
+                if (truth.ends_with("fail") && status == "pass")
+                    || (truth == "readable pass" && status == "fail" && route == "automatic")
+                {
                     println!(
-                        "wrong pass, {route}: {}.{extension} {}",
+                        "wrong {status}, {route}: {}.{extension} {}",
                         case.name, case.box_kind
                     );
                 }
             }
         }
     }
-    print(name, &tally);
-    Ok(())
+    Ok(tally)
 }
 
 /// The corpus check: 40 lines, each with nine boxes. "Plain" is the given
