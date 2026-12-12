@@ -7,6 +7,7 @@ import init, {
 } from './pkg/framecheck_wasm.js';
 import {
   HANDLES,
+  UNSET_PICKER_COLOUR,
   adjustAreaForKey,
   clampArea,
   colourForPicker,
@@ -110,6 +111,7 @@ const statusSummary = document.getElementById('status-summary');
 const errorBox = document.getElementById('error');
 const staleNote = document.getElementById('stale-note');
 const warningsList = document.getElementById('warnings');
+const warningsHeading = document.getElementById('warnings-heading');
 const reportJson = document.getElementById('report-json');
 const announcementRegion = document.getElementById('area-announcements');
 
@@ -1361,7 +1363,7 @@ function renderSuggestions() {
     state.suggestionsSource === 'classical' && state.suggestions.length > 0
   );
   // The extra honesty sentence is shown only when a suggestion actually shows
-  // an estimated colour. Low and None show "not estimated" instead.
+  // an estimated colour. Low and None show a text note instead.
   suggestionsEstimateNote.hidden = !state.suggestions.some(hasEstimatedColour);
 
   suggestionsWarnings.replaceChildren();
@@ -1389,8 +1391,8 @@ function renderSuggestions() {
     if (suggestion.source === 'model') {
       // No probability or confidence number: it would be false precision. The
       // box is a starting point, and the permanent note says so. A High
-      // estimate shows the hex as text, never colour alone; Low and None say
-      // the colour was not estimated.
+      // estimate shows the hex as text, never colour alone. Low says the colour
+      // is uncertain and None says it was not estimated.
       text.append(
         number,
         document.createTextNode(
@@ -1411,6 +1413,12 @@ function renderSuggestions() {
           chip,
           hex,
           document.createTextNode('.'),
+        );
+      } else if (hasPossibleColours(suggestion)) {
+        text.append(
+          document.createTextNode(
+            'Text colour uncertain. Add it as an area to choose from the possible colours.',
+          ),
         );
       } else {
         text.append(document.createTextNode('Text colour not estimated.'));
@@ -1473,6 +1481,14 @@ function focusSuggestionOrButton(index) {
   }
 }
 
+/** Replace the list, and the "Found N" message once nothing is left in it. */
+function setRemainingSuggestions(suggestions) {
+  state.suggestions = suggestions;
+  if (suggestions.length === 0) {
+    state.suggestionsMessage = 'No suggestions left.';
+  }
+}
+
 /** Accept one suggestion as a normal area, then remove it from the list. */
 function addSuggestion(index) {
   const suggestion = state.suggestions[index];
@@ -1496,8 +1512,8 @@ function addSuggestion(index) {
     colourSuggested: false,
     colourCandidates: possible ? candidateColours(suggestion.estimate) : [],
   });
-  state.suggestions = state.suggestions.filter(
-    (_, current) => current !== index,
+  setRemainingSuggestions(
+    state.suggestions.filter((_, current) => current !== index),
   );
   render();
   scheduleAnalysis();
@@ -1516,8 +1532,8 @@ function dismissSuggestion(index) {
   if (!state.suggestions[index]) {
     return;
   }
-  state.suggestions = state.suggestions.filter(
-    (_, current) => current !== index,
+  setRemainingSuggestions(
+    state.suggestions.filter((_, current) => current !== index),
   );
   render();
   focusSuggestionOrButton(index);
@@ -1552,7 +1568,7 @@ function addAllSuggestions() {
       colourCandidates: possible ? candidateColours(suggestion.estimate) : [],
     });
   }
-  state.suggestions = [];
+  setRemainingSuggestions([]);
   render();
   scheduleAnalysis();
   if (estimated > 0) {
@@ -1568,7 +1584,7 @@ function addAllSuggestions() {
 
 /** Remove every suggestion without adding areas. */
 function dismissAllSuggestions() {
-  state.suggestions = [];
+  setRemainingSuggestions([]);
   render();
   findTextButton.focus();
 }
@@ -1596,7 +1612,12 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
   syncList(skipInput === undefined ? defaultSkip : skipInput);
 
   renderOverall(
-    { badge: statusBadge, summary: statusSummary, warnings: warningsList },
+    {
+      badge: statusBadge,
+      summary: statusSummary,
+      warnings: warningsList,
+      warningsHeading,
+    },
     {
       report: reportForDisplay(),
       areaCount: state.areas.length,
@@ -1871,7 +1892,18 @@ function syncList(skipInput) {
     }
     const picker = item.querySelector('[data-field="colour-picker"]');
     if (picker && (picker !== skipInput || !hasUnrenderedEdit(picker))) {
-      renderColourInput(picker, colourForPicker(area.colour));
+      renderColourInput(
+        picker,
+        hasTextColour(area) ? colourForPicker(area.colour) : UNSET_PICKER_COLOUR,
+      );
+    }
+    if (picker) {
+      const unset = !hasTextColour(area);
+      picker.classList.toggle('not-set', unset);
+      picker.setAttribute(
+        'aria-label',
+        `Area ${index + 1} text colour picker${unset ? ', not set' : ''}`,
+      );
     }
 
     const result = item.querySelector('[data-role="result"]');
