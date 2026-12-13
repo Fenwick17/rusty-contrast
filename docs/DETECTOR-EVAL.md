@@ -3473,3 +3473,36 @@ committed, and run **once**.
    what the code before gives.
 
 At most two rounds. If it fails, nothing ships.
+
+### Round 1 result (2026-12-13): rule 4 not met on the development set
+
+Every combination gives 0 false passes. The selection picks `W` 50% and `R` above 0. Automatic
+answers on the development sky set:
+
+| | Before | `W` 50%, `R` > 0 | 50%, 50% | 70%, > 0 | 70%, 50% |
+| --- | --- | --- | --- | --- | --- |
+| Readable on the real sky: pass, of 358 | 5 | **303** | 243 | 301 | 244 |
+| Readable on drawn clouds: pass, of 662 | 318 | 352 | 347 | 353 | 348 |
+| Readable, but fails | 95 | 87 | 88 | 87 | 87 |
+| High and wrong | 199 | 196 | 205 | 199 | 205 |
+
+On the corpus (378 boxes): passes 54 to 81, High and right 288 to 319, High and wrong 14 to 5,
+readable text that fails 8 to 0. All nine boxes of `cursive-overlap.jpg` line 1 are right.
+
+Wrong High answers and false fails must halve, and they do not. They come from Method C, which
+still answers when the finder has nothing. `F` was only allowed if the cursive image was left
+wrong, and it is not, so it could not be tried. The held-out set was not drawn.
+
+### Round 2 (pre-registered 2026-12-13)
+
+Method L stays as chosen. The success rule, the sets and the held-out run are unchanged. One
+thing is added: when the finder has no answer, a High from Method C becomes Low, so the page
+offers the colours instead of choosing one. Two choices:
+
+- **F1:** always.
+- **F2:** only when the colour does not stand out: the median difference between its pixels in
+  the area and their surroundings is at most 48, the finder's own test for an estimate.
+
+A choice that breaks rule 1 or 2 on the corpus is out. Of the rest, the development set picks
+the fewest false fails and wrong High answers together, then the most correct results. If
+neither is left, or the held-out run fails, nothing ships from this round and Adam decides.
