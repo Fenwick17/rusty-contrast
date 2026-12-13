@@ -599,4 +599,5 @@ Method, experiments and results: "Sky read as text" in `docs/DETECTOR-EVAL.md`.
 
 - Zed with DeepSeek via OpenRouter; project instructions in the root `AGENTS.md`
 - rust-skills is installed at `.agents/skills/rust-skills/`; treat it as read-only reference material, never edit it or run its scripts
-- Where a generic rust-skills rule conflicts with these decisions, these decisions win
+- performance and core-web-vitals (Addy Osmani, https://github.com/addyosmani/web-quality-skills, MIT, unmodified) are installed in `.agents/skills/`, with symlinks in `.claude/skills/` for Claude Code; they are also read-only reference material and are not shipped with the app
+- Where a generic rule from any of these skills conflicts with these decisions, these decisions win (for example, no real-user monitoring or analytics, no API keys, and no third-party fonts or scripts)
