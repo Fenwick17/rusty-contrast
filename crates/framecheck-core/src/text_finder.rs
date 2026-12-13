@@ -98,6 +98,12 @@ const SHADOW_SIDE: f64 = 0.70;
 /// Strokes this shallow are so thin that blur alone changes their measurement.
 const THIN_DEPTH: f64 = 2.0;
 
+/// The usual stroke is this deep: the depth at this percentage of the middle
+/// lines, high enough to be a thick stroke in a font that has thin ones too.
+const USUAL_STROKE_PERCENT: usize = 75;
+/// Something this many times deeper than the usual stroke is not a stroke.
+const PATCH_DEPTHS: f64 = 2.25;
+
 /// How many parts the text is split into to describe its colours.
 const PARTS: usize = 8;
 
@@ -328,6 +334,24 @@ impl TextFinder {
             .map(|index| self.contrast[index])
             .collect();
         !differs.is_empty() && upper_middle(&mut differs) > STANDS_OUT
+    }
+
+    /// Whether something of this colour in the area is far thicker than the
+    /// strokes of the text. Letters in front of it cannot be seen.
+    ///
+    /// Only the strokes of the same text are used as a measure, so the size of
+    /// the image and the weight of the font do not matter. One solid shape with
+    /// no strokes to compare it with is not a patch.
+    pub(crate) fn has_solid_patch(&self, colour: Rgb8) -> bool {
+        let grid = &self.grid;
+        let same: Vec<bool> = (0..grid.pixels.len())
+            .map(|index| self.matches(index, bytes(colour)))
+            .collect();
+        let depth = grid.depth(&same);
+        let usual = usual_stroke_depth(grid, &depth);
+        let deepest = (grid.within(self.area).map(|index| depth[index])).max();
+        // Depths are whole pixels, so one more can be rounding.
+        deepest.is_some_and(|deepest| deepest as f64 > PATCH_DEPTHS * usual as f64 + 1.0)
     }
 
     fn matches(&self, index: usize, colour: [u8; 3]) -> bool {
@@ -918,6 +942,21 @@ impl TextFinder {
 }
 
 /// Add more text to some text.
+/// How deep the strokes are in the middle.
+///
+/// Pixels as deep as all their neighbours are the middle lines of strokes. Those
+/// of letters are long and that of a solid patch is short, so a patch hardly
+/// changes the answer.
+fn usual_stroke_depth(grid: &Grid, depth: &[usize]) -> usize {
+    let mut middles: Vec<usize> = (depth.iter().enumerate())
+        .filter(|&(index, &own)| own > 0 && grid.square(index, 1).all(|near| depth[near] <= own))
+        .map(|(_, &own)| own)
+        .collect();
+    middles.sort_unstable();
+    let at = middles.len() * USUAL_STROKE_PERCENT / 100;
+    middles.get(at).copied().unwrap_or(0)
+}
+
 fn add(text: &mut [bool], more: &[bool]) {
     for (text, &more) in text.iter_mut().zip(more) {
         *text |= more;
@@ -1178,6 +1217,59 @@ mod tests {
             contrast,
             grid,
         }
+    }
+
+    /// Four upright strokes, 8 wide and 60 high, and a block `side` wide and high.
+    fn strokes_and_block(side: usize) -> TextFinder {
+        finder((160, 80), grey(0), move |x, y| {
+            let stroke = x < 80 && x % 20 < 8 && (10..70).contains(&y);
+            let block = (90..90 + side).contains(&x) && (10..10 + side).contains(&y);
+            grey(if stroke || block { 200 } else { 0 })
+        })
+    }
+
+    #[test]
+    fn a_solid_patch_is_far_deeper_than_the_strokes() {
+        // The strokes are 4 deep, so the limit is 2.25 * 4 + 1 = 10. A block is
+        // half as deep as it is wide, rounded up.
+        for (side, is_patch) in [(8, false), (20, false), (21, true), (40, true)] {
+            let finder = strokes_and_block(side);
+            assert_eq!(finder.has_solid_patch(rgb(grey(200))), is_patch, "{side}");
+            // Nothing has this colour.
+            assert!(!finder.has_solid_patch(rgb(grey(100))));
+        }
+    }
+
+    #[test]
+    fn a_solid_patch_outside_the_area_hides_no_letters() {
+        let mut finder = strokes_and_block(40);
+        finder.area.right = 80;
+        assert!(!finder.has_solid_patch(rgb(grey(200))));
+    }
+
+    #[test]
+    fn one_solid_shape_is_not_a_patch() {
+        // There are no strokes to compare it with.
+        let finder = finder((60, 60), grey(0), |x, y| {
+            let inside = (10..50).contains(&x) && (10..50).contains(&y);
+            grey(if inside { 200 } else { 0 })
+        });
+        assert!(!finder.has_solid_patch(rgb(grey(200))));
+    }
+
+    #[test]
+    fn the_usual_stroke_is_a_thick_one() {
+        // Upright strokes 1 and 3 wide, which are 1 and 2 deep in the middle.
+        let depths = |greys: &[u8]| {
+            let grid = stripes(40, greys).grid;
+            let inside: Vec<bool> = grid.pixels.iter().map(|&pixel| pixel != grey(0)).collect();
+            usual_stroke_depth(&grid, &grid.depth(&inside))
+        };
+        // 40 + 40 + 38 middles, 1, 1 and 2 deep: number 88 of 118 is in the last.
+        assert_eq!(depths(&[0, 1, 0, 1, 0, 1, 1, 1, 0]), 2);
+        // With one more thin stroke it is number 118 of 158, the last of the thin.
+        assert_eq!(depths(&[0, 1, 0, 1, 0, 1, 0, 1, 1, 1, 0]), 1);
+        assert_eq!(depths(&[0, 0, 0]), 0);
     }
 
     /// The columns of a mask that hold any of it.

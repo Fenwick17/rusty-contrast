@@ -254,6 +254,7 @@ const CANNOT_CONFIRM = new Set([
   'steep_gradient',
   'text_not_separated',
   'looks_outlined',
+  'letters_may_be_hidden',
 ]);
 
 /** True when the area was measured but the result cannot be confirmed. */

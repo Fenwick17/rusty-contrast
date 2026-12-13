@@ -17,6 +17,11 @@ export const gradientLinesPath = path.join(
   repoRoot,
   'tests/fixtures/generated/gradient_lines_400x300.png',
 );
+
+export const hiddenLetterPath = path.join(
+  repoRoot,
+  'tests/fixtures/generated/hidden_letter_400x200.png',
+);
 export const gradientFixturePath = path.join(
   repoRoot,
   'tests/fixtures/generated/palette_gradient_400x200.png',

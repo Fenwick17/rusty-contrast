@@ -26,7 +26,8 @@
 //! This mode assumes opaque text. There is no compositing and no alpha
 //! handling: the image is treated as opaque RGB and its alpha channel is
 //! ignored. Text with an outline, shadow or glow is measured but never
-//! confirmed.
+//! confirmed. Nor is a pass when something behind the text has its colour, because
+//! letters in front of it cannot be seen.
 //!
 //! Failing background pixels are grouped into regions with the same grid-bucket
 //! method as the text-layer mode. Areas must not overlap, so every pixel has
@@ -151,6 +152,9 @@ pub enum AreaReason {
     /// The text colour was estimated, and the text seems to have an outline,
     /// shadow or glow.
     LooksOutlined,
+    /// Something behind the text has the same colour as the text, so letters may
+    /// be hidden.
+    LettersMayBeHidden,
 }
 
 impl AreaReason {
@@ -177,6 +181,10 @@ impl AreaReason {
             Self::LooksOutlined => {
                 "The text seems to have an outline, shadow or glow, so this cannot be confirmed. If it does not have one, set the text colour yourself.".to_string()
             }
+            Self::LettersMayBeHidden => format!(
+                "Part of the background may be the same colour as the text, {}, and could hide some letters. This cannot be confirmed. Look at the image: if any letter is hard to read, the contrast fails there.",
+                hex_colour(colour)
+            ),
             Self::OutlinedFillFails => format!(
                 "On its own, the text colour {} does not have enough contrast with what is around it. The outline, shadow or glow may make the text easier to read, but this tool cannot confirm WCAG colour contrast for text with these effects. Use your own judgement.",
                 hex_colour(colour)
@@ -635,7 +643,15 @@ fn check_area(
         });
     let mut checked = match found {
         Some(checked) => checked,
-        None => measure_one_colour(frame, area, &one_colour, config)?,
+        None => {
+            let plain = measure_one_colour(frame, area, &one_colour, config)?;
+            // Every pixel of the colour counted as text here, also any behind it.
+            if plain.result.finding.status == Status::Pass && finder.has_solid_patch(area.colour) {
+                plain.unverified(AreaReason::LettersMayBeHidden)
+            } else {
+                plain
+            }
+        }
     };
     if area.outlined {
         let finding = &mut checked.result.finding;
@@ -2553,6 +2569,40 @@ mod tests {
         }
     }
 
+    /// The block letters, with a 30x40 patch of `patch` from x = 98 over the last one.
+    fn hidden_letter(ink: u8, patch: u8, background: u8) -> Vec<u8> {
+        draw(move |x, y| {
+            if (98..128).contains(&x) && (10..50).contains(&y) {
+                patch
+            } else if lift(x, y) {
+                ink
+            } else {
+                background
+            }
+        })
+    }
+
+    #[test]
+    fn letters_hidden_by_their_own_colour_do_not_pass() {
+        let passes = picture(|_, _| 250, 0);
+        assert_eq!(outcome(&passes, given(250)), (Status::Pass, None));
+        // The patch is 5 levels off, so it counts as the text's colour.
+        let hidden = hidden_letter(250, 245, 0);
+        let finding = check(&hidden, given(250));
+        assert_eq!(finding.status, Status::Unverified);
+        assert_eq!(finding.reason, Some(AreaReason::LettersMayBeHidden));
+        assert!(!finding.failed);
+        // The rest is still measured: 250 on black is 20.12:1.
+        assert!((finding.worst_ratio - 20.12).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_fail_stands_when_letters_are_hidden() {
+        // #808080 on white is 3.95:1.
+        let hidden = hidden_letter(128, 128, 255);
+        assert_eq!(outcome(&hidden, given(128)), (Status::Fail, None));
+    }
+
     #[test]
     fn without_clear_letters_a_fail_stands_and_a_pass_does_not() {
         // A 40x40 block is far too thick to be a letter.
@@ -2802,5 +2852,9 @@ mod tests {
         says(AreaReason::TextNotSeparated, "Try a tighter area");
         says(AreaReason::SteepGradient, "changes very quickly");
         says(AreaReason::LooksOutlined, "seems to have an outline");
+        says(
+            AreaReason::LettersMayBeHidden,
+            "same colour as the text, #ffffff",
+        );
     }
 }
