@@ -377,7 +377,7 @@ impl TextFinder {
     fn joins(&self, group: &Group, so_far: &SoFar) -> Result<(), Bounds> {
         let grid = &self.grid;
         let close_by = group.bounds.grown(NEAR, grid);
-        if so_far.counts.within(close_by) > 0 && self.continues_next_to(group, so_far) {
+        if so_far.counts.within(close_by) != 0 && self.continues_next_to(group, so_far) {
             return Ok(());
         }
         if !group.is_large() {
@@ -1791,5 +1791,90 @@ mod tests {
         let colour = estimate.colour.expect("a colour");
         assert!(colour.r == 255 && colour.b == 0);
         assert!((158..=221).contains(&colour.g), "{colour:?}");
+    }
+
+    #[test]
+    fn a_small_group_needs_text_near_its_own_pixels() {
+        // Seven pixels in an L, down the left and along the bottom. Text of the
+        // same colour near the open corner is inside the box grown by 3, but 6
+        // away from every pixel of the L.
+        let with_text_at = |text: (usize, usize)| {
+            let finder = finder((20, 20), grey(0), move |x, y| {
+                let down = x == 5 && (8..12).contains(&y);
+                let along = y == 11 && (5..9).contains(&x);
+                if down || along {
+                    grey(208)
+                } else if (x, y) == text {
+                    grey(200)
+                } else {
+                    grey(0)
+                }
+            });
+            finder.continue_from(grey(200))[8 * 20 + 5]
+        };
+        assert!(!with_text_at((11, 5)));
+        assert!(with_text_at((8, 5)));
+    }
+
+    #[test]
+    fn the_commonest_colour_counts_close_shades_together() {
+        // Nine pixels of three shades, 192 to 194, beat four of exactly 100.
+        let mut finder = stripes(
+            1,
+            &[
+                192, 192, 192, 193, 193, 193, 194, 194, 194, 100, 100, 100, 100,
+            ],
+        );
+        // The same contrast everywhere, so that every pixel counts.
+        finder.contrast.fill(200);
+        let all: Vec<usize> = (0..13).collect();
+        assert_eq!(finder.commonest(&all), Some(grey(193)));
+    }
+
+    #[test]
+    fn a_left_over_of_three_percent_is_another_colour() {
+        // 100 pixels stand out. `small` of them are a dot of another colour, far
+        // from the rest.
+        let dot_is_text = |small: usize| {
+            let finder = finder((60, 10), grey(0), move |x, y| {
+                if (4..6).contains(&y) && (2..52).contains(&x) {
+                    // Drop as many pixels as the dot has, from the end.
+                    let place = (x - 2) * 2 + (y - 4);
+                    if place < 100 - small {
+                        grey(250)
+                    } else {
+                        grey(0)
+                    }
+                } else if y == 0 && (56..56 + small).contains(&x) {
+                    grey(100)
+                } else {
+                    grey(0)
+                }
+            });
+            assert_eq!(finder.standing_out.len(), 100);
+            finder.everything_standing_out().expect("found").0[56]
+        };
+        assert!(dot_is_text(3));
+        assert!(!dot_is_text(2));
+    }
+
+    #[test]
+    fn text_read_again_from_an_estimate_stays_rejected() {
+        // The line is dropped when everything is read. From the estimate alone
+        // only the letters are found, but the picture was not clear.
+        let (finder, _) = lift_finder(
+            |x, y| (54..58).contains(&y) && (10..70).contains(&x),
+            |_, y| if y >= 54 { grey(120) } else { grey(250) },
+        );
+        let mut memory = AreaMemory::default();
+        assert_eq!(
+            finder.in_image(None, &mut memory).err(),
+            Some(NotFound::NotSeparated)
+        );
+        let found = finder
+            .in_image(Some(Rgb8::new(250, 250, 250)), &mut memory)
+            .expect("found");
+        assert_eq!(found.text, lift_mask(&finder));
+        assert!(found.rejected);
     }
 }
