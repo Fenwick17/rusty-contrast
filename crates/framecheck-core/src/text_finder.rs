@@ -491,9 +491,9 @@ impl TextFinder {
         let everything = self.everything(&followed);
         let all_letters = (everything.iter())
             .all(|(text, _)| (self.letters(text.clone())).is_ok_and(|found| !found.rejected));
-        let answered =
-            all_letters && (everything.iter()).any(|(text, _)| self.check_outline(text).is_ok());
-        let lines = if answered {
+        // Looking for lines takes long, so only when one could be used.
+        let has_shadow = |(text, _): &(Vec<bool>, _)| self.hugged(text) == Hugged::OneSide;
+        let lines = if all_letters && !followed.iter().any(has_shadow) {
             Vec::new()
         } else {
             self.lines_of_letters(&followed)
@@ -503,7 +503,7 @@ impl TextFinder {
             .map(|&(this, _)| this)
             .collect();
         let letters_only = match clean[..] {
-            [this] if !all_letters => Some(followed[this].clone()),
+            [this] => Some(followed[this].clone()),
             _ => None,
         };
         let shadowed = match lines[..] {
@@ -646,29 +646,27 @@ impl TextFinder {
     fn hugged(&self, text: &[bool]) -> Hugged {
         let grid = &self.grid;
         let nearest = grid.nearest(text);
-        let mut own = 0.0;
-        let (mut right, mut down) = (0.0, 0.0);
-        for &index in &self.standing_out {
-            let Some((source, far)) = nearest[index] else {
-                continue;
-            };
-            let is_own = (1..=NEAR).contains(&far)
-                && outside_range(
-                    brightness(grid.pixels[index]),
-                    brightness(grid.pixels[source]),
-                    brightness(self.local[index]),
-                );
-            if is_own {
+        // For every pixel that is not a blurred edge, the way to it from the text.
+        let arrows: Vec<(f64, f64)> = (self.standing_out.iter())
+            .filter_map(|&index| {
+                let (source, far) = nearest[index]?;
+                let is_own = (1..=NEAR).contains(&far)
+                    && outside_range(
+                        brightness(grid.pixels[index]),
+                        brightness(grid.pixels[source]),
+                        brightness(self.local[index]),
+                    );
                 let (x, y) = grid.position(index);
                 let (from_x, from_y) = grid.position(source);
                 let across = x as f64 - from_x as f64;
                 let along = y as f64 - from_y as f64;
                 let length = across.hypot(along);
-                right += across / length;
-                down += along / length;
-                own += 1.0;
-            }
-        }
+                is_own.then_some((across / length, along / length))
+            })
+            .collect();
+        let own = arrows.len() as f64;
+        let right: f64 = arrows.iter().map(|arrow| arrow.0).sum();
+        let down: f64 = arrows.iter().map(|arrow| arrow.1).sum();
         let size = grid.within(self.area).filter(|&index| text[index]).count();
         if own <= OUTLINE_SHARE * size as f64 {
             Hugged::No
@@ -1941,17 +1939,19 @@ mod tests {
 
     #[test]
     fn a_line_with_a_shadow_must_stand_out() {
-        // Only the lowest ten rows are 56 from the grey. The rest of each stroke
-        // is most of it, so its difference decides: it must be more than 48.
+        // Only the lowest 18 rows are 56 from the grey. The other 22 of each stroke
+        // are most of it, so their difference decides: it must be more than 48.
         let letters = strokes(&[10, 50, 90]);
         let found = |difference: u8| {
-            let finder = finder((140, 60), grey(128), |x, y| {
+            let mut finder = finder((140, 60), grey(128), |x, y| {
                 match with_shadow(&letters, x, y) {
-                    250 if y >= 40 => grey(184),
+                    250 if y >= 32 => grey(184),
                     250 => grey(128 + difference),
                     other => grey(other),
                 }
             });
+            // As in the app, so both parts of a stroke are one colour.
+            finder.config.tolerance = DEFAULT_TEXT_TOLERANCE;
             finder.standing_out().shadowed
         };
         assert_eq!(found(48), None);

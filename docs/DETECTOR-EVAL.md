@@ -3660,3 +3660,28 @@ ones, then the simplest choice in the order above. This is the last round.
 
 S1 has the fewest answers that are far off and the most right ones, so it is frozen. No right
 answer is lost and no pass is added. The held-out set is drawn after this commit.
+
+### Round 2 held-out result (2026-12-13): one part of rule 4 missed, Adam decides
+
+Run once on commit `42b7c53`. 720 boxes a row.
+
+| High: right / over 16 off / over 64 off | Before | Method S with S1 |
+| --- | --- | --- |
+| Plain | 473 / 101 / 30 | 473 / 101 / 30 |
+| Soft shadow | 381 / 55 / 35 | **442** / 75 / 30 |
+| Hard shadow | 358 / 62 / 49 | **403** / 81 / 45 |
+| Outline | 82 / 261 / 252 | 82 / 261 / 252 |
+| Glow | 293 / 87 / 46 | 293 / 87 / 46 |
+
+- **Rule 1, met:** the failing line is white, High, with all nine boxes. On the page it reads `#feffff`
+  and the result is "can't confirm", because of the shadow.
+- **Rules 2 and 3, met:** the corpus and the eight existing sets give exactly the same answers as before.
+- **Rule 4, partly missed.** No new false pass, and fewer answers over 64 off in both shadow groups.
+  But only 61 of the 339 soft-shadow lines that had no right High answer got one, 18% where a
+  third was asked. Another 25 got the text's own colour as JPEG shows it, more than 16 off.
+- One right answer is now more than 16 off. Nine fails that stood on the colour of something else
+  became "can't confirm".
+
+So by the registered rule it does not ship without Adam's decision. It misses on how often it
+helps, not on safety. This was the last round. Later changes to the code made it faster without
+changing any answer on these sets.
