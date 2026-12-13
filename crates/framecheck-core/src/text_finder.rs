@@ -1806,6 +1806,8 @@ mod tests {
                     grey(208)
                 } else if (x, y) == text {
                     grey(200)
+                } else if (x, y) == (12, 5) {
+                    grey(100) // Another group, next to the first text.
                 } else {
                     grey(0)
                 }
@@ -1876,5 +1878,70 @@ mod tests {
             .expect("found");
         assert_eq!(found.text, lift_mask(&finder));
         assert!(found.rejected);
+    }
+
+    #[test]
+    fn dots_do_not_change_the_usual_stroke_depth() {
+        // Eight dots of 4x4, 2 deep, outnumber the four letters.
+        let (finder, mask) = lift_finder(
+            |x, y| (54..58).contains(&y) && x >= 10 && (x - 10) % 12 < 4 && x < 106,
+            |_, _| grey(250),
+        );
+        assert_eq!(finder.grid.shapes(&mask).len(), 12);
+        let letters = finder.letters(mask).expect("letters");
+        assert!((4.0..=5.0).contains(&letters.typical_depth));
+    }
+
+    /// The colour changes deep inside a 9x9 block with one pixel round it.
+    ///
+    /// Pixels at least 3 deep are the middle 5x5, columns and rows 3 to 7 of the
+    /// picture. A change needs five of them in a line, so one can start at each
+    /// of the 5 rows of column 3 (across) and the 5 columns of row 3 (down).
+    fn block_changes(ink: impl Fn(usize, usize) -> [u8; 3]) -> Vec<Vec<[u8; 3]>> {
+        let inside = |x: usize, y: usize| (1..10).contains(&x) && (1..10).contains(&y);
+        let finder = finder((11, 11), grey(0), |x, y| {
+            if inside(x, y) { ink(x, y) } else { grey(0) }
+        });
+        let mask: Vec<bool> = (0..121)
+            .map(|index| inside(index % 11, index / 11))
+            .collect();
+        let pixels: Vec<usize> = (0..121).filter(|&index| mask[index]).collect();
+        let shape = Shape {
+            bounds: finder.grid.bounds(&pixels).expect("bounds"),
+            deepest: 5,
+            pixels,
+        };
+        finder.inner_changes(&shape, &mask, &finder.grid.depth(&mask))
+    }
+
+    #[test]
+    fn inner_changes_are_read_from_the_middle_of_a_stroke() {
+        // Four levels a row: rows 3 to 7 are 112 to 128.
+        let down = block_changes(|_, y| grey(100 + 4 * y as u8));
+        assert_eq!(down, vec![[112, 116, 120, 124, 128].map(grey).to_vec(); 5]);
+        // Three levels a row is a change of 12, which is not a clear one.
+        assert!(block_changes(|_, y| grey(100 + 3 * y as u8)).is_empty());
+    }
+
+    #[test]
+    fn a_pixel_counts_its_more_sudden_change() {
+        let sudden = |changes: &[Vec<[u8; 3]>]| {
+            (changes.iter())
+                .filter(|colours| is_sudden(colours))
+                .count()
+        };
+        // Red changes gradually one way and green in one step the other way. The
+        // corner pixel has both changes, so there are 9, and 5 are sudden.
+        let step = |at: usize| if at > 5 { 200 } else { 100 };
+        let edge_down = block_changes(|x, y| [100 + 4 * x as u8, step(y), 0]);
+        assert_eq!((edge_down.len(), sudden(&edge_down)), (9, 5));
+        let edge_across = block_changes(|x, y| [100 + 4 * y as u8, step(x), 0]);
+        assert_eq!((edge_across.len(), sudden(&edge_across)), (9, 5));
+    }
+
+    #[test]
+    fn an_equal_change_both_ways_is_described_from_top_to_bottom() {
+        let both = change((8, 8), |x, y| (100 + 5 * x + 5 * y) as u8).expect("changes");
+        assert_eq!(both.change, ColourChange::TopToBottom);
     }
 }

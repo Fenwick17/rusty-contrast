@@ -2725,6 +2725,16 @@ mod tests {
         let checked = measure(&frame(4, 1, &bytes), &area, &pixels, &config).expect("measured");
         assert!(approx_eq(checked.close_pct, 50.0));
         assert!(approx_eq(checked.result.finding.failing_pct, 0.0));
+
+        // White on white is exactly 1:1. A ratio right on the limit is not close.
+        let on_the_limit = FlatConfig {
+            threshold: 1.0 / CLOSE_FACTOR,
+            ..config
+        };
+        let white = [255; 16];
+        let checked =
+            measure(&frame(4, 1, &white), &area, &pixels, &on_the_limit).expect("measured");
+        assert!(approx_eq(checked.close_pct, 0.0));
     }
 
     #[test]
