@@ -48,8 +48,11 @@ Long runs are for the end of a task, not for every edit.
 - Once, when the work is finished: the list above. After a fix, repeat only
   the steps the fix can affect.
 - Once, and only when text finding or colour logic in `framecheck-core`
-  changed: the evaluation sets in `docs/TESTING.md` "Gradient text". A
-  pre-registered experiment runs the sets its plan names.
+  changed: the evaluation samples in `docs/TESTING.md` "Gradient text". The
+  full sets run on GitHub ("Evaluation sets", started with "Run workflow").
+- Nothing on the developer's computer may use all of its cores for more than
+  about two minutes. Never pass `--full` to the evaluation there, and never
+  get round its limits with another program. Ask first if a plan needs more.
 - One long run at a time. Evaluation and browser tests slow each other down
   and can cause false timeouts.
 - Do not repeat a run that passed when nothing it covers has changed since.

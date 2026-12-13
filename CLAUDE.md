@@ -290,7 +290,8 @@ no flag (detection scores for the shipped model and the classical search),
 `--colour-method-c` (the shipped colour method), `--colour-failures` (writes a
 single-file HTML page of failing lines with candidate masks), `--local-image` with `--box` and `--truth`,
 `--box-robustness` and `--box-robustness-jk`, and `--gradient` (generated gradient
-sets and, with `--real`, the corpus; see `docs/TESTING.md` "Gradient text"). The code for the rejected
+sets and, with `--real`, the corpus; see `docs/TESTING.md` "Gradient text"; it checks a sample with a two-minute limit, and the full
+sets run on GitHub). The code for the rejected
 experiments was removed; commit `9ed47cd` is the last one that has it. Write
 results into `docs/DETECTOR-EVAL.md` by hand; JSON goes to
 `target/detector-eval/`. The eval
