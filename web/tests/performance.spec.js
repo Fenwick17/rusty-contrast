@@ -6,7 +6,10 @@ import {
   fixturePath,
   loadFixture,
   setAreaFields,
+  findButton,
+  findStatus,
 } from './helpers.js';
+import { useStubDetector } from './detector-stub.js';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 
@@ -15,19 +18,22 @@ async function expectNoViolations(page) {
   expect(results.violations).toEqual([]);
 }
 
-/** Hold back every later check, so the page can be used while one runs. */
-async function delayChecks(page) {
-  await page.addInitScript(() => {
+/** Hold back each later `method` by `window.__delay`, and count them. */
+async function delayChecks(page, method = 'analyseFlat') {
+  await page.addInitScript((held) => {
+    window.__held = 0;
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (message, transfer) {
-      const delay = message?.method === 'analyseFlat' ? (window.__delay ?? 0) : 0;
+      const matches = message?.method === held;
+      window.__held += matches ? 1 : 0;
+      const delay = matches ? (window.__delay ?? 0) : 0;
       if (delay === 0) {
         post.call(this, message, transfer);
       } else {
         setTimeout(() => post.call(this, message, transfer), delay);
       }
     };
-  });
+  }, method);
 }
 
 /** Two areas: white text on the fixture, and one with no matching text. */
@@ -156,4 +162,23 @@ test('a failed WASM download is reported, and opening the file picker tries agai
   const item = await addArea(page);
   await item.locator('[data-field="colour"]').fill('#ffffff');
   await expect(page.locator('#report-json')).toContainText('#ffffff');
+});
+
+test('cancelling while colours are estimated stops after the current line', async ({
+  page,
+}) => {
+  await delayChecks(page, 'estimateTextColour');
+  await useStubDetector(page, { status: 'ready', mode: 'boxes' });
+  await loadFixture(page);
+  await page.evaluate(() => {
+    window.__delay = 1500;
+  });
+  await findButton(page).click();
+  await expect.poll(() => page.evaluate(() => window.__held)).toBe(1);
+  await page.getByRole('button', { name: 'Cancel detection' }).click();
+  await expect(findStatus(page)).toContainText('Detection cancelled');
+  await expect(findButton(page)).toBeFocused();
+  // The stub finds two lines. The second was never asked for.
+  expect(await page.evaluate(() => window.__held)).toBe(1);
+  await expect(page.locator('#area-list > li')).toHaveCount(0);
 });

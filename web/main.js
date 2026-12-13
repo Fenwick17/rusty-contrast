@@ -1263,10 +1263,11 @@ async function runModelDetection() {
   findTextModelCancel.focus();
   setFindTextModelStatus('Preparing image');
   findTextController = new AbortController();
+  const { signal } = findTextController;
   let focusFindButton = false;
   try {
     const result = await detectText(image.bitmap, image.width, image.height, {
-      signal: findTextController.signal,
+      signal,
       onProgress: (progress) => {
         if (progress.phase === 'prepare') {
           setFindTextModelStatus('Preparing image');
@@ -1278,16 +1279,13 @@ async function runModelDetection() {
     if (state.image !== image || runId !== findTextRunId) {
       return;
     }
-    const lines = await Promise.all(
-      result.boxes.map(async (box) => {
-        const clamped = clampArea({ ...box }, image.width, image.height);
-        return { ...clamped, estimate: await estimateForBox(clamped) };
-      }),
-    );
-    if (state.image !== image || runId !== findTextRunId) {
-      return;
+    // One at a time, so cancelling stops after the current line.
+    const lines = [];
+    for (const box of result.boxes) {
+      const clamped = clampArea({ ...box }, image.width, image.height);
+      lines.push({ ...clamped, estimate: await estimateForBox(clamped) });
+      signal.throwIfAborted();
     }
-    findTextController.signal.throwIfAborted();
     // Enabled first, so it can take focus when nothing was added.
     findTextButton.disabled = false;
     addFoundLines(lines);
@@ -1963,7 +1961,6 @@ async function runAnalysis() {
 
 /** Check the areas in one request and show the result, if it is still wanted. */
 async function analyse(request) {
-
   try {
     const { report, heatmap, width, height } = await callCore(
       'analyseFlat',

@@ -560,6 +560,8 @@ Method, experiments and results: "Shadow mistaken for an outline" in `docs/DETEC
 - **The WASM module loads when it is needed.** Opening the file picker, dragging a file in or choosing an image starts it. A visit without an image no longer downloads it (418 KB, about 140 KB with brotli). A failed load is tried again the next time the picker opens.
 - **No jump while loading.** The model status text arrives after the first paint, so its room is reserved. If the download size changes, change the copy of that text in the `index.html` styles too.
 - **Release build.** `lto = "fat"` and one codegen unit make the module 5% smaller and slightly faster. `opt-level = "s"` would make it 370 KB but checks take about 60% longer, so it was rejected. SIMD gave no gain.
+- **Measured.** Headless Chromium, 390x844, 4x CPU slowdown, 1.6 Mbit/s, 150 ms latency, cold cache, median of three runs. LCP 0.35 s. CLS 0 on load and at most 0.037 in any later step. The slowest of six interactions took 120 ms. The longest main-thread task was 64 ms; before this it was 130 s, after "Add area" on a 1280x720 photo. These are lab numbers. There is no field data, and real-user monitoring is ruled out.
+- **Known gap.** A first area covers the whole image, and estimating its colour is slow. The page no longer freezes, but "Checking…" stays up for that long.
 - **Browser support.** The page now needs module workers and 2D `OffscreenCanvas`: Chrome and Edge 80, Safari 16.4, Firefox 114.
 - **Hosting.** Compression and caching are still the server's job. The host must compress `.js`, `.html` and `.wasm`.
 

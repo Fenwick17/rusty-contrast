@@ -338,8 +338,10 @@ test('the Estimate button replaces a typed colour', async ({ page }) => {
     /Area 1: replaced #123456 with estimated #[0-9a-f]{6}\./,
   );
 
-  // The report for the typed colour stays until the new check finishes.
-  await expect(page.locator('#report-json')).not.toContainText('#123456');
+  // A report for the typed colour can still arrive before the new one.
+  await expect(page.locator('#report-json')).toContainText(
+    await colourInput.inputValue(),
+  );
   await waitForReportAreas(page, 1);
   const report = await readReport(page);
   expect(channelDistance(report.areas[0].colour, TRUTH)).toBeLessThanOrEqual(16);
