@@ -1,10 +1,4 @@
-import init, {
-  analyse_flat,
-  dominant_colours,
-  estimate_text_colour,
-  parse_colour,
-  propose_areas,
-} from './pkg/framecheck_wasm.js';
+import { callCore, onCoreBusy, startCore } from './core-client.js';
 import {
   HANDLES,
   UNSET_PICKER_COLOUR,
@@ -16,7 +10,6 @@ import {
   hasTextColour,
   nextAreaId,
   normaliseColour,
-  requestIndexForArea,
 } from './state.js';
 import {
   areasFileName,
@@ -101,6 +94,7 @@ const resultsPanel = document.getElementById('results-panel');
 const statusBadge = document.getElementById('status-badge');
 const statusSummary = document.getElementById('status-summary');
 const errorBox = document.getElementById('error');
+const busyNote = document.getElementById('busy-note');
 const staleNote = document.getElementById('stale-note');
 const warningsList = document.getElementById('warnings');
 const warningsHeading = document.getElementById('warnings-heading');
@@ -116,11 +110,14 @@ const state = {
   nextId: 1,
   preview: null,
   report: null,
-  heatmap: null,
+  // The area ids the report covers, in its order. Areas can be added or deleted
+  // while a check runs, so a result is never matched to an area by position.
+  reportIds: [],
+  heatmap: false,
   stale: false,
   error: null,
   dragging: false,
-  lastRequestJson: null,
+  lastRequest: null,
   settingsInitialised: false,
   wasmReady: false,
   palette: null,
@@ -132,6 +129,10 @@ const state = {
 let detectorUi = null;
 let findTextController = null;
 let findTextRunId = 0;
+let loadRunId = 0;
+let analysisRunning = false;
+let loadFailure = null;
+let renderFrame = null;
 
 let analysisTimer = null;
 let announceTimer = null;
@@ -186,7 +187,8 @@ const controller = createCanvasController({
       analysisTimer = null;
     }
   },
-  requestRender: () => render(),
+  requestRender: ({ nextFrame = false } = {}) =>
+    nextFrame ? renderNextFrame() : render(),
 });
 
 function messageOf(error) {
@@ -195,13 +197,17 @@ function messageOf(error) {
 
 let pendingLoad = null;
 
-/** Validate a colour with the core parser through WASM. */
-function parseColourWithCore(value) {
+/** Check every colour in an areas file with the core parser. */
+async function colourParserFor(text) {
+  let colours = [];
   try {
-    return parse_colour(String(value));
+    colours = JSON.parse(text).areas.map((area) => String(area?.colour));
   } catch {
-    return null;
+    // `parseAreasFile` says what is wrong with the file.
   }
+  const parsed = await callCore('parseColours', colours);
+  const results = new Map(colours.map((colour, i) => [colour, parsed[i]]));
+  return (colour) => results.get(String(colour)) ?? null;
 }
 
 /** The analysis settings that belong in the areas file. */
@@ -285,10 +291,11 @@ function applyLoadedAreas(result) {
   state.rowClosed = true;
   state.preview = null;
   state.report = null;
-  state.heatmap = null;
+  state.reportIds = [];
+  state.heatmap = false;
   state.stale = false;
   state.error = null;
-  state.lastRequestJson = null;
+  state.lastRequest = null;
   applyLoadedSettings(result.settings);
   rebuildList();
   render();
@@ -309,14 +316,16 @@ function areaById(id) {
   return state.areas.find((area) => area.id === id) ?? null;
 }
 
-function statusForArea(area, index) {
+/** Where an area is in the report, or -1 when it has not been measured. */
+function reportIndexFor(area) {
+  return hasTextColour(area) ? state.reportIds.indexOf(area.id) : -1;
+}
+
+function statusForArea(area) {
   if (!hasTextColour(area)) {
     return 'unverified';
   }
-  const requestIndex = requestIndexForArea(state.areas, index);
-  const areaReport =
-    requestIndex >= 0 ? state.report?.areas?.[requestIndex] : null;
-  return areaReport?.status ?? 'unknown';
+  return state.report?.areas?.[reportIndexFor(area)]?.status ?? 'unknown';
 }
 
 /**
@@ -328,12 +337,10 @@ function statusForArea(area, index) {
  */
 function reportForDisplay() {
   if (state.report) {
-    const statuses = state.areas.map((area, index) => {
-      if (!hasTextColour(area)) {
-        return 'unverified';
-      }
-      const requestIndex = requestIndexForArea(state.areas, index);
-      return state.report.areas?.[requestIndex]?.status ?? 'unknown';
+    const statuses = state.areas.map((area) => {
+      const status = statusForArea(area);
+      // Not measured yet, so it must not count towards a pass.
+      return status === 'unknown' ? 'unverified' : status;
     });
     let status = state.report.status;
     if (statuses.includes('fail')) {
@@ -752,23 +759,25 @@ function renderHandles() {
 }
 
 /**
- * Compute the dominant colours once, from the RGBA buffer already stored for
- * the analysis. The image is never decoded a second time.
+ * Compute the dominant colours once, from the pixels the core worker already
+ * holds. The image is never decoded a second time.
  */
-function computePalette() {
-  if (!state.wasmReady || !state.image) {
+async function computePalette() {
+  const image = state.image;
+  if (!state.wasmReady || !image) {
     return;
   }
   try {
-    const json = dominant_colours(
-      state.image.rgba,
-      state.image.width,
-      state.image.height,
-      MAX_SWATCHES,
-    );
-    state.palette = JSON.parse(json);
+    const palette = await callCore('dominantColours', MAX_SWATCHES);
+    if (state.image !== image) {
+      return;
+    }
+    state.palette = palette;
     state.paletteError = null;
   } catch (error) {
+    if (state.image !== image) {
+      return;
+    }
     state.palette = null;
     state.paletteError = friendlyError(messageOf(error));
   }
@@ -921,18 +930,9 @@ function sameCandidates(left, right) {
  * an error here is unexpected; it is treated as "not estimated" rather than
  * guessing a colour.
  */
-function estimateForBox(box) {
+async function estimateForBox({ x, y, width, height }) {
   try {
-    const json = estimate_text_colour(
-      state.image.rgba,
-      state.image.width,
-      state.image.height,
-      box.x,
-      box.y,
-      box.width,
-      box.height,
-    );
-    return JSON.parse(json);
+    return await callCore('estimateTextColour', { x, y, width, height });
   } catch {
     return { colour: null, confidence: 'none', score: 0, runner_up: 0 };
   }
@@ -990,19 +990,39 @@ function scheduleEstimate(areaId) {
  * offer them as suggestions; None stores none. A colour the user entered is
  * never changed by the automatic run. The explicit button may replace a user
  * colour, and says so.
+ *
+ * The estimate takes a moment and the page stays usable, so an answer for a box
+ * or colour that has changed since is dropped.
  */
-function runEstimate(areaId, { explicit = false } = {}) {
-  const area = areaById(areaId);
-  const index = state.areas.findIndex((current) => current.id === areaId);
-  if (!area || index < 0 || !state.image) {
+async function runEstimate(areaId, { explicit = false } = {}) {
+  const image = state.image;
+  const before = areaById(areaId);
+  if (!before || !image) {
     return;
   }
-  const name = `Area ${index + 1}`;
-  const userColour = hasTextColour(area) && !area.colourEstimated;
+  const userColour = hasTextColour(before) && !before.colourEstimated;
   if (!explicit && userColour) {
     return;
   }
-  const estimate = estimateForBox(area);
+  const estimate = await estimateForBox(before);
+  const area = areaById(areaId);
+  if (
+    !area ||
+    state.image !== image ||
+    area.colour !== before.colour ||
+    area.colourEstimated !== before.colourEstimated
+  ) {
+    return;
+  }
+  if (['x', 'y', 'width', 'height'].some((key) => area[key] !== before[key])) {
+    // A moved box has its own automatic estimate on the way. That one never
+    // replaces a typed colour, so a request from the button is run again.
+    if (explicit) {
+      runEstimate(areaId, { explicit });
+    }
+    return;
+  }
+  const name = `Area ${state.areas.indexOf(area) + 1}`;
   const high =
     estimate.confidence === 'high' && typeof estimate.colour === 'string';
   const candidates = candidateColours(estimate);
@@ -1150,11 +1170,13 @@ function addFoundLines(lines, warnings = []) {
  * Find text with the classical detector, for flat graphics. It needs no
  * download. On a photo it only reports that it does not apply.
  */
-function findTextClassical() {
-  if (!state.wasmReady || !state.image || state.findTextRunning) {
+async function findTextClassical() {
+  const image = state.image;
+  if (!state.wasmReady || !image || state.findTextRunning) {
     return;
   }
   hideFindTextModel();
+  state.findTextRunning = true;
   let detection;
   try {
     const options = {};
@@ -1162,16 +1184,17 @@ function findTextClassical() {
     if (Number.isFinite(tolerance)) {
       options.text_tolerance = Math.round(tolerance);
     }
-    const json = propose_areas(
-      state.image.rgba,
-      state.image.width,
-      state.image.height,
-      JSON.stringify(options),
-    );
-    detection = JSON.parse(json);
+    detection = await callCore('proposeAreas', JSON.stringify(options));
   } catch (error) {
-    state.error = friendlyError(messageOf(error));
-    render();
+    if (state.image === image) {
+      state.error = friendlyError(messageOf(error));
+      render();
+    }
+    return;
+  } finally {
+    state.findTextRunning = false;
+  }
+  if (state.image !== image) {
     return;
   }
   const warnings = detection.warnings ?? [];
@@ -1240,10 +1263,11 @@ async function runModelDetection() {
   findTextModelCancel.focus();
   setFindTextModelStatus('Preparing image');
   findTextController = new AbortController();
+  const { signal } = findTextController;
   let focusFindButton = false;
   try {
-    const result = await detectText(image.canvas, image.width, image.height, {
-      signal: findTextController.signal,
+    const result = await detectText(image.bitmap, image.width, image.height, {
+      signal,
       onProgress: (progress) => {
         if (progress.phase === 'prepare') {
           setFindTextModelStatus('Preparing image');
@@ -1255,10 +1279,13 @@ async function runModelDetection() {
     if (state.image !== image || runId !== findTextRunId) {
       return;
     }
-    const lines = result.boxes.map((box) => {
+    // One at a time, so cancelling stops after the current line.
+    const lines = [];
+    for (const box of result.boxes) {
       const clamped = clampArea({ ...box }, image.width, image.height);
-      return { ...clamped, estimate: estimateForBox(clamped) };
-    });
+      lines.push({ ...clamped, estimate: await estimateForBox(clamped) });
+      signal.throwIfAborted();
+    }
     // Enabled first, so it can take focus when nothing was added.
     findTextButton.disabled = false;
     addFoundLines(lines);
@@ -1301,7 +1328,14 @@ async function runModelDetection() {
   }
 }
 
+/** Render once before the next paint, however often this is called. */
+function renderNextFrame() {
+  renderFrame ??= requestAnimationFrame(() => render());
+}
+
 function render({ skipInput, skipBoxLabels = false } = {}) {
+  cancelAnimationFrame(renderFrame);
+  renderFrame = null;
   renderScene(interactiveCanvas, {
     image: state.image,
     areas: state.areas,
@@ -1663,7 +1697,7 @@ function syncList(skipInput) {
     const result = item.querySelector('[data-role="result"]');
     if (result) {
       result.classList.toggle('stale', state.stale);
-      const requestIndex = requestIndexForArea(state.areas, index);
+      const requestIndex = reportIndexFor(area);
       renderAreaRow(select, {
         report: requestIndex >= 0 ? state.report : null,
         index: requestIndex,
@@ -1731,7 +1765,7 @@ function drawAreaCrop(canvas, area) {
   canvas
     .getContext('2d')
     ?.drawImage(
-      image.canvas,
+      image.bitmap,
       area.x,
       area.y,
       area.width,
@@ -1886,61 +1920,77 @@ function applySettingsDefaults(report) {
   }
 }
 
-function runAnalysis() {
+async function runAnalysis() {
   if (!state.wasmReady || !state.image) {
     return;
   }
   const request = buildRequest();
   if (request.areas.length === 0) {
     state.report = null;
-    state.heatmap = null;
+    state.reportIds = [];
+    state.heatmap = false;
     state.stale = false;
     state.error = null;
-    state.lastRequestJson = null;
+    state.lastRequest = null;
     clearHeatmap();
     render();
     return;
   }
 
-  const requestJson = JSON.stringify(request);
-  if (requestJson === state.lastRequestJson) {
+  const json = JSON.stringify(request);
+  const ids = state.areas.filter(hasTextColour).map((area) => area.id);
+  if (json === state.lastRequest?.json && ids.join() === state.lastRequest.ids.join()) {
     return;
   }
-  state.lastRequestJson = requestJson;
-
+  state.lastRequest = { json, ids };
+  if (analysisRunning) {
+    // The running check picks up the newest request when it finishes.
+    return;
+  }
+  analysisRunning = true;
   try {
-    const output = analyse_flat(
-      state.image.rgba,
-      state.image.width,
-      state.image.height,
-      requestJson,
-    );
-    try {
-      const report = JSON.parse(output.report_json);
-      const pixels = output.take_heatmap_rgba();
-      const imageData = new ImageData(
-        new Uint8ClampedArray(pixels),
-        output.width,
-        output.height,
-      );
-      state.report = report;
-      state.heatmap = imageData;
-      state.stale = false;
-      // The per-area result carries the no-text-pixels message. The page-level
-      // alert is reserved for genuine errors, so a no-text area no longer
-      // writes to it and the canvas does not shift when the message appears.
-      state.error = null;
-      heatmapCanvas.width = output.width;
-      heatmapCanvas.height = output.height;
-      const context = heatmapCanvas.getContext('2d');
-      if (context) {
-        context.putImageData(imageData, 0, 0);
-      }
-      applySettingsDefaults(report);
-    } finally {
-      output.free?.();
+    let done = null;
+    while (state.lastRequest && state.lastRequest !== done) {
+      done = state.lastRequest;
+      await analyse(done);
     }
+  } finally {
+    analysisRunning = false;
+  }
+}
+
+/** Check the areas in one request and show the result, if it is still wanted. */
+async function analyse(request) {
+  try {
+    const { report, heatmap, width, height } = await callCore(
+      'analyseFlat',
+      request.json,
+    );
+    if (state.lastRequest !== request) {
+      return;
+    }
+    state.report = report;
+    state.reportIds = request.ids;
+    state.heatmap = true;
+    state.stale = false;
+    // The per-area result carries the no-text-pixels message. The page-level
+    // alert is reserved for genuine errors, so a no-text area no longer
+    // writes to it and the canvas does not shift when the message appears.
+    state.error = null;
+    heatmapCanvas.width = width;
+    heatmapCanvas.height = height;
+    heatmapCanvas
+      .getContext('2d')
+      ?.putImageData(
+        new ImageData(new Uint8ClampedArray(heatmap.buffer), width, height),
+        0,
+        0,
+      );
+    applySettingsDefaults(report);
   } catch (error) {
+    if (state.lastRequest !== request) {
+      return;
+    }
     state.error = friendlyError(messageOf(error));
     state.stale = state.report !== null;
   }
@@ -2039,33 +2089,36 @@ fileInput.addEventListener('change', async () => {
   findTextRunId += 1;
   findTextController?.abort();
   cancelAllEstimates();
+  loadRunId += 1;
+  const runId = loadRunId;
+  prepareCore();
   try {
     const bitmap = await decodeImage(file);
-    const canvas = document.createElement('canvas');
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    const context = canvas.getContext('2d', { willReadFrequently: true });
-    if (!context) {
-      throw new Error('the browser did not provide a 2D canvas context');
+    if (runId !== loadRunId) {
+      // Another image was chosen while this one was being decoded.
+      bitmap.close();
+      return;
     }
-    context.drawImage(bitmap, 0, 0);
-    const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height);
+    state.image?.bitmap.close();
     state.image = {
       name: file.name,
       width: bitmap.width,
       height: bitmap.height,
-      rgba: pixels.data,
-      canvas,
+      bitmap,
     };
+    if (state.wasmReady) {
+      sendImage(state.image);
+    }
     state.areas = [];
     state.selectedId = null;
     state.nextId = 1;
     state.preview = null;
     state.report = null;
-    state.heatmap = null;
+    state.reportIds = [];
+    state.heatmap = false;
     state.stale = false;
     state.error = null;
-    state.lastRequestJson = null;
+    state.lastRequest = null;
     state.palette = null;
     state.paletteError = null;
     state.searched = false;
@@ -2089,9 +2142,11 @@ fileInput.addEventListener('change', async () => {
     findClassicalButton.disabled = !state.wasmReady;
     updateAreasFileControls();
     imageStatus.textContent = `Loaded ${bitmap.width}x${bitmap.height} (${file.name})`;
-    bitmap.close?.();
     computePalette();
   } catch (error) {
+    if (runId !== loadRunId) {
+      return;
+    }
     imageStatus.textContent = state.image
       ? `Loaded ${state.image.width}x${state.image.height}`
       : 'No image loaded.';
@@ -2144,10 +2199,21 @@ loadAreasInput.addEventListener('change', async () => {
     showLoadError('Could not read the areas file. Try choosing it again.');
     return;
   }
+  const image = state.image;
+  let parseColour;
+  try {
+    parseColour = await colourParserFor(text);
+  } catch (error) {
+    showLoadError(friendlyError(messageOf(error)));
+    return;
+  }
+  if (state.image !== image) {
+    return;
+  }
   const result = parseAreasFile(text, {
-    imageWidth: state.image.width,
-    imageHeight: state.image.height,
-    parseColour: parseColourWithCore,
+    imageWidth: image.width,
+    imageHeight: image.height,
+    parseColour,
   });
   if (!result.ok) {
     showLoadError(result.error);
@@ -2213,24 +2279,60 @@ for (const input of [
 showHeatmapInput.addEventListener('change', () => render());
 heatmapOpacityInput.addEventListener('input', () => {
   heatmapOpacityValue.textContent = `${Math.round(heatmapOpacityInput.valueAsNumber * 100)}%`;
-  render();
+  renderNextFrame();
 });
 heatmapOpacityValue.textContent = `${Math.round(heatmapOpacityInput.valueAsNumber * 100)}%`;
 
-async function main() {
+/** Give the core worker its own copy of the image. */
+async function sendImage(image) {
   try {
-    await init();
+    await callCore('setImage', image.bitmap);
+  } catch (error) {
+    if (state.image === image && !state.error) {
+      state.error = friendlyError(`Could not read the image: ${messageOf(error)}`);
+      render();
+    }
+  }
+}
+
+/** Load the WASM module, then enable the controls that need it. */
+async function prepareCore() {
+  if (state.wasmReady) {
+    return;
+  }
+  try {
+    await startCore();
+    if (state.wasmReady) {
+      return;
+    }
     state.wasmReady = true;
+    if (state.image) {
+      sendImage(state.image);
+    }
+    if (state.error !== null && state.error === loadFailure) {
+      state.error = null;
+      render();
+    }
     addAreaButton.disabled = !state.image;
     findTextButton.disabled = !state.image;
     findClassicalButton.disabled = !state.image;
     updateAreasFileControls();
     computePalette();
   } catch (error) {
-    state.error = `Could not load the WASM module: ${messageOf(error)}`;
+    loadFailure = `Could not load the WASM module: ${messageOf(error)}`;
+    state.error = loadFailure;
     render();
   }
 }
+
+// The module is not needed until there is an image, so it is not downloaded
+// before then. Opening the file picker or dragging a file in starts it early.
+fileInput.addEventListener('click', prepareCore);
+window.addEventListener('dragenter', prepareCore);
+
+onCoreBusy((busy) => {
+  busyNote.textContent = busy ? 'Checking…' : '';
+});
 
 rebuildList();
 render();
@@ -2242,4 +2344,3 @@ detectorUi = initDetectorUi({
     }
   },
 });
-main();

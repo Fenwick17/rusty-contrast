@@ -18,6 +18,7 @@ import {
   saveScreenshot,
   setAreaFields,
   textRowsFixturePath,
+  waitForChecks,
 } from './helpers.js';
 
 const photoContrast2 = path.join(
@@ -415,7 +416,7 @@ test.describe('the find flow with a stubbed detector', () => {
       height: 30,
     });
     // Longer than the analysis delay, so an overlap error would have shown.
-    await page.waitForTimeout(500);
+    await waitForChecks(page);
     await expect(page.locator('#error')).toBeEmpty();
   });
 

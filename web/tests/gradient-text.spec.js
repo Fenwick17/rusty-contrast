@@ -8,6 +8,7 @@ import {
   readReport,
   saveScreenshot,
   setAreaFields,
+  waitForChecks,
 } from './helpers.js';
 
 // Three lines on #12343f: #ffdd00 down to #ff9e00, which passes everywhere
@@ -92,6 +93,6 @@ test('gradient results keep keyboard focus in the field being edited', async ({
   await height.focus();
   await page.keyboard.press('ArrowUp');
   await expect(item.locator('.area-text-colours')).toBeVisible();
-  await page.waitForTimeout(900);
+  await waitForChecks(page);
   await expect(height).toBeFocused();
 });

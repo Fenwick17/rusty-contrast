@@ -1211,6 +1211,17 @@ cargo web-test
   `shadow-cases.py` into `shadow-dev`. Run these
   after any change to `text_finder.rs`: false passes must stay at 0.
 
+## Page performance
+
+`web/tests/performance.spec.js` checks that a visit without an image downloads no
+WASM, that the model status moves nothing, that results stay with their own area,
+and that a slow or failed load is reported. `web/tests/unit/module-preload.test.js`
+keeps the preload list in `index.html` complete.
+
+Checks run in a worker, so a test that says "nothing changed" must first call
+`waitForChecks`. The debug build can take over 10 seconds for a large check, so
+the longest wait for an expectation is 60 seconds.
+
 ## Definition of done
 
 The full command list lives in the root `AGENTS.md`. During a slice,

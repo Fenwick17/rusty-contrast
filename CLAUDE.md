@@ -54,7 +54,7 @@ rule is Adam's pending decision).
 | `crates/framecheck-core/src/` | `color.rs`, `contrast.rs`, `flat.rs`, `palette.rs`, `detect.rs` (classical text proposals), `text_model.rs` (DBNet post-process), `text_colour.rs` (colour estimator), `text_finder.rs` (finds all of the text, including gradients), `pixel_grid.rs` (its helpers), `memory.rs` (answers kept between checks), `report.rs`, `heatmap.rs` |
 | `crates/framecheck-wasm/` | JS exports: `analyse_flat`, `dominant_colours`, `propose_text_areas`, `detector_input_size`, `prepare_detector_input`, `detector_boxes`, `estimate_text_colour`, `parse_colour` |
 | `crates/framecheck-cli/` | binary and integration tests, including the colour parity and truth tests in `tests/colour_method_c.rs` and the model-box fixture `tests/fixtures/colour-method-c-boxes.json` |
-| `web/` | `index.html`, `main.js`, `state.js`, `results.js`, `canvas.js`, `areas-file.js`, `find-text.js`, `detector*.js`, `models/` (committed PP-OCRv6 tiny model and licence), `vendor/` (gitignored, copied by xtask), `tests/` |
+| `web/` | `index.html`, `main.js`, `state.js`, `results.js`, `canvas.js`, `areas-file.js`, `find-text.js`, `core-worker.js` and `core-client.js` (all WASM calls run in this worker), `detector*.js`, `models/` (committed PP-OCRv6 tiny model and licence), `vendor/` (gitignored, copied by xtask), `tests/` |
 | `tests/corpus/real/` | 17 of Adam's own images with `.areas.json` boxes; 42 labelled text lines |
 | `tests/corpus/colours.toml` | truth text fill colours (eyedropper-sampled, a few units off) |
 | `tests/corpus/corpus.toml` | tags per image and `scene_text` (true only if the photo itself contains real text such as signs) |
@@ -223,7 +223,7 @@ margin in `framecheck-core` once Adam has tested real images.
    update path for the model; hosting is undecided (Adam uses Netlify for another
    domain) and server compression of the `.wasm` is unverified until deployed;
    report export; fix suggestions; APCA toggle; Tauri wrapper; the manual
-   NVDA/Orca audit; a favicon 404 in the dev server; tighten the
+   NVDA/Orca audit; tighten the
    `.cargo/mutants.toml` exclusion so it names the function or mutation.
 
 ## Working agreements (lessons from this project)

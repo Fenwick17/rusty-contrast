@@ -5,6 +5,7 @@ import {
   loadFixture,
   readReport,
   setAreaFields,
+  waitForChecks,
 } from './helpers.js';
 
 // The area inputs commit on `change`, which the browser fires on blur when the
@@ -60,7 +61,7 @@ test('blurring an unchanged field does not start a new analysis', async ({
   await expect(xInput).toBeFocused();
   await page.keyboard.press('Tab');
   // Longer than the 150 ms debounce, so a scheduled analysis would have run.
-  await page.waitForTimeout(400);
+  await waitForChecks(page);
 
   const after = await readReport(page);
   expect(after.settings.threshold).toBe(4.5);
