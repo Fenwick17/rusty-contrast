@@ -3315,3 +3315,242 @@ choose it, so only the "final" row is close to a held-out result.
 
 This problem has had its two rounds. Confirming steep gradients needs a different idea,
 not another threshold.
+
+## Text from a neighbouring line (pre-registered 2026-12-13)
+
+**The failure.** Reproduced with the shipped code on a drawn picture. Grey text
+(`#50606e` on `#203040`, a clear fail) sits just under white text. A neat box round the grey
+line fails. A box 8 px larger also catches the tails of the white letters. The white is then
+estimated with high confidence and the area **passes**, although only 643 pixels of
+neighbouring letters were measured.
+
+This is a safety check, not a fix: it only turns a pass or a fail into "can't confirm". Finding
+which letters belong to the area is a later step.
+
+### The check
+
+It applies to estimated colours, when the text finder found the text. A given colour is
+trusted, as before. The text found is split into parts: connected pixels where each step
+changes by at most 24, at least 8 pixels each. The finder already looks a little outside the
+area, so it sees more of a letter than its tail.
+
+- A part is **cut** when some of it is in the area and at least a share `C` of it is outside.
+  Every other part in the area is **whole**.
+- **Rule 1.** When cut parts hold more of the area's text pixels than whole parts, nothing is
+  confirmed.
+- **Rule 2.** When the result is a fail, and the area holds at least 8 pixels of cut parts
+  whose median colour is more than 48 from that of every whole part, the fail is not
+  confirmed: it may be the neighbour that fails. A pass stands, because the whole letters
+  were measured too and passed.
+
+`C` is the only choice: 10%, 20% or 30%. The development set picks the one with the fewest
+false passes, then the one that keeps the most correct answers, then the largest.
+
+### Sets
+
+`tools/detector-eval/neighbour-cases.py` draws two level lines of solid text, 960x540, PNG and
+JPEG: five fonts, two sizes, a flat and a photo-like dark background, the neighbour above or
+below, and two line spacings (0.8 and 1.0 of the font size). The colours are chosen so every
+line is far from 4.5:1. Pairs, own line first: faint and strong, strong and faint, strong and
+another strong, faint and another faint, and each alone as a control. Boxes: neat (4 px of
+space), grown on every side by 10%, 25% and 50% of the line's height, and moved 25% towards the
+neighbour. The correct result is that of the line the box is for, by the WCAG formula.
+
+The held-out set has other fonts, words, colours, texture and JPEG quality. It is drawn only
+when the check is committed, and run **once**.
+
+### Success rule
+
+1. **No false pass** on the held-out set, with any box.
+2. **Controls:** at most 2% of the correct passes and fails of lines that stand alone are lost
+   to "can't confirm", compared with the code before the check.
+3. **Gradient sets:** over the gentle and steep held-out sets and the final one, at most 2% of
+   the readable passes are lost.
+4. **Corpus:** with the 40 model boxes as they are, no pass or fail is lost. Over the 360
+   robustness boxes at most 5% are lost.
+
+If it fails, the result is reported and Adam decides. At most two rounds.
+
+### Round 1 result (2026-12-13): failed on the development set
+
+The held-out set was not drawn, so it is still unseen. Automatic answers, 800 boxes a row:
+
+| Development set | Before | `C` 10% | `C` 20% | `C` 30% |
+| --- | --- | --- | --- | --- |
+| Faint line by a strong one: **false passes** | **178** | **8** | 24 | 36 |
+| Strong line by a faint one: false fails | 303 | 228 | 256 | 268 |
+| Strong line by another strong one: false fails | 14 | 6 | 10 | 14 |
+| Lines alone: correct answers kept, of 1,432 | 1,432 | 1,386 (96.8%) | 1,418 (99.0%) | 1,432 |
+| Faint line by a faint one: correct fails kept, of 719 | 719 | 467 | 521 | 549 |
+
+The rule picks 10%, the fewest false passes. It loses 3.2% of the answers for lines alone,
+where 2% is allowed, and 8 false passes remain. So it does not ship.
+
+On the 360 corpus boxes at 10%, 9 of 250 confirmed answers are lost (3.6%), all fails. The
+other gradient sets were not run.
+
+**What is left.** All 8 remaining false passes are boxes grown by 50% round thin or script
+text. The box then holds most of the neighbouring line, so its letters are not cut. The
+real cause is that the finder never sees the faint line: it differs from its background by no
+more than 48, so it does not stand out, and nothing says that text is missing. Looking at
+cut letters treats the symptom.
+
+The code is on the local branch `neighbour-text-check-draft`.
+
+## Corpus image added: `cursive-overlap.jpg` (2026-12-13)
+
+Two lines of thin black script on the lake photo. The tail of the "g" in line 1 reaches the
+dot of the "i" in line 2. The corpus is now 17 images and 42 lines; results above this section
+are for 16 images and 40 lines.
+
+With the shipped code and the model's own boxes:
+
+- **Line 1: the first wrong High answer on an unchanged model box.** The sky, `#99c1dc`, is
+  taken for the text (truth `#000000`). The area fails at 1.17:1; with the true colour it
+  passes at 10.41:1. Method C alone gives the same wrong answer. So 33 lines are High, 32 of
+  them right.
+- **Line 2:** the colour is right and the result is "can't confirm".
+
+Over the 378 robustness boxes (42 lines, nine boxes each):
+
+| | 40 lines | 42 lines |
+| --- | --- | --- |
+| High and wrong | 6 | 14 |
+| Passes with the true colour, fails automatically | 0 | 8 |
+
+All 8 new ones are line 1. The sky fills much of the box and thin strokes cover little of it.
+This is not the neighbouring line problem, and the draft check above does not change it.
+
+## Sky read as text (pre-registered 2026-12-13)
+
+**The cause.** On `cursive-overlap.jpg` line 1 the finder starts from black and follows it to
+every letter, with nothing rejected. But the clouds stand out from their surroundings as well,
+so they are picked up as a second colour. They do not look like letters, and one rejected
+shape is enough to drop the whole answer, the black letters included. Method C is the fallback
+and picks the sky with High confidence, and a plain fail with that colour is confirmed.
+
+### Method L: keep the colour that looks like letters
+
+Everything before this point stays. Only when the text found from everything that stands out
+has rejected shapes, look at each starting colour again **on its own**, as followed from
+that colour. Its text is **clean** when:
+
+1. it does not look outlined;
+2. none of its shapes is rejected, and none is steep;
+3. it has at least 3 shapes that reach into the area, and they span at least a share `W` of the
+   area's width;
+4. what the other colours found is mostly not letters: at least a share `R` of their pixels,
+   outside this text, is in rejected shapes.
+
+When exactly one starting colour is clean, it is the text, and everything else is measured as
+background. With none or several, the answer is what it was before.
+
+Choices, fixed now: `W` 50% or 70%; `R` above 0, or at least 50%. One more choice, `F`, is only
+allowed if a wrong High is left on `cursive-overlap.jpg`: lower a High from Method C to Low when
+the finder has no answer. The development set picks the fewest false passes, then the
+fewest wrong High answers, then the most correct results, then the stricter values.
+
+### Sets
+
+`tools/detector-eval/sky-cases.py` draws one solid line on a real sky (the left 700 columns of
+Adam's `photo-text-cyan.jpg`, which hold no text, continued by their mirror image) and on drawn
+clouds. Five fonts, three sizes (capitals 110, 60 and 24 px), five colours (black, two dark, two
+light), two heights in the sky, PNG and JPEG; neat, grown 25%, moved 15% and tight boxes. The
+correct result follows the WCAG formula and the 5% rule; boxes with 2% to 12% failing are left
+out, because the answer is not certain there. The held-out set has other fonts, words, colours,
+heights, clouds and JPEG quality, and the sky mirrored. It is drawn only when the method is
+committed, and run **once**.
+
+### Success rule
+
+1. **`cursive-overlap.jpg`:** no wrong High and no fail on line 1 with any of the nine boxes, and
+   the unchanged model box passes.
+2. **The rest of the corpus:** no wrong High that was not there before, no fail where the true
+   colour passes, no pass where it fails, and no confirmed answer lost.
+3. **No new false pass** on any existing set: the four gradient held-out and development sets,
+   the final one, and at most 178 on `neighbour-dev`.
+4. **Held-out sky set:** no false pass; false fails and wrong High answers each at most half of
+   what the code before gives.
+
+At most two rounds. If it fails, nothing ships.
+
+### Round 1 result (2026-12-13): rule 4 not met on the development set
+
+Every combination gives 0 false passes. The selection picks `W` 50% and `R` above 0. Automatic
+answers on the development sky set:
+
+| | Before | `W` 50%, `R` > 0 | 50%, 50% | 70%, > 0 | 70%, 50% |
+| --- | --- | --- | --- | --- | --- |
+| Readable on the real sky: pass, of 358 | 5 | **303** | 243 | 301 | 244 |
+| Readable on drawn clouds: pass, of 662 | 318 | 352 | 347 | 353 | 348 |
+| Readable, but fails | 95 | 87 | 88 | 87 | 87 |
+| High and wrong | 199 | 196 | 205 | 199 | 205 |
+
+On the corpus (378 boxes): passes 54 to 81, High and right 288 to 319, High and wrong 14 to 5,
+readable text that fails 8 to 0. All nine boxes of `cursive-overlap.jpg` line 1 are right.
+
+Wrong High answers and false fails must halve, and they do not. They come from Method C, which
+still answers when the finder has nothing. `F` was only allowed if the cursive image was left
+wrong, and it is not, so it could not be tried. The held-out set was not drawn.
+
+### Round 2 (pre-registered 2026-12-13)
+
+Method L stays as chosen. The success rule, the sets and the held-out run are unchanged. One
+thing is added: when the finder has no answer, a High from Method C becomes Low, so the page
+offers the colours instead of choosing one. Two choices:
+
+- **F1:** always.
+- **F2:** only when the colour does not stand out: the median difference between its pixels in
+  the area and their surroundings is at most 48, the finder's own test for an estimate.
+
+A choice that breaks rule 1 or 2 on the corpus is out. Of the rest, the development set picks
+the fewest false fails and wrong High answers together, then the most correct results. If
+neither is left, or the held-out run fails, nothing ships from this round and Adam decides.
+
+### Round 2 result (2026-12-13): rule not met, Adam decides
+
+| | Before | L | L and F1 | L and F2 |
+| --- | --- | --- | --- | --- |
+| Sky set, real sky: readable text that passes, of 358 | 5 | 303 | 299 | 303 |
+| Sky set, drawn clouds: readable text that passes, of 662 | 318 | 352 | 181 | 352 |
+| Sky set: readable text that fails (needed 47 or fewer) | 95 | 87 | 31 | 43 |
+| Sky set: High and wrong (needed 99 or fewer) | 199 | 196 | 83 | **116** |
+| Corpus: readable text that fails | 8 | 0 | 0 | 0 |
+| Corpus: High and wrong | 14 | 5 | 0 | 4 |
+| Corpus: correct passes and fails lost (needed 0) | | **1** | **99** | **8** |
+| Corpus: correct passes and fails gained | | 40 | | 40 |
+
+- F1 and F2 both break rule 2, and F2 also misses the wrong High limit. So nothing ships
+  by the rule. The held-out set was not drawn and is still unseen.
+- **No false pass was added anywhere**, with L or with L and F2: 0 on the sky set and on all five
+  gradient sets, and 178 as before on `neighbour-dev`. Readable passes on those sets are never
+  fewer than before.
+- What F2 loses: 7 of its 8 are correct fails whose colour becomes a suggestion, 6 of them
+  `photo-contrast-6.jpg` line 3, including its unchanged box. The eighth, also lost by L alone, is
+  `photo-text-black.jpg` line 3 moved down, which becomes "can't confirm".
+
+The code is on the local branch `sky-fix-draft`.
+
+### Decision and the held-out run (registered 2026-12-13, before drawing the set)
+
+After round 2, F2 was also compared on plain text. On the 800 boxes round faint lines that stand
+alone it keeps 558 of 692 correct fails, where L keeps all 692. Adam chose **Method L without F1 or
+F2**, outside the registered rule.
+
+The held-out sky set is now drawn and run once with that code. Its rule 4 is expected to fail
+on wrong colours, as it did on the development set, and is reported either way. Any false pass
+means the fix does not ship. So does a readable text that passed before and no longer does, if
+there are more of those than of new passes.
+
+**Result (2026-12-13), run once on commit `bd02be9`.** It ships.
+
+| Held-out sky set | Before | Method L | Rule 4 |
+| --- | --- | --- | --- |
+| False passes | 0 | **0** | met |
+| Readable on the real sky: pass, of 262 | 43 | **147** | |
+| Readable on drawn clouds: pass, of 720 | 545 | **585** | |
+| Readable, but fails | 17 | 11 | missed (8 or fewer) |
+| High and wrong | 241 | 240 | missed (120 or fewer) |
+
+Wrong colours hardly change. They come from the older estimate, which still answers when no
+colour is a clean line of letters. That is the part left to solve.

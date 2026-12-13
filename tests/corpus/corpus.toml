@@ -75,9 +75,14 @@ scene_text = true
 [[image]]
 file = "photo-text-cyan.jpg"
 tags = ["photo", "large"]
-scene_text = true
+scene_text = false
 
 [[image]]
 file = "photo-text-black.jpg"
+tags = ["photo", "large"]
+scene_text = false
+
+[[image]]
+file = "cursive-overlap.jpg"
 tags = ["photo", "large"]
 scene_text = false

@@ -528,6 +528,16 @@ Method, experiments and results: "Gradient text from the image alone" and both "
 - **Memory.** Finding text takes most of the time, so `AreaMemory` keeps the answers for the image in use and a check after an edit only redoes the areas that changed. The WASM wrapper clears it when the image changes. It holds no image data beyond the page's memory and is never stored.
 - **Not covered.** Vertical and tilted text, overlapping areas, and outlined text are unchanged.
 
+## Text on a sky (2026-12-13)
+
+Method, experiments and results: "Sky read as text" in `docs/DETECTOR-EVAL.md`.
+
+- **The bug.** When clouds stood out as well as the letters, the finder dropped both. The older estimate then took the sky for the text, and readable text failed.
+- **The fix.** When not everything that stands out looks like letters, the finder looks at each colour on its own. If exactly one is a clean line of letters (at least 3 shapes, over at least half of the area's width), that is the text and everything else is background.
+- **Adopted outside its registered rule, by Adam.** The rule wanted wrong colours on the sky set halved and no correct corpus answer lost. The fix misses the first and loses one answer, but it gains 40 on the corpus, adds no false pass on any set and does not change plain or gradient text.
+- **Rejected with it.** Offering a colour that does not stand out only as a suggestion (choice F2). It removes more wrong fails on skies, but it loses 134 of 692 correct fails on plain faint text, which is what this tool is for.
+- **Not fixed.** When no colour is a clean line of letters, the older estimate still answers and can still pick the sky.
+
 ## Accessibility (WCAG 2.2 AA)
 
 - The web UI targets WCAG 2.2 AA in light, dark and forced-colors modes. The success-criterion checklist, the automated coverage split and the pending manual audit live in `docs/ACCESSIBILITY.md`. That document states "targets WCAG 2.2 AA, manual audit pending"; no conformance is claimed.

@@ -76,3 +76,7 @@ fill = "00d6ff"
 [[image]]
 file = "photo-text-black.jpg"
 fill = "0a0a0a"
+
+[[image]]
+file = "cursive-overlap.jpg"
+fill = "000000"

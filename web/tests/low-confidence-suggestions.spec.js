@@ -157,13 +157,13 @@ test.afterEach(async ({ page }, testInfo) => {
   );
 });
 
-test('a hand-drawn area on photo-text-black line 1 offers a suggestion near the truth', async ({
+test('a hand-drawn area on photo-contrast-6 line 2 offers a suggestion near the truth', async ({
   page,
 }) => {
-  const file = 'photo-text-black.jpg';
+  const file = 'photo-contrast-6.jpg';
   const truth = truthFor(file);
   await loadPhoto(page, file, '1280x720');
-  const item = await drawModelLine(page, file, 1);
+  const item = await drawModelLine(page, file, 2);
 
   const buttons = item.locator('.colour-suggestion');
   await expect(buttons.first()).toBeVisible({ timeout: 5000 });
@@ -274,9 +274,9 @@ test('the first suggestion is the higher-scoring candidate and is named option 1
 test('a typed colour is never replaced and hides the suggestions', async ({
   page,
 }) => {
-  const file = 'photo-text-black.jpg';
+  const file = 'photo-contrast-6.jpg';
   await loadPhoto(page, file, '1280x720');
-  const item = await drawModelLine(page, file, 1);
+  const item = await drawModelLine(page, file, 2);
   await expect(item.locator('.colour-suggestion').first()).toBeVisible({
     timeout: 5000,
   });
@@ -287,7 +287,8 @@ test('a typed colour is never replaced and hides the suggestions', async ({
   await expect(item.locator('[data-role="colour-suggestions"]')).toBeHidden();
 
   // Move the box a little so another automatic estimate runs.
-  await setAreaFields(item, { x: 740, y: 296, width: 332, height: 103 });
+  const { x, y, width, height } = modelBox(file, 2);
+  await setAreaFields(item, { x: x + 1, y: y + 1, width, height });
   await page.waitForTimeout(900);
   await expect(colourInput).toHaveValue('#123456');
   await expect(item.locator('.colour-suggestion')).toHaveCount(0);
@@ -331,9 +332,9 @@ test('High and None estimates show no suggestions', async ({ page }) => {
 });
 
 test('the suggestions work with the keyboard only', async ({ page }) => {
-  const file = 'photo-text-black.jpg';
+  const file = 'photo-contrast-6.jpg';
   await loadPhoto(page, file, '1280x720');
-  const item = await drawModelLine(page, file, 1);
+  const item = await drawModelLine(page, file, 2);
   const buttons = item.locator('.colour-suggestion');
   await expect(buttons.first()).toBeVisible({ timeout: 5000 });
   const hex = await buttons.first().getAttribute('data-colour');
@@ -350,9 +351,9 @@ test('the suggestions work with the keyboard only', async ({ page }) => {
 test('the areas file round-trips colour_suggested', async ({
   page,
 }, testInfo) => {
-  const file = 'photo-text-black.jpg';
+  const file = 'photo-contrast-6.jpg';
   await loadPhoto(page, file, '1280x720');
-  const item = await drawModelLine(page, file, 1);
+  const item = await drawModelLine(page, file, 2);
   const buttons = item.locator('.colour-suggestion');
   await expect(buttons.first()).toBeVisible({ timeout: 5000 });
   const hex = await buttons.first().getAttribute('data-colour');

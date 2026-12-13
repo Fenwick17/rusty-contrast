@@ -625,7 +625,7 @@ pub fn print(evaluation: &BoxRobustnessEvaluation) {
     println!("\n== Box robustness ==");
     println!("{}", evaluation.note);
     println!(
-        "stress set: {} boxes (40 lines x 9), plus the named case",
+        "stress set: {} boxes (every line x 9), plus the named case",
         evaluation.stress_boxes
     );
 

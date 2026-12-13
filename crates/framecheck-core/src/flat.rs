@@ -2579,6 +2579,41 @@ mod tests {
     }
 
     #[test]
+    fn something_behind_the_letters_is_measured_as_background() {
+        // A 40x40 block beside the letters stands out from the black as well.
+        // #fafafa is 20.12:1 on black. The luminance of #fafafa is 0.956, of
+        // #5a5a5a 0.102 and of #969696 0.305, so it is 6.6:1 on the first block
+        // and 2.8:1 on the second.
+        let check = |block: u8| {
+            let (width, height) = (200, 60);
+            let bytes: Vec<u8> = (0..height)
+                .flat_map(|y| (0..width).map(move |x| (x, y)))
+                .flat_map(|(x, y)| {
+                    let v = if lift(x, y) {
+                        250
+                    } else if (145..185).contains(&x) && (10..50).contains(&y) {
+                        block
+                    } else {
+                        0
+                    };
+                    [v, v, v, 255]
+                })
+                .collect();
+            let image = frame(width as u32, height as u32, &bytes);
+            let area =
+                FlatArea::new(4, 4, 192, 52, Rgb8::new(250, 250, 250)).with_estimated_colour();
+            let result = analyse_flat(&image, &[area], &FlatConfig::default()).expect("analysis");
+            result.areas[0].finding
+        };
+        let readable = check(0x5a);
+        assert_eq!((readable.status, readable.reason), (Status::Pass, None));
+        assert!((readable.worst_ratio - 6.6).abs() < 0.05);
+        let unreadable = check(0x96);
+        assert_eq!((unreadable.status, unreadable.reason), (Status::Fail, None));
+        assert!((unreadable.worst_ratio - 2.8).abs() < 0.05);
+    }
+
+    #[test]
     fn an_estimate_for_text_that_looks_outlined_is_never_confirmed() {
         // White letters with a black line, 2 wide, round them, on mid grey.
         // White on #808080 is 3.95:1, so on its own the fill fails.
