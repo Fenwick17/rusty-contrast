@@ -119,6 +119,10 @@ The real state is below.
    fail stands when the text was not found. Steep gradients (more than 12 levels
    over 4 px) are never confirmed. Gradients are only read: the colour field stays
    one colour and there is no gradient picker (Adam's decision).
+   When clouds or other things stand out too, the one colour that forms a clean line
+   of letters is the text and the rest is background (decision "Text on a sky").
+   Known gap: close lines in different colours can give a **wrong pass** (178 of 800
+   drawn boxes); see "Text from a neighbouring line" in `docs/DETECTOR-EVAL.md`.
 
 An area still holds one colour. Text in several colours is found as a whole when
 the colour is estimated. With a typed colour, a second colour counts as text only
@@ -133,8 +137,8 @@ line 2. Gradient results are at the end of `docs/DETECTOR-EVAL.md`.
 
 - 31 High answers, all correct. 8 Low (5 correct). 1 None. 36 of 40 lines have
   the right colour as the top pick.
-- Added later: `cursive-overlap.jpg` line 1 (thin black script) gives a wrong High, the
-  sky `#99c1dc`, on its unchanged model box. See the end of `docs/DETECTOR-EVAL.md`.
+- Added later: `cursive-overlap.jpg`, two lines of thin black script. Method C alone takes
+  the sky for line 1; the finder now reads both lines right.
 - Wrong or missing: `photo-contrast-small.jpg` lines 1 and 2 (black outline beats
   the white fill), `photo-text-cyan.jpg` line 1 (cloud colours), and
   `photo-contrast-1.jpg` line 2 (None: the model box covers only part of a huge

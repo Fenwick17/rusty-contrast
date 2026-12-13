@@ -1578,6 +1578,31 @@ mod tests {
     }
 
     #[test]
+    fn two_colours_of_letters_that_touch_are_not_chosen_between() {
+        // Two strokes of the second colour touch strokes of the first, so
+        // together they are 8 deep where the others are 4, too thick for
+        // letters. On its own each colour is letters, so neither is background.
+        let first = strokes(&[10, 40, 70, 100, 130]);
+        let second = strokes(&[18, 48]);
+        let finder = finder((150, 60), grey(0), |x, y| {
+            match (first(x, y), second(x, y)) {
+                (true, _) => grey(250),
+                (_, true) => grey(120),
+                _ => grey(0),
+            }
+        });
+        let found = finder.standing_out();
+        assert!(
+            finder
+                .letters(found.everything.expect("all of it").0)
+                .expect("some")
+                .rejected
+        );
+        assert!(finder.is_a_line_of_letters(&mask(&finder, first)));
+        assert_eq!(found.letters_only, None);
+    }
+
+    #[test]
     fn letters_alone_need_no_choice() {
         let finder = finder((240, 60), grey(0), |x, y| {
             if lift(x, y) { grey(250) } else { grey(0) }
