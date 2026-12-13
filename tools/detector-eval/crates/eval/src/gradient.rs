@@ -5,12 +5,16 @@
 //! close together are from `neighbour-cases.py`, text on a sky is from
 //! `sky-cases.py`, lines with a shadow or an outline from `shadow-cases.py`, and
 //! letters hidden by their own colour from `patch-cases.py`.
+//!
+//! A run checks a fixed sample on half of the cores and stops after two minutes.
+//! `--full` checks a whole set on every core, which is meant for GitHub.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use framecheck_core::report::AreaBox;
 use framecheck_core::{
     AreaMemory, FlatArea, FlatConfig, Frame, Rgb8, TextColourConfidence, check_flat_again,
@@ -83,21 +87,88 @@ struct Findings {
     lines: Vec<String>,
 }
 
-/// Check every item, shared between all of the cores, and print the lines in a
+/// How many cases of a drawn set a sample holds. Each is a PNG and a JPEG.
+const SAMPLE_CASES: usize = 200;
+/// A run on someone's own computer stops after this long.
+const TIME_LIMIT: Duration = Duration::from_secs(120);
+
+/// How much of the computer a run may use.
+struct Limits {
+    threads: usize,
+    /// How many cases to check. `None` is all of them.
+    cases: Option<usize>,
+    time: Option<Duration>,
+}
+
+impl Limits {
+    fn new(cores: usize, full: bool) -> Self {
+        if full {
+            Self {
+                threads: cores,
+                cases: None,
+                time: None,
+            }
+        } else {
+            Self {
+                threads: (cores / 2).max(1),
+                cases: Some(SAMPLE_CASES),
+                time: Some(TIME_LIMIT),
+            }
+        }
+    }
+
+    fn asked_for() -> Result<Self> {
+        let cores = std::thread::available_parallelism()?.get();
+        Ok(Self::new(
+            cores,
+            std::env::args().any(|arg| arg == "--full"),
+        ))
+    }
+}
+
+/// Keep `size` items from all over a list. The same list gives the same items,
+/// so two runs can be compared.
+fn sample<T>(items: Vec<T>, size: usize) -> Vec<T> {
+    // A list goes through fonts and sizes in turn, so the order is mixed first
+    // (with the last steps of SplitMix64).
+    let mixed = |index: usize| {
+        let mut value = (index as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        value ^ (value >> 31)
+    };
+    let mut order: Vec<(usize, T)> = items.into_iter().enumerate().collect();
+    order.sort_by_key(|&(index, _)| mixed(index));
+    order.truncate(size);
+    order.sort_by_key(|&(index, _)| index);
+    order.into_iter().map(|(_, item)| item).collect()
+}
+
+/// Check every item, shared between some of the cores, and print the lines in a
 /// fixed order so that two runs can be compared.
+///
+/// A run that reaches its time limit is an error, so that part of a result is
+/// never taken for all of it.
 fn check_all<T: Sync>(
     items: &[T],
+    limits: &Limits,
     check_one: impl Fn(&T, &mut Findings) -> Result<()> + Sync,
 ) -> Result<Findings> {
+    let started = Instant::now();
+    let in_time = || limits.time.is_none_or(|limit| started.elapsed() < limit);
     let next = AtomicUsize::new(0);
+    let checked = AtomicUsize::new(0);
     let work = || -> Result<Findings> {
         let mut found = Findings::default();
-        while let Some(item) = items.get(next.fetch_add(1, Ordering::Relaxed)) {
+        while in_time()
+            && let Some(item) = items.get(next.fetch_add(1, Ordering::Relaxed))
+        {
             check_one(item, &mut found)?;
+            checked.fetch_add(1, Ordering::Relaxed);
         }
         Ok(found)
     };
-    let threads = std::thread::available_parallelism()?.get();
+    let threads = limits.threads;
     let parts: Vec<Result<Findings>> = std::thread::scope(|scope| {
         let workers: Vec<_> = (0..threads).map(|_| scope.spawn(work)).collect();
         (workers.into_iter())
@@ -119,6 +190,15 @@ fn check_all<T: Sync>(
         all.lines.extend(part.lines);
     }
     all.lines.sort();
+    let checked = checked.into_inner();
+    if checked < items.len() {
+        bail!(
+            "stopped after {} seconds with {checked} of {} checked; run the full set on GitHub \
+             (\"Evaluation sets\" workflow)",
+            started.elapsed().as_secs(),
+            items.len()
+        );
+    }
     for line in &all.lines {
         println!("{line}");
     }
@@ -175,7 +255,7 @@ pub fn run(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
         return real_images(repo_root);
     }
     let name = match (asked("--steep"), asked("--held-out"), asked("--final")) {
-        (_, false, _) if asked("--patch") => "patch-dev",
+        (_, false, _) if asked("--patch") => "patch-regular",
         (_, true, _) if asked("--patch") => "patch-held-out",
         (_, false, _) if asked("--shadow") => "shadow-dev",
         (_, true, _) if asked("--shadow") => "shadow-held-out",
@@ -194,14 +274,29 @@ pub fn run(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
         &std::fs::read_to_string(folder.join("cases.json"))
             .context("reading cases.json; run gradient-cases.py first")?,
     )?;
-    let found = check_all(&cases, |case, found| check_case(&folder, case, found))?;
+    let limits = Limits::asked_for()?;
+    let total = cases.len();
+    let cases = match limits.cases {
+        Some(size) => sample(cases, size),
+        None => cases,
+    };
+    println!(
+        "{name}: {} of {total} cases, as PNG and JPEG, on {} cores",
+        cases.len(),
+        limits.threads
+    );
+    let found = check_all(&cases, &limits, |case, found| {
+        check_case(&folder, case, found)
+    })?;
     print(name, &found.tally);
     Ok(())
 }
 
 fn check_case(folder: &Path, case: &Case, found: &mut Findings) -> Result<()> {
     let is = |set: &str| {
-        folder.ends_with(format!("{set}-dev")) || folder.ends_with(format!("{set}-held-out"))
+        ["dev", "regular", "held-out"]
+            .iter()
+            .any(|kind| folder.ends_with(format!("{set}-{kind}")))
     };
     for extension in ["png", "jpg"] {
         let path = folder.join(format!("{}.{extension}", case.name));
@@ -314,7 +409,7 @@ fn check_case(folder: &Path, case: &Case, found: &mut Findings) -> Result<()> {
 fn real_images(repo_root: &Path) -> Result<()> {
     let images = colour_eval::load_images(repo_root)?;
     let output = cached_model_output(repo_root, &images)?;
-    let found = check_all(&images, |image, found| {
+    let found = check_all(&images, &Limits::asked_for()?, |image, found| {
         let (width, height, rgba) = load(&image.path)?;
         let frame = Frame::new(width, height, &rgba, 0.0)?;
         let memory = &mut AreaMemory::default();
@@ -363,4 +458,55 @@ fn load(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
     let rgb = decode_rgb(path).with_context(|| format!("decoding {}", path.display()))?;
     let rgba = rgb.pixels().flat_map(|p| [p[0], p[1], p[2], 255]).collect();
     Ok((rgb.width(), rgb.height(), rgba))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_uses_half_of_the_cores_unless_it_is_full() {
+        for (cores, threads) in [(1, 1), (4, 2), (16, 8)] {
+            let limits = Limits::new(cores, false);
+            assert_eq!(limits.threads, threads);
+            assert_eq!(limits.cases, Some(SAMPLE_CASES));
+            assert_eq!(limits.time, Some(TIME_LIMIT));
+            let full = Limits::new(cores, true);
+            assert_eq!(full.threads, cores);
+            assert!(full.cases.is_none() && full.time.is_none());
+        }
+    }
+
+    #[test]
+    fn a_sample_is_fixed_in_order_and_from_all_over_the_list() {
+        let picked = sample((0..1000).collect(), 200);
+        assert_eq!(picked, sample((0..1000).collect(), 200));
+        assert_eq!(picked.len(), 200);
+        assert!(picked.is_sorted_by(|a, b| a < b));
+        // About 20 of each 100 are expected.
+        for hundred in 0..10 {
+            let here = picked.iter().filter(|&&item| item / 100 == hundred).count();
+            assert!((8..=32).contains(&here), "{here} in {hundred}");
+        }
+        assert_eq!(sample(vec![1, 2, 3], 200), [1, 2, 3]);
+    }
+
+    #[test]
+    fn a_run_out_of_time_is_an_error() {
+        let limits = |time| Limits {
+            threads: 2,
+            cases: None,
+            time,
+        };
+        let count = |_: &usize, found: &mut Findings| {
+            *found.colours.entry("seen").or_default() += 1;
+            Ok(())
+        };
+        let found = check_all(&[0; 50], &limits(None), count).expect("no limit");
+        assert_eq!(found.colours["seen"], 50);
+        let Err(error) = check_all(&[0; 50], &limits(Some(Duration::ZERO)), count) else {
+            panic!("it had no time at all");
+        };
+        assert!(error.to_string().contains("0 of 50"), "{error}");
+    }
 }

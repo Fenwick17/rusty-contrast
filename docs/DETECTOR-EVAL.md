@@ -3779,3 +3779,7 @@ size. They could not change either missed part.
   reached for an estimated colour.
 
 So by the registered rule it does not ship without Adam's decision.
+
+**Decision (2026-12-13).** Adam adopted it, outside the registered rule: it removes 95% of these
+wrong passes, and its cost is a "can't confirm" on some thin script text. From now on the part of
+the development set without very large letters (`patch-regular`) runs on GitHub with the others.

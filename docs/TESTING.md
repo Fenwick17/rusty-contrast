@@ -1227,11 +1227,40 @@ cargo web-test
   runs two lines close together, drawn by `neighbour-cases.py` into `neighbour-dev`;
   it has known false passes. `--sky` runs text on clouds, drawn by `sky-cases.py`
   into `sky-dev`. `--shadow` runs lines with a shadow, an outline or a glow, drawn by
-  `shadow-cases.py` into `shadow-dev`. Run these
-  after any change to `text_finder.rs`: false passes must stay at 0.
-  The tool uses every core and works out each answer once per picture, so all of
-  the dev sets, the gradient held-out set and `--real` take about 2.5 minutes
-  (2026-12-13). Run one at a time: two at once only slow each other down.
+  `shadow-cases.py` into `shadow-dev`. `--patch` runs letters hidden by something of their
+  own colour, drawn by `patch-cases.py regular` into `patch-regular`. Run these
+  after any change to `text_finder.rs`: there must be no new false pass.
+  **On a computer** this checks a fixed sample of 200 cases (400 boxes) on half of the
+  cores, which takes seconds, and stops with an error after two minutes. `--real` has the
+  same limits, without the sample.
+  **On GitHub** the "Evaluation sets" workflow draws and checks every case with `--full`:
+  each Monday, when the tool changes, or on any branch with "Run workflow". It fails when
+  a set has more wrong passes than the known ones below. Do not use `--full` on a computer unless asked.
+  It does not run `--real`, which needs saved model output. Its comic font is a newer
+  version than the one behind the older results.
+- **Known wrong passes** (2026-12-13), each a gap to close. The numbers are in the workflow:
+  lower one when a gap is fixed, and never raise it to get a green run.
+
+  | Set | Automatic | Given colour | What they are |
+  | --- | --- | --- | --- |
+  | `gradient-dev` | 0 | 4 | Text that fades out, or has things of its own colour behind it |
+  | `gradient-held-out` | 0 | 9 | The same |
+  | `steep-dev` | 0 | 12 | 8 are steep gradients that are too faint in places, 4 have things of their own colour behind them |
+  | `sky-dev` | 0 | 0 | |
+  | `shadow-dev` | 14 | 17 | Outlined text that was not seen as outlined |
+  | `neighbour-dev` | 178 | 0 | A strong line close to a faint one |
+  | `patch-regular` | 27 | 174 | Letters hidden by their own colour, mostly 10 px high |
+
+- **New sets.** A few hundred boxes are enough to tell a big change from a small one: with 400
+  boxes, a 3.5% error rate is known to about 2 points either way. Draw few letters over 150 px
+  high, because the work grows with the area, and time a small sample first.
+
+## Hidden letters
+
+`hidden_letter_400x200.png` has the letters L, I, F and T twice in white on `#183540`, which is
+12.95:1. In the second line a nearly white block hides the T, so it is never a pass. The CLI
+(`tests/hidden_letters.rs`) and the browser (`web/tests/hidden-letters.spec.js`) check both. The
+unit tests in `text_finder.rs` use strokes and blocks whose depth is worked out by hand.
 
 ## Page performance
 

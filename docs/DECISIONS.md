@@ -552,6 +552,22 @@ Method, experiments and results: "Shadow mistaken for an outline" in `docs/DETEC
   held-out soft-shadow lines that were missed, where its rule asked for a third. It changes no
   answer on the existing sets and adds no pass.
 
+## Letters hidden by their own colour (2026-12-13)
+
+Method, experiment and results: "Letters hidden by their own colour" in `docs/DETECTOR-EVAL.md`.
+
+- **The bug.** With a colour set by the user, every pixel of that colour counts as text. A white patch
+  behind white letters was never measured, so letters nobody can read passed.
+- **The fix.** When something of the text's colour is far thicker than the text's own strokes, a
+  pass becomes "can't confirm" (`letters_may_be_hidden`). Only the strokes of the same text are
+  the measure, so the size of the image and the weight of the font do not matter much.
+- **Only a pass can change.** A fail stands, and estimated colours are not affected.
+- **Adopted outside its registered rule, by Adam.** On the held-out set it cuts wrong passes from
+  7,528 to 361 and keeps 98.4% of correct passes. It misses its limits for two or four hidden
+  letters (3.6%, limit 2%) and for a thin script font (88% kept, limit 95%).
+- **Not fixed.** Hairline text and text about 10 px high, where there is too little stroke to
+  compare, and a box with one solid shape and no letters.
+
 ## Page performance (2026-12-13)
 
 - **The core runs in a worker.** `web/core-worker.js` holds the image pixels and the WASM module, and `web/core-client.js` gives the page one promise per request. Before this, estimating the colour of one large box froze the page for 2.6 seconds on a 1280x720 image and 9.7 seconds on a 4000x2250 one. The work takes the same time, but the page stays usable. `detector-worker.js` is still only for the model.
