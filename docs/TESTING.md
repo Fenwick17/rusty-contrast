@@ -285,7 +285,8 @@ a message that says to run it. The runtime files are copied into the generated
   the detector runtime into `web/vendor/` and writes `web/vendor/manifest.json`,
   runs the Node unit tests, and runs the Playwright tests. It writes screenshots
   to `target/web-test/`. Pass `--release` to build the WASM in release mode
-  instead. It does not install dependencies; run `npm ci` in `web/` first.
+  instead. Name test files to run only those, for example
+  `cargo web-test palette outlined-text`. It does not install dependencies; run `npm ci` in `web/` first.
 
 Both aliases live in `.cargo/config.toml` and call `framecheck-xtask`.
 
@@ -1224,7 +1225,7 @@ the longest wait for an expectation is 60 seconds.
 
 ## Definition of done
 
-The full command list lives in the root `AGENTS.md`. During a slice,
+The full command list, and when to run each part, lives in the root `AGENTS.md`. During a slice,
 `cargo check-fast` covers fmt, clippy and the tests for the crates that
 changed. Before merging, run the full list. `cargo mutate` skips mutation
 testing when `framecheck-core` did not change. The full run happens on GitHub

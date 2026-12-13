@@ -8,7 +8,8 @@
 //!   Debug builds compile faster but analyse full-size images far more slowly.
 //! - `cargo web-test` builds the WASM package in debug mode, runs the Node unit
 //!   tests, and then runs the Playwright tests. `--release` opts into a release
-//!   build. The WASM build is skipped when nothing it depends on changed.
+//!   build. The WASM build is skipped when nothing it depends on changed. Test
+//!   file names, as in `cargo web-test palette`, limit the Playwright tests.
 //! - `cargo mutate` runs mutation testing on `framecheck-core` when the crate
 //!   changed against `main`. `--full` runs every mutant and `--file <path>`
 //!   runs one file. It runs in the background on a quarter of the cores;
@@ -106,7 +107,10 @@ fn run() -> Result<(), String> {
     let command = args.next();
     match command.as_deref() {
         Some("web") => web(&root, parse_profile(Profile::Release, args)?),
-        Some("web-test") => web_test(&root, parse_profile(Profile::Dev, args)?),
+        Some("web-test") => {
+            let (files, flags): (Vec<_>, Vec<_>) = args.partition(|arg| !arg.starts_with('-'));
+            web_test(&root, parse_profile(Profile::Dev, flags)?, &files)
+        }
         Some("mutate") => mutate(&root, args),
         Some("check-fast") => check_fast(&root, args),
         Some(other) => Err(format!(
@@ -183,7 +187,9 @@ fn web(root: &Path, profile: Profile) -> Result<(), String> {
     run_in("node", &["web/serve.mjs"], root)
 }
 
-fn web_test(root: &Path, profile: Profile) -> Result<(), String> {
+/// Run the browser tests: all of them, or only the Playwright files whose path
+/// contains one of `files`.
+fn web_test(root: &Path, profile: Profile, files: &[String]) -> Result<(), String> {
     require_tool("wasm-pack", "cargo install wasm-pack --locked")?;
     require_tool(
         "node",
@@ -208,7 +214,11 @@ fn web_test(root: &Path, profile: Profile) -> Result<(), String> {
     run_unit_tests(&web_dir)?;
     std::fs::create_dir_all(root.join("target/web-test"))
         .map_err(|error| format!("could not create target/web-test: {error}"))?;
-    run_in("npx", &["--no-install", "playwright", "test"], &web_dir)
+    let mut playwright = ["--no-install", "playwright", "test"]
+        .map(str::to_string)
+        .to_vec();
+    playwright.extend_from_slice(files);
+    run_in_owned("npx", &playwright, &web_dir)
 }
 
 fn run_unit_tests(web_dir: &Path) -> Result<(), String> {

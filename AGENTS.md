@@ -38,9 +38,23 @@ Run these in order before calling work done:
    changes core. Run `cargo mutate --full` locally only when asked. Slices that
    do not touch core skip mutants.
 
-During a slice, `cargo check-fast` runs fmt, clippy and the tests for the
-crates that changed against `main`. It is a shortcut, not the definition of
-done.
+### When to run what
+
+Long runs are for the end of a task, not for every edit.
+
+- While working: `cargo check-fast` (fmt, clippy and the tests for the crates
+  that changed against `main`) and only the browser test files the change
+  affects, for example `cargo web-test palette outlined-text`.
+- Once, when the work is finished: the list above. After a fix, repeat only
+  the steps the fix can affect.
+- Once, and only when text finding or colour logic in `framecheck-core`
+  changed: the evaluation sets in `docs/TESTING.md` "Gradient text". A
+  pre-registered experiment runs the sets its plan names.
+- One long run at a time. Evaluation and browser tests slow each other down
+  and can cause false timeouts.
+- Do not repeat a run that passed when nothing it covers has changed since.
+- Do not wait for GitHub. Open the pull request and report what is still
+  running.
 
 Exclusions in `.cargo/mutants.toml` need a written reason and must never be
 added to get a green result without asking.

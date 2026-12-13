@@ -613,6 +613,7 @@ Method, experiments and results: "Shadow mistaken for an outline" in `docs/DETEC
      changed lines in the background. The full run happens on GitHub and must
      pass before merging a slice that changes core (2026-12-12: the local full
      run made the machine unusable, and runners are free for a public repo). Slices that do not touch core skip mutants
+- Test schedule (2026-12-13): long runs happen once, at the end of a task, and evaluation sets only when text finding or colour logic changed. Repeated full runs took most of the time in five sessions. `AGENTS.md` "When to run what" has the list
 - Work one roadmap slice at a time and stop at the end of each for review
 
 ## Deferred to Phase 2 (video and flash)
