@@ -538,7 +538,7 @@ Method, experiments and results: "Sky read as text" in `docs/DETECTOR-EVAL.md`.
 - **Rejected with it.** Offering a colour that does not stand out only as a suggestion (choice F2). It removes more wrong fails on skies, but it loses 134 of 692 correct fails on plain faint text, which is what this tool is for.
 - **Not fixed.** When no colour is a clean line of letters, the older estimate still answers and can still pick the sky.
 
-## Text with a drop shadow (2026-12-13, waiting for Adam)
+## Text with a drop shadow (2026-12-13)
 
 Method, experiments and results: "Shadow mistaken for an outline" in `docs/DETECTOR-EVAL.md`.
 
@@ -548,8 +548,9 @@ Method, experiments and results: "Shadow mistaken for an outline" in `docs/DETEC
   has a shadow, its colour is the estimate, with High confidence.
 - **The result stays "can't confirm".** Text that may have an outline, shadow or glow is never a
   pass or a fail, as decided before.
-- **Open.** It helped 18% of the held-out soft-shadow lines that were missed, where its rule asked
-  for a third. It loses no existing answer and adds no pass. Adam decides whether it merges.
+- **Adopted outside its registered rule, by Adam,** after testing it by hand. It helped 18% of the
+  held-out soft-shadow lines that were missed, where its rule asked for a third. It changes no
+  answer on the existing sets and adds no pass.
 
 ## Accessibility (WCAG 2.2 AA)
 

@@ -123,7 +123,7 @@ The real state is below.
    of letters is the text and the rest is background (decision "Text on a sky").
    When the only line of letters has a drop shadow, its colour is still the estimate, but the
    result stays "CAN'T CONFIRM" ("Shadow mistaken for an outline" in `docs/DETECTOR-EVAL.md`;
-   missed one part of its rule, waiting for Adam's decision).
+   adopted by Adam although it missed one part of its rule).
    Known gap: close lines in different colours can give a **wrong pass** (178 of 800
    drawn boxes); see "Text from a neighbouring line" in `docs/DETECTOR-EVAL.md`.
 

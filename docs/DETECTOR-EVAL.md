@@ -3685,3 +3685,5 @@ Run once on commit `42b7c53`. 720 boxes a row.
 So by the registered rule it does not ship without Adam's decision. It misses on how often it
 helps, not on safety. This was the last round. Later changes to the code made it faster without
 changing any answer on these sets.
+
+**Decision (2026-12-13).** Adam tested it by hand and adopted it, outside the registered rule.
