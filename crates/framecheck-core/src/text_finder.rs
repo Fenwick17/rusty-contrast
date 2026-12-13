@@ -753,7 +753,7 @@ impl TextFinder {
         let (&from, &last) = (parts.first()?, parts.last()?);
         let farthest = *parts.iter().max_by_key(|&&part| distance(from, part))?;
         let by = distance(from, farthest);
-        let (to, change) = if distance(from, last) + STEP >= by {
+        let (to, change) = if by - distance(from, last) <= STEP {
             (last, change)
         } else {
             (farthest, ColourChange::Mixed)
@@ -1682,6 +1682,14 @@ mod tests {
         assert_eq!(across.from, Rgb8::new(100, 100, 100));
         assert_eq!(across.to, Rgb8::new(170, 170, 170));
         assert_eq!(across.change, ColourChange::LeftToRight);
+    }
+
+    #[test]
+    fn the_largest_possible_change_is_described_correctly() {
+        // White above black is a change of 255, the most there can be.
+        let colours = change((16, 8), |_, y| if y < 4 { 255 } else { 0 }).expect("changes");
+        assert_eq!((colours.from, colours.to), (Rgb8::WHITE, Rgb8::BLACK));
+        assert_eq!(colours.change, ColourChange::TopToBottom);
     }
 
     #[test]
