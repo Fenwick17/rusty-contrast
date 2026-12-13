@@ -2829,7 +2829,7 @@ If neither value succeeds, nothing ships and the failing cases are reported.
 ### Round 1 result (2026-12-12)
 
 Run with `cargo eval-detect --colour-drift`; the cases are drawn by
-`tools/detector-eval/colour-drift-cases.py` (Liberation Sans Bold, "Think less").
+`tools/detector-eval/colour-drift-cases.py` (Liberation Sans Bold, two short words).
 Before the run, today's code failed all sixteen files, so N2, N3 and N4 are fair
 tests at their registered size.
 
