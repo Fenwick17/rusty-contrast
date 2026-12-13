@@ -1210,6 +1210,9 @@ cargo web-test
   into `sky-dev`. `--shadow` runs lines with a shadow, an outline or a glow, drawn by
   `shadow-cases.py` into `shadow-dev`. Run these
   after any change to `text_finder.rs`: false passes must stay at 0.
+  The tool uses every core and works out each answer once per picture, so all of
+  the dev sets, the gradient held-out set and `--real` take about 2.5 minutes
+  (2026-12-13). Run one at a time: two at once only slow each other down.
 
 ## Page performance
 
