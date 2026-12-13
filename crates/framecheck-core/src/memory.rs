@@ -20,6 +20,8 @@ pub(crate) struct StandingOut {
     pub(crate) everything: Followed,
     /// The one colour that looks like letters, when not all of it does.
     pub(crate) letters_only: Followed,
+    /// The colour of the one line of letters, when it has a drop shadow.
+    pub(crate) shadowed: Option<[u8; 3]>,
 }
 
 /// Answers about the areas of one image.
