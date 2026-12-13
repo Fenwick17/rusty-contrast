@@ -46,6 +46,21 @@ struct Case {
     truth: Truth,
 }
 
+/// Whether the colour estimated for an area is close to its true colour.
+fn estimate_answer(frame: &Frame, area: AreaBox, truth: Rgb8) -> Result<&'static str> {
+    let estimate = estimate_area_colour(frame, area, &mut AreaMemory::default())?;
+    let right = estimate.colour.is_some_and(|colour| {
+        colour.r.abs_diff(truth.r) <= 16
+            && colour.g.abs_diff(truth.g) <= 16
+            && colour.b.abs_diff(truth.b) <= 16
+    });
+    Ok(match (estimate.confidence, right) {
+        (TextColourConfidence::High, true) => "High, right",
+        (TextColourConfidence::High, false) => "High, wrong",
+        _ => "not High",
+    })
+}
+
 /// Answers per row: pass, fail, unverified, no colour.
 type Tally = BTreeMap<String, [usize; 4]>;
 
@@ -93,6 +108,8 @@ pub fn run(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
         return real_images(repo_root);
     }
     let name = match (asked("--steep"), asked("--held-out"), asked("--final")) {
+        (_, false, _) if asked("--sky") => "sky-dev",
+        (_, true, _) if asked("--sky") => "sky-held-out",
         (_, false, _) if asked("--neighbour") => "neighbour-dev",
         (_, true, _) if asked("--neighbour") => "neighbour-held-out",
         (_, _, true) => "steep-final",
@@ -144,12 +161,25 @@ fn check_cases(folder: &Path, cases: &[Case]) -> Result<Tally> {
                 height,
             };
             let colour = Rgb8::from_hex(&case.colour)?;
+            if folder.ends_with("sky-dev") || folder.ends_with("sky-held-out") {
+                let answer = estimate_answer(&frame, area, colour)?;
+                add(
+                    &mut tally,
+                    format!("colour: {answer}, {}", case.group),
+                    &case.truth.whole_box.status,
+                );
+            }
             let truth = format!("{} {}", case.group, case.truth.whole_box.status);
             for (route, status) in [
                 ("automatic", automatic(&frame, area)?),
                 ("given colour", check(&frame, area, colour, false)?),
             ] {
                 add(&mut tally, format!("{route}: {truth}"), status);
+                if folder.ends_with("sky-dev") || folder.ends_with("sky-held-out") {
+                    for part in [&case.size, &case.font, &case.fill] {
+                        add(&mut tally, format!("{route}: {truth}, {part}"), status);
+                    }
+                }
                 if folder.ends_with("neighbour-dev") || folder.ends_with("neighbour-held-out") {
                     let box_kind = &case.box_kind;
                     add(&mut tally, format!("{route}: {truth}, {box_kind}"), status);
@@ -209,17 +239,7 @@ fn real_images(repo_root: &Path) -> Result<()> {
                     format!("automatic: given colour says {given}"),
                     alone,
                 );
-                let estimate = estimate_area_colour(&frame, area, &mut AreaMemory::default())?;
-                let right = estimate.colour.is_some_and(|colour| {
-                    colour.r.abs_diff(label.colour.r) <= 16
-                        && colour.g.abs_diff(label.colour.g) <= 16
-                        && colour.b.abs_diff(label.colour.b) <= 16
-                });
-                let answer = match (estimate.confidence, right) {
-                    (TextColourConfidence::High, true) => "High, right",
-                    (TextColourConfidence::High, false) => "High, wrong",
-                    _ => "not High",
-                };
+                let answer = estimate_answer(&frame, area, label.colour)?;
                 *colours.entry(answer).or_insert(0) += 1;
                 if answer == "High, wrong" || (alone == "fail" && given == "pass") {
                     println!(

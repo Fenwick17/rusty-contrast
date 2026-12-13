@@ -3420,3 +3420,56 @@ Over the 378 robustness boxes (42 lines, nine boxes each):
 
 All 8 new ones are line 1. The sky fills much of the box and thin strokes cover little of it.
 This is not the neighbouring line problem, and the draft check above does not change it.
+
+## Sky read as text (pre-registered 2026-12-13)
+
+**The cause.** On `cursive-overlap.jpg` line 1 the finder starts from black and follows it to
+every letter, with nothing rejected. But the clouds stand out from their surroundings as well,
+so they are picked up as a second colour. They do not look like letters, and one rejected
+shape is enough to drop the whole answer, the black letters included. Method C is the fallback
+and picks the sky with High confidence, and a plain fail with that colour is confirmed.
+
+### Method L: keep the colour that looks like letters
+
+Everything before this point stays. Only when the text found from everything that stands out
+has rejected shapes, look at each starting colour again **on its own**, as followed from
+that colour. Its text is **clean** when:
+
+1. it does not look outlined;
+2. none of its shapes is rejected, and none is steep;
+3. it has at least 3 shapes that reach into the area, and they span at least a share `W` of the
+   area's width;
+4. what the other colours found is mostly not letters: at least a share `R` of their pixels,
+   outside this text, is in rejected shapes.
+
+When exactly one starting colour is clean, it is the text, and everything else is measured as
+background. With none or several, the answer is what it was before.
+
+Choices, fixed now: `W` 50% or 70%; `R` above 0, or at least 50%. One more choice, `F`, is only
+allowed if a wrong High is left on `cursive-overlap.jpg`: lower a High from Method C to Low when
+the finder has no answer. The development set picks the fewest false passes, then the
+fewest wrong High answers, then the most correct results, then the stricter values.
+
+### Sets
+
+`tools/detector-eval/sky-cases.py` draws one solid line on a real sky (the left 700 columns of
+Adam's `photo-text-cyan.jpg`, which hold no text, continued by their mirror image) and on drawn
+clouds. Five fonts, three sizes (capitals 110, 60 and 24 px), five colours (black, two dark, two
+light), two heights in the sky, PNG and JPEG; neat, grown 25%, moved 15% and tight boxes. The
+correct result follows the WCAG formula and the 5% rule; boxes with 2% to 12% failing are left
+out, because the answer is not certain there. The held-out set has other fonts, words, colours,
+heights, clouds and JPEG quality, and the sky mirrored. It is drawn only when the method is
+committed, and run **once**.
+
+### Success rule
+
+1. **`cursive-overlap.jpg`:** no wrong High and no fail on line 1 with any of the nine boxes, and
+   the unchanged model box passes.
+2. **The rest of the corpus:** no wrong High that was not there before, no fail where the true
+   colour passes, no pass where it fails, and no confirmed answer lost.
+3. **No new false pass** on any existing set: the four gradient held-out and development sets,
+   the final one, and at most 178 on `neighbour-dev`.
+4. **Held-out sky set:** no false pass; false fails and wrong High answers each at most half of
+   what the code before gives.
+
+At most two rounds. If it fails, nothing ships.
