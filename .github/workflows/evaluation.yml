@@ -1,0 +1,90 @@
+name: Evaluation sets
+
+# The full sets of drawn text pictures, on free runners so they do not tie up a
+# developer's machine. On a computer, `cargo eval-detect --gradient` checks only
+# a sample. Use "Run workflow" to check a branch before merging it.
+on:
+  pull_request:
+    paths:
+      - tools/detector-eval/crates/**
+      - tools/detector-eval/*-cases.py
+      - .github/workflows/evaluation.yml
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evaluation-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Pacifico, Passion One, Dancing Script and Bangers, all under the SIL Open
+  # Font License. They are only used here and never shipped.
+  FONTS: https://raw.githubusercontent.com/google/fonts/97b86ff6f36da243cc5de16185f9e82eebec2970/ofl
+
+jobs:
+  evaluate:
+    name: ${{ matrix.set }}
+    runs-on: ubuntu-latest
+    # Arch has the fonts where the drawing scripts look for them.
+    container: archlinux:latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { set: gradient-dev, script: gradient-cases.py, kind: dev, flags: "" }
+          - { set: gradient-held-out, script: gradient-cases.py, kind: held-out, flags: --held-out }
+          - { set: steep-dev, script: gradient-cases.py, kind: steep-dev, flags: --steep }
+          - { set: sky-dev, script: sky-cases.py, kind: dev, flags: --sky }
+          - { set: shadow-dev, script: shadow-cases.py, kind: dev, flags: --shadow }
+          # Wrong passes are a known gap here, so they are reported only.
+          - { set: neighbour-dev, script: neighbour-cases.py, kind: dev, flags: --neighbour, known: true }
+    steps:
+      - name: Install fonts and tools
+        run: >
+          pacman -Syu --noconfirm --needed git gcc curl python-numpy python-pillow libraqm
+          adwaita-fonts noto-fonts ttf-dejavu ttf-fira-sans ttf-jetbrains-mono
+          ttf-liberation ttf-opensans
+      - uses: actions/checkout@v4
+      - name: Download the other fonts
+        run: |
+          mkdir -p target/detector-eval/fonts /usr/local/share/fonts
+          cd target/detector-eval/fonts
+          curl -gsSfo DancingScript.ttf "$FONTS/dancingscript/DancingScript%5Bwght%5D.ttf"
+          curl -sSfo Pacifico-Regular.ttf "$FONTS/pacifico/Pacifico-Regular.ttf"
+          curl -sSfo PassionOne-Regular.ttf "$FONTS/passionone/PassionOne-Regular.ttf"
+          curl -sSfo /usr/local/share/fonts/Bangers-Regular.ttf "$FONTS/bangers/Bangers-Regular.ttf"
+      - name: Read pinned toolchain
+        id: toolchain
+        run: echo "channel=$(grep '^channel' rust-toolchain.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: tools/detector-eval
+      - name: Draw the pictures
+        run: python3 tools/detector-eval/${{ matrix.script }} ${{ matrix.kind }} target/detector-eval/${{ matrix.set }}
+      - name: Check every picture
+        run: |
+          set -o pipefail
+          cargo eval-detect --gradient ${{ matrix.flags }} --full | tee result.txt
+          wrong=$(grep -c '^wrong pass' result.txt || true)
+          {
+            echo "### ${{ matrix.set }}: $wrong wrong passes"
+            echo '```'
+            grep -v '^wrong' result.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$wrong" != 0 ] && [ "${{ matrix.known }}" != true ]; then
+            echo "::error::$wrong wrong passes; there must be none"
+            exit 1
+          fi

@@ -1229,9 +1229,17 @@ cargo web-test
   into `sky-dev`. `--shadow` runs lines with a shadow, an outline or a glow, drawn by
   `shadow-cases.py` into `shadow-dev`. Run these
   after any change to `text_finder.rs`: false passes must stay at 0.
-  The tool uses every core and works out each answer once per picture, so all of
-  the dev sets, the gradient held-out set and `--real` take about 2.5 minutes
-  (2026-12-13). Run one at a time: two at once only slow each other down.
+  **On a computer** this checks a fixed sample of 200 cases (400 boxes) on half of the
+  cores, which takes seconds, and stops with an error after two minutes. `--real` has the
+  same limits, without the sample.
+  **On GitHub** the "Evaluation sets" workflow draws and checks every case with `--full`:
+  each Monday, when the tool changes, or on any branch with "Run workflow". It fails on any
+  wrong pass, except in `neighbour-dev`. Do not use `--full` on a computer unless asked.
+  It does not run `--real`, which needs saved model output. Its comic font is a newer
+  version than the one behind the older results.
+- **New sets.** A few hundred boxes are enough to tell a big change from a small one: with 400
+  boxes, a 3.5% error rate is known to about 2 points either way. Draw few letters over 150 px
+  high, because the work grows with the area, and time a small sample first.
 
 ## Page performance
 

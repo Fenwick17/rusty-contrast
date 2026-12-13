@@ -53,6 +53,7 @@ fn main() -> Result<()> {
     // `--gradient` checks drawn gradient text with the shipped code. Add
     // `--steep` for strong gradients, `--held-out` for the second set of either,
     // `--neighbour` for two lines close together, `--sky` for text on clouds, or `--real` for the corpus.
+    // A run checks a sample with a time limit; `--full` is for GitHub.
     if std::env::args().any(|arg| arg == "--gradient") {
         return gradient::run(&repo_root, &paths).context("evaluating gradient text");
     }
