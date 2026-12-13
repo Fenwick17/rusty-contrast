@@ -9,7 +9,7 @@
 //! - `cargo web-test` builds the WASM package in debug mode, runs the Node unit
 //!   tests, and then runs the Playwright tests. `--release` opts into a release
 //!   build. The WASM build is skipped when nothing it depends on changed.
-//! - `cargo mutate` runs mutation testing on `framecheck-core` when the crate
+//! - `cargo mutate` runs mutation testing on the `framecheck-core` files that
 //!   changed against `main`. `--full` runs every mutant and `--file <path>`
 //!   runs one file. It runs in the background on a quarter of the cores;
 //!   `--fast` uses the whole machine and `--shard k/n` runs one part of the
@@ -59,6 +59,16 @@ const ROOT_CONFIG_FILES: [&str; 6] = [
     "clippy.toml",
     ".cargo/config.toml",
     ".cargo/mutants.toml",
+];
+
+/// Files outside the mutated code that can change the result for every mutant:
+/// the exclusions, the compiler, the CI job and the test letters that several
+/// core files share.
+const MUTATE_EVERYTHING_FILES: [&str; 4] = [
+    ".cargo/mutants.toml",
+    ".github/workflows/mutants.yml",
+    "crates/framecheck-core/src/test_letters.rs",
+    "rust-toolchain.toml",
 ];
 
 /// The onnxruntime-web files copied into `web/vendor/` for the served app.
@@ -396,7 +406,7 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum MutateMode {
-    /// Mutate only the lines that changed against the base ref.
+    /// Mutate every line of the core files that changed against the base ref.
     Changed,
     /// Mutate every line in `framecheck-core`.
     Full,
@@ -547,10 +557,38 @@ fn available_memory_bytes() -> u64 {
     u64::MAX
 }
 
-fn core_changed(paths: &[String]) -> bool {
-    paths
-        .iter()
-        .any(|path| path.starts_with("crates/framecheck-core/"))
+/// Which core files a mutation run covers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum MutationScope {
+    Nothing,
+    Files(Vec<String>),
+    Everything,
+}
+
+/// The core files to mutate for a set of changed paths.
+///
+/// A whole file is mutated, not only its changed lines: its unit tests are in
+/// the same file, so this also covers a test that was weakened or removed. A
+/// change to anything the results of every file depend on selects them all.
+fn mutation_scope(paths: &[String]) -> MutationScope {
+    let mut files = Vec::new();
+    for path in paths {
+        let in_core = path.strip_prefix("crates/framecheck-core/");
+        if MUTATE_EVERYTHING_FILES.contains(&path.as_str()) {
+            return MutationScope::Everything;
+        }
+        match in_core {
+            Some(rest) if rest.starts_with("src/") => files.push(path.clone()),
+            // The manifest, the integration tests and their fixtures.
+            Some(_) => return MutationScope::Everything,
+            None => {}
+        }
+    }
+    if files.is_empty() {
+        MutationScope::Nothing
+    } else {
+        MutationScope::Files(files)
+    }
 }
 
 /// The crates affected by the changed paths. A root config file affects every
@@ -582,7 +620,9 @@ fn changed_crates(paths: &[String]) -> Vec<String> {
     crates
 }
 
-fn mutants_args(options: &MutateOptions, jobs: usize, diff_path: Option<&Path>) -> Vec<String> {
+/// The `cargo` arguments for a run over `files`, or over all of core when there
+/// are none.
+fn mutants_args(files: &[String], shard: Option<&str>, jobs: usize) -> Vec<String> {
     let mut args = vec![
         "mutants".to_string(),
         "-p".to_string(),
@@ -594,21 +634,12 @@ fn mutants_args(options: &MutateOptions, jobs: usize, diff_path: Option<&Path>) 
         "--minimum-test-timeout".to_string(),
         MUTANT_TEST_TIMEOUT_SECONDS.to_string(),
     ];
-    match &options.mode {
-        MutateMode::Changed => {
-            let path = diff_path.expect("changed mode always has a diff path");
-            args.push("--in-diff".to_string());
-            args.push(path.display().to_string());
-        }
-        MutateMode::Full => {}
-        MutateMode::File(path) => {
-            args.push("--file".to_string());
-            args.push(path.clone());
-        }
+    for file in files {
+        args.extend(["--file".to_string(), file.clone()]);
     }
-    if let Some(shard) = &options.shard {
-        args.push("--shard".to_string());
-        args.push(shard.clone());
+    if let Some(shard) = shard {
+        // Round-robin gives every part the same mix of slow and fast files.
+        args.extend(["--shard", shard, "--sharding", "round-robin"].map(str::to_string));
     }
     // Every test target, but not the doc-test pass: core has no doc tests and
     // the empty pass costs time on every mutant.
@@ -647,17 +678,29 @@ fn read_mutant_list(path: &Path) -> Vec<String> {
 fn mutate(root: &Path, args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let options = parse_mutate_options(args)?;
     require_mutants()?;
-    let diff_path = match &options.mode {
+    let scope = match &options.mode {
         MutateMode::Changed => {
-            let base = base_ref(root)?;
-            let paths = changed_paths(root, &base)?;
-            if !core_changed(&paths) {
-                println!("framecheck-core unchanged: mutation testing skipped");
-                return Ok(());
-            }
-            Some(write_core_diff(root, &base)?)
+            // A deleted file has nothing to mutate.
+            let mut paths = changed_paths(root, &base_ref(root)?)?;
+            paths.retain(|path| root.join(path).exists());
+            mutation_scope(&paths)
         }
-        MutateMode::Full | MutateMode::File(_) => None,
+        MutateMode::Full => MutationScope::Everything,
+        MutateMode::File(path) => MutationScope::Files(vec![path.clone()]),
+    };
+    let files = match scope {
+        MutationScope::Nothing => {
+            println!("framecheck-core unchanged: mutation testing skipped");
+            return Ok(());
+        }
+        MutationScope::Files(files) => {
+            println!("Mutating {}", files.join(", "));
+            files
+        }
+        MutationScope::Everything => {
+            println!("Mutating all of framecheck-core");
+            Vec::new()
+        }
     };
 
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZeroUsize::get);
@@ -677,8 +720,11 @@ fn mutate(root: &Path, args: impl IntoIterator<Item = String>) -> Result<(), Str
         );
     }
 
-    let missed_path = root.join("mutants.out/missed.txt");
-    let _ = std::fs::remove_file(&missed_path);
+    // With no mutants to test, cargo-mutants leaves the lists of the last run.
+    let output_dir = root.join("mutants.out");
+    for list in ["caught", "timeout", "unviable", "missed"] {
+        let _ = std::fs::remove_file(output_dir.join(format!("{list}.txt")));
+    }
 
     let mut command = if options.fast {
         Vec::new()
@@ -686,18 +732,13 @@ fn mutate(root: &Path, args: impl IntoIterator<Item = String>) -> Result<(), Str
         background_prefix()
     };
     command.push("cargo".to_string());
-    command.extend(mutants_args(&options, jobs, diff_path.as_deref()));
+    command.extend(mutants_args(&files, options.shard.as_deref(), jobs));
     let status = Command::new(&command[0])
         .args(&command[1..])
         .current_dir(root)
         .status()
         .map_err(|error| format!("could not run cargo mutants: {error}"))?;
 
-    if let Some(path) = &diff_path {
-        let _ = std::fs::remove_file(path);
-    }
-
-    let output_dir = root.join("mutants.out");
     let caught = read_mutant_list(&output_dir.join("caught.txt"));
     let timed_out = read_mutant_list(&output_dir.join("timeout.txt"));
     let unviable = read_mutant_list(&output_dir.join("unviable.txt"));
@@ -800,15 +841,14 @@ fn require_mutants() -> Result<(), String> {
     }
 }
 
+/// The commit this branch started from, so that later work on `main` does not
+/// count as a change here.
 fn base_ref(root: &Path) -> Result<String, String> {
     for candidate in ["main", "origin/main", "HEAD"] {
-        let output = Command::new("git")
-            .args(["rev-parse", "--verify", "--quiet", candidate])
-            .current_dir(root)
-            .output()
-            .map_err(|error| format!("could not run git: {error}"))?;
-        if output.status.success() {
-            return Ok(candidate.to_string());
+        if let Ok(commit) = git_lines(root, &["merge-base", "HEAD", candidate])
+            && let Some(commit) = commit.into_iter().next()
+        {
+            return Ok(commit);
         }
     }
     Err("could not find a base ref (tried main, origin/main, HEAD)".to_string())
@@ -823,40 +863,6 @@ fn changed_paths(root: &Path, base: &str) -> Result<Vec<String>, String> {
     paths.sort();
     paths.dedup();
     Ok(paths)
-}
-
-fn write_core_diff(root: &Path, base: &str) -> Result<PathBuf, String> {
-    let mut diff = String::from_utf8_lossy(
-        &git_output(
-            root,
-            &["diff", "--no-color", base, "--", "crates/framecheck-core"],
-        )?
-        .stdout,
-    )
-    .into_owned();
-    let untracked = git_lines(
-        root,
-        &[
-            "ls-files",
-            "--others",
-            "--exclude-standard",
-            "--",
-            "crates/framecheck-core",
-        ],
-    )?;
-    for path in untracked {
-        let output = Command::new("git")
-            .args(["diff", "--no-color", "--no-index", "--", "/dev/null", &path])
-            .current_dir(root)
-            .output()
-            .map_err(|error| format!("could not run git: {error}"))?;
-        // `git diff --no-index` exits 1 when the files differ, which is expected.
-        diff.push_str(&String::from_utf8_lossy(&output.stdout));
-    }
-    let path = std::env::temp_dir().join(format!("framecheck-core-{}.diff", std::process::id()));
-    std::fs::write(&path, diff)
-        .map_err(|error| format!("could not write {}: {error}", path.display()))?;
-    Ok(path)
 }
 
 fn git_output(root: &Path, args: &[&str]) -> Result<std::process::Output, String> {
@@ -935,11 +941,10 @@ fn workspace_root() -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_MUTANT_JOBS, MutateMode, MutateOptions, MutationCounts, Profile, background_cpus,
-        changed_crates, choose_jobs, core_changed, mutants_args, mutation_failed,
-        parse_mutate_options, parse_profile,
+        MAX_MUTANT_JOBS, MutateMode, MutateOptions, MutationCounts, MutationScope, Profile,
+        background_cpus, changed_crates, choose_jobs, mutants_args, mutation_failed,
+        mutation_scope, parse_mutate_options, parse_profile,
     };
-    use std::path::Path;
 
     fn parse(default: Profile, args: &[&str]) -> Result<Profile, String> {
         parse_profile(default, args.iter().map(|arg| (*arg).to_string()))
@@ -1078,13 +1083,50 @@ mod tests {
     }
 
     #[test]
-    fn core_changed_matches_only_core_paths() {
-        assert!(core_changed(&paths(&["crates/framecheck-core/src/lib.rs"])));
-        assert!(!core_changed(&paths(&[
-            "crates/framecheck-cli/src/main.rs"
-        ])));
-        assert!(!core_changed(&paths(&["docs/TESTING.md"])));
-        assert!(!core_changed(&[]));
+    fn mutation_scope_is_nothing_without_a_core_change() {
+        for path in [
+            "docs/TESTING.md",
+            "Cargo.toml",
+            "crates/framecheck-cli/src/main.rs",
+            "crates/framecheck-xtask/src/main.rs",
+        ] {
+            assert_eq!(mutation_scope(&paths(&[path])), MutationScope::Nothing);
+        }
+        assert_eq!(mutation_scope(&[]), MutationScope::Nothing);
+    }
+
+    #[test]
+    fn mutation_scope_is_the_changed_core_files() {
+        assert_eq!(
+            mutation_scope(&paths(&[
+                "crates/framecheck-cli/src/main.rs",
+                "crates/framecheck-core/src/color.rs",
+                "crates/framecheck-core/src/flat.rs",
+                "web/state.js",
+            ])),
+            MutationScope::Files(paths(&[
+                "crates/framecheck-core/src/color.rs",
+                "crates/framecheck-core/src/flat.rs",
+            ]))
+        );
+    }
+
+    #[test]
+    fn mutation_scope_is_everything_when_every_result_could_change() {
+        for path in [
+            ".cargo/mutants.toml",
+            ".github/workflows/mutants.yml",
+            "rust-toolchain.toml",
+            "crates/framecheck-core/Cargo.toml",
+            "crates/framecheck-core/src/test_letters.rs",
+            "crates/framecheck-core/tests/text_model_parity.rs",
+        ] {
+            assert_eq!(
+                mutation_scope(&paths(&["crates/framecheck-core/src/color.rs", path])),
+                MutationScope::Everything,
+                "{path}"
+            );
+        }
     }
 
     #[test]
@@ -1122,45 +1164,9 @@ mod tests {
     }
 
     #[test]
-    fn mutants_args_for_changed_mode_use_the_diff() {
-        let args = mutants_args(
-            &options(MutateMode::Changed),
-            4,
-            Some(Path::new("/tmp/core.diff")),
-        );
+    fn mutants_args_without_files_cover_all_of_core() {
         assert_eq!(
-            args,
-            vec![
-                "mutants",
-                "-p",
-                "framecheck-core",
-                "-j",
-                "4",
-                "--profile",
-                "mutants",
-                "--minimum-test-timeout",
-                "20",
-                "--in-diff",
-                "/tmp/core.diff",
-                "--",
-                "--lib",
-                "--tests",
-            ]
-        );
-    }
-
-    #[test]
-    fn mutants_args_for_full_mode_have_no_filter() {
-        let args = mutants_args(
-            &MutateOptions {
-                shard: Some("1/4".to_string()),
-                ..options(MutateMode::Full)
-            },
-            2,
-            None,
-        );
-        assert_eq!(
-            args,
+            mutants_args(&[], Some("1/4"), 2),
             vec![
                 "mutants",
                 "-p",
@@ -1173,6 +1179,8 @@ mod tests {
                 "20",
                 "--shard",
                 "1/4",
+                "--sharding",
+                "round-robin",
                 "--",
                 "--lib",
                 "--tests",
@@ -1181,28 +1189,23 @@ mod tests {
     }
 
     #[test]
-    fn mutants_args_for_file_mode_name_the_file() {
-        let args = mutants_args(
-            &options(MutateMode::File(
-                "crates/framecheck-core/src/detect.rs".to_string(),
-            )),
-            1,
-            None,
-        );
+    fn mutants_args_name_each_file() {
         assert_eq!(
-            args,
+            mutants_args(&paths(&["src/a.rs", "src/b.rs"]), None, 2),
             vec![
                 "mutants",
                 "-p",
                 "framecheck-core",
                 "-j",
-                "1",
+                "2",
                 "--profile",
                 "mutants",
                 "--minimum-test-timeout",
                 "20",
                 "--file",
-                "crates/framecheck-core/src/detect.rs",
+                "src/a.rs",
+                "--file",
+                "src/b.rs",
                 "--",
                 "--lib",
                 "--tests",
