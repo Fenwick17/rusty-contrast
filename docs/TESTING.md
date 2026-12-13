@@ -64,6 +64,14 @@ sets `opt-level = 0`. Each mutant rebuilds the crate, and an optimised build
 triples that cost; the unoptimised profile keeps the mutation run fast. The
 `cargo mutate` command passes `--profile mutants`.
 
+### Browser test profile
+
+`cargo web-test` uses the dev profile, with `opt-level = 1`. It took the
+Playwright run from 66 s to 44 s (180 tests, 8 workers, 2026-12-13), as fast as a
+release build, and keeps overflow checks and debug assertions. A release build
+takes 7 s after each core change; this one takes about 1 s. 14 workers were slower
+(84 s) and made a test time out, so the default of 8 stays.
+
 ### Mutation settings
 
 - `--profile mutants`: the unoptimised profile. Without it, the optimised test
@@ -1219,7 +1227,7 @@ and that a slow or failed load is reported. `web/tests/unit/module-preload.test.
 keeps the preload list in `index.html` complete.
 
 Checks run in a worker, so a test that says "nothing changed" must first call
-`waitForChecks`. The debug build can take over 10 seconds for a large check, so
+`waitForChecks`. A large check can take seconds on a busy machine, so
 the longest wait for an expectation is 60 seconds.
 
 ## Definition of done

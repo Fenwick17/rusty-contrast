@@ -14,6 +14,11 @@ edition = "2024"
 [workspace.dependencies]
 framecheck-core = { path = "crates/framecheck-core" }
 
+# The browser tests use this build, and the analysis is too slow in it without
+# some optimisation. Overflow checks and debug assertions stay on.
+[profile.dev]
+opt-level = 1
+
 # Normal test runs are much faster when the test harness and the CLI binary are
 # optimised. Mutation testing rebuilds the crate for every mutant, so it uses an
 # unoptimised profile instead: the build dominates and opt-level = 1 triples it.
