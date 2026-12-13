@@ -87,7 +87,7 @@ export function renderScene(canvas, options) {
   }
 
   context.clearRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(image.canvas, 0, 0);
+  context.drawImage(image.bitmap, 0, 0);
 
   if (showHeatmap && heatmapCanvas) {
     context.save();
@@ -272,7 +272,8 @@ export function createCanvasController(options) {
         ),
       );
     }
-    requestRender();
+    // A mouse can report several moves per frame; only the last is drawn.
+    requestRender({ nextFrame: true });
   }
 
   function finish(event, cancelled) {

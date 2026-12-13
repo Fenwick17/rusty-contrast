@@ -18,6 +18,7 @@ import {
   repoRoot,
   saveScreenshot,
   setAreaFields,
+  waitForChecks,
 } from './helpers.js';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -166,7 +167,7 @@ test('a hand-drawn area on photo-contrast-6 line 2 offers a suggestion near the 
   const item = await drawModelLine(page, file, 2);
 
   const buttons = item.locator('.colour-suggestion');
-  await expect(buttons.first()).toBeVisible({ timeout: 5000 });
+  await expect(buttons.first()).toBeVisible();
   await expect(item.locator('.colour-suggestions-heading')).toHaveText(
     'Possible text colours (low confidence)',
   );
@@ -218,7 +219,7 @@ test('photo-contrast-small line 1 offers two suggestions, one near the truth', a
   const item = await drawModelLine(page, file, 1);
 
   const buttons = item.locator('.colour-suggestion');
-  await expect(buttons).toHaveCount(2, { timeout: 5000 });
+  await expect(buttons).toHaveCount(2);
   const hexes = await buttons.evaluateAll((nodes) =>
     nodes.map((node) => node.dataset.colour),
   );
@@ -243,7 +244,7 @@ test('the first suggestion is the higher-scoring candidate and is named option 1
   const item = await drawModelLine(page, file, 1);
 
   const buttons = item.locator('.colour-suggestion');
-  await expect(buttons).toHaveCount(2, { timeout: 5000 });
+  await expect(buttons).toHaveCount(2);
   const first = buttons.nth(0);
   const second = buttons.nth(1);
   const firstHex = await first.getAttribute('data-colour');
@@ -277,9 +278,7 @@ test('a typed colour is never replaced and hides the suggestions', async ({
   const file = 'photo-contrast-6.jpg';
   await loadPhoto(page, file, '1280x720');
   const item = await drawModelLine(page, file, 2);
-  await expect(item.locator('.colour-suggestion').first()).toBeVisible({
-    timeout: 5000,
-  });
+  await expect(item.locator('.colour-suggestion').first()).toBeVisible();
 
   const colourInput = item.locator('[data-field="colour"]');
   await colourInput.fill('#123456');
@@ -289,7 +288,7 @@ test('a typed colour is never replaced and hides the suggestions', async ({
   // Move the box a little so another automatic estimate runs.
   const { x, y, width, height } = modelBox(file, 2);
   await setAreaFields(item, { x: x + 1, y: y + 1, width, height });
-  await page.waitForTimeout(900);
+  await waitForChecks(page);
   await expect(colourInput).toHaveValue('#123456');
   await expect(item.locator('.colour-suggestion')).toHaveCount(0);
 
@@ -305,9 +304,7 @@ test('a typed colour is never replaced and hides the suggestions', async ({
   await item
     .getByRole('button', { name: 'Estimate text colour for Area 1' })
     .click();
-  await expect(item.locator('.colour-suggestion').first()).toBeVisible({
-    timeout: 5000,
-  });
+  await expect(item.locator('.colour-suggestion').first()).toBeVisible();
 });
 
 test('High and None estimates show no suggestions', async ({ page }) => {
@@ -316,7 +313,6 @@ test('High and None estimates show no suggestions', async ({ page }) => {
   let item = await drawModelLine(page, 'photo-text-black.jpg', 2);
   await expect(item.locator('[data-field="colour"]')).toHaveValue(
     /#[0-9a-f]{6}/,
-    { timeout: 5000 },
   );
   await expect(item.locator('.colour-suggestion')).toHaveCount(0);
   await expect(item.locator('[data-role="colour-suggestions"]')).toBeHidden();
@@ -325,7 +321,7 @@ test('High and None estimates show no suggestions', async ({ page }) => {
   await loadImage(page, gradientLinesPath, '400x300');
   item = await addArea(page);
   await setAreaFields(item, { x: 290, y: 20, width: 90, height: 60 });
-  await page.waitForTimeout(900);
+  await waitForChecks(page);
   await expect(item.locator('[data-field="colour"]')).toHaveValue('');
   await expect(item.locator('.colour-suggestion')).toHaveCount(0);
   await expect(item.locator('[data-role="colour-suggestions"]')).toBeHidden();
@@ -336,7 +332,7 @@ test('the suggestions work with the keyboard only', async ({ page }) => {
   await loadPhoto(page, file, '1280x720');
   const item = await drawModelLine(page, file, 2);
   const buttons = item.locator('.colour-suggestion');
-  await expect(buttons.first()).toBeVisible({ timeout: 5000 });
+  await expect(buttons.first()).toBeVisible();
   const hex = await buttons.first().getAttribute('data-colour');
 
   await tabUntil(page, '.colour-suggestion');
@@ -355,7 +351,7 @@ test('the areas file round-trips colour_suggested', async ({
   await loadPhoto(page, file, '1280x720');
   const item = await drawModelLine(page, file, 2);
   const buttons = item.locator('.colour-suggestion');
-  await expect(buttons.first()).toBeVisible({ timeout: 5000 });
+  await expect(buttons.first()).toBeVisible();
   const hex = await buttons.first().getAttribute('data-colour');
   await buttons.first().click();
   await expect(item.locator('[data-field="colour"]')).toHaveValue(hex);
@@ -414,8 +410,6 @@ test('the low-confidence suggestions have no accessibility violations', async ({
   await page.emulateMedia({ colorScheme: 'light' });
   await loadPhoto(page, 'photo-contrast-small.jpg', '1280x720');
   const item = await drawModelLine(page, 'photo-contrast-small.jpg', 1);
-  await expect(item.locator('.colour-suggestion')).toHaveCount(2, {
-    timeout: 5000,
-  });
+  await expect(item.locator('.colour-suggestion')).toHaveCount(2);
   await expectNoViolations(page, 'low-confidence suggestions');
 });

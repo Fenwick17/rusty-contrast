@@ -4,16 +4,13 @@
 // Everything here runs on the device. The model and the onnxruntime-web files
 // are served from this app's own origin and stored in Cache Storage; no image
 // or anything derived from it is ever sent anywhere. The heavy inference runs
-// in `detector-worker.js` so the page never blocks.
+// in `detector-worker.js`, and the steps around it in `core-worker.js`, so the
+// page never blocks.
 //
 // The pure helpers live in `detector-helpers.js` and are covered by
 // `node --test`. This module needs a browser.
 
-import init, {
-  detector_boxes,
-  detector_input_size,
-  prepare_detector_input,
-} from './pkg/framecheck_wasm.js';
+import { callCore } from './core-client.js';
 import {
   DETECTOR_CACHE_NAME,
   DETECTOR_INPUT_CAP,
@@ -247,10 +244,9 @@ export async function removeModel() {
  * form still works: when `width` is omitted or is the options object, the
  * source's own width and height are used.
  *
- * The main thread resizes the source to the detector input size, prepares the
- * NCHW tensor with the core WASM, and sends it to the worker. The worker
- * returns the probability map; the core post-process turns it into boxes in
- * original image pixels. Returns `{ boxes, elapsedMs }`.
+ * The main thread resizes the source to the detector input size. The core worker
+ * prepares the NCHW tensor, the detector worker returns the probability map, and
+ * the core post-process turns that into boxes in original image pixels. Returns `{ boxes, elapsedMs }`.
  */
 export async function detectText(source, width, height, options = {}) {
   // Backwards-compatible call: detectText(imageData, { signal, onProgress }).
@@ -277,9 +273,9 @@ export async function detectText(source, width, height, options = {}) {
     );
   }
   throwIfAborted(signal, 'Detection cancelled.');
-  await init();
   const manifest = sessionManifest ?? status.manifest;
-  const [targetWidth, targetHeight] = detector_input_size(
+  const [targetWidth, targetHeight] = await callCore(
+    'detectorInputSize',
     sourceWidth,
     sourceHeight,
     DETECTOR_INPUT_CAP,
@@ -289,7 +285,12 @@ export async function detectText(source, width, height, options = {}) {
   }
   onProgress?.({ phase: 'prepare' });
   const rgba = await resizeToDetectorInput(source, targetWidth, targetHeight);
-  const input = prepare_detector_input(rgba, targetWidth, targetHeight);
+  const input = await callCore(
+    'prepareDetectorInput',
+    rgba,
+    targetWidth,
+    targetHeight,
+  );
   throwIfAborted(signal, 'Detection cancelled.');
   const files = workerHasFiles ? null : await readStoredFiles(manifest);
   const currentWorker = ensureWorker();
@@ -302,14 +303,14 @@ export async function detectText(source, width, height, options = {}) {
     signal,
   });
   workerHasFiles = true;
-  const json = detector_boxes(
+  const boxes = await callCore(
+    'detectorBoxes',
     result.map,
     result.mapWidth,
     result.mapHeight,
     sourceWidth,
     sourceHeight,
   );
-  const { boxes } = JSON.parse(json);
   return { boxes, elapsedMs: result.elapsedMs };
 }
 

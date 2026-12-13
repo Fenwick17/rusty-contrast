@@ -171,6 +171,17 @@ export async function setAreaFields(item, area) {
   }
 }
 
+/**
+ * Wait until automatic work has finished, so a test can say nothing changed.
+ *
+ * Checks run in a worker. An estimate starts 600 ms after the last change, and
+ * the "Checking" note shows 500 ms after a check starts and goes when it ends.
+ */
+export async function waitForChecks(page) {
+  await page.waitForTimeout(1300);
+  await expect(page.locator('#busy-note')).toHaveText('');
+}
+
 export async function readReport(page) {
   const text = await page.locator('#report-json').textContent();
   return JSON.parse(text);

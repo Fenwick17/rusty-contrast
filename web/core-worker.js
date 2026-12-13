@@ -1,0 +1,115 @@
+// Runs the Frame Check core (WASM) off the main thread.
+//
+// The page sends the decoded image once, then short requests about it. The
+// pixels stay in this worker, so they are read once and never copied back, and
+// a long check never blocks the page. Nothing here uses the network except to
+// load the WASM module from this app's own origin.
+
+// Started together, so the WASM download does not wait for its bindings.
+const wasm = fetch(new URL('./pkg/framecheck_wasm_bg.wasm', import.meta.url));
+const ready = import('./pkg/framecheck_wasm.js').then(async (core) => {
+  await core.default({ module_or_path: wasm });
+  return core;
+});
+// Each request reports a failed load itself.
+wasm.catch(() => {});
+ready.catch(() => {});
+
+let image = null;
+
+/** Read the pixels of a decoded image. They replace the previous image's. */
+function setImage(core, bitmap) {
+  const { width, height } = bitmap;
+  const context = new OffscreenCanvas(width, height).getContext('2d', {
+    willReadFrequently: true,
+  });
+  if (!context) {
+    throw new Error('the browser did not provide a 2D canvas context');
+  }
+  context.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  image = { rgba: context.getImageData(0, 0, width, height).data, width, height };
+}
+
+const methods = {
+  ready: () => null,
+
+  setImage,
+
+  dominantColours: (core, maxColours) =>
+    JSON.parse(
+      core.dominant_colours(image.rgba, image.width, image.height, maxColours),
+    ),
+
+  estimateTextColour: (core, box) =>
+    JSON.parse(
+      core.estimate_text_colour(
+        image.rgba,
+        image.width,
+        image.height,
+        box.x,
+        box.y,
+        box.width,
+        box.height,
+      ),
+    ),
+
+  proposeAreas: (core, optionsJson) =>
+    JSON.parse(
+      core.propose_areas(image.rgba, image.width, image.height, optionsJson),
+    ),
+
+  analyseFlat: (core, requestJson) => {
+    const output = core.analyse_flat(
+      image.rgba,
+      image.width,
+      image.height,
+      requestJson,
+    );
+    try {
+      return {
+        report: JSON.parse(output.report_json),
+        heatmap: output.take_heatmap_rgba(),
+        width: output.width,
+        height: output.height,
+      };
+    } finally {
+      output.free();
+    }
+  },
+
+  /** The normalised colours, with null for each one that is not valid. */
+  parseColours: (core, colours) =>
+    colours.map((colour) => {
+      try {
+        return core.parse_colour(colour);
+      } catch {
+        return null;
+      }
+    }),
+
+  detectorInputSize: (core, width, height, cap) =>
+    Array.from(core.detector_input_size(width, height, cap)),
+
+  prepareDetectorInput: (core, rgba, width, height) =>
+    core.prepare_detector_input(rgba, width, height),
+
+  detectorBoxes: (core, map, mapWidth, mapHeight, width, height) =>
+    JSON.parse(core.detector_boxes(map, mapWidth, mapHeight, width, height))
+      .boxes,
+};
+
+self.addEventListener('message', async ({ data: { id, method, args } }) => {
+  try {
+    const result = methods[method](await ready, ...args);
+    const buffers = [result, result?.heatmap]
+      .filter(ArrayBuffer.isView)
+      .map((view) => view.buffer);
+    self.postMessage({ id, result }, buffers);
+  } catch (error) {
+    self.postMessage({
+      id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+});

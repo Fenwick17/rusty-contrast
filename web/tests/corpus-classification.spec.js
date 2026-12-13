@@ -52,7 +52,7 @@ test('the classical check classifies every corpus image', async ({ page }) => {
       await expect(page.locator('#image-status')).toContainText(file);
       if (firstImage) {
         // The find button only enables once the image and the WASM module are
-        // both ready, so this also waits for `init()` before `propose_areas`.
+        // both ready.
         await expect(
           findButton(page),
         ).toBeEnabled();
@@ -69,6 +69,8 @@ test('the classical check classifies every corpus image', async ({ page }) => {
           canvas.height,
         );
         const wasm = await import('./pkg/framecheck_wasm.js');
+        // The page runs the module in a worker, so load it here as well.
+        await wasm.default();
         return JSON.parse(
           wasm.propose_areas(
             imageData.data,

@@ -15,6 +15,7 @@ import {
   repoRoot,
   saveScreenshot,
   setAreaFields,
+  waitForChecks,
 } from './helpers.js';
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
@@ -180,7 +181,6 @@ async function expectFocusSurvivesEstimate(page, target, areaB) {
   });
   await expect(areaB.locator('[data-field="colour"]')).toHaveValue(
     /#[0-9a-f]{6}/,
-    { timeout: 5000 },
   );
   await waitForReportAreas(page, 2);
   expect(
@@ -285,7 +285,7 @@ test('a box over empty sky stays not set with the message', async ({ page }) => 
 
   // The estimate runs after the box settles and does not return High, so the
   // colour stays not set. The low-confidence candidates are offered instead.
-  await page.waitForTimeout(900);
+  await waitForChecks(page);
   await expect(item.locator('[data-field="colour"]')).toHaveValue('');
   await expect(item.locator('[data-role="colour-estimated"]')).toBeHidden();
   await expect(item.locator('[data-role="result"]')).toContainText(
@@ -309,7 +309,7 @@ test('typing a colour then moving the box does not change the typed colour', asy
   // Move the box to empty sky. The automatic estimate must not overwrite the
   // colour the user typed.
   await setAreaFields(item, EMPTY_SKY);
-  await page.waitForTimeout(900);
+  await waitForChecks(page);
 
   await expect(colourInput).toHaveValue('#123456');
   await expect(item.locator('[data-role="colour-estimated"]')).toBeHidden();
@@ -338,6 +338,8 @@ test('the Estimate button replaces a typed colour', async ({ page }) => {
     /Area 1: replaced #123456 with estimated #[0-9a-f]{6}\./,
   );
 
+  // The report for the typed colour stays until the new check finishes.
+  await expect(page.locator('#report-json')).not.toContainText('#123456');
   await waitForReportAreas(page, 1);
   const report = await readReport(page);
   expect(channelDistance(report.areas[0].colour, TRUTH)).toBeLessThanOrEqual(16);
@@ -355,7 +357,7 @@ test('a box moved from a High line to empty sky clears the old estimate', async 
   await expect(item.locator('[data-role="colour-estimated"]')).toBeVisible();
 
   await setAreaFields(item, EMPTY_SKY);
-  await expect(colourInput).toHaveValue('', { timeout: 5000 });
+  await expect(colourInput).toHaveValue('');
   await expect(item.locator('[data-role="colour-estimated"]')).toBeHidden();
   await expect(item.locator('[data-role="result"]')).toContainText(
     'Choose a possible text colour or set the text colour for Area 1 to check it.',
@@ -402,9 +404,7 @@ test('the estimate is announced once per settled change, not per drag step', asy
   await page.mouse.move(end.x, end.y, { steps: 12 });
   await page.mouse.up();
 
-  await expect(item.locator('[data-field="colour"]')).toHaveValue('', {
-    timeout: 5000,
-  });
+  await expect(item.locator('[data-field="colour"]')).toHaveValue('', );
   const announcements = await page.evaluate(
     () => window.__estimateAnnouncements,
   );
@@ -629,7 +629,6 @@ test('a pending estimate does not replace a delete announcement', async ({
   // The estimate is announced only after the delete has had time to be read.
   await expect(page.locator('#area-announcements')).toHaveText(
     /Area 1: text colour estimated #[0-9a-f]{6}\./,
-    { timeout: 5000 },
   );
   await expect(areaItem(page, 0).locator('[data-field="colour"]')).toHaveValue(
     /#[0-9a-f]{6}/,

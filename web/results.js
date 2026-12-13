@@ -335,12 +335,28 @@ function textNode(className, text) {
   return paragraph;
 }
 
+/** What each area result was last built from. */
+const renderedResults = new WeakMap();
+
 /**
  * Render one area's numbers, warnings and the closed "Measurement details"
  * section. The status itself is in the row above, so it is not repeated here.
  */
 export function renderAreaResult(container, { report, index, area, areaNumber }) {
   const number = areaNumber ?? index + 1;
+  // Moving an area renders on every frame, and the result rarely changes then.
+  const inputs = [
+    report,
+    index,
+    number,
+    hasTextColour(area),
+    hasColourSuggestions(area),
+    area.colourEstimated,
+  ];
+  if (renderedResults.get(container)?.every((value, i) => value === inputs[i])) {
+    return;
+  }
+  renderedResults.set(container, inputs);
   if (area && !hasTextColour(area)) {
     const message = hasColourSuggestions(area)
       ? `Choose a possible text colour or set the text colour for Area ${number} to check it.`
@@ -437,7 +453,13 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
   reconcileChildren(container, nodes);
 }
 
+const renderedReports = new WeakMap();
+
 /** Put the full report JSON into the collapsed details block. */
 export function renderReportJson(element, report) {
+  if (renderedReports.get(element) === report) {
+    return;
+  }
+  renderedReports.set(element, report);
   element.textContent = report ? JSON.stringify(report, null, 2) : '';
 }

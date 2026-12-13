@@ -19,7 +19,6 @@ import {
   nextAreaId,
   normaliseColour,
   rectFromPoints,
-  requestIndexForArea,
   resizeArea,
 } from '../../state.js';
 
@@ -409,19 +408,6 @@ test('hasTextColour treats null as not set', () => {
   assert.equal(hasTextColour({ colour: '' }), false);
   assert.equal(hasTextColour({}), false);
   assert.equal(hasTextColour(null), false);
-});
-
-test('requestIndexForArea skips areas without a colour', () => {
-  const areas = [
-    { colour: null },
-    { colour: '#ffffff' },
-    { colour: null },
-    { colour: '#000000' },
-  ];
-  assert.equal(requestIndexForArea(areas, 0), -1);
-  assert.equal(requestIndexForArea(areas, 1), 0);
-  assert.equal(requestIndexForArea(areas, 2), -1);
-  assert.equal(requestIndexForArea(areas, 3), 1);
 });
 
 test('ids and names are stable', () => {

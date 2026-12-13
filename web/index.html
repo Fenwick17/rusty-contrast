@@ -3,7 +3,25 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- Read before the styles, so a dark theme never starts with a white page. -->
+    <meta name="color-scheme" content="light dark" />
     <title>Frame Check — flat mode</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%230b57d0'/%3E%3Cpath d='M4 8.5l3 3 5-7' fill='none' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E"
+    />
+    <!-- Every module main.js imports, so they load together instead of one
+         level at a time. A unit test keeps this list complete. -->
+    <link rel="modulepreload" href="./core-client.js" />
+    <link rel="modulepreload" href="./state.js" />
+    <link rel="modulepreload" href="./areas-file.js" />
+    <link rel="modulepreload" href="./canvas.js" />
+    <link rel="modulepreload" href="./detector.js" />
+    <link rel="modulepreload" href="./detector-helpers.js" />
+    <link rel="modulepreload" href="./detector-ui.js" />
+    <link rel="modulepreload" href="./errors.js" />
+    <link rel="modulepreload" href="./find-text.js" />
+    <link rel="modulepreload" href="./results.js" />
     <style>
       /* A component's own display rule must never show a hidden element. */
       [hidden] {
@@ -376,6 +394,26 @@
         margin: 0.5rem 0 0;
       }
 
+      /* The status is filled in after the page first shows. Until there is an
+         image, an unseen copy of the usual text holds its room, so the page
+         below does not jump. Browsers do not expose unseen text to assistive
+         technology. */
+      .no-image .detector-status-slot {
+        display: grid;
+      }
+
+      .no-image .detector-status-slot > *,
+      .no-image .detector-status-slot::after {
+        font-size: 0.9rem;
+        grid-area: 1 / 1;
+        margin: 0.5rem 0 0;
+      }
+
+      .no-image .detector-status-slot::after {
+        content: "Text detection model not downloaded. It is an optional one-time download (16.7 MB) and runs on this device.";
+        visibility: hidden;
+      }
+
       #detector-progress-wrap {
         align-items: center;
         display: flex;
@@ -451,6 +489,18 @@
       .side-panel h2 {
         font-size: 1.2rem;
         margin: 0 0 0.5rem;
+      }
+
+      .result-heading-row {
+        align-items: baseline;
+        display: flex;
+        gap: 0.75rem;
+      }
+
+      #busy-note {
+        color: var(--muted);
+        font-size: 0.9rem;
+        margin: 0;
       }
 
       .side-panel > section {
@@ -1077,6 +1127,7 @@
 
         .help,
         figcaption,
+        #busy-note,
         #stale-note,
         .area-warnings,
         .regions caption,
@@ -1151,9 +1202,11 @@
         </div>
         <!-- Outside "More": a live region in a closed section is not announced,
              and a download error must be seen. -->
-        <p id="detector-status" role="status" aria-live="polite" aria-atomic="true">
-          Checking the text detection model…
-        </p>
+        <div class="detector-status-slot">
+          <p id="detector-status" role="status" aria-live="polite" aria-atomic="true">
+            Checking the text detection model…
+          </p>
+        </div>
         <div id="detector-progress-wrap" hidden>
           <label for="detector-progress" id="detector-progress-label">
             Downloading the text detection model
@@ -1220,7 +1273,11 @@
 
         <div class="side-panel">
           <section id="results-panel" aria-labelledby="result-heading">
-            <h2 id="result-heading" tabindex="-1">Result</h2>
+            <div class="result-heading-row">
+              <h2 id="result-heading" tabindex="-1">Result</h2>
+              <!-- Beside the heading, so it appears without moving anything. -->
+              <p id="busy-note" role="status" aria-live="polite"></p>
+            </div>
             <div id="status" role="status" aria-live="polite" aria-atomic="true">
               <span id="status-badge" class="badge none">
                 <span class="badge-icon" aria-hidden="true">—</span>
@@ -1236,10 +1293,6 @@
             <h2 id="areas-heading">Areas</h2>
             <p id="areas-empty">No areas yet. Add an area or drag on the image.</p>
             <ol id="area-list" aria-label="Areas" hidden></ol>
-            <p id="estimate-note" class="help" hidden>
-              Estimated colours can be wrong, especially for outlined or
-              shadowed text. Check them.
-            </p>
             <p id="outline-note" class="help" hidden>
               This page cannot see outlines, shadows or glows by itself. If text
               has one, open its area and tick “This text has an outline, shadow
@@ -1247,6 +1300,10 @@
             </p>
             <p id="colour-help" class="help">
               Colours are three or six hex digits, with or without a leading #.
+            </p>
+            <p id="estimate-note" class="help" hidden>
+              Estimated colours can be wrong, especially for outlined or
+              shadowed text. Check them.
             </p>
           </section>
 
