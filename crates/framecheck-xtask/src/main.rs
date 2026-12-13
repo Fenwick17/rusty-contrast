@@ -8,8 +8,7 @@
 //!   Debug builds compile faster but analyse full-size images far more slowly.
 //! - `cargo web-test` builds the WASM package in debug mode, runs the Node unit
 //!   tests, and then runs the Playwright tests. `--release` opts into a release
-//!   build. The WASM build is skipped when nothing it depends on changed. Test
-//!   file names, as in `cargo web-test palette`, limit the Playwright tests.
+//!   build. The WASM build is skipped when nothing it depends on changed.
 //! - `cargo mutate` runs mutation testing on `framecheck-core` when the crate
 //!   changed against `main`. `--full` runs every mutant and `--file <path>`
 //!   runs one file. It runs in the background on a quarter of the cores;
