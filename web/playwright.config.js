@@ -5,8 +5,9 @@ export default defineConfig({
   testMatch: '**/*.spec.js',
   timeout: 180_000,
   expect: {
-    // Checks run in a worker, with an unoptimised build here: a large one takes
-    // over 10 seconds. This is only the longest wait, not what is expected.
+    // Checks run in a worker, with a lightly optimised build here: a large one
+    // can take seconds on a busy machine. This is only the longest wait, not
+    // what is expected.
     timeout: 60_000,
   },
   use: {
