@@ -1244,7 +1244,7 @@ cargo web-test
   | --- | --- | --- | --- |
   | `gradient-dev` | 0 | 4 | Text that fades out, or has things of its own colour behind it |
   | `gradient-held-out` | 0 | 9 | The same |
-  | `steep-dev` | 0 | 12 | The same |
+  | `steep-dev` | 0 | 12 | 8 are steep gradients that are too faint in places, 4 have things of their own colour behind them |
   | `sky-dev` | 0 | 0 | |
   | `shadow-dev` | 14 | 17 | Outlined text that was not seen as outlined |
   | `neighbour-dev` | 178 | 0 | A strong line close to a faint one |
