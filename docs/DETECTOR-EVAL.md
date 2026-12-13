@@ -3315,3 +3315,58 @@ choose it, so only the "final" row is close to a held-out result.
 
 This problem has had its two rounds. Confirming steep gradients needs a different idea,
 not another threshold.
+
+## Text from a neighbouring line (pre-registered 2026-12-13)
+
+**The failure.** Reproduced with the shipped code on a drawn picture. Grey text
+(`#50606e` on `#203040`, a clear fail) sits just under white text. A neat box round the grey
+line fails. A box 8 px larger also catches the tails of the white letters. The white is then
+estimated with high confidence and the area **passes**, although only 643 pixels of
+neighbouring letters were measured.
+
+This is a safety check, not a fix: it only turns a pass or a fail into "can't confirm". Finding
+which letters belong to the area is a later step.
+
+### The check
+
+It applies to estimated colours, when the text finder found the text. A given colour is
+trusted, as before. The text found is split into parts: connected pixels where each step
+changes by at most 24, at least 8 pixels each. The finder already looks a little outside the
+area, so it sees more of a letter than its tail.
+
+- A part is **cut** when some of it is in the area and at least a share `C` of it is outside.
+  Every other part in the area is **whole**.
+- **Rule 1.** When cut parts hold more of the area's text pixels than whole parts, nothing is
+  confirmed.
+- **Rule 2.** When the result is a fail, and the area holds at least 8 pixels of cut parts
+  whose median colour is more than 48 from that of every whole part, the fail is not
+  confirmed: it may be the neighbour that fails. A pass stands, because the whole letters
+  were measured too and passed.
+
+`C` is the only choice: 10%, 20% or 30%. The development set picks the one with the fewest
+false passes, then the one that keeps the most correct answers, then the largest.
+
+### Sets
+
+`tools/detector-eval/neighbour-cases.py` draws two level lines of solid text, 960x540, PNG and
+JPEG: five fonts, two sizes, a flat and a photo-like dark background, the neighbour above or
+below, and two line spacings (0.8 and 1.0 of the font size). The colours are chosen so every
+line is far from 4.5:1. Pairs, own line first: faint and strong, strong and faint, strong and
+another strong, faint and another faint, and each alone as a control. Boxes: neat (4 px of
+space), grown on every side by 10%, 25% and 50% of the line's height, and moved 25% towards the
+neighbour. The correct result is that of the line the box is for, by the WCAG formula.
+
+The held-out set has other fonts, words, colours, texture and JPEG quality. It is drawn only
+when the check is committed, and run **once**.
+
+### Success rule
+
+1. **No false pass** on the held-out set, with any box.
+2. **Controls:** at most 2% of the correct passes and fails of lines that stand alone are lost
+   to "can't confirm", compared with the code before the check.
+3. **Gradient sets:** over the gentle and steep held-out sets and the final one, at most 2% of
+   the readable passes are lost.
+4. **Corpus:** with the 40 model boxes as they are, no pass or fail is lost. Over the 360
+   robustness boxes at most 5% are lost.
+
+If it fails, the result is reported and Adam decides. At most two rounds.

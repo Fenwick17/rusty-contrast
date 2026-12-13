@@ -1,7 +1,8 @@
 //! Dev-only: how the shipped check does on drawn gradient text and on the corpus.
 //!
 //! See "Gradient text from the image alone" in `docs/DETECTOR-EVAL.md`. The sets
-//! are drawn by `tools/detector-eval/gradient-cases.py`.
+//! are drawn by `tools/detector-eval/gradient-cases.py`. The sets with two lines
+//! close together are from `neighbour-cases.py`.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -92,6 +93,8 @@ pub fn run(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
         return real_images(repo_root);
     }
     let name = match (asked("--steep"), asked("--held-out"), asked("--final")) {
+        (_, false, _) if asked("--neighbour") => "neighbour-dev",
+        (_, true, _) if asked("--neighbour") => "neighbour-held-out",
         (_, _, true) => "steep-final",
         (true, false, _) => "steep-dev",
         (true, true, _) => "steep-held-out",
@@ -147,6 +150,10 @@ fn check_cases(folder: &Path, cases: &[Case]) -> Result<Tally> {
                 ("given colour", check(&frame, area, colour, false)?),
             ] {
                 add(&mut tally, format!("{route}: {truth}"), status);
+                if folder.ends_with("neighbour-dev") || folder.ends_with("neighbour-held-out") {
+                    let box_kind = &case.box_kind;
+                    add(&mut tally, format!("{route}: {truth}, {box_kind}"), status);
+                }
                 if truth == "readable pass" {
                     for part in [&case.box_kind, &case.font, &case.size, &case.fill] {
                         add(&mut tally, format!("{route}: {truth}, {part}"), status);
