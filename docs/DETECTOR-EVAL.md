@@ -3541,3 +3541,16 @@ The held-out sky set is now drawn and run once with that code. Its rule 4 is exp
 on wrong colours, as it did on the development set, and is reported either way. Any false pass
 means the fix does not ship. So does a readable text that passed before and no longer does, if
 there are more of those than of new passes.
+
+**Result (2026-12-13), run once on commit `bd02be9`.** It ships.
+
+| Held-out sky set | Before | Method L | Rule 4 |
+| --- | --- | --- | --- |
+| False passes | 0 | **0** | met |
+| Readable on the real sky: pass, of 262 | 43 | **147** | |
+| Readable on drawn clouds: pass, of 720 | 545 | **585** | |
+| Readable, but fails | 17 | 11 | missed (8 or fewer) |
+| High and wrong | 241 | 240 | missed (120 or fewer) |
+
+Wrong colours hardly change. They come from the older estimate, which still answers when no
+colour is a clean line of letters. That is the part left to solve.
