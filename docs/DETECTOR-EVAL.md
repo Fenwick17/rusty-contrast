@@ -3370,3 +3370,29 @@ when the check is committed, and run **once**.
    robustness boxes at most 5% are lost.
 
 If it fails, the result is reported and Adam decides. At most two rounds.
+
+### Round 1 result (2026-12-13): failed on the development set
+
+The held-out set was not drawn, so it is still unseen. Automatic answers, 800 boxes a row:
+
+| Development set | Before | `C` 10% | `C` 20% | `C` 30% |
+| --- | --- | --- | --- | --- |
+| Faint line by a strong one: **false passes** | **178** | **8** | 24 | 36 |
+| Strong line by a faint one: false fails | 303 | 228 | 256 | 268 |
+| Strong line by another strong one: false fails | 14 | 6 | 10 | 14 |
+| Lines alone: correct answers kept, of 1,432 | 1,432 | 1,386 (96.8%) | 1,418 (99.0%) | 1,432 |
+| Faint line by a faint one: correct fails kept, of 719 | 719 | 467 | 521 | 549 |
+
+The rule picks 10%, the fewest false passes. It loses 3.2% of the answers for lines alone,
+where 2% is allowed, and 8 false passes remain. So it does not ship.
+
+On the 360 corpus boxes at 10%, 9 of 250 confirmed answers are lost (3.6%), all fails. The
+other gradient sets were not run.
+
+**What is left.** All 8 remaining false passes are boxes grown by 50% round thin or script
+text. The box then holds most of the neighbouring line, so its letters are not cut. The
+real cause is that the finder never sees the faint line: it differs from its background by no
+more than 48, so it does not stand out, and nothing says that text is missing. Looking at
+cut letters treats the symptom.
+
+The code is on the local branch `neighbour-text-check-draft`.
