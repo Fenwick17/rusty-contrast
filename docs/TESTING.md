@@ -40,9 +40,11 @@ commands below; run the full list before merging.
 - `cargo check-fast` runs `cargo fmt --check`, clippy and the tests for the
   crates that changed against `main` (committed or not). It is a slice-time
   shortcut, not the definition of done.
-- `cargo mutate` runs mutation testing on `framecheck-core` only when the crate
-  changed against `main`. It writes the core diff to a temporary file and runs
-  `cargo mutants --in-diff`. `cargo mutate --full` runs every mutant and
+- `cargo mutate` tests every mutant in the `framecheck-core` files that changed
+  since the branch left `main`, and nothing when none did. A change to the
+  mutation settings, the compiler version, the core manifest or the shared test
+  letters selects all of core. GitHub runs this for each pull request that
+  changes core, so it is not needed locally. `cargo mutate --full` runs every mutant and
   `cargo mutate --file <path>` runs one file. It runs in the background: two
   workers on a quarter of the cores, at idle priority through a systemd scope
   (or `nice` where there is no systemd). `--fast` uses up to 4 workers on the
@@ -79,6 +81,14 @@ triples that cost; the unoptimised profile keeps the mutation run fast. The
   already uses several threads; rejected.
 - `PROPTEST_MAX_SHRINK_ITERS=0`: no difference; rejected. Optimised
   dependencies: slower, because every worker builds its own copy; rejected.
+- `CARGO_INCREMENTAL: 1` in the workflow: the cache action turns incremental
+  builds off, so every mutant was a full build. On 41 mutants with 2 workers
+  this took the run from 98 s to 67 s with the same result (2026-12-13).
+- 2 workers on GitHub's 4-core runners: 112 s, against 117 s with 3 and 129 s
+  with 4, measured on two physical cores (2026-12-13).
+- `--sharding round-robin`: the same speed (112 s), but every part gets the same
+  mix of files. With the default, the eight parts took between 12 and 21 minutes.
+- `--lib` without `--tests`: no difference (66 s against 67 s); rejected.
 - `--test-tool nextest`: no faster than the default `cargo` tool (80 s vs 79 s
   on the same subset); rejected.
 - `--copy-target false`: no measurable effect (80 s vs 79 s); the default is
@@ -1226,10 +1236,10 @@ the longest wait for an expectation is 60 seconds.
 
 The full command list lives in the root `AGENTS.md`. During a slice,
 `cargo check-fast` covers fmt, clippy and the tests for the crates that
-changed. Before merging, run the full list. `cargo mutate` skips mutation
-testing when `framecheck-core` did not change. The full run happens on GitHub
+changed. Before merging, run the full list. Mutation tests run on GitHub
 (`.github/workflows/mutants.yml`, eight parallel parts) for every pull request
-that can change core, and must pass before merging. Exclusions in
+that changes core, on the changed files only, and must pass before merging. All
+of core is tested every Monday, or on demand with "Run workflow". Exclusions in
 `.cargo/mutants.toml` need a written reason and must never be added to get a
 green result without asking.
 

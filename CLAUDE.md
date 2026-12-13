@@ -252,7 +252,7 @@ margin in `framecheck-core` once Adam has tested real images.
   announcements for a direct user action are immediate. Focus must not be lost
   when content re-renders.
 - **Definition of done** is in `AGENTS.md`. Core changes also need
-  full mutation run on GitHub with 0 missed and no new exclusions. Use
+  the mutation run on GitHub with 0 missed and no new exclusions. Use
   `cargo check-fast` during a slice.
 - **Branches and PRs.** One slice per branch. Commit messages are one line. PR
   descriptions are two or three sentences. Check `git status` before and after
@@ -304,8 +304,8 @@ you change it.
 cargo web                  # build WASM (release) and serve the page
 cargo web-test             # node unit tests, then Playwright incl. axe
 cargo check-fast           # fmt, clippy, tests for crates changed vs main
-cargo mutate               # mutants on changed core code, in the background;
-                           # the full run happens on GitHub for each core PR
+cargo mutate               # mutants in changed core files; GitHub runs this for
+                           # each core PR, so run it locally only when asked
 cargo fixtures | cargo visual
 ```
 

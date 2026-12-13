@@ -1,17 +1,18 @@
 name: Mutation tests
 
-# The full mutation run, split across free runners so it does not tie up a
-# developer's machine. It only matters when the core crate can have changed.
+# Mutation tests, split across free runners so they do not tie up a developer's
+# machine. A pull request tests every mutant in the core files it changes. The
+# weekly run tests all of core, in case a change to one file weakened the tests
+# of another.
 on:
   pull_request:
     paths:
       - crates/framecheck-core/**
       - .cargo/mutants.toml
       - .github/workflows/mutants.yml
-      - crates/framecheck-xtask/**
-      - Cargo.toml
-      - Cargo.lock
       - rust-toolchain.toml
+  schedule:
+    - cron: "0 4 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -34,6 +35,9 @@ jobs:
         shard: ["0/8", "1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8"]
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The whole history, to find the files the pull request changes.
+          fetch-depth: 0
       - name: Read pinned toolchain
         id: toolchain
         run: echo "channel=$(grep '^channel' rust-toolchain.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
@@ -46,4 +50,8 @@ jobs:
         with:
           tool: cargo-mutants@27.1.0
       - name: Run mutants
-        run: cargo mutate --full --fast --shard ${{ matrix.shard }}
+        run: cargo mutate ${{ github.event_name != 'pull_request' && '--full' || '' }} --fast --shard ${{ matrix.shard }}
+        env:
+          # rust-cache turns this off. Each mutant changes one line, so it
+          # saves a third of the time.
+          CARGO_INCREMENTAL: 1

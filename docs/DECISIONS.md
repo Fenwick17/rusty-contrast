@@ -609,10 +609,10 @@ Method, experiments and results: "Shadow mistaken for an outline" in `docs/DETEC
   4. `cargo build -p framecheck-core --target wasm32-unknown-unknown`
   5. `cargo build -p framecheck-wasm --target wasm32-unknown-unknown`
   6. `cargo web-test`
-  7. `cargo mutate` — required when `framecheck-core` changes; it tests the
-     changed lines in the background. The full run happens on GitHub and must
-     pass before merging a slice that changes core (2026-12-12: the local full
-     run made the machine unusable, and runners are free for a public repo). Slices that do not touch core skip mutants
+  7. The "Mutation tests" workflow on GitHub, when `framecheck-core` changes. It must pass before merging and is
+     not repeated locally (2026-12-13). It tests every mutant in the changed core files: unit tests are in the same
+     file as the code, so this also covers a weakened test. A weekly run covers all of core, because a change to one
+     file can weaken the tests of another
 - Work one roadmap slice at a time and stop at the end of each for review
 
 ## Deferred to Phase 2 (video and flash)
