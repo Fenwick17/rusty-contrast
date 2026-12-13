@@ -3757,3 +3757,25 @@ letters.
 The rule picks 75% and 2.25, which are frozen. Of the 212 passes left, 168 are on text with
 capitals 10 px high, where a stroke is one or two pixels and there is little to compare. The
 held-out set is drawn after this commit.
+
+### Round 1 held-out result (2026-12-13): two parts of the rule missed, Adam decides
+
+Run once on commit `c41f0a9`, given colour. It was stopped after 11,295 of 11,520 boxes because it
+used the whole CPU for too long. The missing 225 boxes are all the heaviest font at the largest
+size. They could not change either missed part.
+
+| Boxes that pass | Before | After |
+| --- | --- | --- |
+| Nothing hidden (1,131) | 962 | 947 (98.4% kept) |
+| One letter hidden (3,392) | 2,599 | 118 (3.5%) |
+| Two or four letters hidden (6,772) | 4,929 | 243 (3.6%) |
+
+- **Rule 1, partly missed.** One hidden letter is within 10%. Two or four are over the 2% limit. Of
+  all 361 passes left, 276 are on the hairline font and 217 on capitals 12 px high.
+- **Rule 2, partly missed.** 98.4% of plain passes are kept overall, and every size keeps at least 95%.
+  The thin script font keeps only 87 of 99 (88%).
+- **Rule 3 has not been run.**
+- **Rule 4:** by construction, the check only turns a pass into "can't confirm", and it is never
+  reached for an estimated colour.
+
+So by the registered rule it does not ship without Adam's decision.
