@@ -3396,3 +3396,27 @@ more than 48, so it does not stand out, and nothing says that text is missing. L
 cut letters treats the symptom.
 
 The code is on the local branch `neighbour-text-check-draft`.
+
+## Corpus image added: `cursive-overlap.jpg` (2026-12-13)
+
+Two lines of thin black script on the lake photo. The tail of the "g" in line 1 reaches the
+dot of the "i" in line 2. The corpus is now 17 images and 42 lines; results above this section
+are for 16 images and 40 lines.
+
+With the shipped code and the model's own boxes:
+
+- **Line 1: the first wrong High answer on an unchanged model box.** The sky, `#99c1dc`, is
+  taken for the text (truth `#000000`). The area fails at 1.17:1; with the true colour it
+  passes at 10.41:1. Method C alone gives the same wrong answer. So 33 lines are High, 32 of
+  them right.
+- **Line 2:** the colour is right and the result is "can't confirm".
+
+Over the 378 robustness boxes (42 lines, nine boxes each):
+
+| | 40 lines | 42 lines |
+| --- | --- | --- |
+| High and wrong | 6 | 14 |
+| Passes with the true colour, fails automatically | 0 | 8 |
+
+All 8 new ones are line 1. The sky fills much of the box and thin strokes cover little of it.
+This is not the neighbouring line problem, and the draft check above does not change it.

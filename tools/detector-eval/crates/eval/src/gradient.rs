@@ -185,7 +185,7 @@ fn check_cases(folder: &Path, cases: &[Case]) -> Result<Tally> {
     Ok(tally)
 }
 
-/// The corpus check: 40 lines, each with nine boxes. "Plain" is the given
+/// The corpus check: every labelled line, each with nine boxes. "Plain" is the given
 /// colour matched exactly, which is right for this corpus of solid text.
 fn real_images(repo_root: &Path) -> Result<()> {
     let images = colour_eval::load_images(repo_root)?;

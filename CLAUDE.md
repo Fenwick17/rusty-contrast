@@ -55,7 +55,7 @@ rule is Adam's pending decision).
 | `crates/framecheck-wasm/` | JS exports: `analyse_flat`, `dominant_colours`, `propose_text_areas`, `detector_input_size`, `prepare_detector_input`, `detector_boxes`, `estimate_text_colour`, `parse_colour` |
 | `crates/framecheck-cli/` | binary and integration tests, including the colour parity and truth tests in `tests/colour_method_c.rs` and the model-box fixture `tests/fixtures/colour-method-c-boxes.json` |
 | `web/` | `index.html`, `main.js`, `state.js`, `results.js`, `canvas.js`, `areas-file.js`, `find-text.js`, `detector*.js`, `models/` (committed PP-OCRv6 tiny model and licence), `vendor/` (gitignored, copied by xtask), `tests/` |
-| `tests/corpus/real/` | 16 of Adam's own images with `.areas.json` boxes; 40 labelled text lines |
+| `tests/corpus/real/` | 17 of Adam's own images with `.areas.json` boxes; 42 labelled text lines |
 | `tests/corpus/colours.toml` | truth text fill colours (eyedropper-sampled, a few units off) |
 | `tests/corpus/corpus.toml` | tags per image and `scene_text` (true only if the photo itself contains real text such as signs) |
 | `tools/detector-eval/` | separate workspace; run from the root with `cargo eval-detect <flag>` or from `tools/detector-eval` with `cargo run --release -p detector-eval -- <flag>` |
@@ -126,13 +126,15 @@ when the finder clearly separates the text; otherwise it is measured as backgrou
 
 ## Measured performance (shipped configuration)
 
-Corpus: 16 images, 40 labelled lines, model boxes, correct means every RGB
+Corpus then: 16 images, 40 labelled lines (before `cursive-overlap.jpg`), model boxes, correct means every RGB
 channel within 16 of the truth. These are the numbers for Method C alone; since
 gradient support the finder answers first and also reads `photo-contrast-1.jpg`
 line 2. Gradient results are at the end of `docs/DETECTOR-EVAL.md`.
 
 - 31 High answers, all correct. 8 Low (5 correct). 1 None. 36 of 40 lines have
   the right colour as the top pick.
+- Added later: `cursive-overlap.jpg` line 1 (thin black script) gives a wrong High, the
+  sky `#99c1dc`, on its unchanged model box. See the end of `docs/DETECTOR-EVAL.md`.
 - Wrong or missing: `photo-contrast-small.jpg` lines 1 and 2 (black outline beats
   the white fill), `photo-text-cyan.jpg` line 1 (cloud colours), and
   `photo-contrast-1.jpg` line 2 (None: the model box covers only part of a huge
@@ -271,10 +273,8 @@ When a diagnostic needs one, Adam supplies the path, the box (x, y, w, h) and th
 eyedropper truth colour. The eval tool has `--local-image <path>`, repeatable
 `--box x,y,w,h` and matching `--truth <hex>` for this.
 
-**Unresolved:** the lake background in `photo-text-cyan.jpg` and
-`photo-text-black.jpg` (committed to the corpus) may not be Adam's own photo.
-He has not confirmed it. Do not add more images made from that background until
-he does. If it is not his, replace both images with versions on his own photo.
+The lake background in `photo-text-cyan.jpg`, `photo-text-black.jpg` and
+`cursive-overlap.jpg` is Adam's own photo (confirmed 2026-12-13).
 
 ## Eval tool quick reference
 

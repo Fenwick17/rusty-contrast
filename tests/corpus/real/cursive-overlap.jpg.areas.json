@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "image": {
+    "name": "cursive-overlap.jpg",
+    "width": 1280,
+    "height": 720
+  },
+  "areas": [
+    {
+      "x": 354,
+      "y": 179,
+      "width": 618,
+      "height": 191,
+      "colour": "#000000"
+    },
+    {
+      "x": 357,
+      "y": 370,
+      "width": 624,
+      "height": 94,
+      "colour": "#000000"
+    }
+  ],
+  "settings": {
+    "threshold": 4.5,
+    "text_tolerance": 12,
+    "edge_radius": 2,
+    "max_failing_pct": 5
+  }
+}

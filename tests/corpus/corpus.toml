@@ -81,3 +81,8 @@ scene_text = true
 file = "photo-text-black.jpg"
 tags = ["photo", "large"]
 scene_text = false
+
+[[image]]
+file = "cursive-overlap.jpg"
+tags = ["photo", "large"]
+scene_text = false
