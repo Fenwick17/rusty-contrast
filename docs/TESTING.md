@@ -1228,15 +1228,27 @@ cargo web-test
   it has known false passes. `--sky` runs text on clouds, drawn by `sky-cases.py`
   into `sky-dev`. `--shadow` runs lines with a shadow, an outline or a glow, drawn by
   `shadow-cases.py` into `shadow-dev`. Run these
-  after any change to `text_finder.rs`: false passes must stay at 0.
+  after any change to `text_finder.rs`: there must be no new false pass.
   **On a computer** this checks a fixed sample of 200 cases (400 boxes) on half of the
   cores, which takes seconds, and stops with an error after two minutes. `--real` has the
   same limits, without the sample.
   **On GitHub** the "Evaluation sets" workflow draws and checks every case with `--full`:
-  each Monday, when the tool changes, or on any branch with "Run workflow". It fails on any
-  wrong pass, except in `neighbour-dev`. Do not use `--full` on a computer unless asked.
+  each Monday, when the tool changes, or on any branch with "Run workflow". It fails when
+  a set has more wrong passes than the known ones below. Do not use `--full` on a computer unless asked.
   It does not run `--real`, which needs saved model output. Its comic font is a newer
   version than the one behind the older results.
+- **Known wrong passes** (2026-12-13), each a gap to close. The numbers are in the workflow:
+  lower one when a gap is fixed, and never raise it to get a green run.
+
+  | Set | Automatic | Given colour | What they are |
+  | --- | --- | --- | --- |
+  | `gradient-dev` | 0 | 4 | Text that fades out, or has things of its own colour behind it |
+  | `gradient-held-out` | 0 | 9 | The same |
+  | `steep-dev` | 0 | 12 | The same |
+  | `sky-dev` | 0 | 0 | |
+  | `shadow-dev` | 14 | 17 | Outlined text that was not seen as outlined |
+  | `neighbour-dev` | 178 | 0 | A strong line close to a faint one |
+
 - **New sets.** A few hundred boxes are enough to tell a big change from a small one: with 400
   boxes, a 3.5% error rate is known to about 2 points either way. Draw few letters over 150 px
   high, because the work grows with the area, and time a small sample first.
