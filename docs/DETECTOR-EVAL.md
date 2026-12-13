@@ -3530,3 +3530,14 @@ neither is left, or the held-out run fails, nothing ships from this round and Ad
   `photo-text-black.jpg` line 3 moved down, which becomes "can't confirm".
 
 The code is on the local branch `sky-fix-draft`.
+
+### Decision and the held-out run (registered 2026-12-13, before drawing the set)
+
+After round 2, F2 was also compared on plain text. On the 800 boxes round faint lines that stand
+alone it keeps 558 of 692 correct fails, where L keeps all 692. Adam chose **Method L without F1 or
+F2**, outside the registered rule.
+
+The held-out sky set is now drawn and run once with that code. Its rule 4 is expected to fail
+on wrong colours, as it did on the development set, and is reported either way. Any false pass
+means the fix does not ship. So does a readable text that passed before and no longer does, if
+there are more of those than of new passes.

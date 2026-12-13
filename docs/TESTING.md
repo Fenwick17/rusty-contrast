@@ -1206,7 +1206,8 @@ cargo web-test
   `python3 tools/detector-eval/gradient-cases.py dev target/detector-eval/gradient-dev`;
   steep sets go in `steep-dev` and so on); `--real` runs the corpus. `--neighbour`
   runs two lines close together, drawn by `neighbour-cases.py` into `neighbour-dev`;
-  it has known false passes. Run these
+  it has known false passes. `--sky` runs text on clouds, drawn by `sky-cases.py`
+  into `sky-dev`. Run these
   after any change to `text_finder.rs`: false passes must stay at 0.
 
 ## Definition of done

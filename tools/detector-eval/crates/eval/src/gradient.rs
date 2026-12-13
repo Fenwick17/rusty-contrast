@@ -241,6 +241,14 @@ fn real_images(repo_root: &Path) -> Result<()> {
                 );
                 let answer = estimate_answer(&frame, area, label.colour)?;
                 *colours.entry(answer).or_insert(0) += 1;
+                if std::env::args().any(|arg| arg == "--each") {
+                    println!(
+                        "each {} line {} {}: {alone}, given colour {given}",
+                        image.name,
+                        index + 1,
+                        kind.label()
+                    );
+                }
                 if answer == "High, wrong" || (alone == "fail" && given == "pass") {
                     println!(
                         "{} line {} {}: {answer}, {alone}, given colour {given}",

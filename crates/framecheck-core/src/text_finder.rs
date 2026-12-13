@@ -19,6 +19,10 @@
 //! 3. **Check the letters.** A shape with soft edges, very thick strokes, long
 //!    straight runs or a colour edge inside it is not trusted as a letter.
 //!
+//! When something that is not a letter stands out too, such as a cloud, one
+//! colour that looks like a line of letters on its own is the text, and the
+//! rest is background ("Sky read as text" in the same document).
+//!
 //! When these steps do not give a clear answer the finder says so. It never
 //! guesses.
 
@@ -29,7 +33,7 @@ use serde::Serialize;
 use crate::color::Rgb8;
 use crate::flat::DEFAULT_TEXT_TOLERANCE;
 use crate::frame::Frame;
-use crate::memory::{AreaMemory, StandingOut};
+use crate::memory::{AreaMemory, Followed, StandingOut};
 use crate::pixel_grid::{Bounds, Counts, Grid, MIN_SHAPE_PIXELS, distance, upper_middle};
 use crate::report::AreaBox;
 use crate::text_colour::{
@@ -55,6 +59,11 @@ const LEFT_OVER_PART: f64 = 0.03;
 /// The text found must account for this share of what stands out, and must
 /// itself differ from its surroundings in this share of its pixels.
 const EXPLAINED_SHARE: f64 = 0.80;
+
+/// A line of letters has at least this many shapes over this share of the
+/// area's width.
+const LINE_SHAPES: usize = 3;
+const LINE_WIDTH: f64 = 0.50;
 
 /// The share of a letter's outline that must be a sharp change of colour.
 const MIN_SHARP_SHARE: f64 = 0.80;
@@ -262,15 +271,18 @@ impl TextFinder {
         let mut rejected = false;
         let question = (self.asked, self.config.tolerance);
         let standing_out = memory.standing_out.get(&question).unwrap_or_else(|| {
-            let answer = self.everything_standing_out();
+            let answer = self.standing_out();
             memory.standing_out.keep(question, answer.clone());
             answer
         });
-        if let Some((text, colour)) = standing_out {
+        if let Some((text, colour)) = standing_out.everything {
             self.check_outline(&text)?;
             let letters = self.letters(text)?;
             if !letters.rejected {
                 return Ok(self.describe(letters, rgb(colour)));
+            }
+            if let Some((text, colour)) = standing_out.letters_only {
+                return Ok(self.describe(self.letters(text)?, rgb(colour)));
             }
             rejected = true;
         }
@@ -445,37 +457,106 @@ impl TextFinder {
         Some(distance(side, grid.median(found.iter().copied())?))
     }
 
-    /// Find the text from the commonest colour that stands out, then pick up
-    /// further colours while something that stands out is left over. Returns
-    /// the text and its commonest colour, or `None` when too much stays left
-    /// over or what was found is mostly background.
-    fn everything_standing_out(&self) -> StandingOut {
+    /// Find what stands out. When some of it does not look like letters, also
+    /// look for one colour that does.
+    fn standing_out(&self) -> StandingOut {
+        let followed = self.follow_what_stands_out();
+        let everything = self.everything(&followed);
+        let all_letters = (everything.iter())
+            .all(|(text, _)| (self.letters(text.clone())).is_ok_and(|found| !found.rejected));
+        let letters_only = if all_letters {
+            None
+        } else {
+            self.letters_only(followed)
+        };
+        StandingOut {
+            everything,
+            letters_only,
+        }
+    }
+
+    /// Follow the commonest colour that stands out, then further colours while
+    /// something that stands out is left over. Each has its own text.
+    fn follow_what_stands_out(&self) -> Vec<(Vec<bool>, [u8; 3])> {
         let total = self.standing_out.len() as f64;
         let mut text = vec![false; self.grid.pixels.len()];
-        let mut first = None;
+        let mut followed = Vec::new();
         for _ in 0..MAX_STARTS {
             let left = self.left_over(&text);
             if (left.len() as f64) < LEFT_OVER_PART * total {
                 break;
             }
-            let colour = self.commonest(&left)?;
-            first.get_or_insert(colour);
-            for (text, more) in text.iter_mut().zip(self.continue_from(colour)) {
-                *text |= more;
-            }
+            let Some(colour) = self.commonest(&left) else {
+                break;
+            };
+            let more = self.continue_from(colour);
+            add(&mut text, &more);
+            followed.push((more, colour));
+        }
+        followed
+    }
+
+    /// All the text together and its commonest colour, or `None` when too much
+    /// stays left over or what was found is mostly background.
+    fn everything(&self, followed: &[(Vec<bool>, [u8; 3])]) -> Followed {
+        let total = self.standing_out.len() as f64;
+        let &(_, first) = followed.first()?;
+        let mut text = vec![false; self.grid.pixels.len()];
+        for (more, _) in followed {
+            add(&mut text, more);
         }
         let left = self.left_over(&text).len() as f64;
-        let found = text.iter().filter(|&&is_text| is_text).count() as f64;
+        let found = count(&text) as f64;
         let distinct = (text.iter().zip(&self.contrast))
             .filter(|&(&is_text, &contrast)| is_text && contrast > JUMP)
             .count() as f64;
         let explained =
             left <= (1.0 - EXPLAINED_SHARE) * total && distinct >= EXPLAINED_SHARE * found;
-        if explained {
-            Some((text, first?))
-        } else {
-            None
+        explained.then_some((text, first))
+    }
+
+    /// The text of the only colour that looks like a line of letters, when the
+    /// rest holds something else, such as clouds behind the text.
+    fn letters_only(&self, mut followed: Vec<(Vec<bool>, [u8; 3])>) -> Followed {
+        let mut clean = (0..followed.len()).filter(|&this| {
+            let (text, _) = &followed[this];
+            let mut rest = vec![false; text.len()];
+            for (other, _) in &followed {
+                add(&mut rest, other);
+            }
+            for (rest, &is_text) in rest.iter_mut().zip(text) {
+                *rest &= !is_text;
+            }
+            self.is_a_line_of_letters(text) && self.has_more_than_letters(rest)
+        });
+        let (only, another) = (clean.next()?, clean.next());
+        another.is_none().then(|| followed.swap_remove(only))
+    }
+
+    fn is_a_line_of_letters(&self, text: &[bool]) -> bool {
+        let grid = &self.grid;
+        let Ok(found) = self.letters(text.to_vec()) else {
+            return false;
+        };
+        if found.rejected || found.steep || self.check_outline(text).is_err() {
+            return false;
         }
+        let shapes = (grid.shapes(text).iter())
+            .filter(|shape| (shape.iter()).any(|&index| self.area.contains(grid.position(index))))
+            .count();
+        let inside: Vec<usize> = (grid.within(self.area))
+            .filter(|&index| text[index])
+            .collect();
+        shapes >= LINE_SHAPES
+            && (grid.bounds(&inside)).is_some_and(|bounds| {
+                bounds.width() as f64 >= LINE_WIDTH * self.area.width() as f64
+            })
+    }
+
+    /// Whether some of what else was found does not look like letters.
+    fn has_more_than_letters(&self, rest: Vec<bool>) -> bool {
+        let size = count(&rest);
+        (self.letters(rest)).map_or(0, |found| count(&found.text)) < size
     }
 
     /// What stands out and is neither text nor a blurred edge of it.
@@ -765,6 +846,17 @@ impl TextFinder {
         };
         Some((colours, by))
     }
+}
+
+/// Add more text to some text.
+fn add(text: &mut [bool], more: &[bool]) {
+    for (text, &more) in text.iter_mut().zip(more) {
+        *text |= more;
+    }
+}
+
+fn count(text: &[bool]) -> usize {
+    text.iter().filter(|&&is_text| is_text).count()
 }
 
 /// A connected group of similar pixels that may be part of the text.
@@ -1368,14 +1460,14 @@ mod tests {
             35..50 if (3..7).contains(&y) => grey(120),
             _ => grey(0),
         });
-        let (text, colour) = finder.everything_standing_out().expect("found");
+        let (text, colour) = finder.standing_out().everything.expect("found");
         assert_eq!(colour, grey(220));
         assert_eq!(text.iter().filter(|&&is_text| is_text).count(), 35 * 4);
     }
 
     #[test]
     fn nothing_standing_out_is_no_answer() {
-        assert!(stripes(4, &[10; 8]).everything_standing_out().is_none());
+        assert!(stripes(4, &[10; 8]).standing_out().everything.is_none());
     }
 
     #[test]
@@ -1392,7 +1484,8 @@ mod tests {
                     grey(0)
                 }
             })
-            .everything_standing_out()
+            .standing_out()
+            .everything
         };
         assert!(words(7).is_some());
         assert!(words(8).is_none());
@@ -1405,10 +1498,171 @@ mod tests {
             let mut finder = stripes(1, &[200; 100]);
             finder.contrast[..background].fill(JUMP);
             finder.standing_out = (background..100).collect();
-            finder.everything_standing_out().is_some()
+            finder.standing_out().everything.is_some()
         };
         assert!(on_background(20));
         assert!(!on_background(21));
+    }
+
+    // One colour that looks like letters, with something else behind it.
+
+    /// Upright strokes, 8 x 40 pixels each, that start at these columns.
+    fn strokes(starts: &'static [usize]) -> impl Fn(usize, usize) -> bool {
+        move |x, y| (10..50).contains(&y) && starts.iter().any(|&s| (s..s + 8).contains(&x))
+    }
+
+    /// A 40 x 40 block. It is 20 deep, far too thick for a letter 40 high.
+    fn block(left: usize) -> impl Fn(usize, usize) -> bool {
+        move |x, y| (10..50).contains(&y) && (left..left + 40).contains(&x)
+    }
+
+    fn mask(finder: &TextFinder, inside: impl Fn(usize, usize) -> bool) -> Vec<bool> {
+        (0..finder.grid.pixels.len())
+            .map(|index| {
+                let (x, y) = finder.grid.position(index);
+                inside(x, y)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn letters_are_kept_when_a_block_stands_out_too() {
+        // The letters have 1,888 pixels. With a block of 1,600 they are the
+        // commonest colour; with two blocks the block's colour is.
+        for blocks in [&[145][..], &[145, 200]] {
+            let is_block = |x: usize, y: usize| blocks.iter().any(|&left| block(left)(x, y));
+            let finder = finder((240, 60), grey(0), |x, y| {
+                match (lift(x, y), is_block(x, y)) {
+                    (true, _) => grey(250),
+                    (_, true) => grey(120),
+                    _ => grey(0),
+                }
+            });
+            let found = finder.standing_out();
+            assert!(
+                finder
+                    .letters(found.everything.expect("all of it").0)
+                    .expect("some")
+                    .rejected
+            );
+            assert_eq!(found.letters_only, Some((mask(&finder, lift), grey(250))));
+
+            let text = (finder.in_image(None, &mut AreaMemory::default())).expect("found");
+            assert_eq!(text.colour, Rgb8::new(250, 250, 250));
+            assert_eq!(text.text, mask(&finder, lift));
+            assert!(!text.rejected);
+            // The block is background, compared with the letters.
+            assert_eq!(
+                text.compare_with[30 * 240 + 160],
+                Some(Rgb8::new(250, 250, 250))
+            );
+        }
+    }
+
+    #[test]
+    fn two_colours_that_both_look_like_letters_are_not_chosen_between() {
+        let first = strokes(&[10, 40, 70, 100, 130]);
+        let second = strokes(&[25, 55, 85, 115, 145]);
+        let third = block(155);
+        let finder = finder((200, 60), grey(0), |x, y| {
+            match (first(x, y), second(x, y), third(x, y)) {
+                (true, _, _) => grey(250),
+                (_, true, _) => grey(180),
+                (_, _, true) => grey(110),
+                _ => grey(0),
+            }
+        });
+        let found = finder.standing_out();
+        assert!(found.everything.is_some());
+        assert_eq!(found.letters_only, None);
+    }
+
+    #[test]
+    fn letters_alone_need_no_choice() {
+        let finder = finder((240, 60), grey(0), |x, y| {
+            if lift(x, y) { grey(250) } else { grey(0) }
+        });
+        let found = finder.standing_out();
+        assert!(found.everything.is_some());
+        assert_eq!(found.letters_only, None);
+    }
+
+    #[test]
+    fn a_line_has_three_shapes_over_half_of_the_area() {
+        let is_line = |width: usize, starts: &'static [usize]| {
+            let inside = strokes(starts);
+            let finder = finder((width, 60), grey(0), |x, y| {
+                if inside(x, y) { grey(250) } else { grey(0) }
+            });
+            finder.is_a_line_of_letters(&mask(&finder, inside))
+        };
+        // From 10 to 110 is 100 pixels.
+        assert!(is_line(200, &[10, 50, 102]));
+        assert!(!is_line(201, &[10, 50, 102]));
+        assert!(!is_line(200, &[10, 102]));
+    }
+
+    #[test]
+    fn only_shapes_that_reach_into_the_area_make_a_line() {
+        let inside = strokes(&[10, 50, 90]);
+        let mut finder = finder((110, 60), grey(0), |x, y| {
+            if inside(x, y) { grey(250) } else { grey(0) }
+        });
+        let text = mask(&finder, inside);
+        assert!(finder.is_a_line_of_letters(&text));
+        // The first stroke is in columns 10 to 17.
+        finder.area.left = 17;
+        assert!(finder.is_a_line_of_letters(&text));
+        finder.area.left = 18;
+        assert!(!finder.is_a_line_of_letters(&text));
+    }
+
+    #[test]
+    fn a_line_is_not_steep_rejected_or_outlined() {
+        let line =
+            |local: u8, ink: &dyn Fn(usize, usize) -> u8, text: &dyn Fn(usize, usize) -> bool| {
+                let finder = finder((200, 60), grey(local), |x, y| grey(ink(x, y)));
+                finder.is_a_line_of_letters(&mask(&finder, text))
+            };
+        assert!(line(0, &|x, y| if lift(x, y) { 250 } else { 0 }, &lift));
+        // Four levels a row, 96 to 252.
+        assert!(!line(
+            0,
+            &|x, y| if lift(x, y) {
+                (96 + 4 * (y - 10)) as u8
+            } else {
+                0
+            },
+            &lift
+        ));
+        let with_block = |x: usize, y: usize| lift(x, y) || block(145)(x, y);
+        assert!(!line(
+            0,
+            &|x, y| if with_block(x, y) { 250 } else { 0 },
+            &with_block
+        ));
+        // A black line, 2 wide, round the letters on mid grey.
+        let outlined = |x: usize, y: usize| {
+            let near = (x.saturating_sub(2)..=x + 2)
+                .any(|x| (y.saturating_sub(2)..=y + 2).any(|y| lift(x, y)));
+            match (lift(x, y), near) {
+                (true, _) => 250,
+                (_, true) => 0,
+                _ => 128,
+            }
+        };
+        assert!(!line(128, &outlined, &lift));
+    }
+
+    #[test]
+    fn the_rest_must_hold_something_that_is_not_a_letter() {
+        let both = |x: usize, y: usize| lift(x, y) || block(145)(x, y);
+        let finder = finder((200, 60), grey(0), |x, y| {
+            if both(x, y) { grey(250) } else { grey(0) }
+        });
+        assert!(!finder.has_more_than_letters(mask(&finder, lift)));
+        assert!(finder.has_more_than_letters(mask(&finder, both)));
+        assert!(finder.has_more_than_letters(mask(&finder, block(145))));
     }
 
     #[test]
@@ -1862,7 +2116,7 @@ mod tests {
                 }
             });
             assert_eq!(finder.standing_out.len(), 100);
-            finder.everything_standing_out().expect("found").0[56]
+            finder.standing_out().everything.expect("found").0[56]
         };
         assert!(dot_is_text(3));
         assert!(!dot_is_text(2));
@@ -1870,12 +2124,18 @@ mod tests {
 
     #[test]
     fn text_read_again_from_an_estimate_stays_rejected() {
-        // The line is dropped when everything is read. From the estimate alone
-        // only the letters are found, but the picture was not clear.
-        let (finder, _) = lift_finder(
-            |x, y| (54..58).contains(&y) && (10..70).contains(&x),
-            |_, y| if y >= 54 { grey(120) } else { grey(250) },
-        );
+        // The line is dropped when everything is read. The letters span 120 of
+        // 250 columns, too few to be a line of letters on their own. From the
+        // estimate only the letters are found, but the picture was not clear.
+        let finder = finder((250, 60), grey(0), |x, y| {
+            if lift(x, y) {
+                grey(250)
+            } else if (54..58).contains(&y) && (10..70).contains(&x) {
+                grey(120)
+            } else {
+                grey(0)
+            }
+        });
         let mut memory = AreaMemory::default();
         assert_eq!(
             finder.in_image(None, &mut memory).err(),
@@ -1884,7 +2144,7 @@ mod tests {
         let found = finder
             .in_image(Some(Rgb8::new(250, 250, 250)), &mut memory)
             .expect("found");
-        assert_eq!(found.text, lift_mask(&finder));
+        assert_eq!(found.text, mask(&finder, lift));
         assert!(found.rejected);
     }
 

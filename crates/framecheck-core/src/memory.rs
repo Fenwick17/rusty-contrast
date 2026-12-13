@@ -10,8 +10,17 @@ use crate::report::AreaBox;
 /// How many answers of each kind are kept. The oldest goes first.
 const KEPT: usize = 64;
 
-/// The text that stands out in an area and its commonest colour, if clear.
-pub(crate) type StandingOut = Option<(Vec<bool>, [u8; 3])>;
+/// Some text and the colour it was followed from, if clear.
+pub(crate) type Followed = Option<(Vec<bool>, [u8; 3])>;
+
+/// What stands out in an area.
+#[derive(Clone)]
+pub(crate) struct StandingOut {
+    /// All of it.
+    pub(crate) everything: Followed,
+    /// The one colour that looks like letters, when not all of it does.
+    pub(crate) letters_only: Followed,
+}
 
 /// Answers about the areas of one image.
 ///
