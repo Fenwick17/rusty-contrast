@@ -3506,3 +3506,27 @@ offers the colours instead of choosing one. Two choices:
 A choice that breaks rule 1 or 2 on the corpus is out. Of the rest, the development set picks
 the fewest false fails and wrong High answers together, then the most correct results. If
 neither is left, or the held-out run fails, nothing ships from this round and Adam decides.
+
+### Round 2 result (2026-12-13): rule not met, Adam decides
+
+| | Before | L | L and F1 | L and F2 |
+| --- | --- | --- | --- | --- |
+| Sky set, real sky: readable text that passes, of 358 | 5 | 303 | 299 | 303 |
+| Sky set, drawn clouds: readable text that passes, of 662 | 318 | 352 | 181 | 352 |
+| Sky set: readable text that fails (needed 47 or fewer) | 95 | 87 | 31 | 43 |
+| Sky set: High and wrong (needed 99 or fewer) | 199 | 196 | 83 | **116** |
+| Corpus: readable text that fails | 8 | 0 | 0 | 0 |
+| Corpus: High and wrong | 14 | 5 | 0 | 4 |
+| Corpus: correct passes and fails lost (needed 0) | | **1** | **99** | **8** |
+| Corpus: correct passes and fails gained | | 40 | | 40 |
+
+- F1 and F2 both break rule 2, and F2 also misses the wrong High limit. So nothing ships
+  by the rule. The held-out set was not drawn and is still unseen.
+- **No false pass was added anywhere**, with L or with L and F2: 0 on the sky set and on all five
+  gradient sets, and 178 as before on `neighbour-dev`. Readable passes on those sets are never
+  fewer than before.
+- What F2 loses: 7 of its 8 are correct fails whose colour becomes a suggestion, 6 of them
+  `photo-contrast-6.jpg` line 3, including its unchanged box. The eighth, also lost by L alone, is
+  `photo-text-black.jpg` line 3 moved down, which becomes "can't confirm".
+
+The code is on the local branch `sky-fix-draft`.
