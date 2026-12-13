@@ -144,4 +144,5 @@ def main():
     print(pictures, "pictures,", len(entries), "boxes,", unsure, "left out as too close")
 
 
-main()
+if __name__ == "__main__":
+    main()

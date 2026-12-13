@@ -90,6 +90,11 @@ const INNER_DEPTH: usize = 3;
 const OWN_BRIGHTNESS: f64 = 40.0;
 const OUTLINE_SHARE: f64 = 0.20;
 
+/// An outline goes all round a letter and a drop shadow falls to one side. With
+/// an arrow of length 1 from the text to each of those pixels, this is how long
+/// the average arrow must be for a shadow.
+const SHADOW_SIDE: f64 = 0.70;
+
 /// Strokes this shallow are so thin that blur alone changes their measurement.
 const THIN_DEPTH: f64 = 2.0;
 
@@ -139,8 +144,13 @@ pub fn estimate_area_colour(
         tolerance: DEFAULT_TEXT_TOLERANCE,
         edge_radius: EDGE,
     };
-    if let Ok(found) = TextFinder::new(frame, area, config).in_image(None, memory) {
-        estimate.colour = Some(found.colour);
+    let finder = TextFinder::new(frame, area, config);
+    let colour = match finder.in_image(None, memory) {
+        Ok(found) => Some(found.colour),
+        Err(_) => finder.what_stands_out(memory).shadowed.map(rgb),
+    };
+    if colour.is_some() {
+        estimate.colour = colour;
         estimate.confidence = TextColourConfidence::High;
     }
     Ok(estimate)
@@ -183,6 +193,17 @@ pub(crate) struct FinderConfig {
     pub(crate) tolerance: u8,
     /// How far blurred edges reach; they are not measured.
     pub(crate) edge_radius: usize,
+}
+
+/// Where a strong colour that is not a blurred edge lies next to some text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hugged {
+    /// Hardly anywhere.
+    No,
+    /// Mostly on one side, as a drop shadow does.
+    OneSide,
+    /// On all sides, as an outline does.
+    AllRound,
 }
 
 /// The letters found, before anything is measured.
@@ -269,12 +290,7 @@ impl TextFinder {
         memory: &mut AreaMemory,
     ) -> Result<FoundText, NotFound> {
         let mut rejected = false;
-        let question = (self.asked, self.config.tolerance);
-        let standing_out = memory.standing_out.get(&question).unwrap_or_else(|| {
-            let answer = self.standing_out();
-            memory.standing_out.keep(question, answer.clone());
-            answer
-        });
+        let standing_out = self.what_stands_out(memory);
         if let Some((text, colour)) = standing_out.everything {
             self.check_outline(&text)?;
             let letters = self.letters(text)?;
@@ -293,6 +309,16 @@ impl TextFinder {
         let mut letters = self.letters(text)?;
         letters.rejected |= rejected;
         Ok(self.describe(letters, colour))
+    }
+
+    /// What stands out, from memory when this area was looked at before.
+    fn what_stands_out(&self, memory: &mut AreaMemory) -> StandingOut {
+        let question = (self.asked, self.config.tolerance);
+        memory.standing_out.get(&question).unwrap_or_else(|| {
+            let answer = self.standing_out();
+            memory.standing_out.keep(question, answer.clone());
+            answer
+        })
     }
 
     /// Whether the pixels of this colour in the area are mostly not background.
@@ -458,20 +484,38 @@ impl TextFinder {
     }
 
     /// Find what stands out. When some of it does not look like letters, also
-    /// look for one colour that does.
+    /// look for one colour that does. When the text seems to be outlined, look
+    /// for one line with a drop shadow.
     fn standing_out(&self) -> StandingOut {
         let followed = self.follow_what_stands_out();
         let everything = self.everything(&followed);
         let all_letters = (everything.iter())
             .all(|(text, _)| (self.letters(text.clone())).is_ok_and(|found| !found.rejected));
-        let letters_only = if all_letters {
-            None
+        // Looking for lines takes long, so only when one could be used.
+        let has_shadow = |(text, _): &(Vec<bool>, _)| self.hugged(text) == Hugged::OneSide;
+        let lines = if all_letters && !followed.iter().any(has_shadow) {
+            Vec::new()
         } else {
-            self.letters_only(followed)
+            self.lines_of_letters(&followed)
+        };
+        let clean: Vec<usize> = (lines.iter())
+            .filter(|&&(_, hugged)| hugged == Hugged::No)
+            .map(|&(this, _)| this)
+            .collect();
+        let letters_only = match clean[..] {
+            [this] => Some(followed[this].clone()),
+            _ => None,
+        };
+        let shadowed = match lines[..] {
+            [(this, Hugged::OneSide)] if self.colour_stands_out(followed[this].1) => {
+                Some(followed[this].1)
+            }
+            _ => None,
         };
         StandingOut {
             everything,
             letters_only,
+            shadowed,
         }
     }
 
@@ -515,30 +559,35 @@ impl TextFinder {
         explained.then_some((text, first))
     }
 
-    /// The text of the only colour that looks like a line of letters, when the
-    /// rest holds something else, such as clouds behind the text.
-    fn letters_only(&self, mut followed: Vec<(Vec<bool>, [u8; 3])>) -> Followed {
-        let mut clean = (0..followed.len()).filter(|&this| {
+    /// The colours that look like a line of letters on their own, when the rest
+    /// is nothing or holds something else, such as clouds behind the text.
+    fn lines_of_letters(&self, followed: &[(Vec<bool>, [u8; 3])]) -> Vec<(usize, Hugged)> {
+        let is_line = |this: usize| {
             let (text, _) = &followed[this];
             let mut rest = vec![false; text.len()];
-            for (other, _) in &followed {
+            for (other, _) in followed {
                 add(&mut rest, other);
             }
             for (rest, &is_text) in rest.iter_mut().zip(text) {
                 *rest &= !is_text;
             }
-            self.is_a_line_of_letters(text) && self.has_more_than_letters(rest)
-        });
-        let (only, another) = (clean.next()?, clean.next());
-        another.is_none().then(|| followed.swap_remove(only))
+            self.is_a_line_of_letters(text)
+                && (!rest.contains(&true) || self.has_more_than_letters(rest))
+        };
+        (0..followed.len())
+            .filter(|&this| is_line(this))
+            .map(|this| (this, self.hugged(&followed[this].0)))
+            .collect()
     }
 
+    /// Whether a colour is a line of letters across the area. It may have a drop
+    /// shadow, but not an outline.
     fn is_a_line_of_letters(&self, text: &[bool]) -> bool {
         let grid = &self.grid;
         let Ok(found) = self.letters(text.to_vec()) else {
             return false;
         };
-        if found.rejected || found.steep || self.check_outline(text).is_err() {
+        if found.rejected || found.steep || self.hugged(text) == Hugged::AllRound {
             return false;
         }
         let shapes = (grid.shapes(text).iter())
@@ -587,25 +636,45 @@ impl TextFinder {
 
     /// Stop when another strong colour hugs the text, as an outline does.
     fn check_outline(&self, text: &[bool]) -> Result<(), NotFound> {
+        match self.hugged(text) {
+            Hugged::No => Ok(()),
+            Hugged::OneSide | Hugged::AllRound => Err(NotFound::LooksOutlined),
+        }
+    }
+
+    /// Whether another strong colour hugs the text, and on which sides.
+    fn hugged(&self, text: &[bool]) -> Hugged {
         let grid = &self.grid;
         let nearest = grid.nearest(text);
-        let own = (self.standing_out.iter())
-            .filter(|&&index| {
-                nearest[index].is_some_and(|(source, far)| {
-                    (1..=NEAR).contains(&far)
-                        && outside_range(
-                            brightness(grid.pixels[index]),
-                            brightness(grid.pixels[source]),
-                            brightness(self.local[index]),
-                        )
-                })
+        // For every pixel that is not a blurred edge, the way to it from the text.
+        let arrows: Vec<(f64, f64)> = (self.standing_out.iter())
+            .filter_map(|&index| {
+                let (source, far) = nearest[index]?;
+                let is_own = (1..=NEAR).contains(&far)
+                    && outside_range(
+                        brightness(grid.pixels[index]),
+                        brightness(grid.pixels[source]),
+                        brightness(self.local[index]),
+                    );
+                let (x, y) = grid.position(index);
+                let (from_x, from_y) = grid.position(source);
+                let across = x as f64 - from_x as f64;
+                let along = y as f64 - from_y as f64;
+                let length = across.hypot(along);
+                is_own.then_some((across / length, along / length))
             })
-            .count();
+            .collect();
+        let own = arrows.len() as f64;
+        let right: f64 = arrows.iter().map(|arrow| arrow.0).sum();
+        let down: f64 = arrows.iter().map(|arrow| arrow.1).sum();
         let size = grid.within(self.area).filter(|&index| text[index]).count();
-        if own as f64 > OUTLINE_SHARE * size as f64 {
-            return Err(NotFound::LooksOutlined);
+        if own <= OUTLINE_SHARE * size as f64 {
+            Hugged::No
+        } else if right.hypot(down) >= SHADOW_SIDE * own {
+            Hugged::OneSide
+        } else {
+            Hugged::AllRound
         }
-        Ok(())
     }
 
     /// Keep the shapes that look like letters. A dropped shape is background.
@@ -1746,6 +1815,170 @@ mod tests {
         };
         assert_eq!(at(3), Err(NotFound::LooksOutlined));
         assert_eq!(at(4), Ok(()));
+    }
+
+    /// Dots of white text ten pixels apart on grey 128, each with one black
+    /// pixel at the offset for its number.
+    fn dots(black: &[(isize, isize)]) -> Hugged {
+        let is_dot = |x: usize, y: usize| y == 5 && x % 10 == 5;
+        let finder = finder((10 * black.len(), 11), grey(128), |x, y| {
+            let (dx, dy) = black[x / 10];
+            let at = ((x / 10 * 10 + 5) as isize + dx, 5 + dy);
+            if is_dot(x, y) {
+                grey(255)
+            } else if at == (x as isize, y as isize) {
+                grey(0)
+            } else {
+                grey(128)
+            }
+        });
+        finder.hugged(&mask(&finder, is_dot))
+    }
+
+    #[test]
+    fn a_shadow_falls_on_one_side() {
+        // Of 40 arrows, 34 one way and 6 the other leave 28, which is 70%.
+        let split = |one: (isize, isize), many: usize, other: (isize, isize)| {
+            let mut black = vec![one; many];
+            black.resize(40, other);
+            dots(&black)
+        };
+        for (dx, dy) in [(0, 1), (0, -1), (1, 0), (-1, 0)] {
+            let other = (-dx, -dy);
+            assert_eq!(split((dx, dy), 40, other), Hugged::OneSide);
+            assert_eq!(split((dx, dy), 34, other), Hugged::OneSide);
+            assert_eq!(split((dx, dy), 33, other), Hugged::AllRound);
+            // How far away the colour is makes no difference.
+            assert_eq!(split((3 * dx, 3 * dy), 33, other), Hugged::AllRound);
+        }
+        // Half to the right and half down: the average arrow is 0.71 long.
+        assert_eq!(split((1, 0), 20, (0, 1)), Hugged::OneSide);
+        assert_eq!(split((2, 2), 35, (-1, -1)), Hugged::OneSide);
+        assert_eq!(split((2, 2), 33, (-1, -1)), Hugged::AllRound);
+    }
+
+    #[test]
+    fn a_shadow_still_stops_a_result() {
+        let finder = finder((240, 60), grey(128), |x, y| grey(with_shadow(lift, x, y)));
+        assert_eq!(
+            finder.check_outline(&mask(&finder, lift)),
+            Err(NotFound::LooksOutlined)
+        );
+    }
+
+    /// Near white letters on grey 128 with a black shadow two pixels down and
+    /// to the right.
+    fn with_shadow(letters: impl Fn(usize, usize) -> bool, x: usize, y: usize) -> u8 {
+        let behind = (1..=2).any(|by| x >= by && y >= by && letters(x - by, y - by));
+        match (letters(x, y), behind) {
+            (true, _) => 250,
+            (_, true) => 0,
+            _ => 128,
+        }
+    }
+
+    #[test]
+    fn the_colour_of_a_line_with_a_shadow_is_known() {
+        // Alone, and beside a block that is not a letter.
+        for is_block in [false, true] {
+            let finder = finder((240, 60), grey(128), |x, y| {
+                if is_block && block(145)(x, y) {
+                    grey(200)
+                } else {
+                    grey(with_shadow(lift, x, y))
+                }
+            });
+            let found = finder.standing_out();
+            assert_eq!(found.shadowed, Some(grey(250)));
+            assert_eq!(found.letters_only, None);
+            assert!(
+                (finder.in_image(None, &mut AreaMemory::default())).is_err(),
+                "only the colour is known"
+            );
+        }
+    }
+
+    #[test]
+    fn the_colour_of_a_line_with_an_outline_is_not_known() {
+        let finder = finder((240, 60), grey(128), |x, y| {
+            let near = (x.saturating_sub(2)..=x + 2)
+                .any(|x| (y.saturating_sub(2)..=y + 2).any(|y| lift(x, y)));
+            match (lift(x, y), near) {
+                (true, _) => grey(250),
+                (_, true) => grey(0),
+                _ if block(145)(x, y) => grey(200),
+                _ => grey(128),
+            }
+        });
+        assert_eq!(finder.standing_out().shadowed, None);
+    }
+
+    #[test]
+    fn a_line_with_a_shadow_is_only_used_when_it_is_the_only_line() {
+        let first = strokes(&[10, 50, 90, 130]);
+        let second = strokes(&[30, 70, 110, 150]);
+        let found = |second_has_shadow: bool| {
+            let finder = finder((240, 60), grey(128), |x, y| {
+                if block(180)(x, y) {
+                    grey(220)
+                } else if second(x, y) {
+                    grey(190)
+                } else if second_has_shadow && with_shadow(&second, x, y) == 0 {
+                    grey(0)
+                } else {
+                    grey(with_shadow(&first, x, y))
+                }
+            });
+            let found = finder.standing_out();
+            (found.letters_only.map(|(_, colour)| colour), found.shadowed)
+        };
+        // The line without a shadow is the text, as before.
+        assert_eq!(found(false), (Some(grey(190)), None));
+        assert_eq!(found(true), (None, None));
+    }
+
+    #[test]
+    fn a_line_with_a_shadow_must_stand_out() {
+        // Only the lowest 18 rows are 56 from the grey. The other 22 of each stroke
+        // are most of it, so their difference decides: it must be more than 48.
+        let letters = strokes(&[10, 50, 90]);
+        let found = |difference: u8| {
+            let mut finder = finder((140, 60), grey(128), |x, y| {
+                match with_shadow(&letters, x, y) {
+                    250 if y >= 32 => grey(184),
+                    250 => grey(128 + difference),
+                    other => grey(other),
+                }
+            });
+            // As in the app, so both parts of a stroke are one colour.
+            finder.config.tolerance = DEFAULT_TEXT_TOLERANCE;
+            finder.standing_out().shadowed
+        };
+        assert_eq!(found(48), None);
+        assert!(found(49).is_some());
+    }
+
+    #[test]
+    fn an_estimate_reads_text_with_a_shadow() {
+        let (width, height) = (200, 60);
+        let bytes = frame_bytes(width, height, |x, y| {
+            if block(145)(x, y) {
+                grey(200)
+            } else {
+                grey(with_shadow(lift, x, y))
+            }
+        });
+        let frame = Frame::new(width, height, &bytes, 0.0).expect("frame");
+        let area = AreaBox {
+            x: 4,
+            y: 4,
+            width: 192,
+            height: 52,
+        };
+        let estimate =
+            estimate_area_colour(&frame, area, &mut AreaMemory::default()).expect("estimate");
+        assert_eq!(estimate.colour, Some(Rgb8::new(250, 250, 250)));
+        assert_eq!(estimate.confidence, TextColourConfidence::High);
     }
 
     // The shapes of letters.

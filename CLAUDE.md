@@ -121,6 +121,9 @@ The real state is below.
    one colour and there is no gradient picker (Adam's decision).
    When clouds or other things stand out too, the one colour that forms a clean line
    of letters is the text and the rest is background (decision "Text on a sky").
+   When the only line of letters has a drop shadow, its colour is still the estimate, but the
+   result stays "CAN'T CONFIRM" ("Shadow mistaken for an outline" in `docs/DETECTOR-EVAL.md`;
+   adopted by Adam although it missed one part of its rule).
    Known gap: close lines in different colours can give a **wrong pass** (178 of 800
    drawn boxes); see "Text from a neighbouring line" in `docs/DETECTOR-EVAL.md`.
 

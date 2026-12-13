@@ -2,7 +2,8 @@
 //!
 //! See "Gradient text from the image alone" in `docs/DETECTOR-EVAL.md`. The sets
 //! are drawn by `tools/detector-eval/gradient-cases.py`. The sets with two lines
-//! close together are from `neighbour-cases.py`.
+//! close together are from `neighbour-cases.py`, text on a sky is from
+//! `sky-cases.py` and lines with a shadow or an outline from `shadow-cases.py`.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -46,14 +47,17 @@ struct Case {
     truth: Truth,
 }
 
+/// The largest difference between two colours in any one channel.
+fn furthest_channel(a: Rgb8, b: Rgb8) -> u8 {
+    (a.r.abs_diff(b.r))
+        .max(a.g.abs_diff(b.g))
+        .max(a.b.abs_diff(b.b))
+}
+
 /// Whether the colour estimated for an area is close to its true colour.
 fn estimate_answer(frame: &Frame, area: AreaBox, truth: Rgb8) -> Result<&'static str> {
     let estimate = estimate_area_colour(frame, area, &mut AreaMemory::default())?;
-    let right = estimate.colour.is_some_and(|colour| {
-        colour.r.abs_diff(truth.r) <= 16
-            && colour.g.abs_diff(truth.g) <= 16
-            && colour.b.abs_diff(truth.b) <= 16
-    });
+    let right = (estimate.colour).is_some_and(|colour| furthest_channel(colour, truth) <= 16);
     Ok(match (estimate.confidence, right) {
         (TextColourConfidence::High, true) => "High, right",
         (TextColourConfidence::High, false) => "High, wrong",
@@ -108,6 +112,8 @@ pub fn run(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
         return real_images(repo_root);
     }
     let name = match (asked("--steep"), asked("--held-out"), asked("--final")) {
+        (_, false, _) if asked("--shadow") => "shadow-dev",
+        (_, true, _) if asked("--shadow") => "shadow-held-out",
         (_, false, _) if asked("--sky") => "sky-dev",
         (_, true, _) if asked("--sky") => "sky-held-out",
         (_, false, _) if asked("--neighbour") => "neighbour-dev",
@@ -148,6 +154,9 @@ pub fn run(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
 
 fn check_cases(folder: &Path, cases: &[Case]) -> Result<Tally> {
     let mut tally = Tally::new();
+    let is = |set: &str| {
+        folder.ends_with(format!("{set}-dev")) || folder.ends_with(format!("{set}-held-out"))
+    };
     for case in cases {
         for extension in ["png", "jpg"] {
             let path = folder.join(format!("{}.{extension}", case.name));
@@ -161,7 +170,7 @@ fn check_cases(folder: &Path, cases: &[Case]) -> Result<Tally> {
                 height,
             };
             let colour = Rgb8::from_hex(&case.colour)?;
-            if folder.ends_with("sky-dev") || folder.ends_with("sky-held-out") {
+            if is("sky") || is("shadow") {
                 let answer = estimate_answer(&frame, area, colour)?;
                 add(
                     &mut tally,
@@ -175,12 +184,12 @@ fn check_cases(folder: &Path, cases: &[Case]) -> Result<Tally> {
                 ("given colour", check(&frame, area, colour, false)?),
             ] {
                 add(&mut tally, format!("{route}: {truth}"), status);
-                if folder.ends_with("sky-dev") || folder.ends_with("sky-held-out") {
+                if is("sky") || is("shadow") {
                     for part in [&case.size, &case.font, &case.fill] {
                         add(&mut tally, format!("{route}: {truth}, {part}"), status);
                     }
                 }
-                if folder.ends_with("neighbour-dev") || folder.ends_with("neighbour-held-out") {
+                if is("neighbour") {
                     let box_kind = &case.box_kind;
                     add(&mut tally, format!("{route}: {truth}, {box_kind}"), status);
                 }
@@ -192,6 +201,21 @@ fn check_cases(folder: &Path, cases: &[Case]) -> Result<Tally> {
                         for part in [&case.font, &case.size, &case.fill] {
                             add(&mut tally, format!("{route}: neat, {part}"), status);
                         }
+                    }
+                }
+                if is("shadow") && route == "automatic" {
+                    let estimate = estimate_area_colour(&frame, area, &mut AreaMemory::default())?;
+                    let off = estimate.colour.map_or(0, |c| furthest_channel(c, colour));
+                    if estimate.confidence == TextColourConfidence::High && off > 64 {
+                        let group = &case.group;
+                        add(&mut tally, format!("High, over 64 off: {group}"), status);
+                    }
+                    if std::env::args().any(|arg| arg == "--each") {
+                        let answer = estimate_answer(&frame, area, colour)?;
+                        println!(
+                            "each {}.{extension} {} {off}: {answer}, {status}",
+                            case.name, case.box_kind
+                        );
                     }
                 }
                 let missed = truth == "readable pass" && status != "pass" && route == "automatic";
