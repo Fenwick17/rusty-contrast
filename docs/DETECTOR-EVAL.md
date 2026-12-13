@@ -3177,7 +3177,7 @@ This set was used to develop the method, so it proves little. The held-out run d
 
 ### Held-out result (2026-12-12): passed
 
-Drawn after commit `b1cf652` and run once, with no change to the method.
+Drawn after commit `0f40510` and run once, with no change to the method.
 
 | Rule | Needed | Result |
 | --- | --- | --- |
