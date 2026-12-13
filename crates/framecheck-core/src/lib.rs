@@ -15,10 +15,15 @@ pub mod detect;
 pub mod flat;
 pub mod frame;
 pub mod heatmap;
+pub mod memory;
 pub mod palette;
+mod pixel_grid;
 pub mod regions;
 pub mod report;
+#[cfg(test)]
+mod test_letters;
 pub mod text_colour;
+pub mod text_finder;
 pub mod text_model;
 
 pub use analyser::{Analyser, Finding};
@@ -40,10 +45,11 @@ pub use flat::{
     AreaReason, CLASS_BACKGROUND, CLASS_EDGE, CLASS_OUTSIDE, CLASS_TEXT, DEFAULT_MAX_TEXT_SHARE,
     DEFAULT_TEXT_TOLERANCE, FlatArea, FlatAreaFinding, FlatAreaResult, FlatConfig, FlatConfigError,
     FlatError, FlatResult, NEAR_TEXT_TOLERANCE, Reliability, Status, analyse_flat, area_status,
-    hex_colour, overall_status, reliability, text_share,
+    check_flat_again, hex_colour, overall_status, reliability, text_share,
 };
 pub use frame::{Frame, FrameError};
 pub use heatmap::{HEATMAP_STRENGTH, HeatmapError, render_flat_heatmap, render_heatmap};
+pub use memory::AreaMemory;
 pub use palette::{
     BUCKET_BITS, BUCKET_COUNT, BUCKETS_PER_CHANNEL, DominantColour, FLAT_COVERAGE_THRESHOLD,
     FLAT_TOP_COLOURS, MIN_SHARE, Palette, dominant_colours, dominant_colours_with_min_share,
@@ -52,7 +58,7 @@ pub use regions::{FailingPixel, Region, group_regions};
 pub use report::{
     AreaBox, BandCount, BandCounts, FlatAreaReport, FlatReport, FlatReportSettings, MODE_FLAT,
     MODE_TEXT_LAYER, MODEL_WCAG2, Report, ReportResult, ReportSettings, SCHEMA_VERSION,
-    build_flat_report,
+    TextColoursReport, build_flat_report,
 };
 pub use text_colour::{
     TEXT_COLOUR_BLEND_DISTANCE, TEXT_COLOUR_BUCKET_BITS, TEXT_COLOUR_HIGH_MARGIN,
@@ -61,6 +67,7 @@ pub use text_colour::{
     TextColourCandidate, TextColourConfidence, TextColourError, TextColourEstimate,
     estimate_text_colour,
 };
+pub use text_finder::{ColourChange, TextColours, estimate_area_colour};
 pub use text_model::{
     DEFAULT_BOX_THRESHOLD, DEFAULT_INPUT_CAP, DEFAULT_PIXEL_THRESHOLD, DEFAULT_UNCLIP_RATIO,
     DetectorParams, IMAGENET_MEAN_RGB, IMAGENET_STD_RGB, INPUT_MULTIPLE, MAX_BOX_AREA_SHARE,

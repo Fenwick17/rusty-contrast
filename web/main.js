@@ -1817,6 +1817,7 @@ function buildRequest() {
       height: area.height,
       colour: area.colour,
       ...(area.outlined ? { outlined: true } : {}),
+      ...(area.colourEstimated ? { estimated: true } : {}),
     })),
     threshold: largeTextInput.checked ? 3.0 : 4.5,
   };

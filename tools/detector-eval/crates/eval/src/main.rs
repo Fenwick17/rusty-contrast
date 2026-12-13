@@ -16,6 +16,7 @@ mod colour_eval;
 mod colour_failures;
 mod colour_method_c;
 mod colour_regions;
+mod gradient;
 mod local_box_diagnostic;
 mod report;
 mod score;
@@ -48,6 +49,13 @@ struct ImageResult {
 fn main() -> Result<()> {
     let repo_root = repo_root()?;
     let paths = EvalPaths::new(repo_root.clone());
+
+    // `--gradient` checks drawn gradient text with the shipped code. Add
+    // `--steep` for strong gradients, `--held-out` for the second set of either,
+    // or `--real` for the corpus.
+    if std::env::args().any(|arg| arg == "--gradient") {
+        return gradient::run(&repo_root, &paths).context("evaluating gradient text");
+    }
 
     // `--local-image` runs the colour diagnostic on explicit boxes on a local
     // image that is not in the corpus.

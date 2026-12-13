@@ -10,6 +10,7 @@ use serde::Serialize;
 use crate::bands::{BAND_FAIL, BAND_PASS, BAND_SEVERE};
 use crate::flat::{AreaReason, FlatConfig, FlatResult, Reliability, Status, hex_colour};
 use crate::regions::Region;
+use crate::text_finder::{ColourChange, TextColours};
 
 /// Version of the JSON schema. Bump this when the shape changes incompatibly.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -149,6 +150,24 @@ pub struct FlatReportSettings {
     pub edge_radius: u32,
 }
 
+/// Two colours that describe text that is not one colour, as `#rrggbb`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TextColoursReport {
+    pub from: String,
+    pub to: String,
+    pub change: ColourChange,
+}
+
+impl From<TextColours> for TextColoursReport {
+    fn from(colours: TextColours) -> Self {
+        Self {
+            from: hex_colour(colours.from),
+            to: hex_colour(colours.to),
+            change: colours.change,
+        }
+    }
+}
+
 /// Per-area result in a flattened-image report.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FlatAreaReport {
@@ -171,6 +190,10 @@ pub struct FlatAreaReport {
     /// Human-readable message for `reason`. Omitted for a measured area.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// The colours of text that is not one colour, such as a gradient. Omitted
+    /// for text of one colour.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_colours: Option<TextColoursReport>,
     pub bands: BandCounts,
     pub regions: Vec<Region>,
     pub regions_total: usize,
@@ -233,6 +256,7 @@ pub fn build_flat_report(
                 message: finding
                     .reason
                     .map(|reason| reason.message(finding.area.colour, config.text_tolerance)),
+                text_colours: finding.text_colours.map(TextColoursReport::from),
                 bands: area_result.bands,
                 regions: area_result.regions[..shown].to_vec(),
                 regions_total: total,
@@ -340,6 +364,7 @@ mod tests {
                 status,
                 failed,
                 reason: None,
+                text_colours: None,
             },
             regions,
             bands: BandCounts::from_counts(1, 2, 3, 6),
@@ -449,6 +474,7 @@ mod tests {
                 status: Status::Unverified,
                 failed: false,
                 reason: Some(AreaReason::NoTextPixels),
+                text_colours: None,
             },
             regions: Vec::new(),
             bands: BandCounts::from_counts(0, 0, 0, 0),
@@ -530,5 +556,17 @@ mod tests {
         assert_eq!(report.status, Status::Pass);
         assert!(report.warnings.is_empty());
         assert_eq!(report.settings.max_regions, 10);
+    }
+
+    #[test]
+    fn text_colours_are_reported_as_hex() {
+        let report = TextColoursReport::from(TextColours {
+            from: Rgb8::new(0xff, 0xdd, 0x00),
+            to: Rgb8::new(0xff, 0x9e, 0x00),
+            change: ColourChange::TopToBottom,
+        });
+        assert_eq!(report.from, "#ffdd00");
+        assert_eq!(report.to, "#ff9e00");
+        assert_eq!(report.change, ColourChange::TopToBottom);
     }
 }

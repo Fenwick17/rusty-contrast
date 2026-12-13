@@ -612,7 +612,9 @@ report JSON, the heatmap bytes, width and height. The analysis runs once.
 }
 ```
 
-Only `areas` is required; every other field defaults to the CLI value. The
+Only `areas` is required; every other field defaults to the CLI value. An area
+may also have `outlined: true` (the user says the text has an outline, shadow or
+glow) and `estimated: true` (the page estimated the colour). The
 report JSON uses the same `schema_version: 1` schema as the CLI.
 
 In JavaScript, read `output.report_json` for the report and call
@@ -1182,6 +1184,28 @@ Run the web tests with:
 ```sh
 cargo web-test
 ```
+
+## Gradient text
+
+- **Unit tests** in `pixel_grid.rs`, `text_finder.rs` and `flat.rs` use pictures
+  of a few pixels, or block letters from `test_letters.rs`, so every expected
+  contrast, count and ratio is worked out by hand in the test.
+- **CLI** (`crates/framecheck-cli/tests/gradient.rs`) and **browser**
+  (`web/tests/gradient-text.spec.js`) use the generated fixture
+  `gradient_lines_400x300.png`, three lines on `#12343f`:
+
+  | Line | Contrast, top to bottom | Expected |
+  | --- | --- | --- |
+  | `#ffdd00` to `#ff9e00` | 9.82 to 6.38:1 | Pass |
+  | `#e0e8ec` to `#406070` | 10.65 to 1.97:1 | Fail |
+  | `#ffffff` to `#c8a000` (steep) | 13.22 to 5.34:1 | Can't confirm |
+
+- **Larger check.** `cargo eval-detect --gradient` with `--steep`, `--held-out` or
+  `--final` runs the shipped core on generated pictures from
+  `tools/detector-eval/gradient-cases.py` (draw a set first, for example
+  `python3 tools/detector-eval/gradient-cases.py dev target/detector-eval/gradient-dev`;
+  steep sets go in `steep-dev` and so on); `--real` runs the corpus. Run these
+  after any change to `text_finder.rs`: false passes must stay at 0.
 
 ## Definition of done
 

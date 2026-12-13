@@ -1,0 +1,536 @@
+//! A small rectangle of pixels and the shape operations the text finder needs.
+
+use std::collections::VecDeque;
+
+use crate::frame::Frame;
+use crate::report::AreaBox;
+
+/// Parts of the text smaller than this are specks, not letters.
+pub(crate) const MIN_SHAPE_PIXELS: usize = 8;
+
+/// The opaque RGB pixels of one rectangle of a frame, row by row.
+#[derive(Debug)]
+pub(crate) struct Grid {
+    pub(crate) width: usize,
+    pub(crate) height: usize,
+    pub(crate) pixels: Vec<[u8; 3]>,
+}
+
+/// How many chosen pixels lie above and to the left of every point, which gives
+/// the number in any box without looking at its pixels.
+pub(crate) struct Counts {
+    across: usize,
+    above_left: Vec<usize>,
+}
+
+impl Counts {
+    pub(crate) fn within(&self, b: Bounds) -> usize {
+        let at = |x: usize, y: usize| self.above_left[y * self.across + x];
+        at(b.right + 1, b.bottom + 1) + at(b.left, b.top)
+            - at(b.left, b.bottom + 1)
+            - at(b.right + 1, b.top)
+    }
+}
+
+/// The largest difference between two colours in any one channel.
+pub(crate) fn distance(a: [u8; 3], b: [u8; 3]) -> u8 {
+    let [r, g, bl] = std::array::from_fn(|channel| a[channel].abs_diff(b[channel]));
+    r.max(g).max(bl)
+}
+
+/// The middle value of each channel (the upper one of an even count).
+pub(crate) fn median(colours: impl Iterator<Item = [u8; 3]>) -> Option<[u8; 3]> {
+    let colours: Vec<[u8; 3]> = colours.collect();
+    if colours.is_empty() {
+        return None;
+    }
+    Some(std::array::from_fn(|channel| {
+        let mut values: Vec<u8> = colours.iter().map(|colour| colour[channel]).collect();
+        upper_middle(&mut values)
+    }))
+}
+
+/// The middle of a list that is not empty (the upper one of an even count).
+pub(crate) fn upper_middle(values: &mut [u8]) -> u8 {
+    let middle = values.len() / 2;
+    *values.select_nth_unstable(middle).1
+}
+
+/// The smallest box round some pixels, with inclusive edges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Bounds {
+    pub(crate) left: usize,
+    pub(crate) right: usize,
+    pub(crate) top: usize,
+    pub(crate) bottom: usize,
+}
+
+impl Bounds {
+    pub(crate) fn width(&self) -> usize {
+        self.right - self.left + 1
+    }
+
+    pub(crate) fn height(&self) -> usize {
+        self.bottom - self.top + 1
+    }
+
+    pub(crate) fn overlaps(&self, other: Self) -> bool {
+        self.left <= other.right
+            && other.left <= self.right
+            && self.top <= other.bottom
+            && other.top <= self.bottom
+    }
+
+    pub(crate) fn contains(&self, (x, y): (usize, usize)) -> bool {
+        (self.left..=self.right).contains(&x) && (self.top..=self.bottom).contains(&y)
+    }
+}
+
+impl Grid {
+    /// Copy a rectangle that lies inside the frame.
+    pub(crate) fn new(frame: &Frame, area: AreaBox) -> Self {
+        let rows = area.y..area.y + area.height;
+        let pixels = rows
+            .flat_map(|y| (area.x..area.x + area.width).map(move |x| (x, y)))
+            .map(|(x, y)| {
+                let pixel = frame.pixel(x, y).expect("the area is inside the frame");
+                [pixel.r, pixel.g, pixel.b]
+            })
+            .collect();
+        Self {
+            width: area.width as usize,
+            height: area.height as usize,
+            pixels,
+        }
+    }
+
+    pub(crate) fn bounds_of_all(&self) -> Bounds {
+        Bounds {
+            left: 0,
+            right: self.width - 1,
+            top: 0,
+            bottom: self.height - 1,
+        }
+    }
+
+    pub(crate) fn position(&self, index: usize) -> (usize, usize) {
+        (index % self.width, index / self.width)
+    }
+
+    /// The pixels up to `radius` away in every direction, including `index`.
+    pub(crate) fn square(
+        &self,
+        index: usize,
+        radius: usize,
+    ) -> impl Iterator<Item = usize> + use<> {
+        let (x, y) = self.position(index);
+        self.within(
+            Bounds {
+                left: x,
+                right: x,
+                top: y,
+                bottom: y,
+            }
+            .grown(radius, self),
+        )
+    }
+
+    /// Every pixel of a box.
+    pub(crate) fn within(&self, b: Bounds) -> impl Iterator<Item = usize> + use<> {
+        let width = self.width;
+        (b.top..=b.bottom).flat_map(move |y| y * width + b.left..=y * width + b.right)
+    }
+
+    /// The pixels above, below, left and right.
+    pub(crate) fn neighbours(&self, index: usize) -> impl Iterator<Item = usize> + use<> {
+        let (x, y) = self.position(index);
+        [
+            (y > 0).then(|| index - self.width),
+            (y + 1 < self.height).then(|| index + self.width),
+            (x > 0).then(|| index - 1),
+            (x + 1 < self.width).then(|| index + 1),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    pub(crate) fn median(&self, indices: impl Iterator<Item = usize>) -> Option<[u8; 3]> {
+        median(indices.map(|index| self.pixels[index]))
+    }
+
+    pub(crate) fn bounds(&self, indices: &[usize]) -> Option<Bounds> {
+        let (&first, rest) = indices.split_first()?;
+        let (x, y) = self.position(first);
+        let start = Bounds {
+            left: x,
+            right: x,
+            top: y,
+            bottom: y,
+        };
+        Some(rest.iter().fold(start, |b, &index| {
+            let (x, y) = self.position(index);
+            Bounds {
+                left: b.left.min(x),
+                right: b.right.max(x),
+                top: b.top.min(y),
+                bottom: b.bottom.max(y),
+            }
+        }))
+    }
+
+    /// For every pixel, how many steps it is to the nearest pixel outside
+    /// `inside`. Beyond the grid counts as outside, so this is how deep a pixel
+    /// sits in its stroke.
+    pub(crate) fn depth(&self, inside: &[bool]) -> Vec<usize> {
+        let mut depth = vec![0; inside.len()];
+        let mut layer: Vec<usize> = (0..inside.len())
+            .filter(|&index| {
+                inside[index]
+                    && (self.on_border(index) || self.square(index, 1).any(|near| !inside[near]))
+            })
+            .collect();
+        let mut steps = 0;
+        while !layer.is_empty() {
+            steps += 1;
+            for &index in &layer {
+                depth[index] = steps;
+            }
+            let mut next: Vec<usize> = (layer.iter())
+                .flat_map(|&index| self.square(index, 1))
+                .filter(|&near| inside[near] && depth[near] == 0)
+                .collect();
+            next.sort_unstable();
+            next.dedup();
+            layer = next;
+        }
+        depth
+    }
+
+    fn on_border(&self, index: usize) -> bool {
+        self.neighbours(index).count() < 4
+    }
+
+    /// The 8-connected parts of `inside`, without the specks.
+    pub(crate) fn shapes(&self, inside: &[bool]) -> Vec<Vec<usize>> {
+        let mut shapes =
+            self.connected(inside.to_vec(), |index| self.square(index, 1), |_, _| true);
+        shapes.retain(|shape| shape.len() >= MIN_SHAPE_PIXELS);
+        shapes
+    }
+
+    /// Groups of neighbouring pixels outside `taken`, where each step from one
+    /// pixel to the next changes the colour by at most `step`.
+    pub(crate) fn similar_groups(&self, taken: &[bool], step: u8) -> Vec<Vec<usize>> {
+        self.connected(
+            taken.iter().map(|taken| !taken).collect(),
+            |index| self.neighbours(index),
+            |a, b| distance(self.pixels[a], self.pixels[b]) <= step,
+        )
+    }
+
+    /// Prepare to count pixels of `inside` in many boxes.
+    pub(crate) fn counts(&self, inside: &[bool]) -> Counts {
+        let across = self.width + 1;
+        let mut above_left = vec![0; across * (self.height + 1)];
+        for (index, &is_inside) in inside.iter().enumerate() {
+            let (x, y) = self.position(index);
+            let at = (y + 1) * across + x + 1;
+            above_left[at] = above_left[at - 1] + above_left[at - across]
+                - above_left[at - across - 1]
+                + usize::from(is_inside);
+        }
+        Counts { across, above_left }
+    }
+
+    /// Split the `waiting` pixels into connected groups.
+    fn connected<I: Iterator<Item = usize>>(
+        &self,
+        mut waiting: Vec<bool>,
+        around: impl Fn(usize) -> I,
+        joined: impl Fn(usize, usize) -> bool,
+    ) -> Vec<Vec<usize>> {
+        let mut groups = Vec::new();
+        for start in 0..waiting.len() {
+            if !std::mem::take(&mut waiting[start]) {
+                continue;
+            }
+            let mut group = Vec::new();
+            let mut queue = VecDeque::from([start]);
+            while let Some(index) = queue.pop_front() {
+                group.push(index);
+                for next in around(index) {
+                    if waiting[next] && joined(index, next) {
+                        waiting[next] = false;
+                        queue.push_back(next);
+                    }
+                }
+            }
+            groups.push(group);
+        }
+        groups
+    }
+
+    /// For every pixel, the nearest pixel of `text` and how far away it is.
+    /// `None` when there is no text.
+    pub(crate) fn nearest(&self, text: &[bool]) -> Vec<Option<(usize, usize)>> {
+        let mut nearest: Vec<Option<(usize, usize)>> = (text.iter().enumerate())
+            .map(|(index, &is_text)| is_text.then_some((index, 0)))
+            .collect();
+        let mut queue: VecDeque<usize> = (0..text.len()).filter(|&index| text[index]).collect();
+        while let Some(index) = queue.pop_front() {
+            let Some((source, far)) = nearest[index] else {
+                continue;
+            };
+            for next in self.square(index, 1) {
+                if nearest[next].is_none() {
+                    nearest[next] = Some((source, far + 1));
+                    queue.push_back(next);
+                }
+            }
+        }
+        nearest
+    }
+}
+
+impl Bounds {
+    /// The box with `by` more pixels on every side, kept inside the grid.
+    pub(crate) fn grown(self, by: usize, grid: &Grid) -> Self {
+        Self {
+            left: self.left.saturating_sub(by),
+            right: (self.right + by).min(grid.width - 1),
+            top: self.top.saturating_sub(by),
+            bottom: (self.bottom + by).min(grid.height - 1),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const B: [u8; 3] = [0, 0, 0];
+    const W: [u8; 3] = [255, 255, 255];
+
+    /// A grid and mask from rows of text, `#` for inside.
+    fn picture(rows: &[&str]) -> (Grid, Vec<bool>) {
+        let inside: Vec<bool> = rows.concat().chars().map(|c| c == '#').collect();
+        let grid = Grid {
+            width: rows[0].len(),
+            height: rows.len(),
+            pixels: inside.iter().map(|&i| if i { W } else { B }).collect(),
+        };
+        (grid, inside)
+    }
+
+    #[test]
+    fn grid_copies_only_the_asked_rectangle() {
+        // 4x3 frame where red is x and green is y.
+        let bytes: Vec<u8> = (0..3u8)
+            .flat_map(|y| (0..4u8).flat_map(move |x| [x, y, 7, 255]))
+            .collect();
+        let frame = Frame::new(4, 3, &bytes, 0.0).expect("frame");
+        let area = AreaBox {
+            x: 1,
+            y: 1,
+            width: 2,
+            height: 2,
+        };
+        let grid = Grid::new(&frame, area);
+        assert_eq!((grid.width, grid.height), (2, 2));
+        assert_eq!(grid.pixels, [[1, 1, 7], [2, 1, 7], [1, 2, 7], [2, 2, 7]]);
+    }
+
+    #[test]
+    fn distance_is_the_largest_channel_difference() {
+        assert_eq!(distance([10, 20, 30], [13, 20, 30]), 3);
+        assert_eq!(distance([10, 20, 30], [10, 15, 30]), 5);
+        assert_eq!(distance([10, 20, 30], [11, 22, 39]), 9);
+        assert_eq!(distance([1, 2, 3], [1, 2, 3]), 0);
+    }
+
+    #[test]
+    fn medians_take_the_middle_or_the_upper_of_two() {
+        assert_eq!(upper_middle(&mut [9, 1, 5]), 5);
+        assert_eq!(upper_middle(&mut [9, 1, 5, 7]), 7);
+        assert_eq!(upper_middle(&mut [4]), 4);
+        // Each channel on its own.
+        let colours = [[1, 30, 5], [2, 10, 5], [3, 20, 9]];
+        assert_eq!(median(colours.into_iter()), Some([2, 20, 5]));
+        assert_eq!(median(std::iter::empty()), None);
+    }
+
+    #[test]
+    fn bounds_measure_hold_and_overlap() {
+        let b = Bounds {
+            left: 2,
+            right: 4,
+            top: 1,
+            bottom: 5,
+        };
+        assert_eq!((b.width(), b.height()), (3, 5));
+        for inside in [(2, 1), (4, 5), (3, 3)] {
+            assert!(b.contains(inside), "{inside:?}");
+        }
+        for outside in [(1, 3), (5, 3), (3, 0), (3, 6)] {
+            assert!(!b.contains(outside), "{outside:?}");
+        }
+        let at = |left, right, top, bottom| Bounds {
+            left,
+            right,
+            top,
+            bottom,
+        };
+        for touching in [at(4, 9, 5, 9), at(0, 2, 0, 1), at(3, 3, 3, 3)] {
+            assert!(b.overlaps(touching), "{touching:?}");
+            assert!(touching.overlaps(b), "{touching:?}");
+        }
+        for apart in [
+            at(5, 9, 1, 5),
+            at(0, 1, 1, 5),
+            at(2, 4, 6, 9),
+            at(2, 4, 0, 0),
+        ] {
+            assert!(!b.overlaps(apart), "{apart:?}");
+            assert!(!apart.overlaps(b), "{apart:?}");
+        }
+    }
+
+    #[test]
+    fn squares_and_boxes_stop_at_the_edges() {
+        let (grid, _) = picture(&["....", "....", "...."]);
+        // Index 5 is (1, 1).
+        assert_eq!(grid.position(6), (2, 1));
+        assert_eq!(
+            grid.square(5, 1).collect::<Vec<_>>(),
+            [0, 1, 2, 4, 5, 6, 8, 9, 10]
+        );
+        assert_eq!(grid.square(11, 1).collect::<Vec<_>>(), [6, 7, 10, 11]);
+        assert_eq!(grid.square(5, 9).count(), 12);
+        assert_eq!(grid.within(grid.bounds_of_all()).count(), 12);
+    }
+
+    #[test]
+    fn neighbours_are_the_four_sides_inside_the_grid() {
+        let (grid, _) = picture(&["...", "...", "..."]);
+        let sorted = |index| {
+            let mut all: Vec<usize> = grid.neighbours(index).collect();
+            all.sort_unstable();
+            all
+        };
+        assert_eq!(sorted(4), [1, 3, 5, 7]);
+        assert_eq!(sorted(0), [1, 3]);
+        assert_eq!(sorted(8), [5, 7]);
+        assert_eq!(sorted(2), [1, 5]);
+    }
+
+    #[test]
+    fn bounds_of_pixels_hold_them_all() {
+        let (grid, _) = picture(&["....", "....", "...."]);
+        // (3, 0), (1, 1) and (2, 2).
+        assert_eq!(
+            grid.bounds(&[3, 5, 10]),
+            Some(Bounds {
+                left: 1,
+                right: 3,
+                top: 0,
+                bottom: 2
+            })
+        );
+        assert_eq!(grid.bounds(&[]), None);
+    }
+
+    #[test]
+    fn depth_counts_steps_from_the_outside() {
+        let (grid, inside) = picture(&[
+            ".......", //
+            ".#####.", ".#####.", ".#####.", ".#####.", ".#####.", ".......",
+        ]);
+        #[rustfmt::skip]
+        let expected = [
+            0, 0, 0, 0, 0, 0, 0,
+            0, 1, 1, 1, 1, 1, 0,
+            0, 1, 2, 2, 2, 1, 0,
+            0, 1, 2, 3, 2, 1, 0,
+            0, 1, 2, 2, 2, 1, 0,
+            0, 1, 1, 1, 1, 1, 0,
+            0, 0, 0, 0, 0, 0, 0,
+        ];
+        assert_eq!(grid.depth(&inside), expected);
+    }
+
+    #[test]
+    fn beyond_the_grid_counts_as_outside_for_depth() {
+        let (grid, inside) = picture(&["###", "###", "###"]);
+        assert_eq!(grid.depth(&inside), [1, 1, 1, 1, 2, 1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn shapes_join_at_corners_and_leave_out_specks() {
+        let (grid, inside) = picture(&[
+            "####....#",
+            "....####.", // Joined to the first row only at a corner.
+            ".........",
+            "#######..", // Seven pixels: one too few.
+        ]);
+        let shapes = grid.shapes(&inside);
+        assert_eq!(shapes.len(), 1);
+        assert_eq!(shapes[0].len(), 9);
+    }
+
+    #[test]
+    fn similar_groups_split_where_the_colour_jumps() {
+        let grey = |v: u8| [v, v, v];
+        let grid = Grid {
+            width: 6,
+            height: 1,
+            pixels: vec![grey(0), grey(8), grey(16), grey(25), grey(30), grey(30)],
+        };
+        let taken = [false, false, false, false, false, true];
+        // Steps of 8 join, the step of 9 does not, and taken pixels are left out.
+        assert_eq!(grid.similar_groups(&taken, 8), [vec![0, 1, 2], vec![3, 4]]);
+    }
+
+    #[test]
+    fn similar_groups_do_not_join_at_corners() {
+        let (grid, _) = picture(&["#.", ".#"]);
+        assert_eq!(grid.similar_groups(&[false; 4], 0).len(), 4);
+    }
+
+    #[test]
+    fn nearest_gives_the_closest_text_and_how_far_it_is() {
+        let (grid, inside) = picture(&["#.....#"]);
+        let nearest = grid.nearest(&inside);
+        assert_eq!(nearest[0], Some((0, 0)));
+        assert_eq!(nearest[2], Some((0, 2)));
+        assert_eq!(nearest[4], Some((6, 2)));
+        // Diagonal steps count as one.
+        let (grid, inside) = picture(&["#...", "....", "...."]);
+        assert_eq!(grid.nearest(&inside)[10], Some((0, 2)));
+        assert_eq!(grid.nearest(&[false; 12]), vec![None; 12]);
+    }
+
+    #[test]
+    fn counts_give_the_number_in_any_box() {
+        let (grid, inside) = picture(&["#.#.", ".##.", "#..#"]);
+        let counts = grid.counts(&inside);
+        assert_eq!(counts.within(grid.bounds_of_all()), 6);
+        for (index, &is_inside) in inside.iter().enumerate() {
+            let (x, y) = grid.position(index);
+            let one = Bounds {
+                left: x,
+                right: x,
+                top: y,
+                bottom: y,
+            };
+            assert_eq!(counts.within(one), usize::from(is_inside), "{index}");
+        }
+        // Columns 1 and 2 of the first two rows: `.#` over `##`.
+        let middle = Bounds {
+            left: 1,
+            right: 2,
+            top: 0,
+            bottom: 1,
+        };
+        assert_eq!(counts.within(middle), 3);
+    }
+}

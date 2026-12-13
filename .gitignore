@@ -33,3 +33,6 @@ out.*
 /tools/detector-eval/models/
 /tools/detector-eval/node_modules/
 /tools/detector-eval/out/
+
+# Python
+__pycache__/

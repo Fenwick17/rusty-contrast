@@ -58,7 +58,7 @@ test('a High estimate pre-fills the colour and shows the marker', async ({
   );
   await expect(page.locator('#estimate-note')).toBeVisible();
   await expect(page.locator('#estimate-note')).toHaveText(
-    'Estimated colours can be wrong, especially for outlined, shadowed or gradient text. Check them.',
+    'Estimated colours can be wrong, especially for outlined or shadowed text. Check them.',
   );
 
   const area = await firstArea(page);

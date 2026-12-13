@@ -23,11 +23,14 @@
 //!
 //! Every field except `areas` is optional and defaults to the CLI value.
 
+use std::cell::RefCell;
+use std::hash::{DefaultHasher, Hasher};
+
 use framecheck_core::{
-    AreaBox, DetectConfig, DetectorParams, FlatArea, FlatConfig, Frame, ModelBox, Rgb8,
-    analyse_flat as core_analyse_flat, boxes_from_map as core_boxes_from_map, build_flat_report,
+    AreaBox, AreaMemory, DetectConfig, DetectorParams, FlatArea, FlatConfig, Frame, ModelBox, Rgb8,
+    boxes_from_map as core_boxes_from_map, build_flat_report, check_flat_again,
     detector_input_size as core_detector_input_size, dominant_colours as core_dominant_colours,
-    estimate_text_colour as core_estimate_text_colour, hex_colour,
+    estimate_area_colour as core_estimate_area_colour, hex_colour,
     prepare_input as core_prepare_input, propose_text_areas as core_propose_text_areas,
     render_flat_heatmap as core_render_flat_heatmap,
 };
@@ -69,6 +72,9 @@ struct AreaRequest {
     /// The text has an outline, shadow or glow, so its result cannot be confirmed.
     #[serde(default)]
     outlined: bool,
+    /// The colour was estimated from the image, not given by the user.
+    #[serde(default)]
+    estimated: bool,
 }
 
 /// The report and heatmap for one flattened-image analysis.
@@ -139,8 +145,10 @@ fn analyse_flat_impl(
 ) -> Result<FlatOutput, String> {
     let request = parse_request(request_json)?;
     let frame = make_frame(rgba, width, height)?;
-    let result = core_analyse_flat(&frame, &request.areas, &request.config)
-        .map_err(|error| error.to_string())?;
+    let result = with_memory(&frame, |memory| {
+        check_flat_again(&frame, &request.areas, &request.config, memory)
+    })
+    .map_err(|error| error.to_string())?;
     let report = build_flat_report(&result, &request.config, request.max_regions);
     let report_json = serde_json::to_string(&report)
         .map_err(|error| format!("could not serialise report: {error}"))?;
@@ -151,6 +159,26 @@ fn analyse_flat_impl(
         heatmap_rgba,
         width,
         height,
+    })
+}
+
+thread_local! {
+    /// What was worked out for the image in use, and which image that is.
+    static MEMORY: RefCell<(u64, AreaMemory)> = RefCell::default();
+}
+
+/// Use what is remembered about this image, and forget any other image.
+fn with_memory<T>(frame: &Frame<'_>, work: impl FnOnce(&mut AreaMemory) -> T) -> T {
+    let mut hasher = DefaultHasher::new();
+    hasher.write_u32(frame.width());
+    hasher.write(frame.rgba());
+    let image = hasher.finish();
+    MEMORY.with_borrow_mut(|(remembered, memory)| {
+        if *remembered != image {
+            *remembered = image;
+            *memory = AreaMemory::default();
+        }
+        work(memory)
     })
 }
 
@@ -452,8 +480,10 @@ struct TextColourJson {
 /// `candidates` array holds up to two of the highest-scoring candidates that
 /// survived Method C's removals, in descending score order, so a caller can
 /// offer them as suggestions when the estimate is uncertain. The estimate is
-/// Method C (ring-median and blend removal) from `docs/DECISIONS.md`; it never
-/// guesses a colour when no candidate remains. Errors are returned as a
+/// `framecheck_core::estimate_area_colour`: the commonest colour of text that
+/// clearly stands out, which can be a gradient, and otherwise Method C
+/// (ring-median and blend removal) from `docs/DECISIONS.md`. It never guesses a
+/// colour when no candidate remains. Errors are returned as a
 /// [`JsError`] with a readable message; this function never panics on bad
 /// input.
 ///
@@ -492,7 +522,10 @@ fn estimate_text_colour_impl(
         width: area_width,
         height: area_height,
     };
-    let estimate = core_estimate_text_colour(&frame, area).map_err(|error| error.to_string())?;
+    let estimate = with_memory(&frame, |memory| {
+        core_estimate_area_colour(&frame, area, memory)
+    })
+    .map_err(|error| error.to_string())?;
     let json = TextColourJson {
         colour: estimate.colour.map(hex_colour),
         confidence: estimate.confidence.label(),
@@ -569,18 +602,16 @@ fn parse_request(json: &str) -> Result<ParsedRequest, String> {
         .areas
         .iter()
         .map(|area| {
-            let flat = FlatArea::new(
+            let mut flat = FlatArea::new(
                 area.x,
                 area.y,
                 area.width,
                 area.height,
                 Rgb8::from_hex(&area.colour).map_err(|error| error.to_string())?,
             );
-            Ok(if area.outlined {
-                flat.with_outline()
-            } else {
-                flat
-            })
+            flat.outlined = area.outlined;
+            flat.estimated = area.estimated;
+            Ok(flat)
         })
         .collect::<Result<Vec<_>, String>>()?;
 
@@ -1164,5 +1195,42 @@ mod tests {
                 .expect("warning string")
                 .contains("looks photographic")
         );
+    }
+
+    fn one_area(report: &str) -> serde_json::Value {
+        let report: serde_json::Value = serde_json::from_str(report).expect("valid JSON");
+        report["areas"][0].clone()
+    }
+
+    #[test]
+    fn an_estimated_colour_is_not_trusted_for_a_pass() {
+        // A 60x60 white block is too thick to be letters, so only a colour the
+        // user gives can pass.
+        let rgba = image(100, 100, [0, 0, 0], (20, 20, 60, 60), [255, 255, 255]);
+        let check = |extra: &str| {
+            let request = format!(
+                r##"{{"areas":[{{"x":5,"y":5,"width":90,"height":90,"colour":"#ffffff"{extra}}}],"max_text_share":1}}"##
+            );
+            let output = analyse_flat_impl(&rgba, 100, 100, &request).expect("analysis");
+            one_area(&output.report_json)
+        };
+        assert_eq!(check("")["status"], "pass");
+        let estimated = check(r#","estimated":true"#);
+        assert_eq!(estimated["status"], "unverified");
+        assert_eq!(estimated["reason"], "text_not_separated");
+    }
+
+    #[test]
+    fn answers_are_forgotten_when_the_image_changes() {
+        let request = r##"{"areas":[{"x":0,"y":0,"width":40,"height":40,"colour":"#ffffff"}]}"##;
+        let status = |background: u8| {
+            let rgba = image(40, 40, [background; 3], (10, 10, 4, 20), [255, 255, 255]);
+            let output = analyse_flat_impl(&rgba, 40, 40, request).expect("analysis");
+            one_area(&output.report_json)["status"].clone()
+        };
+        // White on black is 21:1 and on #c8c8c8 1.67:1.
+        assert_eq!(status(0), "pass");
+        assert_eq!(status(200), "fail");
+        assert_eq!(status(0), "pass");
     }
 }
