@@ -1,6 +1,6 @@
 # Web-only audit (2026-12-14)
 
-Frame Check is a web app only. This is a record of everything in the repository
+Contrasty is a web app only. This is a record of everything in the repository
 that was about a desktop or standalone app, and what was done with it. Line
 numbers are those of commit `ae6a3d6`, before the clean-up.
 
@@ -48,8 +48,8 @@ commands, the GitHub workflows, `netlify.toml` and `ROADMAP.md` slice 6.
 
 | Where | Why |
 |---|---|
-| `crates/framecheck-cli/`, with its `clap` and `image` dependencies, and "native-only" in its manifest and `clippy.toml:10` | Development tool: the parity, truth and fixture tests use it |
-| `framecheck-core` rules: no file system, processes, threads or clock (`AGENTS.md:18`, `ROADMAP.md:84`, `docs/DECISIONS.md:34`, `clippy.toml`) | The web app runs core as WASM, where these fail |
+| `crates/contrasty-cli/`, with its `clap` and `image` dependencies, and "native-only" in its manifest and `clippy.toml:10` | Development tool: the parity, truth and fixture tests use it |
+| `contrasty-core` rules: no file system, processes, threads or clock (`AGENTS.md:18`, `ROADMAP.md:84`, `docs/DECISIONS.md:34`, `clippy.toml`) | The web app runs core as WASM, where these fail |
 | RTen fallback note (`CLAUDE.md:79`, `docs/DECISIONS.md:309`) | It is a browser runtime option |
 | `tools/detector-eval/`, `onnxruntime-node` and "native" timings in `docs/DETECTOR-EVAL.md` | Development only. That document never mentions a desktop app, so it needs no note |
 | Model consent, cache, remove button and the privacy rules | They describe the web app |
@@ -58,7 +58,7 @@ commands, the GitHub workflows, `netlify.toml` and `ROADMAP.md` slice 6.
 | `windows-sys` and similar in `Cargo.lock` | Platform support of ordinary crates used by the CLI and tools |
 | "native" `<dialog>`, file and colour inputs in `docs/`, `web/` | Means built-in browser controls |
 | "no bundler" in `CLAUDE.md:22`, `docs/DECISIONS.md:168`, `docs/TESTING.md:262` | About JavaScript bundling |
-| `docs/TESTING.md:133`, `crates/framecheck-xtask/src/main.rs:575`, `web/tests/layout.spec.js:71` | "desktop" means the developer's computer, or a wide browser window |
+| `docs/TESTING.md:133`, `crates/contrasty-xtask/src/main.rs:575`, `web/tests/layout.spec.js:71` | "desktop" means the developer's computer, or a wide browser window |
 | `docs/DECISIONS.md:22` "redistributed" | About licences |
 | `web/models/` and `web/third-party/` licence texts | Legal text; must not change |
 | `.agents/skills/` | Read-only reference material from other projects |

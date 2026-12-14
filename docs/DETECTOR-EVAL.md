@@ -1,5 +1,8 @@
 # Detector evaluation (Slice 5c.2-1b and 5c.2-1c)
 
+Note (2026-12-14): `framecheck-*` is now `contrasty-*`. This file keeps the old
+names, because it records past work.
+
 This is a development spike. It measures how well candidate text detectors find
 overlay text on a small labelled corpus, so the detector for Slice 5c.2-2 can be
 chosen on evidence. **No detector is integrated into the app in this slice.**

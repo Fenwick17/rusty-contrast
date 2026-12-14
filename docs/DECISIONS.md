@@ -8,13 +8,15 @@ Settled design decisions for Contrasty. Read this before starting a slice. If a 
 - Order: WCAG checks on images in the web app first, then APCA as a toggle
 - **Images only (2026-12-14).** Video, animated text and flash detection are out of scope. The earlier "Phase 2" plan for them was dropped: it relied on running `ffmpeg` from the CLI, which a web page cannot do
 - WCAG 2.x contrast comes first and must be solid before APCA is added
-- Cargo workspace: `framecheck-core` (pure library), `framecheck-cli` (development and test tool), `framecheck-wasm` (WASM wrapper) and `framecheck-xtask` (workspace automation); `web/` is the browser UI
+- Cargo workspace: `contrasty-core` (pure library), `contrasty-cli` (development and test tool), `contrasty-wasm` (WASM wrapper) and `contrasty-xtask` (workspace automation); `web/` is the browser UI
 - Colour space: sRGB only. HDR and wide-gamut are out of scope
 
 ## Name and web address (2026-12-14)
 
 - **The app is called Contrasty.** It was called Frame Check.
-- **Crates, the binary and the WASM files keep their `framecheck` names for now.** A later pull request renames them.
+- **`framecheck-*` is now `contrasty-*`.** The crates, the binary (`contrasty`) and the WASM files (`contrasty_wasm`) were renamed too. Older decisions below keep the old names, because they record past work.
+- **The GitHub repository is still `rusty-contrast`.**
+- **The crates have `publish = false`**, so none can be released to crates.io by accident.
 - **The model cache name `framecheck-detector-v1` is kept on purpose.** Renaming it would make everyone download the 16.7 MB again and leave the old copy on their device.
 - **Web address:** `contrasty.io` and `contrasty.co.uk` are registered or available. One of them will be the main address; which one is not decided yet.
 - **Choose the main address before sharing the site.** Browsers keep storage per address, so changing it later forces everyone to download the model again, and the page cannot move the stored copy.
@@ -24,7 +26,7 @@ Settled design decisions for Contrasty. Read this before starting a slice. If a 
 - **The product is the web app.** No desktop or native build is planned, with Tauri or anything else.
 - **Images stay on the device**, in the browser. Nothing about the privacy rules below changes.
 - **The CLI stays as a development and test tool.** The parity, truth and fixture tests use it. It is not packaged or published for users.
-- **`framecheck-core` stays pure and WASM-safe**, because the browser runs it.
+- **`contrasty-core` stays pure and WASM-safe**, because the browser runs it.
 - **Optional later:** a PWA, so the page opens offline.
 - `docs/WEB-ONLY-AUDIT.md` records what was removed, rewritten and kept.
 
@@ -46,7 +48,7 @@ These are standing product constraints. They apply to every slice, not only the 
 - Use `as_chunks::<4>()` for RGBA pixel iteration with an explicit empty-remainder assertion (clippy `chunks_exact_to_as_chunks`)
 - Never use `#[allow]` or change lint config to make a check pass; ask first
 
-## framecheck-core boundary
+## contrasty-core boundary
 
 - Raw RGBA buffers in; findings, reports and buffers out
 - No filesystem, no `std::process`, no threads, no `Instant`/`SystemTime`
@@ -634,7 +636,7 @@ Method, experiment and results: "Letters hidden by their own colour" in `docs/DE
 - Flat-mode reliability tests: unit tests for `text_share`, the reliability rule (text share and background proximity) and all four pass/fail x ok/low status combinations; generated fixtures for a high-text-share unverified area and a reliable failing area; manifest keys `status` (top level) and `reliability`/`status` (per area)
 - Palette tests: unit tests for hand-computed shares, ties, the 0.1 percent cut-off, the lower `dominant_colours_with_min_share` cut-off, adjacent-bucket merging, determinism, `max_colours` and a single-colour image; property tests for shares in [0, 1], shares summing to at most 1, pixel counts summing to at most width x height, output length at most `max_colours` and non-increasing order; the fixture coverage table above; Playwright tests for the swatches on the parity, real and gradient images
 - Detection tests: unit tests for the confidence boundaries, the padding basis (including the line's own median), the grouping expansions (including each component's own margin), the component height, the overlap rule, the per-channel tolerance, the fill and height bounds, the connectivity (U, pi and vertical-line shapes), the edge rows, the overlap retry and the deterministic output; property tests for proposals inside the image, no overlaps, the `max_proposals` cap and determinism; fixture tests for `text_rows` PNG and JPEG at qualities 75 and 85, the negative fixtures, the blind spot, the mixed-confidence fixture, the `mixed_sizes` two-size fixture, the `small_caption_1080x1920` below-cut-off fixture, the real image and the real-image pipeline; WASM unit tests for the JSON shape, the options and the errors; Playwright tests for the suggestions list, Add as area, Dismiss, Add all, the real image, the photographic warning, the no-text message and a keyboard-only run; axe states for suggestions with High and Low confidence, no suggestions and the photographic warning
-- Mutation testing: `cargo mutants -p framecheck-core` must report zero unexplained missed mutants (equivalent mutants are excluded in `.cargo/mutants.toml` with a comment). The symmetric `+`/`-` neighbour visits in `group_indices`, `dominant_colours` and `detect::flood_fill` are excluded because they visit the same neighbour set in a different order, and the result is order-independent
+- Mutation testing: `cargo mutants -p contrasty-core` must report zero unexplained missed mutants (equivalent mutants are excluded in `.cargo/mutants.toml` with a comment). The symmetric `+`/`-` neighbour visits in `group_indices`, `dominant_colours` and `detect::flood_fill` are excluded because they visit the same neighbour set in a different order, and the result is order-independent
 - Mutation timeouts: `cargo mutate` exits non-zero only for missed mutants or errors. A mutant that makes the code hang is caught by the test suite (cargo-mutants kills it at the test timeout), so timeouts are counted as caught and listed separately rather than failing the run. Two `boxes_from_map` flood-fill mutants (`text_model.rs:323:38: replace && with ||` and `text_model.rs:323:41: delete !`) time out because they defeat the `!visited[neighbour]` guard and the loop has no visited check at pop; they are neither excluded nor guarded
 - Test profiles: `[profile.test] opt-level = 1` speeds the normal suite, including the CLI binary the manifest suite runs. Mutation testing uses `[profile.mutants]` (inherits test, `opt-level = 0`) because every mutant rebuilds the crate and an optimised build triples that cost. `cargo mutate` passes `--profile mutants`
 - Mutation exclusions are matched by function name where possible. The `group_components` prune `+` exclusion matches the column (`detect\.rs:\d+:71: ...`) rather than the line number, so a change above the function does not break it. A function-name-only exclusion would also hide the first `+` mutant, which is not equivalent
@@ -649,10 +651,10 @@ Method, experiment and results: "Letters hidden by their own colour" in `docs/DE
   1. `cargo fmt --all -- --check`
   2. `cargo clippy --workspace --all-targets -- -D warnings`
   3. `cargo test --workspace`
-  4. `cargo build -p framecheck-core --target wasm32-unknown-unknown`
-  5. `cargo build -p framecheck-wasm --target wasm32-unknown-unknown`
+  4. `cargo build -p contrasty-core --target wasm32-unknown-unknown`
+  5. `cargo build -p contrasty-wasm --target wasm32-unknown-unknown`
   6. `cargo web-test`
-  7. The "Mutation tests" workflow on GitHub, when `framecheck-core` changes. It must pass before merging and is
+  7. The "Mutation tests" workflow on GitHub, when `contrasty-core` changes. It must pass before merging and is
      not repeated locally (2026-12-13). It tests every mutant in the changed core files: unit tests are in the same
      file as the code, so this also covers a weakened test. A weekly run covers all of core, because a change to one
      file can weaken the tests of another

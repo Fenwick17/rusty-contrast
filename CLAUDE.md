@@ -17,9 +17,11 @@ only: no desktop or native build is planned. It checks the WCAG 2.x colour
 contrast of text placed over images (thumbnails, banners, overlays, screenshots)
 and shows **where** the text fails and **how badly**.
 
-- A Cargo workspace: `framecheck-core` (pure, WASM-safe logic), `framecheck-cli`
+The GitHub repository is `rusty-contrast`; it was not renamed with the app.
+
+- A Cargo workspace: `contrasty-core` (pure, WASM-safe logic), `contrasty-cli`
   (a development and test tool, not a product),
-  `framecheck-wasm` (wasm-bindgen), `framecheck-xtask` (`cargo web`,
+  `contrasty-wasm` (wasm-bindgen), `contrasty-xtask` (`cargo web`,
   `cargo web-test`, `cargo mutate`, `cargo check-fast`).
 - A plain ES-module web UI in `web/` (no bundler), tested with Playwright, axe
   and `node --test`.
@@ -53,9 +55,9 @@ rule is Adam's pending decision).
 
 | Path | What |
 |---|---|
-| `crates/framecheck-core/src/` | `color.rs`, `contrast.rs`, `flat.rs`, `palette.rs`, `detect.rs` (classical text proposals), `text_model.rs` (DBNet post-process), `text_colour.rs` (colour estimator), `text_finder.rs` (finds all of the text, including gradients), `pixel_grid.rs` (its helpers), `memory.rs` (answers kept between checks), `report.rs`, `heatmap.rs` |
-| `crates/framecheck-wasm/` | JS exports: `analyse_flat`, `dominant_colours`, `propose_text_areas`, `detector_input_size`, `prepare_detector_input`, `detector_boxes`, `estimate_text_colour`, `parse_colour` |
-| `crates/framecheck-cli/` | binary and integration tests, including the colour parity and truth tests in `tests/colour_method_c.rs` and the model-box fixture `tests/fixtures/colour-method-c-boxes.json` |
+| `crates/contrasty-core/src/` | `color.rs`, `contrast.rs`, `flat.rs`, `palette.rs`, `detect.rs` (classical text proposals), `text_model.rs` (DBNet post-process), `text_colour.rs` (colour estimator), `text_finder.rs` (finds all of the text, including gradients), `pixel_grid.rs` (its helpers), `memory.rs` (answers kept between checks), `report.rs`, `heatmap.rs` |
+| `crates/contrasty-wasm/` | JS exports: `analyse_flat`, `dominant_colours`, `propose_text_areas`, `detector_input_size`, `prepare_detector_input`, `detector_boxes`, `estimate_text_colour`, `parse_colour` |
+| `crates/contrasty-cli/` | binary and integration tests, including the colour parity and truth tests in `tests/colour_method_c.rs` and the model-box fixture `tests/fixtures/colour-method-c-boxes.json` |
 | `web/` | `index.html`, `main.js`, `state.js`, `results.js`, `canvas.js`, `areas-file.js`, `find-text.js`, `core-worker.js` and `core-client.js` (all WASM calls run in this worker), `detector*.js`, `models/` (committed PP-OCRv6 tiny model and licence), `vendor/` (gitignored, copied by xtask), `tests/` |
 | `tests/corpus/real/` | 17 of Adam's own images with `.areas.json` boxes; 42 labelled text lines |
 | `tests/corpus/colours.toml` | truth text fill colours (eyedropper-sampled, a few units off) |
@@ -197,7 +199,7 @@ truth is already the top candidate, so each becomes one click as "Best guess". I
 missed its own pre-registered "at least 28 correct High" rule by one (27), so
 adopting it is a product decision made outside that rule, to be recorded as such.
 Method K did not fix the outline cases. Recommended, not yet done: adopt the 3x
-margin in `framecheck-core` once Adam has tested real images.
+margin in `contrasty-core` once Adam has tested real images.
 
 ## Next candidates (in the order Adam and the planner discussed)
 
