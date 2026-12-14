@@ -1,4 +1,4 @@
-# Frame Check: Roadmap
+# Contrasty: Roadmap
 
 A web app that checks colour contrast of text placed over images, and shows **where** it fails and **how badly**. The checks are a pure Rust library that runs in the browser as WASM. A CLI exists as a development and test tool.
 

@@ -1,4 +1,4 @@
-# CLAUDE.md: Frame Check (`rusty-contrast`)
+# CLAUDE.md: Contrasty (`rusty-contrast`)
 
 Project context for Claude Code. It is written to stand alone: the planning
 chat that produced the current state is not available to you. Where this file
@@ -12,7 +12,7 @@ repeated under "Working agreements" below because they have been broken before.
 
 ## What this is
 
-Frame Check is a personal (not work) Rust project by Adam. It is a web app
+Contrasty is a personal (not work) Rust project by Adam. It is a web app
 only: no desktop or native build is planned. It checks the WCAG 2.x colour
 contrast of text placed over images (thumbnails, banners, overlays, screenshots)
 and shows **where** the text fails and **how badly**.
