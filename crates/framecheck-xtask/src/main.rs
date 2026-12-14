@@ -6,6 +6,8 @@
 //!   localhost.
 //! - `cargo web --dev` builds the WASM package in debug mode before serving it.
 //!   Debug builds compile faster but analyse full-size images far more slowly.
+//! - `cargo site` builds the WASM package in release mode and copies only the
+//!   files visitors need into `dist/`, ready for a static host.
 //! - `cargo web-test` builds the WASM package in debug mode, runs the Node unit
 //!   tests, and then runs the Playwright tests. `--release` opts into a release
 //!   build. The WASM build is skipped when nothing it depends on changed.
@@ -100,6 +102,26 @@ const ONNXRUNTIME_LICENCE: (&str, &str) = (
     "vendor/onnxruntime-web.LICENSE.txt",
 );
 
+/// The folder `cargo site` writes. Generated, never committed.
+const SITE_DIR: &str = "dist";
+
+/// What the site needs besides the page's own modules, relative to `web/`.
+/// The notices and licences must travel with the files they cover.
+const SITE_FILES: [&str; 12] = [
+    "index.html",
+    "THIRD-PARTY-NOTICES.md",
+    "models/LICENSE-APACHE-2.0.txt",
+    "models/NOTICE",
+    "models/PP-OCRv6_tiny_det.onnx",
+    "pkg/framecheck_wasm.js",
+    "pkg/framecheck_wasm_bg.wasm",
+    "third-party/onnxruntime-web.LICENSE.txt",
+    "vendor/manifest.json",
+    "vendor/ort-wasm-simd-threaded.mjs",
+    "vendor/ort-wasm-simd-threaded.wasm",
+    "vendor/ort.wasm.min.mjs",
+];
+
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
@@ -116,6 +138,12 @@ fn run() -> Result<(), String> {
     let command = args.next();
     match command.as_deref() {
         Some("web") => web(&root, parse_profile(Profile::Release, args)?),
+        Some("site") => {
+            if let Some(arg) = args.next() {
+                return Err(format!("`site` takes no arguments, but got {arg:?}"));
+            }
+            site(&root)
+        }
         Some("web-test") => {
             let (files, flags): (Vec<_>, Vec<_>) = args.partition(|arg| !arg.starts_with('-'));
             web_test(&root, parse_profile(Profile::Dev, flags)?, &files)
@@ -123,10 +151,10 @@ fn run() -> Result<(), String> {
         Some("mutate") => mutate(&root, args),
         Some("check-fast") => check_fast(&root, args),
         Some(other) => Err(format!(
-            "unknown xtask command {other:?}; expected `web`, `web-test`, `mutate` or `check-fast`"
+            "unknown xtask command {other:?}; expected `web`, `site`, `web-test`, `mutate` or `check-fast`"
         )),
         None => Err(
-            "missing xtask command; expected `web`, `web-test`, `mutate` or `check-fast`"
+            "missing xtask command; expected `web`, `site`, `web-test`, `mutate` or `check-fast`"
                 .to_string(),
         ),
     }
@@ -194,6 +222,43 @@ fn web(root: &Path, profile: Profile) -> Result<(), String> {
     copy_vendor(root)?;
     println!("{}", profile.built_message());
     run_in("node", &["web/serve.mjs"], root)
+}
+
+/// Build the site for a static host into `dist/`.
+fn site(root: &Path) -> Result<(), String> {
+    require_tool("wasm-pack", "cargo install wasm-pack --locked")?;
+    build_wasm(root, Profile::Release)?;
+    copy_vendor(root)?;
+
+    let web = root.join("web");
+    let site = root.join(SITE_DIR);
+    // Start empty, so a file removed from the page is not published.
+    if site.exists() {
+        std::fs::remove_dir_all(&site)
+            .map_err(|error| format!("could not empty {}: {error}", site.display()))?;
+    }
+    let names = std::fs::read_dir(&web)
+        .map_err(|error| format!("could not read {}: {error}", web.display()))?
+        .filter_map(Result::ok)
+        .filter_map(|entry| entry.file_name().into_string().ok());
+    let mut files: Vec<String> = SITE_FILES.map(str::to_string).to_vec();
+    files.extend(names.filter(|name| is_page_module(name)));
+    for file in &files {
+        let target = site.join(file);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
+        }
+        std::fs::copy(web.join(file), &target)
+            .map_err(|error| format!("could not copy web/{file}: {error}"))?;
+    }
+    println!("Built the site in {SITE_DIR}/ ({} files)", files.len());
+    Ok(())
+}
+
+/// True for a file directly in `web/` that the page loads, not a tool's config.
+fn is_page_module(name: &str) -> bool {
+    name.ends_with(".js") && !name.ends_with(".config.js")
 }
 
 /// Run the browser tests: all of them, or only the Playwright files whose path
@@ -951,8 +1016,8 @@ fn workspace_root() -> Result<PathBuf, String> {
 mod tests {
     use super::{
         MAX_MUTANT_JOBS, MutateMode, MutateOptions, MutationCounts, MutationScope, Profile,
-        background_cpus, changed_crates, choose_jobs, mutants_args, mutation_failed,
-        mutation_scope, parse_mutate_options, parse_profile,
+        background_cpus, changed_crates, choose_jobs, is_page_module, mutants_args,
+        mutation_failed, mutation_scope, parse_mutate_options, parse_profile,
     };
 
     fn parse(default: Profile, args: &[&str]) -> Result<Profile, String> {
@@ -982,6 +1047,16 @@ mod tests {
     #[test]
     fn web_defaults_to_release() {
         assert_eq!(parse(Profile::Release, &[]), Ok(Profile::Release));
+    }
+
+    #[test]
+    fn the_site_has_the_page_modules_and_not_the_tools() {
+        for name in ["main.js", "core-worker.js", "detector-worker.js"] {
+            assert!(is_page_module(name), "{name}");
+        }
+        for name in ["playwright.config.js", "serve.mjs", "package.json", "tests"] {
+            assert!(!is_page_module(name), "{name}");
+        }
     }
 
     #[test]

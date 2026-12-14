@@ -1,9 +1,12 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { extname, resolve } from 'node:path';
+import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = fileURLToPath(new URL('.', import.meta.url));
+// `node web/serve.mjs dist` serves the built site instead of the sources.
+const root = process.argv[2]
+  ? resolve(process.argv[2]) + sep
+  : fileURLToPath(new URL('.', import.meta.url));
 const port = Number(process.env.PORT ?? 8080);
 
 const contentTypes = {
@@ -55,5 +58,5 @@ server.on('error', (error) => {
 });
 
 server.listen(port, '127.0.0.1', () => {
-  console.log(`Serving web/ at http://127.0.0.1:${port}/`);
+  console.log(`Serving ${root} at http://127.0.0.1:${port}/`);
 });

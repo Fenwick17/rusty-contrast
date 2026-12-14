@@ -581,6 +581,14 @@ Method, experiment and results: "Letters hidden by their own colour" in `docs/DE
 - **Browser support.** The page now needs module workers and 2D `OffscreenCanvas`: Chrome and Edge 80, Safari 16.4, Firefox 114.
 - **Hosting.** Compression and caching are still the server's job. The host must compress `.js`, `.html` and `.wasm`.
 
+## Publishing on Netlify (2026-12-14)
+
+- **Static files only.** Netlify builds and serves the page's own files. No functions, forms, analytics or accounts are used, and images still never leave the device. This is a way to share the page, not something the tool depends on: `dist/` works on any static host at the root of a domain.
+- **`cargo site` makes `dist/`** from a list, so tests, tools and `node_modules` are never published. Licences and notices are included.
+- **`wasm-pack` is downloaded in the build** at a fixed version and checked against a fixed SHA-256.
+- **No header rules.** Netlify compresses `.wasm` with brotli; this was seen on another site with a file of 16 MB after compression. Its default caching asks for a fresh copy each time, which is right because file names do not change between versions.
+- **Cost.** The Free plan has a hard monthly limit of 300 credits and cannot bill more. A production deploy uses 15 and 1 GB of traffic uses 20; deploy previews are free. When the credits run out, every site in the account is paused until the next month. Builds are skipped when nothing the site is made from changed.
+
 ## Accessibility (WCAG 2.2 AA)
 
 - The web UI targets WCAG 2.2 AA in light, dark and forced-colors modes. The success-criterion checklist, the automated coverage split and the pending manual audit live in `docs/ACCESSIBILITY.md`. That document states "targets WCAG 2.2 AA, manual audit pending"; no conformance is claimed.
