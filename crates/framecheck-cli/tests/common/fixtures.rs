@@ -151,6 +151,8 @@ pub fn generate() -> Vec<Fixture> {
         image_fixture("palette_photo_400x200.png", palette_photo()),
         // Two lines of drawn letters whose colour changes from top to bottom.
         image_fixture("gradient_lines_400x300.png", gradient_lines()),
+        // Two lines of drawn letters, the last letter of the second one hidden.
+        image_fixture("hidden_letter_400x200.png", hidden_letter()),
         // Automatic-detection fixtures. `text_rows` is a flat navy graphic with
         // three rows of solid 12x24 glyphs, 10 px apart: two white rows and one
         // orange row. The 10 px gap keeps the fill ratio at 0.590, inside the
@@ -744,6 +746,17 @@ fn palette_gradient() -> RgbaImage {
     image
 }
 
+/// Left, top, width and height.
+type Stroke = (u32, u32, u32, u32);
+
+/// The letters L, I, F and T, 60 high: where each starts, and its strokes.
+const LETTERS: [(u32, &[Stroke]); 4] = [
+    (0, &[(0, 0, 8, 60), (8, 52, 28, 8)]),
+    (48, &[(0, 0, 8, 60)]),
+    (68, &[(0, 0, 8, 60), (8, 0, 28, 8), (8, 26, 22, 8)]),
+    (116, &[(0, 0, 40, 8), (16, 8, 8, 52)]),
+];
+
 /// 400x200 photo-like image: layered gradients plus deterministic per-pixel
 /// noise. There is no RNG and no clock input, so the fixture is reproducible.
 /// "LIFT" three times on #12343f, as rectangles with 8 px strokes, 60 px high.
@@ -754,13 +767,6 @@ fn palette_gradient() -> RgbaImage {
 /// The third starts at (100, 220) and goes from white to #c8a000, more than 4
 /// levels of blue per pixel.
 fn gradient_lines() -> RgbaImage {
-    type Rect = (u32, u32, u32, u32);
-    const LETTERS: [(u32, &[Rect]); 4] = [
-        (0, &[(0, 0, 8, 60), (8, 52, 28, 8)]),
-        (48, &[(0, 0, 8, 60)]),
-        (68, &[(0, 0, 8, 60), (8, 0, 28, 8), (8, 26, 22, 8)]),
-        (116, &[(0, 0, 40, 8), (16, 8, 8, 52)]),
-    ];
     let mut image = RgbaImage::from_pixel(400, 300, Rgba([0x12, 0x34, 0x3f, 255]));
     for (top, from, to) in [
         (20, [0xff, 0xdd, 0x00], [0xff, 0x9e, 0x00]),
@@ -780,6 +786,23 @@ fn gradient_lines() -> RgbaImage {
             }
         }
     }
+    image
+}
+
+/// White letters on #183540 at (100, 20) and again at (100, 120), where a block
+/// of #faf5f8 hides the T.
+fn hidden_letter() -> RgbaImage {
+    let mut image = RgbaImage::from_pixel(400, 200, Rgba([0x18, 0x35, 0x40, 255]));
+    for top in [20, 120] {
+        for (left, strokes) in LETTERS {
+            for &(x, y, width, height) in strokes {
+                let white = Rgba([255, 255, 255, 255]);
+                fill_rect(&mut image, (100 + left + x, top + y, width, height), white);
+            }
+        }
+    }
+    let nearly_white = Rgba([0xfa, 0xf5, 0xf8, 255]);
+    fill_rect(&mut image, (214, 118, 44, 64), nearly_white);
     image
 }
 

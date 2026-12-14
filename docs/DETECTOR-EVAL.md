@@ -3687,3 +3687,104 @@ helps, not on safety. This was the last round. Later changes to the code made it
 changing any answer on these sets.
 
 **Decision (2026-12-13).** Adam tested it by hand and adopted it, outside the registered rule.
+
+## Letters hidden by their own colour (pre-registered 2026-12-13)
+
+**The failure.** Reproduced with the shipped code on drawn pictures. White text runs over a white
+patch that hides the whole word "holiday". With the text colour set by the user, the area
+**passes** at 9.5:1. Every pixel of the text colour counts as text, so the patch is never measured.
+With four hidden letters, 14 of 18 drawn lines passed. An estimated colour does not pass these,
+but its message suggests setting the colour by hand, which then passes. A chosen low-confidence
+suggestion takes the same route.
+
+This is a safety check: it only turns a pass into "can't confirm". A fail stays a fail.
+
+### The check
+
+It applies when the colour was given, or chosen from the suggestions, and only that colour was
+matched. Pictures and fonts come in every size, so nothing is compared with a fixed size, only
+with the strokes of the same text.
+
+1. Take the pixels of the text colour in the area and the margin round it, and how deep each one
+   lies in its shape.
+2. **The usual stroke.** Look only at pixels that are as deep as all their neighbours: the middle
+   lines of strokes. Letters have long middle lines and a patch has a short one, so the patch
+   hardly counts. Their depth at share `Q` is the usual stroke depth.
+3. A pixel in the area deeper than `K` times that, plus 1 for rounding, is in a **solid patch**,
+   and a pass is not confirmed.
+
+`Q` is 50% or 75%, and `K` is 1.75, 2.25 or 2.75. On the development set, of the choices that meet
+rule 2 below, the one with the fewest false passes is used; if equal, the larger `K`. If none meets
+it, this round has failed.
+
+Known limit: when the box holds one solid shape and no strokes, there is nothing to compare.
+
+### Sets
+
+`tools/detector-eval/patch-cases.py` draws one line of text in eight fonts (thin to very heavy,
+script, condensed or comic, and serifs with thick and thin strokes), with capitals from 10 to 360
+pixels high, light on dark and dark on light, sharp and resampled, PNG and JPEG. Nothing, or one,
+two or four letters, are behind a block, an ellipse or a soft cloud within 7 levels of the text
+colour. Boxes: tight, neat and grown by half a capital. The rest of the background is far from the
+limit, so the correct result is a pass only when nothing is hidden. The held-out set has other
+fonts, sizes, words, colours and JPEG quality. It is drawn only when the check is committed, and
+run **once**.
+
+### Success rule, with the given colour
+
+1. **Hidden letters, held-out set:** at most 2% of boxes with two or four hidden letters pass, and
+   at most 10% of those with one.
+2. **Plain text:** at least 98% of the passes are kept, and at least 95% for every font and every
+   size.
+3. **Existing sets:** on the corpus boxes and on the readable text of the gradient, sky and shadow
+   development sets, at least 98% of the passes are kept.
+4. **Nothing else changes:** no new pass, no new fail, and no automatic answer changes.
+
+### Round 1 development result (2026-12-13)
+
+Given colour, 11,520 boxes. Before: 988 of 1,152 plain boxes pass, and 7,599 of 10,368 with hidden
+letters.
+
+| `Q`, `K` | Plain passes kept | One hidden: pass | Two or four hidden: pass | Fonts or sizes under 95% |
+| --- | --- | --- | --- | --- |
+| 50%, 1.75 | 89.2% | 40 of 3,456 | 15 of 6,912 | 8 |
+| 50%, 2.25 | 97.6% | 85 | 31 | 2 |
+| 50%, 2.75 | 98.5% | 91 | 34 | 2 |
+| 75%, 1.75 | 99.4% | 57 | 73 | 1 (comic, 94%) |
+| **75%, 2.25** | **100%** | **104 (3.0%)** | **108 (1.6%)** | **0** |
+| 75%, 2.75 | 100% | 130 | 139 | 0 |
+
+The rule picks 75% and 2.25, which are frozen. Of the 212 passes left, 168 are on text with
+capitals 10 px high, where a stroke is one or two pixels and there is little to compare. The
+held-out set is drawn after this commit.
+
+### Round 1 held-out result (2026-12-13): two parts of the rule missed, Adam decides
+
+Run once on commit `c41f0a9`, given colour. It was stopped after 11,295 of 11,520 boxes because it
+used the whole CPU for too long. The missing 225 boxes are all the heaviest font at the largest
+size. They could not change either missed part.
+
+| Boxes that pass | Before | After |
+| --- | --- | --- |
+| Nothing hidden (1,131) | 962 | 947 (98.4% kept) |
+| One letter hidden (3,392) | 2,599 | 118 (3.5%) |
+| Two or four letters hidden (6,772) | 4,929 | 243 (3.6%) |
+
+- **Rule 1, partly missed.** One hidden letter is within 10%. Two or four are over the 2% limit. Of
+  all 361 passes left, 276 are on the hairline font and 217 on capitals 12 px high.
+- **Rule 2, partly missed.** 98.4% of plain passes are kept overall, and every size keeps at least 95%.
+  The thin script font keeps only 87 of 99 (88%).
+- **Rule 3 has not been run.**
+- **Rule 4:** by construction, the check only turns a pass into "can't confirm", and it is never
+  reached for an estimated colour.
+
+So by the registered rule it does not ship without Adam's decision.
+
+**Decision (2026-12-13).** Adam adopted it, outside the registered rule: it removes 95% of these
+wrong passes, and its cost is a "can't confirm" on some thin script text.
+
+On the 378 corpus boxes with the given colour, all 100 passes are kept.
+
+**Known gap.** The check is skipped when the gradient search finds more text than the one colour.
+One development picture (light font, soft edges) still passes for that reason. The development counts
+above came from a prototype that did not model this; the held-out counts came from the shipped code.

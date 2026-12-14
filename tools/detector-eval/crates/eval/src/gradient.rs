@@ -3,7 +3,8 @@
 //! See "Gradient text from the image alone" in `docs/DETECTOR-EVAL.md`. The sets
 //! are drawn by `tools/detector-eval/gradient-cases.py`. The sets with two lines
 //! close together are from `neighbour-cases.py`, text on a sky is from
-//! `sky-cases.py` and lines with a shadow or an outline from `shadow-cases.py`.
+//! `sky-cases.py`, lines with a shadow or an outline from `shadow-cases.py`, and
+//! letters hidden by their own colour from `patch-cases.py`.
 //!
 //! A run checks a fixed sample on half of the cores and stops after two minutes.
 //! `--full` checks a whole set on every core, which is meant for GitHub.
@@ -254,6 +255,8 @@ pub fn run(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
         return real_images(repo_root);
     }
     let name = match (asked("--steep"), asked("--held-out"), asked("--final")) {
+        (_, false, _) if asked("--patch") => "patch-dev",
+        (_, true, _) if asked("--patch") => "patch-held-out",
         (_, false, _) if asked("--shadow") => "shadow-dev",
         (_, true, _) if asked("--shadow") => "shadow-held-out",
         (_, false, _) if asked("--sky") => "sky-dev",
@@ -322,6 +325,15 @@ fn check_case(folder: &Path, case: &Case, found: &mut Findings) -> Result<()> {
             add(&mut found.tally, format!("{route}: {truth}"), status);
             if is("sky") || is("shadow") {
                 for part in [&case.size, &case.font, &case.fill] {
+                    add(
+                        &mut found.tally,
+                        format!("{route}: {truth}, {part}"),
+                        status,
+                    );
+                }
+            }
+            if is("patch") && route == "given colour" {
+                for part in [&case.size, &case.font, &case.fill, &case.box_kind] {
                     add(
                         &mut found.tally,
                         format!("{route}: {truth}, {part}"),

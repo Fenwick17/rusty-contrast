@@ -1253,6 +1253,13 @@ cargo web-test
   boxes, a 3.5% error rate is known to about 2 points either way. Draw few letters over 150 px
   high, because the work grows with the area, and time a small sample first.
 
+## Hidden letters
+
+`hidden_letter_400x200.png` has the letters L, I, F and T twice in white on `#183540`, which is
+12.95:1. In the second line a nearly white block hides the T, so it is never a pass. The CLI
+(`tests/hidden_letters.rs`) and the browser (`web/tests/hidden-letters.spec.js`) check both. The
+unit tests in `text_finder.rs` use strokes and blocks whose depth is worked out by hand.
+
 ## Page performance
 
 `web/tests/performance.spec.js` checks that a visit without an image downloads no

@@ -127,6 +127,10 @@ The real state is below.
    Known gap: close lines in different colours can give a **wrong pass** (178 of 800
    drawn boxes); see "Text from a neighbouring line" in `docs/DETECTOR-EVAL.md`.
 
+9. **Hidden letters.** With a typed or chosen colour, a pass becomes "CAN'T CONFIRM"
+   (`letters_may_be_hidden`) when something of that colour is far thicker than the strokes
+   of the text (decision "Letters hidden by their own colour").
+
 An area still holds one colour. Text in several colours is found as a whole when
 the colour is estimated. With a typed colour, a second colour counts as text only
 when the finder clearly separates the text; otherwise it is measured as background.
