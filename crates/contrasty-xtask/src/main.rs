@@ -113,8 +113,8 @@ const SITE_FILES: [&str; 12] = [
     "models/LICENSE-APACHE-2.0.txt",
     "models/NOTICE",
     "models/PP-OCRv6_tiny_det.onnx",
-    "pkg/framecheck_wasm.js",
-    "pkg/framecheck_wasm_bg.wasm",
+    "pkg/contrasty_wasm.js",
+    "pkg/contrasty_wasm_bg.wasm",
     "third-party/onnxruntime-web.LICENSE.txt",
     "vendor/manifest.json",
     "vendor/ort-wasm-simd-threaded.mjs",
@@ -344,7 +344,7 @@ fn build_wasm(root: &Path, profile: Profile) -> Result<(), String> {
             "--out-dir",
             "../../web/pkg",
             "--out-name",
-            "framecheck_wasm",
+            "contrasty_wasm",
         ],
         &crate_dir,
     )?;
@@ -436,7 +436,7 @@ fn manifest_entry(role: &'static str, url: &str, path: &Path) -> Result<Manifest
 /// profile. The check is mtime based: a source file newer than the package
 /// forces a rebuild, and a missing or mismatched profile marker forces one too.
 fn wasm_is_current(root: &Path, profile: Profile) -> bool {
-    let pkg = root.join("web/pkg/framecheck_wasm_bg.wasm");
+    let pkg = root.join("web/pkg/contrasty_wasm_bg.wasm");
     let Ok(pkg_time) = std::fs::metadata(&pkg).and_then(|meta| meta.modified()) else {
         return false;
     };
