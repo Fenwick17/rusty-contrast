@@ -1,6 +1,9 @@
 # Rust build output
 /target
 
+# The built site (`cargo site`)
+/dist/
+
 # Mutation testing (cargo-mutants)
 mutants.out/
 mutants.out.old/

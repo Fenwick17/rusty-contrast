@@ -2,6 +2,7 @@
 fixtures = "run -p framecheck-cli --example gen_fixtures"
 visual = "run -p framecheck-cli --example visual_check"
 web = "run -p framecheck-xtask -- web"
+site = "run -p framecheck-xtask -- site"
 web-test = "run -p framecheck-xtask -- web-test"
 mutate = "run -p framecheck-xtask -- mutate"
 check-fast = "run -p framecheck-xtask -- check-fast"

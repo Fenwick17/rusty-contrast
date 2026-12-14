@@ -25,3 +25,18 @@ Supported input formats: PNG and JPEG. Heatmap output is PNG.
 Everything runs on your device. There are no accounts, no API keys, no
 analytics and no hosted processing. The only network requests are for this
 site's own files: the page, the optional model and its runtime.
+
+## Publishing
+
+`cargo site` builds the page into `dist/`. Run `npm ci` in `web/` first. To try
+the result, run `node web/serve.mjs dist`.
+
+Netlify reads its settings from `netlify.toml`:
+
+1. In Netlify, choose "Add new project", then "Import an existing project", and
+   pick this repository.
+2. Leave the build settings as they are and deploy.
+
+Each merge to `main` then updates the site, and each pull request gets its own
+preview link. Changes that do not affect the site, such as docs and tests, are
+skipped.

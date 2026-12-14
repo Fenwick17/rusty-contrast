@@ -224,8 +224,8 @@ margin in `framecheck-core` once Adam has tested real images.
    (needs a text alternative); estimating on several slightly inset boxes was
    tried (Method H) and is not enough alone.
 9. Still open from earlier: fix the flat-versus-photo gate (5c.2-2d); a cache
-   update path for the model; hosting is undecided (Adam uses Netlify for another
-   domain) and server compression of the `.wasm` is unverified until deployed;
+   update path for the model; the site builds for Netlify (`netlify.toml`, README
+   "Publishing"), and compression of the `.wasm` still needs a check once deployed;
    report export; fix suggestions; APCA toggle; Tauri wrapper; the manual
    NVDA/Orca audit; tighten the
    `.cargo/mutants.toml` exclusion so it names the function or mutation.
@@ -307,6 +307,7 @@ you change it.
 
 ```
 cargo web                  # build WASM (release) and serve the page
+cargo site                 # build the site for a static host into dist/
 cargo web-test             # node unit tests, then Playwright incl. axe
 cargo check-fast           # fmt, clippy, tests for crates changed vs main
 cargo mutate               # mutants in changed core files; GitHub runs this for
