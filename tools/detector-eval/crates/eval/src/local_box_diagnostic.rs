@@ -1,6 +1,6 @@
 //! Dev-only visual diagnostic for explicit boxes on a local image.
 //!
-//! Evaluation-only. It does not change `framecheck-core`, the web app or the
+//! Evaluation-only. It does not change `contrasty-core`, the web app or the
 //! methods. It writes one self-contained HTML page with embedded PNGs.
 //!
 //! The page shows, for each supplied box, the 4x crop with the ring and box
@@ -13,9 +13,9 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use contrasty_core::report::AreaBox;
+use contrasty_core::{Frame, Rgb8, TEXT_COLOUR_TOLERANCE, hex_colour};
 use detector_eval_corpus::decode_rgb;
-use framecheck_core::report::AreaBox;
-use framecheck_core::{Frame, Rgb8, TEXT_COLOUR_TOLERANCE, hex_colour};
 use image::RgbImage;
 
 use crate::colour_estimate::{self, CORRECT_CHANNEL_TOLERANCE, Estimate, is_correct};

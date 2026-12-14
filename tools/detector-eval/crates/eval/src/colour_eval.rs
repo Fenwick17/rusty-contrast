@@ -9,9 +9,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use contrasty_core::report::AreaBox;
+use contrasty_core::{DetectorParams, Frame, Rgb8, boxes_from_map, hex_colour};
 use detector_eval_corpus::{BoxRect, decode_rgb};
-use framecheck_core::report::AreaBox;
-use framecheck_core::{DetectorParams, Frame, Rgb8, boxes_from_map, hex_colour};
 use serde::{Deserialize, Serialize};
 
 use crate::candidates::CandidateOutput;

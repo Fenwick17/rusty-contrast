@@ -263,7 +263,7 @@ fn local_box_diagnostic_report(repo_root: &Path) -> Result<()> {
     Ok(())
 }
 
-fn parse_box(text: &str) -> Result<framecheck_core::report::AreaBox> {
+fn parse_box(text: &str) -> Result<contrasty_core::report::AreaBox> {
     let parts: Vec<&str> = text.split(',').collect();
     if parts.len() != 4 {
         anyhow::bail!("--box must be x,y,w,h");
@@ -273,7 +273,7 @@ fn parse_box(text: &str) -> Result<framecheck_core::report::AreaBox> {
             .parse::<u32>()
             .with_context(|| format!("parsing box value {part:?}"))
     };
-    Ok(framecheck_core::report::AreaBox {
+    Ok(contrasty_core::report::AreaBox {
         x: parse(parts[0])?,
         y: parse(parts[1])?,
         width: parse(parts[2])?,
@@ -281,7 +281,7 @@ fn parse_box(text: &str) -> Result<framecheck_core::report::AreaBox> {
     })
 }
 
-fn parse_truth(text: &str) -> Result<framecheck_core::Rgb8> {
+fn parse_truth(text: &str) -> Result<contrasty_core::Rgb8> {
     let text = text.strip_prefix('#').unwrap_or(text);
     if text.len() != 6 {
         anyhow::bail!("--truth must be #rrggbb");
@@ -289,7 +289,7 @@ fn parse_truth(text: &str) -> Result<framecheck_core::Rgb8> {
     let parse = |range: std::ops::Range<usize>| -> Result<u8> {
         u8::from_str_radix(&text[range], 16).with_context(|| format!("parsing truth {text:?}"))
     };
-    Ok(framecheck_core::Rgb8::new(
+    Ok(contrasty_core::Rgb8::new(
         parse(0..2)?,
         parse(2..4)?,
         parse(4..6)?,
@@ -411,7 +411,7 @@ fn metadata(name: &str, paths: &EvalPaths) -> CandidateMeta {
     match name {
         "classical-5c1" => CandidateMeta {
             licence: "MIT OR Apache-2.0",
-            source: "crates/framecheck-core/src/detect.rs (dev-only entry point)",
+            source: "crates/contrasty-core/src/detect.rs (dev-only entry point)",
             notes: "The shipped flat-graphic proposer with the flatness gate bypassed.",
             model_path: None,
         },

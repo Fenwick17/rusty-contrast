@@ -1,7 +1,7 @@
 //! Dev-only Method J, K and K+J experiment for the wrong High answers found by
 //! the box-robustness sweep (pre-registered 2026-12-12).
 //!
-//! This module is evaluation-only. It does not change `framecheck-core` or the
+//! This module is evaluation-only. It does not change `contrasty-core` or the
 //! web app. The methods, constants and success rule are written down in
 //! `docs/DETECTOR-EVAL.md` before the experiment was run; nothing here is tuned
 //! against the corpus.
@@ -9,9 +9,9 @@
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
+use contrasty_core::report::AreaBox;
+use contrasty_core::{Frame, Rgb8, TEXT_COLOUR_TOLERANCE, hex_colour};
 use detector_eval_corpus::decode_rgb;
-use framecheck_core::report::AreaBox;
-use framecheck_core::{Frame, Rgb8, TEXT_COLOUR_TOLERANCE, hex_colour};
 use serde::Serialize;
 
 use crate::colour_box_robustness::{

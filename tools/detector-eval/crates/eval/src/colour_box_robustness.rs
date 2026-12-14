@@ -1,6 +1,6 @@
 //! Dev-only box-robustness experiment for the shipped text-colour estimator.
 //!
-//! This module is evaluation-only. It does not change `framecheck-core` or the
+//! This module is evaluation-only. It does not change `contrasty-core` or the
 //! web app. The stress set, Method H and the success rule are written down in
 //! `docs/DETECTOR-EVAL.md` before the experiment was run; nothing here is tuned
 //! against the corpus.
@@ -14,9 +14,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
+use contrasty_core::report::AreaBox;
+use contrasty_core::{Frame, Rgb8, hex_colour};
 use detector_eval_corpus::{decode_rgb, resize_long_side_multiple};
-use framecheck_core::report::AreaBox;
-use framecheck_core::{Frame, Rgb8, hex_colour};
 use serde::Serialize;
 
 use crate::candidates::{CandidateOutput, RawProbMap};
