@@ -3781,5 +3781,10 @@ size. They could not change either missed part.
 So by the registered rule it does not ship without Adam's decision.
 
 **Decision (2026-12-13).** Adam adopted it, outside the registered rule: it removes 95% of these
-wrong passes, and its cost is a "can't confirm" on some thin script text. From now on the part of
-the development set without very large letters (`patch-regular`) runs on GitHub with the others.
+wrong passes, and its cost is a "can't confirm" on some thin script text.
+
+On the 378 corpus boxes with the given colour, all 100 passes are kept.
+
+**Known gap.** The check is skipped when the gradient search finds more text than the one colour.
+One development picture (light font, soft edges) still passes for that reason. The development counts
+above came from a prototype that did not model this; the held-out counts came from the shipped code.

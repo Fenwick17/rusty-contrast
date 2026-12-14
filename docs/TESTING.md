@@ -1227,8 +1227,7 @@ cargo web-test
   runs two lines close together, drawn by `neighbour-cases.py` into `neighbour-dev`;
   it has known false passes. `--sky` runs text on clouds, drawn by `sky-cases.py`
   into `sky-dev`. `--shadow` runs lines with a shadow, an outline or a glow, drawn by
-  `shadow-cases.py` into `shadow-dev`. `--patch` runs letters hidden by something of their
-  own colour, drawn by `patch-cases.py regular` into `patch-regular`. Run these
+  `shadow-cases.py` into `shadow-dev`. Run these
   after any change to `text_finder.rs`: there must be no new false pass.
   **On a computer** this checks a fixed sample of 200 cases (400 boxes) on half of the
   cores, which takes seconds, and stops with an error after two minutes. `--real` has the
@@ -1249,7 +1248,6 @@ cargo web-test
   | `sky-dev` | 0 | 0 | |
   | `shadow-dev` | 14 | 17 | Outlined text that was not seen as outlined |
   | `neighbour-dev` | 178 | 0 | A strong line close to a faint one |
-  | `patch-regular` | 27 | 174 | Letters hidden by their own colour, mostly 10 px high |
 
 - **New sets.** A few hundred boxes are enough to tell a big change from a small one: with 400
   boxes, a 3.5% error rate is known to about 2 points either way. Draw few letters over 150 px

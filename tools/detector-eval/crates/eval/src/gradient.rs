@@ -255,7 +255,7 @@ pub fn run(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
         return real_images(repo_root);
     }
     let name = match (asked("--steep"), asked("--held-out"), asked("--final")) {
-        (_, false, _) if asked("--patch") => "patch-regular",
+        (_, false, _) if asked("--patch") => "patch-dev",
         (_, true, _) if asked("--patch") => "patch-held-out",
         (_, false, _) if asked("--shadow") => "shadow-dev",
         (_, true, _) if asked("--shadow") => "shadow-held-out",
@@ -294,9 +294,7 @@ pub fn run(repo_root: &Path, paths: &EvalPaths) -> Result<()> {
 
 fn check_case(folder: &Path, case: &Case, found: &mut Findings) -> Result<()> {
     let is = |set: &str| {
-        ["dev", "regular", "held-out"]
-            .iter()
-            .any(|kind| folder.ends_with(format!("{set}-{kind}")))
+        folder.ends_with(format!("{set}-dev")) || folder.ends_with(format!("{set}-held-out"))
     };
     for extension in ["png", "jpg"] {
         let path = folder.join(format!("{}.{extension}", case.name));

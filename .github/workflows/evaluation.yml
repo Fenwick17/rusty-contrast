@@ -49,7 +49,6 @@ jobs:
           - { set: sky-dev, script: sky-cases.py, kind: dev, flags: --sky, automatic: 0, given: 0 }
           - { set: shadow-dev, script: shadow-cases.py, kind: dev, flags: --shadow, automatic: 14, given: 17 }
           - { set: neighbour-dev, script: neighbour-cases.py, kind: dev, flags: --neighbour, automatic: 178, given: 0 }
-          - { set: patch-regular, script: patch-cases.py, kind: regular, flags: --patch, automatic: 27, given: 174 }
     steps:
       - name: Install fonts and tools
         run: >

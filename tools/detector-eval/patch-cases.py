@@ -1,7 +1,6 @@
 """Draw the sets for "Letters hidden by their own colour" in docs/DETECTOR-EVAL.md.
 
-Usage: python3 patch-cases.py <regular|dev|held-out> <output folder>
-"regular" is the part of "dev" without very large letters, which take most of the time.
+Usage: python3 patch-cases.py <dev|held-out> <output folder>
 Run from the repository root. Needs Pillow and NumPy.
 
 Each picture is one line of text. In most of them something of the text's own
@@ -67,7 +66,6 @@ SETS = {
         "quality": 75,
     },
 }
-SETS["regular"] = SETS["dev"] | {"only": (10, 28, 60)}
 SHAPES = ("block", "round", "cloud")
 
 
@@ -188,11 +186,8 @@ def main():
         for colours in chosen["colours"]
         for soft in (False, True)
     ]
-    # Numbered before any are left out, so "regular" has the same pictures as "dev".
-    only = chosen.get("only", chosen["caps"])
-    jobs = [(*job, number) for number, job in enumerate(jobs) if job[3] in only]
     with ProcessPoolExecutor() as pool:
-        parts = pool.map(draw_one, jobs)
+        parts = pool.map(draw_one, [(*job, number) for number, job in enumerate(jobs)])
         entries = [entry for part in parts for entry in part]
     (out / "cases.json").write_text(json.dumps(entries, indent=1))
     print(len({entry["name"] for entry in entries}), "pictures,", len(entries), "boxes")
