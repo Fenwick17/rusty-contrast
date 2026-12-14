@@ -4,7 +4,13 @@
 // `node --test` can import it directly. The browser-facing code lives in
 // `detector.js` and `detector-worker.js`.
 
-/** The versioned Cache Storage cache that holds the model and its runtime. */
+/**
+ * The versioned Cache Storage cache that holds the model and its runtime.
+ *
+ * Keep this name although the app is now called Contrasty. Renaming it would
+ * make everyone download the 16.7 MB again and leave the old copy on their
+ * device, where the page's remove button could no longer reach it.
+ */
 export const DETECTOR_CACHE_NAME = 'framecheck-detector-v1';
 
 /** The manifest URL, relative to the app origin. */

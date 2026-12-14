@@ -1,6 +1,6 @@
 # Decisions
 
-Settled design decisions for Frame Check. Read this before starting a slice. If a decision needs to change, ask first and then update this file.
+Settled design decisions for Contrasty. Read this before starting a slice. If a decision needs to change, ask first and then update this file.
 
 ## Scope and priorities
 
@@ -10,6 +10,14 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 - WCAG 2.x contrast comes first and must be solid before APCA is added
 - Cargo workspace: `framecheck-core` (pure library), `framecheck-cli` (development and test tool), `framecheck-wasm` (WASM wrapper) and `framecheck-xtask` (workspace automation); `web/` is the browser UI
 - Colour space: sRGB only. HDR and wide-gamut are out of scope
+
+## Name and web address (2026-12-14)
+
+- **The app is called Contrasty.** It was called Frame Check.
+- **Crates, the binary and the WASM files keep their `framecheck` names for now.** A later pull request renames them.
+- **The model cache name `framecheck-detector-v1` is kept on purpose.** Renaming it would make everyone download the 16.7 MB again and leave the old copy on their device.
+- **Web address:** `contrasty.io` and `contrasty.co.uk` are registered or available. One of them will be the main address; which one is not decided yet.
+- **Choose the main address before sharing the site.** Browsers keep storage per address, so changing it later forces everyone to download the model again, and the page cannot move the stored copy.
 
 ## Web app only (2026-12-14)
 

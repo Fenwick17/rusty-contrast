@@ -1,7 +1,8 @@
-# What is this
+# Contrasty
 
-A web app that checks the colour contrast of text in complex images and visuals.
-It runs in the browser. The command-line tool in this repository is for
+Contrasty checks the colour contrast of text over images, in the browser, with nothing uploaded.
+
+The command-line tool in this repository is for
 development and testing.
 
 Supported input formats: PNG and JPEG. Heatmap output is PNG.

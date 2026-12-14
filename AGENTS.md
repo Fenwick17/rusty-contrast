@@ -1,4 +1,4 @@
-# Agent instructions
+# Contrasty: Agent instructions
 
 ## Sources of truth
 
