@@ -28,7 +28,7 @@ const MODEL_BOXES = JSON.parse(
   fs.readFileSync(
     path.join(
       repoRoot,
-      'crates/framecheck-cli/tests/fixtures/colour-method-c-boxes.json',
+      'crates/contrasty-cli/tests/fixtures/colour-method-c-boxes.json',
     ),
     'utf8',
   ),

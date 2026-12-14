@@ -1,4 +1,4 @@
-// Runs the Frame Check core (WASM) off the main thread.
+// Runs the Contrasty core (WASM) off the main thread.
 //
 // The page sends the decoded image once, then short requests about it. The
 // pixels stay in this worker, so they are read once and never copied back, and

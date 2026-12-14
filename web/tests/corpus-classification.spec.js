@@ -68,7 +68,7 @@ test('the classical check classifies every corpus image', async ({ page }) => {
           canvas.width,
           canvas.height,
         );
-        const wasm = await import('./pkg/framecheck_wasm.js');
+        const wasm = await import('./pkg/contrasty_wasm.js');
         // The page runs the module in a worker, so load it here as well.
         await wasm.default();
         return JSON.parse(
