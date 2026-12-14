@@ -1,4 +1,4 @@
-//! WASM bindings for `framecheck-core`.
+//! WASM bindings for `contrasty-core`.
 //!
 //! This crate is a thin wrapper: it parses a JSON request, runs the core
 //! flattened-image analysis, and returns the same report JSON and heatmap bytes
@@ -26,7 +26,7 @@
 use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hasher};
 
-use framecheck_core::{
+use contrasty_core::{
     AreaBox, AreaMemory, DetectConfig, DetectorParams, FlatArea, FlatConfig, Frame, ModelBox, Rgb8,
     boxes_from_map as core_boxes_from_map, build_flat_report, check_flat_again,
     detector_input_size as core_detector_input_size, dominant_colours as core_dominant_colours,
@@ -370,7 +370,7 @@ fn propose_areas_impl(
 /// The longer side is capped at `cap` (use 960 for PP-OCRv6), the image is
 /// never upscaled, and both sides are rounded to the nearest multiple of 32
 /// (minimum 32). A zero width or height returns `[0, 0]`. This is a thin
-/// wrapper over `framecheck_core::detector_input_size`.
+/// wrapper over `contrasty_core::detector_input_size`.
 #[wasm_bindgen]
 #[must_use]
 pub fn detector_input_size(width: u32, height: u32, cap: u32) -> Vec<u32> {
@@ -413,7 +413,7 @@ struct DetectorBoxesJson {
 /// `unclip_ratio` 1.2). The JSON shape is
 /// `{ "boxes": [{ "x", "y", "width", "height", "score" }] }`, with boxes in
 /// original-image pixels, clamped to the image and sorted by `y` then `x`.
-/// Overlapping suggestions are resolved by `framecheck_core::boxes_from_map`
+/// Overlapping suggestions are resolved by `contrasty_core::boxes_from_map`
 /// before they are returned, so the boxes may touch but not share pixels.
 /// Errors are returned as a [`JsError`] with a readable message; this function
 /// never panics on bad input.
@@ -480,7 +480,7 @@ struct TextColourJson {
 /// `candidates` array holds up to two of the highest-scoring candidates that
 /// survived Method C's removals, in descending score order, so a caller can
 /// offer them as suggestions when the estimate is uncertain. The estimate is
-/// `framecheck_core::estimate_area_colour`: the commonest colour of text that
+/// `contrasty_core::estimate_area_colour`: the commonest colour of text that
 /// clearly stands out, which can be a gradient, and otherwise Method C
 /// (ring-median and blend removal) from `docs/DECISIONS.md`. It never guesses a
 /// colour when no candidate remains. Errors are returned as a

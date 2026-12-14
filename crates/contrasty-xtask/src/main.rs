@@ -11,7 +11,7 @@
 //! - `cargo web-test` builds the WASM package in debug mode, runs the Node unit
 //!   tests, and then runs the Playwright tests. `--release` opts into a release
 //!   build. The WASM build is skipped when nothing it depends on changed.
-//! - `cargo mutate` runs mutation testing on the `framecheck-core` files that
+//! - `cargo mutate` runs mutation testing on the `contrasty-core` files that
 //!   changed against `main`. `--full` runs every mutant and `--file <path>`
 //!   runs one file. It runs in the background on a quarter of the cores;
 //!   `--fast` uses the whole machine and `--shard k/n` runs one part of the
@@ -46,10 +46,10 @@ const MEMORY_PER_MUTANT_JOB_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// The crates in the workspace, in the order used for a workspace-wide check.
 const WORKSPACE_CRATES: [&str; 4] = [
-    "framecheck-cli",
-    "framecheck-core",
-    "framecheck-wasm",
-    "framecheck-xtask",
+    "contrasty-cli",
+    "contrasty-core",
+    "contrasty-wasm",
+    "contrasty-xtask",
 ];
 
 /// Root files that affect every crate, so a change to one runs the whole
@@ -69,7 +69,7 @@ const ROOT_CONFIG_FILES: [&str; 6] = [
 const MUTATE_EVERYTHING_FILES: [&str; 4] = [
     ".cargo/mutants.toml",
     ".github/workflows/mutants.yml",
-    "crates/framecheck-core/src/test_letters.rs",
+    "crates/contrasty-core/src/test_letters.rs",
     "rust-toolchain.toml",
 ];
 
@@ -332,7 +332,7 @@ fn run_unit_tests(web_dir: &Path) -> Result<(), String> {
 }
 
 fn build_wasm(root: &Path, profile: Profile) -> Result<(), String> {
-    let crate_dir = root.join("crates/framecheck-wasm");
+    let crate_dir = root.join("crates/contrasty-wasm");
     run_in(
         "wasm-pack",
         &[
@@ -348,7 +348,7 @@ fn build_wasm(root: &Path, profile: Profile) -> Result<(), String> {
         ],
         &crate_dir,
     )?;
-    let marker = root.join("web/pkg/.framecheck-profile");
+    let marker = root.join("web/pkg/.contrasty-profile");
     std::fs::write(&marker, profile.marker())
         .map_err(|error| format!("could not write {}: {error}", marker.display()))
 }
@@ -440,7 +440,7 @@ fn wasm_is_current(root: &Path, profile: Profile) -> bool {
     let Ok(pkg_time) = std::fs::metadata(&pkg).and_then(|meta| meta.modified()) else {
         return false;
     };
-    let marker = root.join("web/pkg/.framecheck-profile");
+    let marker = root.join("web/pkg/.contrasty-profile");
     let Ok(built) = std::fs::read_to_string(&marker) else {
         return false;
     };
@@ -452,11 +452,11 @@ fn wasm_is_current(root: &Path, profile: Profile) -> bool {
         root.join("Cargo.toml"),
         root.join("Cargo.lock"),
         root.join("rust-toolchain.toml"),
-        root.join("crates/framecheck-wasm/Cargo.toml"),
-        root.join("crates/framecheck-core/Cargo.toml"),
+        root.join("crates/contrasty-wasm/Cargo.toml"),
+        root.join("crates/contrasty-core/Cargo.toml"),
     ];
-    collect_files(&root.join("crates/framecheck-wasm/src"), &mut inputs);
-    collect_files(&root.join("crates/framecheck-core/src"), &mut inputs);
+    collect_files(&root.join("crates/contrasty-wasm/src"), &mut inputs);
+    collect_files(&root.join("crates/contrasty-core/src"), &mut inputs);
     inputs.iter().all(|path| {
         std::fs::metadata(path)
             .and_then(|meta| meta.modified())
@@ -482,7 +482,7 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
 enum MutateMode {
     /// Mutate every line of the core files that changed against the base ref.
     Changed,
-    /// Mutate every line in `framecheck-core`.
+    /// Mutate every line in `contrasty-core`.
     Full,
     /// Mutate one file.
     File(String),
@@ -647,7 +647,7 @@ enum MutationScope {
 fn mutation_scope(paths: &[String]) -> MutationScope {
     let mut files = Vec::new();
     for path in paths {
-        let in_core = path.strip_prefix("crates/framecheck-core/");
+        let in_core = path.strip_prefix("crates/contrasty-core/");
         if MUTATE_EVERYTHING_FILES.contains(&path.as_str()) {
             return MutationScope::Everything;
         }
@@ -680,7 +680,7 @@ fn changed_crates(paths: &[String]) -> Vec<String> {
                 crates.push(name.to_string());
             }
         } else if path.starts_with("tests/") {
-            crates.push("framecheck-cli".to_string());
+            crates.push("contrasty-cli".to_string());
         }
     }
     if all {
@@ -700,7 +700,7 @@ fn mutants_args(files: &[String], shard: Option<&str>, jobs: usize) -> Vec<Strin
     let mut args = vec![
         "mutants".to_string(),
         "-p".to_string(),
-        "framecheck-core".to_string(),
+        "contrasty-core".to_string(),
         "-j".to_string(),
         jobs.to_string(),
         "--profile".to_string(),
@@ -764,7 +764,7 @@ fn mutate(root: &Path, args: impl IntoIterator<Item = String>) -> Result<(), Str
     };
     let files = match scope {
         MutationScope::Nothing => {
-            println!("framecheck-core unchanged: mutation testing skipped");
+            println!("contrasty-core unchanged: mutation testing skipped");
             return Ok(());
         }
         MutationScope::Files(files) => {
@@ -772,7 +772,7 @@ fn mutate(root: &Path, args: impl IntoIterator<Item = String>) -> Result<(), Str
             files
         }
         MutationScope::Everything => {
-            println!("Mutating all of framecheck-core");
+            println!("Mutating all of contrasty-core");
             Vec::new()
         }
     };
@@ -1097,9 +1097,9 @@ mod tests {
     #[test]
     fn file_flag_carries_the_path() {
         assert_eq!(
-            parse_mode(&["--file", "crates/framecheck-core/src/detect.rs"]),
+            parse_mode(&["--file", "crates/contrasty-core/src/detect.rs"]),
             Ok(MutateMode::File(
-                "crates/framecheck-core/src/detect.rs".to_string()
+                "crates/contrasty-core/src/detect.rs".to_string()
             ))
         );
     }
@@ -1171,8 +1171,8 @@ mod tests {
         for path in [
             "docs/TESTING.md",
             "Cargo.toml",
-            "crates/framecheck-cli/src/main.rs",
-            "crates/framecheck-xtask/src/main.rs",
+            "crates/contrasty-cli/src/main.rs",
+            "crates/contrasty-xtask/src/main.rs",
         ] {
             assert_eq!(mutation_scope(&paths(&[path])), MutationScope::Nothing);
         }
@@ -1183,14 +1183,14 @@ mod tests {
     fn mutation_scope_is_the_changed_core_files() {
         assert_eq!(
             mutation_scope(&paths(&[
-                "crates/framecheck-cli/src/main.rs",
-                "crates/framecheck-core/src/color.rs",
-                "crates/framecheck-core/src/flat.rs",
+                "crates/contrasty-cli/src/main.rs",
+                "crates/contrasty-core/src/color.rs",
+                "crates/contrasty-core/src/flat.rs",
                 "web/state.js",
             ])),
             MutationScope::Files(paths(&[
-                "crates/framecheck-core/src/color.rs",
-                "crates/framecheck-core/src/flat.rs",
+                "crates/contrasty-core/src/color.rs",
+                "crates/contrasty-core/src/flat.rs",
             ]))
         );
     }
@@ -1201,12 +1201,12 @@ mod tests {
             ".cargo/mutants.toml",
             ".github/workflows/mutants.yml",
             "rust-toolchain.toml",
-            "crates/framecheck-core/Cargo.toml",
-            "crates/framecheck-core/src/test_letters.rs",
-            "crates/framecheck-core/tests/text_model_parity.rs",
+            "crates/contrasty-core/Cargo.toml",
+            "crates/contrasty-core/src/test_letters.rs",
+            "crates/contrasty-core/tests/text_model_parity.rs",
         ] {
             assert_eq!(
-                mutation_scope(&paths(&["crates/framecheck-core/src/color.rs", path])),
+                mutation_scope(&paths(&["crates/contrasty-core/src/color.rs", path])),
                 MutationScope::Everything,
                 "{path}"
             );
@@ -1216,19 +1216,19 @@ mod tests {
     #[test]
     fn changed_crates_maps_paths_to_crates() {
         assert_eq!(
-            changed_crates(&paths(&["crates/framecheck-core/src/lib.rs"])),
-            vec!["framecheck-core"]
+            changed_crates(&paths(&["crates/contrasty-core/src/lib.rs"])),
+            vec!["contrasty-core"]
         );
         assert_eq!(
             changed_crates(&paths(&[
-                "crates/framecheck-cli/src/main.rs",
-                "crates/framecheck-core/src/lib.rs",
+                "crates/contrasty-cli/src/main.rs",
+                "crates/contrasty-core/src/lib.rs",
             ])),
-            vec!["framecheck-cli", "framecheck-core"]
+            vec!["contrasty-cli", "contrasty-core"]
         );
         assert_eq!(
             changed_crates(&paths(&["tests/cases.toml"])),
-            vec!["framecheck-cli"]
+            vec!["contrasty-cli"]
         );
         assert!(changed_crates(&paths(&["docs/TESTING.md"])).is_empty());
         assert!(changed_crates(&paths(&["web/state.js"])).is_empty());
@@ -1239,10 +1239,10 @@ mod tests {
         assert_eq!(
             changed_crates(&paths(&["Cargo.toml"])),
             vec![
-                "framecheck-cli",
-                "framecheck-core",
-                "framecheck-wasm",
-                "framecheck-xtask",
+                "contrasty-cli",
+                "contrasty-core",
+                "contrasty-wasm",
+                "contrasty-xtask",
             ]
         );
     }
@@ -1254,7 +1254,7 @@ mod tests {
             vec![
                 "mutants",
                 "-p",
-                "framecheck-core",
+                "contrasty-core",
                 "-j",
                 "2",
                 "--profile",
@@ -1279,7 +1279,7 @@ mod tests {
             vec![
                 "mutants",
                 "-p",
-                "framecheck-core",
+                "contrasty-core",
                 "-j",
                 "2",
                 "--profile",

@@ -3,7 +3,7 @@
 //! Kept in its own module with no clap dependency so the visual-check example
 //! can share it via a path import.
 
-use framecheck_core::{FlatArea, Rgb8};
+use contrasty_core::{FlatArea, Rgb8};
 
 /// Parse `x,y,w,h,colour` into a flattened-mode area.
 ///

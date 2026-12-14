@@ -1,4 +1,4 @@
-//! Frame Check command-line interface.
+//! Contrasty command-line interface.
 
 mod area;
 mod args;
@@ -9,7 +9,7 @@ mod output;
 use std::process::ExitCode;
 
 use clap::Parser;
-use framecheck_core::{
+use contrasty_core::{
     AreaReason, BandCounts, ContrastConfig, FlatError, Frame, MODE_TEXT_LAYER, MODEL_WCAG2, Report,
     ReportResult, ReportSettings, SCHEMA_VERSION, Status, analyse_contrast, analyse_flat,
     build_flat_report, hex_colour, render_flat_heatmap, render_heatmap,

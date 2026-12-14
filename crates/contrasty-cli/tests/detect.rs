@@ -2,11 +2,11 @@
 //!
 //! The expected values are arithmetic written in the test, never the tool's
 //! own output. The fixtures are decoded with the `image` crate here in the CLI
-//! crate; `framecheck-core` stays free of image decoding.
+//! crate; `contrasty-core` stays free of image decoding.
 
 use std::path::{Path, PathBuf};
 
-use framecheck_core::{
+use contrasty_core::{
     Confidence, DetectConfig, Detection, FlatArea, FlatConfig, Frame, MAX_CANDIDATE_COLOURS,
     MIN_CANDIDATE_SHARE, Reliability, Rgb8, Status, analyse_flat, dominant_colours,
     dominant_colours_with_min_share, propose_text_areas,
@@ -404,7 +404,7 @@ fn the_real_image_proposals_fail_in_the_pale_half() {
     }
 }
 
-fn boxes_overlap(a: &framecheck_core::Proposal, b: &framecheck_core::Proposal) -> bool {
+fn boxes_overlap(a: &contrasty_core::Proposal, b: &contrasty_core::Proposal) -> bool {
     let a_right = a.x + a.width;
     let a_bottom = a.y + a.height;
     let b_right = b.x + b.width;

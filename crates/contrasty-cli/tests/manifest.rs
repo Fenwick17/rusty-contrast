@@ -88,7 +88,7 @@ fn run_case(case: &Case, fixtures: &Path) -> Result<(), String> {
     let text_hash = text_path.as_deref().and_then(hash_if_exists);
     let image_hash = image_path.as_deref().and_then(hash_if_exists);
 
-    let output = Command::new(env!("CARGO_BIN_EXE_framecheck"))
+    let output = Command::new(env!("CARGO_BIN_EXE_contrasty"))
         .args(&args)
         .current_dir(fixtures)
         .output()

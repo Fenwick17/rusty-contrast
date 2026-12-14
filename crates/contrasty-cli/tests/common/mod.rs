@@ -11,19 +11,19 @@ use std::process::Command;
 
 use image::{GrayImage, Luma, Rgb, RgbImage, Rgba, RgbaImage};
 
-/// The result of running the `framecheck` binary.
+/// The result of running the `contrasty` binary.
 pub struct CliOutput {
     pub code: i32,
     pub stdout: String,
     pub stderr: String,
 }
 
-/// Run the `framecheck` binary with the given arguments.
+/// Run the `contrasty` binary with the given arguments.
 pub fn run_cli(args: &[&str]) -> CliOutput {
-    let output = Command::new(env!("CARGO_BIN_EXE_framecheck"))
+    let output = Command::new(env!("CARGO_BIN_EXE_contrasty"))
         .args(args)
         .output()
-        .expect("run framecheck");
+        .expect("run contrasty");
     CliOutput {
         code: output.status.code().expect("process exited with a code"),
         stdout: String::from_utf8_lossy(&output.stdout).into_owned(),

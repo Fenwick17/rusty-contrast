@@ -1,6 +1,6 @@
 //! Deterministic fixture generator for the data-driven test suite.
 //!
-//! Run with `cargo fixtures` (alias for `cargo run -p framecheck-cli --example
+//! Run with `cargo fixtures` (alias for `cargo run -p contrasty-cli --example
 //! gen_fixtures`). Writes PNGs to `tests/fixtures/generated/`.
 //!
 //! The fixture definitions live in `tests/common/fixtures.rs` so the drift test

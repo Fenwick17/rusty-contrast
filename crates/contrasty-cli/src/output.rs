@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use framecheck_core::{
+use contrasty_core::{
     BandCounts, ContrastConfig, ContrastFinding, FlatAreaResult, FlatConfig, FlatResult, Region,
     Status, hex_colour,
 };

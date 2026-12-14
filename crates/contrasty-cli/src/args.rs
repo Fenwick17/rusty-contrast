@@ -3,14 +3,10 @@
 use std::path::PathBuf;
 
 use clap::{ArgAction, Args, Parser, Subcommand, ValueEnum};
-use framecheck_core::{DEFAULT_MAX_TEXT_SHARE, DEFAULT_TEXT_TOLERANCE, FlatArea, FlatConfig};
+use contrasty_core::{DEFAULT_MAX_TEXT_SHARE, DEFAULT_TEXT_TOLERANCE, FlatArea, FlatConfig};
 
 #[derive(Parser)]
-#[command(
-    name = "framecheck",
-    version,
-    about = "Accessibility checks for images"
-)]
+#[command(name = "contrasty", version, about = "Accessibility checks for images")]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,

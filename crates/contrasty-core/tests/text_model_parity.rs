@@ -16,7 +16,7 @@
 //! is the line-merge rule, and this crop contains a single component, so the
 //! two must agree.
 
-use framecheck_core::{DetectorParams, boxes_from_map};
+use contrasty_core::{DetectorParams, boxes_from_map};
 
 const MAP_WIDTH: u32 = 100;
 const MAP_HEIGHT: u32 = 30;

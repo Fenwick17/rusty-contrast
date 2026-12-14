@@ -227,11 +227,11 @@ pub fn arg_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
 
 /// Build a `ContrastConfig` from the CLI-style args in the manifest.
 #[must_use]
-pub fn build_config(args: &[String]) -> framecheck_core::ContrastConfig {
+pub fn build_config(args: &[String]) -> contrasty_core::ContrastConfig {
     let mut config = if args.iter().any(|arg| arg == "--large-text") {
-        framecheck_core::ContrastConfig::large_text()
+        contrasty_core::ContrastConfig::large_text()
     } else {
-        framecheck_core::ContrastConfig::default()
+        contrasty_core::ContrastConfig::default()
     };
     if let Some(value) = arg_value(args, "--alpha-cutoff") {
         config.alpha_cutoff = value.parse().expect("alpha cutoff");
@@ -250,11 +250,11 @@ pub fn build_config(args: &[String]) -> framecheck_core::ContrastConfig {
 
 /// Build a `FlatConfig` from the CLI-style args in the manifest.
 #[must_use]
-pub fn build_flat_config(args: &[String]) -> framecheck_core::FlatConfig {
+pub fn build_flat_config(args: &[String]) -> contrasty_core::FlatConfig {
     let mut config = if args.iter().any(|arg| arg == "--large-text") {
-        framecheck_core::FlatConfig::large_text()
+        contrasty_core::FlatConfig::large_text()
     } else {
-        framecheck_core::FlatConfig::default()
+        contrasty_core::FlatConfig::default()
     };
     if let Some(value) = arg_value(args, "--max-failing-pct") {
         config.max_failing_pct = value.parse().expect("max failing pct");
@@ -731,9 +731,9 @@ pub fn composite_frame(bg: &image::RgbaImage, text: &image::RgbaImage) -> image:
     let mut out = image::RgbaImage::new(bg.width(), bg.height());
     for (x, y, bg_pixel) in bg.enumerate_pixels() {
         let tx = text.get_pixel(x, y);
-        let composited = framecheck_core::composite_over(
-            framecheck_core::Rgba8::new(tx[0], tx[1], tx[2], tx[3]),
-            framecheck_core::Rgb8::new(bg_pixel[0], bg_pixel[1], bg_pixel[2]),
+        let composited = contrasty_core::composite_over(
+            contrasty_core::Rgba8::new(tx[0], tx[1], tx[2], tx[3]),
+            contrasty_core::Rgb8::new(bg_pixel[0], bg_pixel[1], bg_pixel[2]),
         );
         out.put_pixel(
             x,

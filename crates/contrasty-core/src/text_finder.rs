@@ -2381,7 +2381,7 @@ mod tests {
 
     #[test]
     fn an_area_colour_comes_from_gradient_text() {
-        // Between #ffdd00 and #ff9e00, the colours Frame Check must read.
+        // Between #ffdd00 and #ff9e00, the colours Contrasty must read.
         let ink = |y: usize| [255, (221 - 63 * (y - 10) / 39) as u8, 0];
         let bytes = frame_bytes(
             140,

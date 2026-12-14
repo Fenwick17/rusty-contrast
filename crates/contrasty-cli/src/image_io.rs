@@ -76,7 +76,7 @@ pub fn write_png(path: &Path, width: u32, height: u32, buffer: Vec<u8>) -> Resul
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
         .unwrap_or(0);
-    let temp_path = parent.join(format!(".framecheck-heatmap-{timestamp}.png"));
+    let temp_path = parent.join(format!(".contrasty-heatmap-{timestamp}.png"));
     if let Err(error) = std::fs::write(&temp_path, &bytes) {
         let _ = std::fs::remove_file(&temp_path);
         return Err(CliError::Io(error));

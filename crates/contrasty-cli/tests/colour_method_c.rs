@@ -4,10 +4,10 @@
 //! `docs/DETECTOR-EVAL.md` ("Unclip ratio, corrected metric", pre-registered
 //! 2026-12-11), which covers 37 model-box lines, plus the three
 //! `photo-text-black.jpg` lines added by the 40-line low-confidence follow-up.
-//! They are not generated from `framecheck-core`'s own output.
+//! They are not generated from `contrasty-core`'s own output.
 //!
 //! The model boxes are checked in at
-//! `crates/framecheck-cli/tests/fixtures/colour-method-c-boxes.json` so this
+//! `crates/contrasty-cli/tests/fixtures/colour-method-c-boxes.json` so this
 //! test runs without the paddle-tiny model. They are the boxes the evaluation
 //! tool used: the shipped `boxes_from_map` post-process at the default unclip
 //! ratio 1.2 on the model's probability maps.
@@ -15,7 +15,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use framecheck_core::{AreaBox, Frame, Rgb8, TextColourConfidence, estimate_text_colour};
+use contrasty_core::{AreaBox, Frame, Rgb8, TextColourConfidence, estimate_text_colour};
 use image::RgbaImage;
 
 #[derive(serde::Deserialize)]

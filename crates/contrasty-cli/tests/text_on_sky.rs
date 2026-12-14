@@ -5,7 +5,7 @@
 
 use std::path::Path;
 
-use framecheck_core::{
+use contrasty_core::{
     AreaBox, AreaMemory, FlatArea, FlatConfig, Frame, Status, TextColourConfidence, analyse_flat,
     estimate_area_colour,
 };

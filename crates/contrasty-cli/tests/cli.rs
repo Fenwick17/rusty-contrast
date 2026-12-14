@@ -18,10 +18,10 @@ fn write_png(path: &Path, width: u32, height: u32, pixels: &[[u8; 4]]) {
 }
 
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_framecheck"))
+    Command::new(env!("CARGO_BIN_EXE_contrasty"))
         .args(args)
         .output()
-        .expect("run framecheck")
+        .expect("run contrasty")
 }
 
 #[test]

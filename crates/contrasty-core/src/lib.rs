@@ -1,4 +1,4 @@
-//! `framecheck-core`: pure, WASM-safe accessibility analysis.
+//! `contrasty-core`: pure, WASM-safe accessibility analysis.
 //!
 //! This crate performs no IO and depends on nothing that cannot run on
 //! `wasm32-unknown-unknown`. Decoding, file access, and process spawning live

@@ -2,9 +2,9 @@
 
 use std::process::ExitCode;
 
-use framecheck_core::{ContrastError, FlatError, FrameError, HeatmapError};
+use contrasty_core::{ContrastError, FlatError, FrameError, HeatmapError};
 
-/// Exit codes used by every `framecheck` command.
+/// Exit codes used by every `contrasty` command.
 pub mod exit {
     pub const PASS: u8 = 0;
     pub const FINDINGS: u8 = 1;

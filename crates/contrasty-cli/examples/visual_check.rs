@@ -1,7 +1,7 @@
 //! Build an HTML contact sheet from the manifest, or from an ad hoc flat-mode
 //! run.
 //!
-//! Run with `cargo visual` (alias for `cargo run -p framecheck-cli --example
+//! Run with `cargo visual` (alias for `cargo run -p contrasty-cli --example
 //! visual_check`). With no arguments it writes `target/visual-check/index.html`
 //! plus per-case inputs, heatmaps and JSON. With `--image` and one or more
 //! `--area` flags it writes a single ad hoc page to
@@ -24,7 +24,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use clap::Parser;
-use framecheck_core::{
+use contrasty_core::{
     BandCounts, CLASS_BACKGROUND, CLASS_EDGE, CLASS_TEXT, DetectConfig, FlatArea, FlatConfig,
     FlatError, Frame, MODE_TEXT_LAYER, MODEL_WCAG2, Proposal, Reliability, Report, ReportResult,
     ReportSettings, Rgb8, SCHEMA_VERSION, Status, analyse_contrast, analyse_flat,
@@ -94,7 +94,7 @@ fn run_manifest() {
     }
 
     let html = page(
-        "Frame Check visual check",
+        "Contrasty visual check",
         "Generated from <code>tests/cases.toml</code>. Each section shows the background or image, text layer or area boxes, heatmap, result and whether the case met its expectations.",
         &sections,
     );
@@ -144,7 +144,7 @@ fn run_adhoc(argv: &[String]) -> Result<(), String> {
     )?;
 
     let html = page(
-        "Frame Check ad hoc visual check",
+        "Contrasty ad hoc visual check",
         "Ad hoc flat-mode run. No manifest entry was used.",
         &[section],
     );
@@ -462,7 +462,7 @@ fn render_tolerance_sweep(fixtures_dir: &Path) -> Result<String, String> {
             );
             let status = status_verdict(area_result.finding.status);
             let reliability = area_result.finding.reliability.label();
-            let marker = if tolerance == framecheck_core::DEFAULT_TEXT_TOLERANCE {
+            let marker = if tolerance == contrasty_core::DEFAULT_TEXT_TOLERANCE {
                 " class=\"default\""
             } else {
                 ""
@@ -482,7 +482,7 @@ fn render_tolerance_sweep(fixtures_dir: &Path) -> Result<String, String> {
     }
     Ok(format!(
         "<section>\n<h2>Tolerance sweep</h2>\n<p>Each row runs the flat analysis at one per-channel text tolerance. <strong>Text recovered</strong> is the share of true text pixels classified as text; <strong>background measured</strong> is the share of true background pixels beyond the edge radius classified as background. The default tolerance is <strong>{default}</strong>: the smallest candidate where both figures are at least 98% on the well-separated fixtures at quality 75 or better. The real-image rows use the known flat background colours and white text as an approximation of the true sets.</p>\n<table class=\"sweep\">\n<caption>Tolerance sweep (default row highlighted)</caption>\n<thead>\n<tr><th scope=\"col\">Fixture</th><th scope=\"col\">Quality</th><th scope=\"col\">Tolerance</th><th scope=\"col\">Text recovered</th><th scope=\"col\">Background measured</th><th scope=\"col\">Result</th><th scope=\"col\">Reliability</th><th scope=\"col\">Well separated</th></tr>\n</thead>\n<tbody>\n{rows}</tbody>\n</table>\n</section>",
-        default = framecheck_core::DEFAULT_TEXT_TOLERANCE,
+        default = contrasty_core::DEFAULT_TEXT_TOLERANCE,
         rows = rows,
     ))
 }
@@ -954,7 +954,7 @@ struct AreaVisuals<'a> {
 
 fn flat_area_block(
     index: usize,
-    area_result: &framecheck_core::FlatAreaResult,
+    area_result: &contrasty_core::FlatAreaResult,
     max_regions: usize,
     visuals: &AreaVisuals,
     sweep_tolerances: Option<&[u8]>,
