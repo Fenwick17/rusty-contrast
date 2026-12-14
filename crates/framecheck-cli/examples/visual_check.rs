@@ -25,10 +25,10 @@ use std::path::{Path, PathBuf};
 
 use clap::Parser;
 use framecheck_core::{
-    BandCounts, CLASS_BACKGROUND, CLASS_EDGE, CLASS_TEXT, ContrastAnalyser, DetectConfig, FlatArea,
-    FlatConfig, FlatError, Frame, MODE_TEXT_LAYER, MODEL_WCAG2, Proposal, Reliability, Report,
-    ReportResult, ReportSettings, Rgb8, SCHEMA_VERSION, Status, analyse_flat, build_flat_report,
-    hex_colour, propose_text_areas, render_flat_heatmap, render_heatmap,
+    BandCounts, CLASS_BACKGROUND, CLASS_EDGE, CLASS_TEXT, DetectConfig, FlatArea, FlatConfig,
+    FlatError, Frame, MODE_TEXT_LAYER, MODEL_WCAG2, Proposal, Reliability, Report, ReportResult,
+    ReportSettings, Rgb8, SCHEMA_VERSION, Status, analyse_contrast, analyse_flat,
+    build_flat_report, hex_colour, propose_text_areas, render_flat_heatmap, render_heatmap,
 };
 use image::{Rgba, RgbaImage, imageops::FilterType};
 
@@ -203,12 +203,11 @@ fn render_text_case(
 
     let (bg_width, bg_height, bg_buffer) = load_rgba(&bg_path)?;
     let (text_width, text_height, text_buffer) = load_rgba(&text_path)?;
-    let background = Frame::new(bg_width, bg_height, &bg_buffer, 0.0).map_err(|e| e.to_string())?;
-    let text = Frame::new(text_width, text_height, &text_buffer, 0.0).map_err(|e| e.to_string())?;
+    let background = Frame::new(bg_width, bg_height, &bg_buffer).map_err(|e| e.to_string())?;
+    let text = Frame::new(text_width, text_height, &text_buffer).map_err(|e| e.to_string())?;
 
     let config = manifest::build_config(&case.args);
-    let mut analyser = ContrastAnalyser::new(&text, config);
-    let result = analyser.analyse(&background).map_err(|e| e.to_string())?;
+    let result = analyse_contrast(&background, &text, &config).map_err(|e| e.to_string())?;
     let heatmap =
         render_heatmap(&background, &text, &result.band_map).map_err(|e| e.to_string())?;
 
@@ -447,7 +446,7 @@ fn render_tolerance_sweep(fixtures_dir: &Path) -> Result<String, String> {
     for fixture in sweep_fixtures() {
         let path = fixtures_dir.join(&fixture.path);
         let (width, height, buffer) = load_rgba(&path)?;
-        let frame = Frame::new(width, height, &buffer, 0.0).map_err(|e| e.to_string())?;
+        let frame = Frame::new(width, height, &buffer).map_err(|e| e.to_string())?;
         for tolerance in SWEEP_TOLERANCES {
             let mut config = FlatConfig::default();
             config.text_tolerance = tolerance;
@@ -683,7 +682,7 @@ fn render_detection_section(
     out_dir: &Path,
 ) -> Result<String, String> {
     let (width, height, buffer) = load_rgba(image_path)?;
-    let frame = Frame::new(width, height, &buffer, 0.0).map_err(|e| e.to_string())?;
+    let frame = Frame::new(width, height, &buffer).map_err(|e| e.to_string())?;
     let detection = propose_text_areas(&frame, &DetectConfig::default());
 
     let case_dir = out_dir.join(name);
@@ -857,7 +856,7 @@ fn render_flat_case(
 
 fn render_flat_section(input: FlatSection, out_dir: &Path) -> Result<String, String> {
     let (width, height, buffer) = load_rgba(input.image_path)?;
-    let frame = Frame::new(width, height, &buffer, 0.0).map_err(|e| e.to_string())?;
+    let frame = Frame::new(width, height, &buffer).map_err(|e| e.to_string())?;
     let result = analyse_flat(&frame, input.areas, input.config).map_err(|e| e.to_string())?;
     let heatmap = render_flat_heatmap(&frame, &result.band_map).map_err(|e| e.to_string())?;
 
@@ -1587,7 +1586,7 @@ mod tests {
         }
         pixels[0] = [250, 250, 250, 255];
         let buffer = frame_from_pixels(8, 8, &pixels);
-        let frame = Frame::new(8, 8, &buffer, 0.0).expect("frame");
+        let frame = Frame::new(8, 8, &buffer).expect("frame");
         let area = FlatArea::new(0, 0, 8, 8, Rgb8::WHITE);
         let mut config = FlatConfig::default();
         config.edge_radius = 0;
@@ -1632,7 +1631,7 @@ mod tests {
         // A black frame with white text colour finds no text at any tolerance.
         let pixels = vec![[0u8, 0, 0, 255]; 4 * 4];
         let buffer = frame_from_pixels(4, 4, &pixels);
-        let frame = Frame::new(4, 4, &buffer, 0.0).expect("frame");
+        let frame = Frame::new(4, 4, &buffer).expect("frame");
         let area = FlatArea::new(0, 0, 4, 4, Rgb8::WHITE);
         let mut config = FlatConfig::default();
         config.edge_radius = 0;
@@ -1667,7 +1666,7 @@ mod tests {
         pixels[14] = [100, 100, 100, 255];
         pixels[15] = [100, 100, 100, 255];
         let buffer = frame_from_pixels(4, 4, &pixels);
-        let frame = Frame::new(4, 4, &buffer, 0.0).expect("frame");
+        let frame = Frame::new(4, 4, &buffer).expect("frame");
         let area = FlatArea::new(0, 0, 4, 4, Rgb8::WHITE);
 
         let colours = dominant_colours(&frame, &area, 3);

@@ -194,8 +194,8 @@ mod tests {
     fn heatmap_has_same_dimensions() {
         let bg_buffer = buffer(&[opaque(Rgb8::WHITE); 2]);
         let tx_buffer = buffer(&[opaque(Rgb8::BLACK), transparent()]);
-        let bg = Frame::new(2, 1, &bg_buffer, 0.0).unwrap();
-        let tx = Frame::new(2, 1, &tx_buffer, 0.0).unwrap();
+        let bg = Frame::new(2, 1, &bg_buffer).unwrap();
+        let tx = Frame::new(2, 1, &tx_buffer).unwrap();
         let band_map = [BAND_FAIL, BAND_NON_TEXT];
 
         let output = render_heatmap(&bg, &tx, &band_map).unwrap();
@@ -208,8 +208,8 @@ mod tests {
         // width / height.
         let bg_buffer = buffer(&[opaque(Rgb8::WHITE); 6]);
         let tx_buffer = buffer(&[opaque(Rgb8::BLACK); 6]);
-        let bg = Frame::new(3, 2, &bg_buffer, 0.0).unwrap();
-        let tx = Frame::new(3, 2, &tx_buffer, 0.0).unwrap();
+        let bg = Frame::new(3, 2, &bg_buffer).unwrap();
+        let tx = Frame::new(3, 2, &tx_buffer).unwrap();
         let band_map = [BAND_NON_TEXT; 6];
 
         let output = render_heatmap(&bg, &tx, &band_map).unwrap();
@@ -220,8 +220,8 @@ mod tests {
     fn failing_pixels_are_red_tinted() {
         let bg_buffer = buffer(&[opaque(Rgb8::WHITE)]);
         let tx_buffer = buffer(&[opaque(Rgb8::BLACK)]);
-        let bg = Frame::new(1, 1, &bg_buffer, 0.0).unwrap();
-        let tx = Frame::new(1, 1, &tx_buffer, 0.0).unwrap();
+        let bg = Frame::new(1, 1, &bg_buffer).unwrap();
+        let tx = Frame::new(1, 1, &tx_buffer).unwrap();
         let band_map = [BAND_FAIL];
 
         let output = render_heatmap(&bg, &tx, &band_map).unwrap();
@@ -234,8 +234,8 @@ mod tests {
     fn severe_pixels_are_strongly_tinted() {
         let bg_buffer = buffer(&[opaque(Rgb8::WHITE)]);
         let tx_buffer = buffer(&[opaque(Rgb8::BLACK)]);
-        let bg = Frame::new(1, 1, &bg_buffer, 0.0).unwrap();
-        let tx = Frame::new(1, 1, &tx_buffer, 0.0).unwrap();
+        let bg = Frame::new(1, 1, &bg_buffer).unwrap();
+        let tx = Frame::new(1, 1, &tx_buffer).unwrap();
         let band_map = [BAND_SEVERE];
 
         let output = render_heatmap(&bg, &tx, &band_map).unwrap();
@@ -274,8 +274,8 @@ mod tests {
     fn passing_pixels_are_byte_identical_to_composited_frame() {
         let bg_buffer = buffer(&[opaque(Rgb8::WHITE)]);
         let tx_buffer = buffer(&[opaque(Rgb8::BLACK)]);
-        let bg = Frame::new(1, 1, &bg_buffer, 0.0).unwrap();
-        let tx = Frame::new(1, 1, &tx_buffer, 0.0).unwrap();
+        let bg = Frame::new(1, 1, &bg_buffer).unwrap();
+        let tx = Frame::new(1, 1, &tx_buffer).unwrap();
         let band_map = [BAND_PASS];
 
         let output = render_heatmap(&bg, &tx, &band_map).unwrap();
@@ -287,8 +287,8 @@ mod tests {
     fn passing_check_has_no_red_tinted_pixels() {
         let bg_buffer = buffer(&[opaque(Rgb8::WHITE); 2]);
         let tx_buffer = buffer(&[opaque(Rgb8::BLACK), transparent()]);
-        let bg = Frame::new(2, 1, &bg_buffer, 0.0).unwrap();
-        let tx = Frame::new(2, 1, &tx_buffer, 0.0).unwrap();
+        let bg = Frame::new(2, 1, &bg_buffer).unwrap();
+        let tx = Frame::new(2, 1, &tx_buffer).unwrap();
         let band_map = [BAND_PASS, BAND_NON_TEXT];
 
         let output = render_heatmap(&bg, &tx, &band_map).unwrap();
@@ -300,8 +300,8 @@ mod tests {
     fn dimension_mismatch_is_an_error() {
         let bg_buffer = buffer(&[opaque(Rgb8::WHITE); 2]);
         let tx_buffer = buffer(&[opaque(Rgb8::BLACK)]);
-        let bg = Frame::new(2, 1, &bg_buffer, 0.0).unwrap();
-        let tx = Frame::new(1, 1, &tx_buffer, 0.0).unwrap();
+        let bg = Frame::new(2, 1, &bg_buffer).unwrap();
+        let tx = Frame::new(1, 1, &tx_buffer).unwrap();
         let band_map = [BAND_NON_TEXT; 2];
 
         let error = render_heatmap(&bg, &tx, &band_map).unwrap_err();
@@ -312,8 +312,8 @@ mod tests {
     fn band_map_length_mismatch_is_an_error() {
         let bg_buffer = buffer(&[opaque(Rgb8::WHITE); 2]);
         let tx_buffer = buffer(&[opaque(Rgb8::BLACK); 2]);
-        let bg = Frame::new(2, 1, &bg_buffer, 0.0).unwrap();
-        let tx = Frame::new(2, 1, &tx_buffer, 0.0).unwrap();
+        let bg = Frame::new(2, 1, &bg_buffer).unwrap();
+        let tx = Frame::new(2, 1, &tx_buffer).unwrap();
         let band_map = [BAND_FAIL];
 
         let error = render_heatmap(&bg, &tx, &band_map).unwrap_err();
@@ -330,7 +330,7 @@ mod tests {
     fn flat_heatmap_tints_failing_background_pixels() {
         // 2x1 image: #777777 then white on the same image, no compositing.
         let image_buffer = buffer(&[opaque(Rgb8::new(0x77, 0x77, 0x77)), opaque(Rgb8::WHITE)]);
-        let image = Frame::new(2, 1, &image_buffer, 0.0).unwrap();
+        let image = Frame::new(2, 1, &image_buffer).unwrap();
         let band_map = [BAND_FAIL, BAND_PASS];
 
         let output = render_flat_heatmap(&image, &band_map).unwrap();
@@ -344,7 +344,7 @@ mod tests {
         // The red channel is 200 but alpha is 0; the flat mode treats the image
         // as opaque RGB, so the pixel is used as-is rather than as transparent.
         let image_buffer = buffer(&[Rgba8::new(200, 100, 50, 0)]);
-        let image = Frame::new(1, 1, &image_buffer, 0.0).unwrap();
+        let image = Frame::new(1, 1, &image_buffer).unwrap();
 
         let output = render_flat_heatmap(&image, &[BAND_NON_TEXT]).unwrap();
         assert_eq!(output, vec![200, 100, 50, 255]);
@@ -353,7 +353,7 @@ mod tests {
     #[test]
     fn flat_heatmap_severe_uses_the_stronger_tint() {
         let image_buffer = buffer(&[opaque(Rgb8::new(0x77, 0x77, 0x77))]);
-        let image = Frame::new(1, 1, &image_buffer, 0.0).unwrap();
+        let image = Frame::new(1, 1, &image_buffer).unwrap();
         let output = render_flat_heatmap(&image, &[BAND_SEVERE]).unwrap();
         // 0.1*119 + 0.9*255 = 241.4 -> 241; g = b = 0.1*119 = 11.9 -> 12.
         assert_eq!(output, vec![241, 12, 12, 255]);
@@ -362,7 +362,7 @@ mod tests {
     #[test]
     fn flat_heatmap_band_map_length_mismatch_is_an_error() {
         let image_buffer = buffer(&[opaque(Rgb8::WHITE); 2]);
-        let image = Frame::new(2, 1, &image_buffer, 0.0).unwrap();
+        let image = Frame::new(2, 1, &image_buffer).unwrap();
         let error = render_flat_heatmap(&image, &[BAND_FAIL]).unwrap_err();
         assert_eq!(
             error,
@@ -377,7 +377,7 @@ mod tests {
     fn flat_heatmap_expects_width_times_height_pixels() {
         // A square image separates width * height (4) from width / height (1).
         let image_buffer = buffer(&[opaque(Rgb8::WHITE); 4]);
-        let image = Frame::new(2, 2, &image_buffer, 0.0).unwrap();
+        let image = Frame::new(2, 2, &image_buffer).unwrap();
         let band_map = [BAND_PASS; 4];
 
         let output = render_flat_heatmap(&image, &band_map).expect("valid band map");

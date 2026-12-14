@@ -1191,7 +1191,7 @@ mod tests {
         colour: impl Fn(usize, usize) -> [u8; 3],
     ) -> TextFinder {
         let bytes = frame_bytes(width as u32, height as u32, colour);
-        let frame = Frame::new(width as u32, height as u32, &bytes, 0.0).expect("frame");
+        let frame = Frame::new(width as u32, height as u32, &bytes).expect("frame");
         let asked = AreaBox {
             x: 0,
             y: 0,
@@ -1388,7 +1388,7 @@ mod tests {
     #[test]
     fn surroundings_are_the_median_within_reach() {
         let bytes = position_frame();
-        let frame = Frame::new(100, 90, &bytes, 0.0).expect("frame");
+        let frame = Frame::new(100, 90, &bytes).expect("frame");
         let window = AreaBox {
             x: 41,
             y: 40,
@@ -1409,7 +1409,7 @@ mod tests {
     #[test]
     fn surroundings_stop_at_the_sides_of_the_frame() {
         let bytes = position_frame();
-        let frame = Frame::new(100, 90, &bytes, 0.0).expect("frame");
+        let frame = Frame::new(100, 90, &bytes).expect("frame");
         let corner = |x, y| {
             let window = AreaBox {
                 x,
@@ -1430,7 +1430,7 @@ mod tests {
     #[test]
     fn a_short_reach_still_looks_at_every_pixel() {
         let bytes = position_frame();
-        let frame = Frame::new(100, 90, &bytes, 0.0).expect("frame");
+        let frame = Frame::new(100, 90, &bytes).expect("frame");
         let window = AreaBox {
             x: 50,
             y: 50,
@@ -1444,7 +1444,7 @@ mod tests {
     #[test]
     fn a_finder_sees_a_margin_round_the_area() {
         let bytes = position_frame();
-        let frame = Frame::new(100, 90, &bytes, 0.0).expect("frame");
+        let frame = Frame::new(100, 90, &bytes).expect("frame");
         let config = FinderConfig {
             tolerance: 0,
             edge_radius: 2,
@@ -1488,7 +1488,7 @@ mod tests {
             (13, 30) => grey(255), // In the margin only.
             _ => grey(100),
         });
-        let frame = Frame::new(60, 60, &bytes, 0.0).expect("frame");
+        let frame = Frame::new(60, 60, &bytes).expect("frame");
         let area = AreaBox {
             x: 20,
             y: 20,
@@ -2060,7 +2060,7 @@ mod tests {
                 grey(with_shadow(lift, x, y))
             }
         });
-        let frame = Frame::new(width, height, &bytes, 0.0).expect("frame");
+        let frame = Frame::new(width, height, &bytes).expect("frame");
         let area = AreaBox {
             x: 4,
             y: 4,
@@ -2390,7 +2390,7 @@ mod tests {
                 if lift(x, y) { ink(y) } else { [18, 52, 63] }
             },
         );
-        let frame = Frame::new(140, 60, &bytes, 0.0).expect("frame");
+        let frame = Frame::new(140, 60, &bytes).expect("frame");
         let area = AreaBox {
             x: 4,
             y: 4,

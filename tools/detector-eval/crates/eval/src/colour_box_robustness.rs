@@ -238,7 +238,7 @@ pub fn run(repo_root: &Path) -> Result<BoxRobustnessEvaluation> {
         for pixel in rgb.pixels() {
             rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
         }
-        let frame = Frame::new(width, height, &rgba, 0.0).context("building the frame")?;
+        let frame = Frame::new(width, height, &rgba).context("building the frame")?;
         let boxes = colour_eval::model_boxes(image, &output)?
             .with_context(|| format!("{}: no cached model boxes", image.name))?;
 
@@ -366,7 +366,7 @@ fn named_case(images: &[ImageData]) -> Result<NamedCaseRecord> {
     for pixel in rgb.pixels() {
         rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
     }
-    let frame = Frame::new(width, height, &rgba, 0.0).context("building the frame")?;
+    let frame = Frame::new(width, height, &rgba).context("building the frame")?;
     let current = colour_estimate::method_a(&frame, NAMED_AREA);
     let current_outcome = classify(&current, truth);
     let (method_h, shrunk, grown) = method_h(&frame, NAMED_AREA, width, height);

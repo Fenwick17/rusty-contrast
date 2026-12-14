@@ -28,7 +28,7 @@ pub fn run(images: &[CorpusImage]) -> Result<CandidateOutput> {
         for pixel in rgb.pixels() {
             rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
         }
-        let frame = Frame::new(width, height, &rgba, 0.0)
+        let frame = Frame::new(width, height, &rgba)
             .with_context(|| format!("building a frame for {}", image.name))?;
 
         let start = Instant::now();

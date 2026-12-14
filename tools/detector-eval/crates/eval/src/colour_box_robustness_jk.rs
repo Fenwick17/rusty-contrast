@@ -156,7 +156,7 @@ pub fn run(repo_root: &Path) -> Result<JkEvaluation> {
         for pixel in rgb.pixels() {
             rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
         }
-        let frame = Frame::new(width, height, &rgba, 0.0).context("building the frame")?;
+        let frame = Frame::new(width, height, &rgba).context("building the frame")?;
         let boxes = colour_eval::model_boxes(image, &output)?
             .with_context(|| format!("{}: no cached model boxes", image.name))?;
 
@@ -245,8 +245,8 @@ pub fn run(repo_root: &Path) -> Result<JkEvaluation> {
     for pixel in named_rgb.pixels() {
         named_rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
     }
-    let named_frame = Frame::new(named_width, named_height, &named_rgba, 0.0)
-        .context("building the named frame")?;
+    let named_frame =
+        Frame::new(named_width, named_height, &named_rgba).context("building the named frame")?;
     let named_current = colour_estimate::method_a(&named_frame, NAMED_AREA);
     let named_method_c = colour_method_c::method_c(&named_frame, NAMED_AREA);
 
@@ -893,7 +893,7 @@ mod tests {
     fn mask_boundary_is_the_edge_of_the_mask() {
         // A 3x3 frame with a single centre pixel in the mask.
         let rgba = vec![0u8; 3 * 3 * 4];
-        let frame = Frame::new(3, 3, &rgba, 0.0).expect("frame");
+        let frame = Frame::new(3, 3, &rgba).expect("frame");
         let mut mask = Mask::new(&frame, area(0, 0, 3, 3), Rgb8::BLACK);
         // `Mask::new` marks every pixel within 16 of black, so make a custom
         // mask with only the centre set.

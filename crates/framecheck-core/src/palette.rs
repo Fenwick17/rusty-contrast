@@ -280,7 +280,7 @@ mod tests {
 
     fn palette_of(width: u32, height: u32, colours: &[Rgb8], max: usize) -> Palette {
         let buffer = frame_from_colours(width, height, colours);
-        let frame = Frame::new(width, height, &buffer, 0.0).expect("valid frame");
+        let frame = Frame::new(width, height, &buffer).expect("valid frame");
         dominant_colours(&frame, max)
     }
 
@@ -342,7 +342,7 @@ mod tests {
         let mut colours = vec![Rgb8::BLACK; 9_991];
         colours.extend(std::iter::repeat_n(Rgb8::WHITE, 9));
         let buffer = frame_from_colours(100, 100, &colours);
-        let frame = Frame::new(100, 100, &buffer, 0.0).expect("valid frame");
+        let frame = Frame::new(100, 100, &buffer).expect("valid frame");
 
         let default = dominant_colours(&frame, 8);
         assert_eq!(default.colours.len(), 1);
@@ -534,7 +534,7 @@ mod tests {
             for pixel in pixels.iter().cycle().take(count) {
                 rgba.extend_from_slice(pixel);
             }
-            let frame = Frame::new(width, height, &rgba, 0.0).expect("valid frame");
+            let frame = Frame::new(width, height, &rgba).expect("valid frame");
             let max_colours = 5;
             let palette = dominant_colours(&frame, max_colours);
 

@@ -85,7 +85,7 @@ pub fn run(repo_root: &Path, images: &[LocalImage]) -> Result<PathBuf> {
         for pixel in rgb.pixels() {
             rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
         }
-        let frame = Frame::new(width, height, &rgba, 0.0).context("building the frame")?;
+        let frame = Frame::new(width, height, &rgba).context("building the frame")?;
 
         let mut diagnostics = Vec::with_capacity(image.boxes.len());
         for (&area, &truth) in image.boxes.iter().zip(&image.truths) {

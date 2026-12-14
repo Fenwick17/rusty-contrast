@@ -479,7 +479,7 @@ mod tests {
     }
 
     fn estimate(buffer: &[u8], width: u32, height: u32, area: AreaBox) -> TextColourEstimate {
-        let frame = Frame::new(width, height, buffer, 0.0).expect("valid frame");
+        let frame = Frame::new(width, height, buffer).expect("valid frame");
         estimate_text_colour(&frame, area).expect("valid area")
     }
 
@@ -1217,7 +1217,7 @@ mod tests {
         // max(4, round(0.3 * 100)) = 30, so the ring is x 20..100, y 20..180
         // minus the 20x100 box: 80 * 160 - 2000 = 10,800 pixels.
         let buffer = frame_with(200, 200, Rgb8::WHITE, &[]);
-        let frame = Frame::new(200, 200, &buffer, 0.0).expect("valid frame");
+        let frame = Frame::new(200, 200, &buffer).expect("valid frame");
         let area = AreaBox {
             x: 50,
             y: 50,
@@ -1274,7 +1274,7 @@ mod tests {
     #[test]
     fn zero_sized_areas_are_errors() {
         let buffer = frame_with(10, 10, Rgb8::WHITE, &[]);
-        let frame = Frame::new(10, 10, &buffer, 0.0).expect("valid frame");
+        let frame = Frame::new(10, 10, &buffer).expect("valid frame");
 
         for area in [
             AreaBox {
@@ -1300,7 +1300,7 @@ mod tests {
     #[test]
     fn areas_outside_the_frame_are_errors() {
         let buffer = frame_with(10, 10, Rgb8::WHITE, &[]);
-        let frame = Frame::new(10, 10, &buffer, 0.0).expect("valid frame");
+        let frame = Frame::new(10, 10, &buffer).expect("valid frame");
 
         let area = AreaBox {
             x: 5,
@@ -1336,7 +1336,7 @@ mod tests {
     #[test]
     fn an_area_touching_the_right_and_bottom_edges_is_allowed() {
         let buffer = frame_with(10, 10, Rgb8::WHITE, &[]);
-        let frame = Frame::new(10, 10, &buffer, 0.0).expect("valid frame");
+        let frame = Frame::new(10, 10, &buffer).expect("valid frame");
         let area = AreaBox {
             x: 5,
             y: 5,
@@ -1382,7 +1382,7 @@ mod tests {
                 let pixel = pixels[index % pixels.len()];
                 buffer.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
             }
-            let frame = Frame::new(frame_width, frame_height, &buffer, 0.0)
+            let frame = Frame::new(frame_width, frame_height, &buffer)
                 .expect("valid frame");
             let area = AreaBox {
                 x: x % frame_width,
@@ -1432,7 +1432,7 @@ mod tests {
             let frame_width = 10;
             let frame_height = 10;
             let buffer = vec![255; (frame_width * frame_height * 4) as usize];
-            let frame = Frame::new(frame_width, frame_height, &buffer, 0.0)
+            let frame = Frame::new(frame_width, frame_height, &buffer)
                 .expect("valid frame");
             let area = AreaBox { x, y, width, height };
             let result = estimate_text_colour(&frame, area);

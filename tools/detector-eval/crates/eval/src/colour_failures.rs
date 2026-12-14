@@ -115,7 +115,7 @@ pub fn run(repo_root: &Path, model: Option<&CandidateOutput>) -> Result<PathBuf>
         for pixel in rgb.pixels() {
             rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
         }
-        let frame = Frame::new(width, height, &rgba, 0.0).context("building the frame")?;
+        let frame = Frame::new(width, height, &rgba).context("building the frame")?;
 
         for (index, label) in image.labels.iter().enumerate() {
             let (_, _, area) = colour_eval::best_model_match(&boxes, label.area, width, height);

@@ -62,7 +62,7 @@ framecheck/
       src/
         lib.rs
         color.rs            sRGB -> linear, relative luminance, contrast ratio, compositing
-        frame.rs            Frame<'a> (borrowed RGBA, width, height, timestamp)
+        frame.rs            Frame<'a> (borrowed RGBA, width, height)
         contrast.rs         analysis, thresholds, text mask, solid opacity
         flat.rs             flattened-image mode: areas, text/edge/background masks (Slice 4)
         palette.rs          dominant-colour palette and flat-graphic check (Slice 5b.2)

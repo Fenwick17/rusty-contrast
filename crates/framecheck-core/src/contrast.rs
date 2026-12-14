@@ -18,7 +18,6 @@
 //!
 //! The background is assumed opaque; its alpha channel is ignored.
 
-use crate::analyser::{Analyser, Finding};
 use crate::bands::{BAND_NON_TEXT, Severity, classify};
 use crate::color::{Rgb8, Rgba8, composite_over, contrast_ratio};
 use crate::frame::Frame;
@@ -115,7 +114,7 @@ pub enum ContrastError {
     NoTextPixels { alpha_cutoff: f64 },
 }
 
-/// Analyse a background frame against a text layer.
+/// Analyse a background image against a text layer.
 ///
 /// Returns the summary statistics, a one-byte-per-pixel band map and the list
 /// of failing pixels.
@@ -260,68 +259,6 @@ pub(crate) fn percentile(sorted: &[f64], p: f64) -> f64 {
     }
 }
 
-/// A stateful contrast analyser for the shared pipeline.
-///
-/// The text layer is fixed for the lifetime of the analyser, so it is copied
-/// in at construction. Each call to [`ContrastAnalyser::analyse`] checks one
-/// background frame against it.
-pub struct ContrastAnalyser {
-    text: Vec<u8>,
-    width: u32,
-    height: u32,
-    config: ContrastConfig,
-    findings: Vec<ContrastFinding>,
-}
-
-impl ContrastAnalyser {
-    /// Build an analyser from a text layer.
-    pub fn new(text: &Frame, config: ContrastConfig) -> Self {
-        Self {
-            text: text.rgba().to_vec(),
-            width: text.width(),
-            height: text.height(),
-            config,
-            findings: Vec::new(),
-        }
-    }
-
-    /// Analyse one background frame, returning the summary statistics and the
-    /// per-pixel band data.
-    ///
-    /// # Errors
-    ///
-    /// Returns [`ContrastError::DimensionMismatch`] if the background frame
-    /// differs in size from the text layer, or [`ContrastError::NoTextPixels`]
-    /// if no text pixel meets the alpha cutoff.
-    ///
-    /// # Panics
-    ///
-    /// Panics if the stored text layer is invalid. It was validated at
-    /// construction, so this is a bug-only invariant.
-    pub fn analyse(&mut self, background: &Frame) -> Result<ContrastResult, ContrastError> {
-        let text = Frame::new(self.width, self.height, &self.text, 0.0)
-            .expect("text layer was validated at construction");
-        let result = analyse_contrast(background, &text, &self.config)?;
-        self.findings.push(result.finding.clone());
-        Ok(result)
-    }
-}
-
-impl Analyser for ContrastAnalyser {
-    fn process(&mut self, frame: &Frame) -> Option<Finding> {
-        self.analyse(frame)
-            .ok()
-            .map(|result| Finding::Contrast(result.finding))
-    }
-
-    fn finish(&mut self) -> Vec<Finding> {
-        std::mem::take(&mut self.findings)
-            .into_iter()
-            .map(Finding::Contrast)
-            .collect()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -353,8 +290,8 @@ mod tests {
     ) -> Result<ContrastResult, ContrastError> {
         let bg_buffer = buffer(background);
         let text_buffer = buffer(text);
-        let bg = Frame::new(background.len() as u32, 1, &bg_buffer, 0.0).unwrap();
-        let tx = Frame::new(text.len() as u32, 1, &text_buffer, 0.0).unwrap();
+        let bg = Frame::new(background.len() as u32, 1, &bg_buffer).unwrap();
+        let tx = Frame::new(text.len() as u32, 1, &text_buffer).unwrap();
         analyse_contrast(&bg, &tx, &config)
     }
 
@@ -540,8 +477,8 @@ mod tests {
     fn mismatched_sizes_is_an_error() {
         let bg_buffer = buffer(&[opaque(Rgb8::WHITE); 4]);
         let text_buffer = buffer(&[opaque(Rgb8::BLACK)]);
-        let bg = Frame::new(2, 2, &bg_buffer, 0.0).unwrap();
-        let tx = Frame::new(1, 1, &text_buffer, 0.0).unwrap();
+        let bg = Frame::new(2, 2, &bg_buffer).unwrap();
+        let tx = Frame::new(1, 1, &text_buffer).unwrap();
 
         let error = analyse_contrast(&bg, &tx, &ContrastConfig::default()).unwrap_err();
         assert_eq!(
@@ -560,11 +497,11 @@ mod tests {
         // A mismatch in either dimension alone must be rejected, not only when
         // both differ.
         let bg_buffer = buffer(&[opaque(Rgb8::WHITE); 4]); // 2x2
-        let bg = Frame::new(2, 2, &bg_buffer, 0.0).unwrap();
+        let bg = Frame::new(2, 2, &bg_buffer).unwrap();
 
         // Width differs, height matches.
         let text_buffer = buffer(&[opaque(Rgb8::BLACK); 2]); // 1x2
-        let tx = Frame::new(1, 2, &text_buffer, 0.0).unwrap();
+        let tx = Frame::new(1, 2, &text_buffer).unwrap();
         assert!(matches!(
             analyse_contrast(&bg, &tx, &ContrastConfig::default()),
             Err(ContrastError::DimensionMismatch { .. })
@@ -572,7 +509,7 @@ mod tests {
 
         // Height differs, width matches.
         let text_buffer = buffer(&[opaque(Rgb8::BLACK); 2]); // 2x1
-        let tx = Frame::new(2, 1, &text_buffer, 0.0).unwrap();
+        let tx = Frame::new(2, 1, &text_buffer).unwrap();
         assert!(matches!(
             analyse_contrast(&bg, &tx, &ContrastConfig::default()),
             Err(ContrastError::DimensionMismatch { .. })
@@ -585,8 +522,8 @@ mod tests {
         // length must be width * height (not width / height).
         let bg_buffer = buffer(&[opaque(Rgb8::WHITE); 6]);
         let text_buffer = buffer(&[opaque(Rgb8::BLACK); 6]);
-        let bg = Frame::new(3, 2, &bg_buffer, 0.0).unwrap();
-        let tx = Frame::new(3, 2, &text_buffer, 0.0).unwrap();
+        let bg = Frame::new(3, 2, &bg_buffer).unwrap();
+        let tx = Frame::new(3, 2, &text_buffer).unwrap();
 
         let result = analyse_contrast(&bg, &tx, &ContrastConfig::default()).unwrap();
         assert_eq!(result.band_map.len(), 6);
@@ -603,8 +540,8 @@ mod tests {
         text[5] = opaque(Rgb8::new(0x77, 0x77, 0x77));
         let bg_buffer = buffer(&[opaque(Rgb8::WHITE); 6]);
         let text_buffer = buffer(&text);
-        let bg = Frame::new(3, 2, &bg_buffer, 0.0).unwrap();
-        let tx = Frame::new(3, 2, &text_buffer, 0.0).unwrap();
+        let bg = Frame::new(3, 2, &bg_buffer).unwrap();
+        let tx = Frame::new(3, 2, &text_buffer).unwrap();
 
         let result = analyse_contrast(&bg, &tx, &ContrastConfig::default()).unwrap();
         assert_eq!(result.failing_pixels.len(), 1);
@@ -672,34 +609,6 @@ mod tests {
         assert!(result.finding.p05_ratio.is_finite());
         assert!(result.finding.median_ratio.is_finite());
         assert!((1.0..=21.0).contains(&result.finding.worst_ratio));
-    }
-
-    #[test]
-    fn analyser_accumulates_findings_and_returns_band_data() {
-        let bg_buffer = buffer(&[opaque(Rgb8::WHITE); 2]);
-        let text_buffer = buffer(&[opaque(Rgb8::BLACK), transparent()]);
-        let bg = Frame::new(2, 1, &bg_buffer, 0.0).unwrap();
-        let tx = Frame::new(2, 1, &text_buffer, 0.0).unwrap();
-
-        let mut analyser = ContrastAnalyser::new(&tx, ContrastConfig::default());
-        let result = analyser.analyse(&bg).unwrap();
-        assert!(!result.finding.failed);
-        assert_eq!(result.band_map, vec![BAND_PASS, BAND_NON_TEXT]);
-
-        let findings = analyser.finish();
-        assert_eq!(findings.len(), 1);
-        assert!(matches!(findings[0], Finding::Contrast(_)));
-    }
-
-    #[test]
-    fn process_returns_a_finding() {
-        let bg_buffer = buffer(&[opaque(Rgb8::WHITE)]);
-        let text_buffer = buffer(&[opaque(Rgb8::BLACK)]);
-        let bg = Frame::new(1, 1, &bg_buffer, 0.0).unwrap();
-        let tx = Frame::new(1, 1, &text_buffer, 0.0).unwrap();
-
-        let mut analyser = ContrastAnalyser::new(&tx, ContrastConfig::default());
-        assert!(matches!(analyser.process(&bg), Some(Finding::Contrast(_))));
     }
 
     proptest! {
