@@ -1,11 +1,11 @@
-# WASM-safety rules for `framecheck-core`.
+# WASM-safety rules for `contrasty-core`.
 #
 # The types and methods below compile for `wasm32-unknown-unknown` but panic at
 # runtime, so a successful `cargo build --target wasm32-unknown-unknown` does
 # not catch them. Time and threads must be supplied by the caller (the CLI or
 # the browser frontend), never obtained inside the core library.
 #
-# The disallowed list lives here at the workspace root. `framecheck-core`
+# The disallowed list lives here at the workspace root. `contrasty-core`
 # denies these lints in its own manifest; the CLI explicitly allows them
 # because it is native-only and may use `Instant`, `SystemTime`, and threads.
 #

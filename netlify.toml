@@ -4,7 +4,7 @@
   # Exit 0 skips the build. Skip when nothing the site is made from changed,
   # because each production deploy uses some of the monthly allowance. Without a
   # build cache, as on the first build, both commits are the same: always build.
-  ignore = '''[ "$CACHED_COMMIT_REF" != "$COMMIT_REF" ] && git diff --quiet "$CACHED_COMMIT_REF" "$COMMIT_REF" -- netlify.toml tools/netlify-build.sh web ':!web/tests' crates/framecheck-core crates/framecheck-wasm crates/framecheck-xtask Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml || exit 1'''
+  ignore = '''[ "$CACHED_COMMIT_REF" != "$COMMIT_REF" ] && git diff --quiet "$CACHED_COMMIT_REF" "$COMMIT_REF" -- netlify.toml tools/netlify-build.sh web ':!web/tests' crates/contrasty-core crates/contrasty-wasm crates/contrasty-xtask Cargo.toml Cargo.lock rust-toolchain.toml .cargo/config.toml || exit 1'''
 
 [build.environment]
   NODE_VERSION = "24"
