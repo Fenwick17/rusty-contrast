@@ -6,9 +6,10 @@
 
 ## Product constraints
 
+- Web app only; no desktop or native build. The CLI is a development and test tool, not a product.
 - No paid, metered or hosted services: no LLM/AI API calls, no server-side processing, no accounts, no API keys, no analytics. The tool stays free to use and free to run.
 - User images never leave the device. No network request may carry image data or anything derived from it.
-- Any ML model runs locally (browser or desktop), is opt-in, downloads once with a visible size, is cached, is clearable, and has weights licensed for free commercial use. Record each model's licence and source in `docs/DECISIONS.md` before use. Prefer classical methods; compare any model against a classical baseline.
+- Any ML model runs locally in the browser, is opt-in, downloads once with a visible size, is cached, is clearable, and has weights licensed for free commercial use. Record each model's licence and source in `docs/DECISIONS.md` before use. Prefer classical methods; compare any model against a classical baseline.
 - Detection limits: cap image side length before processing, run heavy work in a Web Worker, support cancel, never block the page, and show download progress.
 - UI wording must be honest about what is downloaded and what runs on the user's device.
 - Dependencies: permissive licences only (MIT, Apache-2.0, BSD); record each new dependency's licence in `docs/DECISIONS.md`.

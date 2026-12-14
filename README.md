@@ -1,6 +1,8 @@
 # What is this
 
-A colour contrast checker for complex images and visuals.
+A web app that checks the colour contrast of text in complex images and visuals.
+It runs in the browser. The command-line tool in this repository is for
+development and testing.
 
 Supported input formats: PNG and JPEG. Heatmap output is PNG.
 
@@ -9,9 +11,10 @@ Supported input formats: PNG and JPEG. Heatmap output is PNG.
 - Load a PNG or JPEG and draw one or more area boxes over the text, with the
   mouse or the keyboard.
 - Check each area's background against its text colour with the same core
-  analysis as the CLI, and see a heatmap and a failing-regions table. An area
-  with no pixels matching its text colour is shown as unverified with a message
-  that names the colour and tolerance; the other areas are still measured.
+  analysis as the command-line tool, and see a heatmap and a failing-regions
+  table. An area with no pixels matching its text colour is shown as unverified
+  with a message that names the colour and tolerance; the other areas are still
+  measured.
 - Find text. The optional text detection model finds the lines on this device,
   and each one becomes an area and is measured. The model is opt-in, downloads
   once with a visible size, is stored in the browser, and can be removed at any

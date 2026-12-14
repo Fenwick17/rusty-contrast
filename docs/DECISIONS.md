@@ -5,10 +5,19 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 ## Scope and priorities
 
 - Core use case: text over images. Show whether contrast passes, and where and how badly it fails
-- Order: still images first (CLI, then browser UI via WASM), then APCA as a toggle, then video/animation/flash as Phase 2
+- Order: still images first, in the web app, then APCA as a toggle, then video/animation/flash as Phase 2
 - WCAG 2.x contrast comes first and must be solid before APCA is added
-- Cargo workspace: `framecheck-core` (pure library), `framecheck-cli` (native binary), `framecheck-wasm` (WASM wrapper) and `framecheck-xtask` (workspace automation); `web/` is the browser UI
+- Cargo workspace: `framecheck-core` (pure library), `framecheck-cli` (development and test tool), `framecheck-wasm` (WASM wrapper) and `framecheck-xtask` (workspace automation); `web/` is the browser UI
 - Colour space: sRGB only. HDR and wide-gamut are out of scope
+
+## Web app only (2026-12-14)
+
+- **The product is the web app.** No desktop or native build is planned, with Tauri or anything else.
+- **Images stay on the device**, in the browser. Nothing about the privacy rules below changes.
+- **The CLI stays as a development and test tool.** The parity, truth and fixture tests use it. It is not packaged or published for users.
+- **`framecheck-core` stays pure and WASM-safe**, because the browser runs it.
+- **Optional later:** a PWA, so the page opens offline.
+- `docs/WEB-ONLY-AUDIT.md` records what was removed, rewritten and kept.
 
 ## Product constraints
 
@@ -16,7 +25,7 @@ These are standing product constraints. They apply to every slice, not only the 
 
 - **No paid, metered or hosted services.** No LLM or AI API calls, no server-side processing, no accounts, no API keys and no analytics. The tool must stay free to use and free to run: a user must be able to build and run it without paying anyone or handing over data. Hosted inference, telemetry and account systems would each turn a free local tool into a metered or surveilled one, and would make the project's cost and privacy depend on a third party.
 - **User images never leave the device.** No network request may carry image data or anything derived from it (pixels, crops, embeddings, hashes, filenames or reports). The value of the tool is that it can be pointed at unreleased designs, private screenshots and client work without that material being uploaded. This also keeps the tool usable offline and removes a whole class of data-handling obligations.
-- **Any machine-learning model must run locally.** A model may run in the browser (WASM/WebGPU) or the desktop app, never on a server. It must be opt-in: nothing downloads or runs until the user asks. It must be a one-time cached download with a visible size, and it must be clearable so the user can reclaim the space. Its weights must be licensed for free commercial use. Record each model's licence and source in this file before it is used. Prefer classical (non-ML) methods whenever they are good enough, and compare any model against a classical baseline before adopting it, so a model has to earn its download, licence and maintenance cost.
+- **Any machine-learning model must run locally.** A model may run in the browser (WASM/WebGPU), never on a server. It must be opt-in: nothing downloads or runs until the user asks. It must be a one-time cached download with a visible size, and it must be clearable so the user can reclaim the space. Its weights must be licensed for free commercial use. Record each model's licence and source in this file before it is used. Prefer classical (non-ML) methods whenever they are good enough, and compare any model against a classical baseline before adopting it, so a model has to earn its download, licence and maintenance cost.
 - **Resource limits for any detection.** Cap the image side length before processing so a huge upload cannot exhaust memory or freeze the tab. Run heavy work in a Web Worker so the page stays responsive. Support cancel so a long run can be stopped. Never block the page, and show progress for downloads. These keep the tool usable on ordinary hardware and slow connections.
 - **Honest UI wording.** The interface must say plainly what is downloaded and what runs on the user's device. A user should never have to guess whether an image was uploaded or a model was fetched. This follows from the privacy and opt-in constraints: the promises are only real if the UI states them.
 - **Permissive dependencies only.** New dependencies must use MIT, Apache-2.0 or BSD licences. List any new dependency's licence in this file. Copyleft or unclear licences would restrict how the tool can be redistributed and used commercially, which conflicts with keeping it free to use and free to run.
@@ -32,7 +41,7 @@ These are standing product constraints. They apply to every slice, not only the 
 
 - Raw RGBA buffers in; findings, reports and buffers out
 - No filesystem, no `std::process`, no threads, no `Instant`/`SystemTime`
-- No `image` crate and no ffmpeg; PNG/JPEG decoding and PNG encoding live in the CLI (and the browser later)
+- No `image` crate and no ffmpeg; PNG/JPEG decoding and PNG encoding live in the CLI and the browser
 - `std::time::Duration` is fine; `Instant` and `SystemTime` are not
 - `serde` derives on report structs are allowed in core (WASM-safe); `serde_json` is CLI-only
 - Enforced with `clippy.toml` (disallowed types and methods), denied in core and allowed in the CLI

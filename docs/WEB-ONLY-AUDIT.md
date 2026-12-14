@@ -5,7 +5,8 @@ that was about a desktop or standalone app, and what was done with it. Line
 numbers are those of commit `ae6a3d6`, before the clean-up.
 
 **Result:** there was no desktop code, dependency, script, directory or CI job.
-Only planning text mentioned one.
+Only planning text mentioned one. The decision is "Web app only" in
+`docs/DECISIONS.md`.
 
 ## How it was searched
 
@@ -19,28 +20,29 @@ commands, the GitHub workflows, `netlify.toml` and `ROADMAP.md` slice 6.
 
 | Where | What it says | Final action |
 |---|---|---|
-| `ROADMAP.md:36` | Slice 6 "(optional Tauri wrapper)" | pending |
-| `ROADMAP.md:201` | "optional Tauri wrapper for a desktop app" | pending |
-| `ROADMAP.md:200` | `cargo install` instructions in the README, for handing out the CLI | pending |
-| `CLAUDE.md:25` | "a Tauri desktop wrapper" as later work | pending |
-| `CLAUDE.md:229` | "Tauri wrapper" in the open list | pending |
+| `ROADMAP.md:36` | Slice 6 "(optional Tauri wrapper)" | removed |
+| `ROADMAP.md:201` | "optional Tauri wrapper for a desktop app" | removed |
+| `ROADMAP.md:200` | `cargo install` instructions in the README, for handing out the CLI | removed |
+| `CLAUDE.md:25` | "a Tauri desktop wrapper" as later work | removed; an optional PWA is listed instead |
+| `CLAUDE.md:229` | "Tauri wrapper" in the open list | removed; an optional PWA is listed instead |
 
 ## Rewrite
 
 | Where | What it says | Final action |
 |---|---|---|
-| `ROADMAP.md:3` | "later a browser UI (WASM) and optionally a desktop app" | pending |
-| `ROADMAP.md:36`, `198` | Slice 6 "distribution" | pending |
-| `ROADMAP.md:74` | CLI described only as a "native binary" | pending |
-| `ROADMAP.md:191` | the model runs "in the browser or desktop app" | pending |
-| `ROADMAP.md:34` | slice 5c.2 status is out of date | pending |
-| `AGENTS.md:11` | a model runs "locally (browser or desktop)" | pending |
-| `docs/DECISIONS.md:9` | "CLI, then browser UI via WASM" does not say which is the product | pending |
-| `docs/DECISIONS.md:10` | CLI described only as a "native binary" | pending |
-| `docs/DECISIONS.md:19` | a model may run in the browser "or the desktop app" | pending |
-| `README.md:1` | does not say that the product is a web app | pending |
-| `CLAUDE.md:21` | does not say that the CLI is a development tool | pending |
-| `CLAUDE.md:64` | says `ROADMAP.md` is out of date, which the clean-up fixes | pending |
+| `ROADMAP.md:3` | "later a browser UI (WASM) and optionally a desktop app" | rewritten: a web app, with the CLI as a development tool |
+| `ROADMAP.md:36`, `198` | Slice 6 "distribution" | rewritten as web polish and hosting: compression check, web address, model cache update, favicon, optional PWA, manual audit |
+| `ROADMAP.md:74` | CLI described only as a "native binary" | rewritten: development and test tool |
+| `ROADMAP.md:191` | the model runs "in the browser or desktop app" | rewritten: in the browser |
+| `ROADMAP.md:34` | slice 5c.2 status is out of date | updated from `docs/DECISIONS.md`; the flat-versus-photo check (5c.2-2d) is listed as still open |
+| `AGENTS.md:11` | a model runs "locally (browser or desktop)" | rewritten: in the browser; "Web app only" added to the constraints |
+| `docs/DECISIONS.md:8` | "CLI, then browser UI via WASM" does not say which is the product | rewritten: in the web app |
+| `docs/DECISIONS.md:10` | CLI described only as a "native binary" | rewritten: development and test tool |
+| `docs/DECISIONS.md:19` | a model may run in the browser "or the desktop app" | rewritten: in the browser |
+| `README.md:1` | does not say that the product is a web app | rewritten: says so, and what the CLI is for |
+| `CLAUDE.md:21` | does not say that the CLI is a development tool | rewritten: says so, and that the product is a web app only |
+| `CLAUDE.md:64` | says `ROADMAP.md` is out of date, which the clean-up fixes | rewritten |
+| `docs/DECISIONS.md:35` | PNG and JPEG decoding lives in the CLI "(and the browser later)" | rewritten: in the CLI and the browser |
 
 ## Keep
 
@@ -65,4 +67,4 @@ commands, the GitHub workflows, `netlify.toml` and `ROADMAP.md` slice 6.
 
 | Where | Question | Final action |
 |---|---|---|
-| `ROADMAP.md:44`, `226-232`, `docs/DECISIONS.md:643-648` | The deferred video plan runs `ffmpeg` from the CLI. A web page cannot do that, and the CLI is now only a development tool. Drop the video phase, or plan it again for the browser? | pending |
+| `ROADMAP.md:44`, `226-232`, `docs/DECISIONS.md:643-648` | The deferred video plan runs `ffmpeg` from the CLI. A web page cannot do that, and the CLI is now only a development tool. Drop the video phase, or plan it again for the browser? | not changed; waiting for Adam |
