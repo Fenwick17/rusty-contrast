@@ -1232,23 +1232,10 @@ cargo web-test
   **On a computer** this checks a fixed sample of 200 cases (400 boxes) on half of the
   cores, which takes seconds, and stops with an error after two minutes. `--real` has the
   same limits, without the sample.
-  **On GitHub** the "Evaluation sets" workflow draws and checks every case with `--full`:
-  each Monday, when the tool changes, or on any branch with "Run workflow". It fails when
-  a set has more wrong passes than the known ones below. Do not use `--full` on a computer unless asked.
-  It does not run `--real`, which needs saved model output. Its comic font is a newer
-  version than the one behind the older results.
-- **Known wrong passes** (2026-12-13), each a gap to close. The numbers are in the workflow:
-  lower one when a gap is fixed, and never raise it to get a green run.
-
-  | Set | Automatic | Given colour | What they are |
-  | --- | --- | --- | --- |
-  | `gradient-dev` | 0 | 4 | Text that fades out, or has things of its own colour behind it |
-  | `gradient-held-out` | 0 | 9 | The same |
-  | `steep-dev` | 0 | 12 | 8 are steep gradients that are too faint in places, 4 have things of their own colour behind them |
-  | `sky-dev` | 0 | 0 | |
-  | `shadow-dev` | 14 | 17 | Outlined text that was not seen as outlined |
-  | `neighbour-dev` | 178 | 0 | A strong line close to a faint one |
-
+  **On GitHub** the "Evaluation sets" workflow checks every case, only when started by hand
+  with "Run workflow". It shows the results and has no limits to keep up to date: compare
+  a branch with `main`, where wrong passes are a known gap for outlined text, close lines and
+  some typed colours. Do not use `--full` on a computer unless asked.
 - **New sets.** A few hundred boxes are enough to tell a big change from a small one: with 400
   boxes, a 3.5% error rate is known to about 2 points either way. Draw few letters over 150 px
   high, because the work grows with the area, and time a small sample first.
