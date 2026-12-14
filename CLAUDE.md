@@ -25,7 +25,7 @@ and shows **where** the text fails and **how badly**.
   and `node --test`.
 - A dev-only evaluation workspace in `tools/detector-eval/`.
 - Later and optional: an APCA toggle, a PWA for offline use. Video, animation
-  and flash detection are deferred.
+  and flash detection are out of scope.
 
 **The most important feature is the photo flow, and it must be automated:**
 upload a photo, the app finds the text, estimates each line's colour and measures

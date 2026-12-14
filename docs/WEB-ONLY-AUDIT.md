@@ -67,4 +67,4 @@ commands, the GitHub workflows, `netlify.toml` and `ROADMAP.md` slice 6.
 
 | Where | Question | Final action |
 |---|---|---|
-| `ROADMAP.md:44`, `226-232`, `docs/DECISIONS.md:643-648` | The deferred video plan runs `ffmpeg` from the CLI. A web page cannot do that, and the CLI is now only a development tool. Drop the video phase, or plan it again for the browser? | not changed; waiting for Adam |
+| `ROADMAP.md:44`, `226-232`, `docs/DECISIONS.md:643-648` | The deferred video plan runs `ffmpeg` from the CLI. A web page cannot do that, and the CLI is now only a development tool. Drop the video phase, or plan it again for the browser? | removed: Adam dropped the video phase, and the product checks images only |

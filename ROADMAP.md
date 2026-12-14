@@ -11,11 +11,10 @@ Text over images: thumbnails, banners, overlays, screenshots. The user wants to 
 1. Does the text meet WCAG contrast (WCAG 2.x first)?
 2. If it partly fails: which regions, and how severely?
 
-Video, animated text and flash detection are deferred to Phase 2 until the still-image tool works in a GUI. APCA comes after WCAG is solid and the GUI exists.
+Images only: video, animated text and flash detection are out of scope. APCA comes after WCAG is solid and the GUI exists.
 
 ## Status
 
-Phase 1: still images
 - [x] Slice 0: workspace, CI, colour maths, Frame type
 - [x] Slice 1: still-image contrast check (separate text layer)
 - [x] Slice 2: heatmap output
@@ -42,12 +41,6 @@ Phase 1: still images
 Optional later (not scheduled)
 - [ ] Eyedropper for picking a text colour from the image
 - [ ] Zoom controls for precise placement
-
-Phase 2: later
-- [ ] Video input via ffmpeg, timeline report
-- [ ] Moving or animated text
-- [ ] Performance work
-- [ ] Flash (photosensitivity) analyser
 
 ---
 
@@ -85,7 +78,7 @@ Rules for `framecheck-core`:
 
 - Raw RGBA buffers in; findings, reports and buffers out
 - No filesystem, no `std::process`, no threads, no `Instant`/`SystemTime`
-- No `image` crate and no ffmpeg (PNG decode/encode happens in the CLI or browser)
+- No `image` crate (PNG decode/encode happens in the CLI or browser)
 - `serde` derives are allowed on report structs (WASM-safe); `serde_json` lives in the CLI
 - All colour maths in f64
 - Keep the contrast calculation in one place so another model (APCA) can be added later
@@ -226,35 +219,6 @@ Not scheduled. Revisit after Slice 5c.
 
 - Eyedropper for picking a text colour from the image
 - Zoom controls for precise placement
-
----
-
-## Phase 2 (deferred)
-
-Notes kept from earlier planning, to reuse when this phase starts.
-
-**Video input**
-- `framecheck contrast --video clip.mp4 --text overlay.png`; shell out to `ffprobe`/`ffmpeg`, piping raw RGBA frames
-- Loop until each frame buffer is full (pipes return short reads); drain ffmpeg's stderr; clear error if ffmpeg is missing
-- Timestamps from frame index and fps (variable frame rate makes them approximate)
-- Compute the text mask and solid opacity once from the overlay, not per frame
-- Tests need ffmpeg: skip locally, fail when `CI` is set
-
-**Timeline report**
-- Merge consecutive failing frames into ranges (`0:42.3 - 0:47.1, worst 2.1:1`); merging lives in core
-- `--min-duration` to ignore sub-half-second dips; worst-frame thumbnails; JSON
-
-**Moving or animated text**
-- Alpha overlay video decoded in lockstep, or a region mode with keyframes
-
-**Performance**
-- Parallelism lives in the CLI driver, not core (rayon panics at runtime on wasm without extra setup)
-- Frame sampling applies to contrast only; `criterion` benchmarks
-
-**Flash analyser**
-- Screening tool, not formal certification; say so in docs and output
-- Opposing luminance transitions of at least 10% relative luminance; more than 3 flashes in any one-second window fails (WCAG 2.3.1)
-- Area rule approximated with tile-based counting; red flashes use a saturated-red measure; full frame rate
 
 ---
 

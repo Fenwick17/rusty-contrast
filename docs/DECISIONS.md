@@ -5,7 +5,8 @@ Settled design decisions for Frame Check. Read this before starting a slice. If 
 ## Scope and priorities
 
 - Core use case: text over images. Show whether contrast passes, and where and how badly it fails
-- Order: still images first, in the web app, then APCA as a toggle, then video/animation/flash as Phase 2
+- Order: WCAG checks on images in the web app first, then APCA as a toggle
+- **Images only (2026-12-14).** Video, animated text and flash detection are out of scope. The earlier "Phase 2" plan for them was dropped: it relied on running `ffmpeg` from the CLI, which a web page cannot do
 - WCAG 2.x contrast comes first and must be solid before APCA is added
 - Cargo workspace: `framecheck-core` (pure library), `framecheck-cli` (development and test tool), `framecheck-wasm` (WASM wrapper) and `framecheck-xtask` (workspace automation); `web/` is the browser UI
 - Colour space: sRGB only. HDR and wide-gamut are out of scope
@@ -41,7 +42,7 @@ These are standing product constraints. They apply to every slice, not only the 
 
 - Raw RGBA buffers in; findings, reports and buffers out
 - No filesystem, no `std::process`, no threads, no `Instant`/`SystemTime`
-- No `image` crate and no ffmpeg; PNG/JPEG decoding and PNG encoding live in the CLI and the browser
+- No `image` crate; PNG/JPEG decoding and PNG encoding live in the CLI and the browser
 - `std::time::Duration` is fine; `Instant` and `SystemTime` are not
 - `serde` derives on report structs are allowed in core (WASM-safe); `serde_json` is CLI-only
 - Enforced with `clippy.toml` (disallowed types and methods), denied in core and allowed in the CLI
@@ -648,13 +649,6 @@ Method, experiment and results: "Letters hidden by their own colour" in `docs/DE
      file as the code, so this also covers a weakened test. A weekly run covers all of core, because a change to one
      file can weaken the tests of another
 - Work one roadmap slice at a time and stop at the end of each for review
-
-## Deferred to Phase 2 (video and flash)
-
-- Video via `ffmpeg`/`ffprobe` raw RGBA pipe: read until the buffer is full, drain stderr, clear error if ffmpeg is missing; text mask and solid opacity computed once from the overlay
-- Timeline merging of failing frames lives in core; frame sampling applies to contrast only
-- Flash analyser is a screening tool, not formal certification: opposing luminance transitions of at least 10%, more than 3 flashes per second fails, tile-based area approximation, full frame rate
-- Tests needing ffmpeg skip locally but fail when `CI` is set
 
 ## Agent workflow
 

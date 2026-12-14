@@ -7,6 +7,7 @@
 ## Product constraints
 
 - Web app only; no desktop or native build. The CLI is a development and test tool, not a product.
+- Images only; no video, animation or flash detection.
 - No paid, metered or hosted services: no LLM/AI API calls, no server-side processing, no accounts, no API keys, no analytics. The tool stays free to use and free to run.
 - User images never leave the device. No network request may carry image data or anything derived from it.
 - Any ML model runs locally in the browser, is opt-in, downloads once with a visible size, is cached, is clearable, and has weights licensed for free commercial use. Record each model's licence and source in `docs/DECISIONS.md` before use. Prefer classical methods; compare any model against a classical baseline.
@@ -16,7 +17,7 @@
 
 ## Standing rules
 
-- `framecheck-core` is pure and WASM-safe: raw RGBA buffers in, findings, reports and buffers out. No filesystem, process spawning, threads, `Instant`/`SystemTime`, `image` crate or ffmpeg. It must keep building for `wasm32-unknown-unknown`.
+- `framecheck-core` is pure and WASM-safe: raw RGBA buffers in, findings, reports and buffers out. No filesystem, process spawning, threads, `Instant`/`SystemTime` or `image` crate. It must keep building for `wasm32-unknown-unknown`.
 - Never add `#[allow]` and never weaken lints, tests, tolerances or CI config to make a check pass. Ask first.
 - Expected test values come from independent arithmetic (published WCAG references, hand calculations), never from the tool's own output.
 - Never loosen a test tolerance to make a test pass. Report the mismatch instead.
