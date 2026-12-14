@@ -1,11 +1,11 @@
 [package]
-name = "framecheck-cli"
+name = "contrasty-cli"
 version.workspace = true
 edition.workspace = true
-description = "Command-line interface for Frame Check"
+description = "Command-line interface for Contrasty"
 
 [[bin]]
-name = "framecheck"
+name = "contrasty"
 path = "src/main.rs"
 
 # The visual check carries unit tests for the HTML it generates, so `cargo
@@ -16,7 +16,7 @@ path = "examples/visual_check.rs"
 test = true
 
 [dependencies]
-framecheck-core.workspace = true
+contrasty-core.workspace = true
 clap = { version = "4", features = ["derive"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 serde = { version = "1", features = ["derive"] }
@@ -28,7 +28,7 @@ tempfile = "3"
 toml = "0.8"
 
 # The CLI is native-only, so it may use time and threads. The WASM-safety
-# rules in the workspace-root `clippy.toml` are enforced in `framecheck-core`
+# rules in the workspace-root `clippy.toml` are enforced in `contrasty-core`
 # only; opt out here.
 [lints.clippy]
 disallowed_types = "allow"

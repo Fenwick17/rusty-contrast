@@ -1,8 +1,8 @@
 [package]
-name = "framecheck-core"
+name = "contrasty-core"
 version.workspace = true
 edition.workspace = true
-description = "Pure, WASM-safe image accessibility analysis for Frame Check"
+description = "Pure, WASM-safe image accessibility analysis for Contrasty"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
