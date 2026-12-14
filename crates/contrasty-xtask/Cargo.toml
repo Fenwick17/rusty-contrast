@@ -3,6 +3,7 @@ name = "contrasty-xtask"
 version.workspace = true
 edition.workspace = true
 description = "Workspace automation for Contrasty"
+publish = false
 
 [[bin]]
 name = "xtask"

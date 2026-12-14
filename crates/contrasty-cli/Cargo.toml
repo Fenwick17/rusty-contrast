@@ -3,6 +3,7 @@ name = "contrasty-cli"
 version.workspace = true
 edition.workspace = true
 description = "Command-line interface for Contrasty"
+publish = false
 
 [[bin]]
 name = "contrasty"

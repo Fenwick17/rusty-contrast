@@ -3,6 +3,7 @@ name = "contrasty-core"
 version.workspace = true
 edition.workspace = true
 description = "Pure, WASM-safe image accessibility analysis for Contrasty"
+publish = false
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

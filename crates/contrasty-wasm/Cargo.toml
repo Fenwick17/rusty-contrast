@@ -3,6 +3,7 @@ name = "contrasty-wasm"
 version.workspace = true
 edition.workspace = true
 description = "WASM bindings for Contrasty"
+publish = false
 
 [lib]
 crate-type = ["cdylib", "rlib"]
