@@ -12,18 +12,20 @@ repeated under "Working agreements" below because they have been broken before.
 
 ## What this is
 
-Frame Check is a personal (not work) Rust project by Adam. It checks the WCAG 2.x
-colour contrast of text placed over images (thumbnails, banners, overlays,
-screenshots) and shows **where** the text fails and **how badly**.
+Frame Check is a personal (not work) Rust project by Adam. It is a web app
+only: no desktop or native build is planned. It checks the WCAG 2.x colour
+contrast of text placed over images (thumbnails, banners, overlays, screenshots)
+and shows **where** the text fails and **how badly**.
 
-- A Cargo workspace: `framecheck-core` (pure, WASM-safe logic), `framecheck-cli`,
+- A Cargo workspace: `framecheck-core` (pure, WASM-safe logic), `framecheck-cli`
+  (a development and test tool, not a product),
   `framecheck-wasm` (wasm-bindgen), `framecheck-xtask` (`cargo web`,
   `cargo web-test`, `cargo mutate`, `cargo check-fast`).
 - A plain ES-module web UI in `web/` (no bundler), tested with Playwright, axe
   and `node --test`.
 - A dev-only evaluation workspace in `tools/detector-eval/`.
-- Later and optional: an APCA toggle, a Tauri desktop wrapper. Video, animation
-  and flash detection are deferred.
+- Later and optional: an APCA toggle, a PWA for offline use. Video, animation
+  and flash detection are out of scope.
 
 **The most important feature is the photo flow, and it must be automated:**
 upload a photo, the app finds the text, estimates each line's colour and measures
@@ -61,8 +63,7 @@ rule is Adam's pending decision).
 | `tools/detector-eval/` | separate workspace; run from the root with `cargo eval-detect <flag>` or from `tools/detector-eval` with `cargo run --release -p detector-eval -- <flag>` |
 | `docs/` | `DECISIONS.md` (sources of truth), `TESTING.md`, `ACCESSIBILITY.md`, `DETECTOR-EVAL.md` (long; every experiment, method and result) |
 
-`ROADMAP.md` is out of date on slice status (it still shows 5c.2 as 1 to 3 done).
-The real state is below.
+`ROADMAP.md` has the slice status. The details are below.
 
 ## State of the photo flow (as of 2026-12-12, `main`)
 
@@ -226,7 +227,7 @@ margin in `framecheck-core` once Adam has tested real images.
 9. Still open from earlier: fix the flat-versus-photo gate (5c.2-2d); a cache
    update path for the model; the site builds for Netlify (`netlify.toml`, README
    "Publishing"), and compression of the `.wasm` still needs a check once deployed;
-   report export; fix suggestions; APCA toggle; Tauri wrapper; the manual
+   report export; fix suggestions; APCA toggle; an optional PWA; the manual
    NVDA/Orca audit; tighten the
    `.cargo/mutants.toml` exclusion so it names the function or mutation.
 

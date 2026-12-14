@@ -1,6 +1,6 @@
 # Frame Check: Roadmap
 
-A tool that checks colour contrast of text placed over images, and shows **where** it fails and **how badly**. Built in Rust: a pure core library, a CLI, and later a browser UI (WASM) and optionally a desktop app.
+A web app that checks colour contrast of text placed over images, and shows **where** it fails and **how badly**. The checks are a pure Rust library that runs in the browser as WASM. A CLI exists as a development and test tool.
 
 Settled decisions live in `docs/DECISIONS.md`. If this roadmap and that file disagree, DECISIONS.md wins.
 
@@ -11,11 +11,10 @@ Text over images: thumbnails, banners, overlays, screenshots. The user wants to 
 1. Does the text meet WCAG contrast (WCAG 2.x first)?
 2. If it partly fails: which regions, and how severely?
 
-Video, animated text and flash detection are deferred to Phase 2 until the still-image tool works in a GUI. APCA comes after WCAG is solid and the GUI exists.
+Images only: video, animated text and flash detection are out of scope. APCA comes after WCAG is solid and the GUI exists.
 
 ## Status
 
-Phase 1: still images
 - [x] Slice 0: workspace, CI, colour maths, Frame type
 - [x] Slice 1: still-image contrast check (separate text layer)
 - [x] Slice 2: heatmap output
@@ -30,21 +29,18 @@ Phase 1: still images
 - [x] Slice 5b.2: dominant-colour palette and swatches
 - [x] Slice 5c.1: flat-graphic text proposals — suggestions, never silent results; "no text found" is never a pass; the palette blind spot is documented
 - [x] Slice 5c.2-0: areas JSON — save and load the area boxes, colours and settings for labelling a test set
-- [ ] Slice 5c.2: photos with a detector (in progress; 5c.2-1, 5c.2-2 and 5c.2-3 done): 5c.2-1 detector evaluation spike, 5c.2-2 opt-in local model, 5c.2-3 colour estimation on photos, 5c.2-4 outline and shadow policy
+- [x] Slice 5c.2: photos with a detector: 5c.2-1 detector evaluation spike, 5c.2-2 opt-in local model, 5c.2-3 colour estimation on photos, 5c.2-4 outline and shadow policy; then a better colour method (5c.2-5), better boxes (5c.2-6) and low-confidence suggestions (5c.2-7)
+- [ ] Slice 5c.2-2d: fix the flat-versus-photo check, which calls every real photo in the corpus a flat graphic
 - [x] Gradient text: text whose colour changes is found as a whole and compared only with the background next to it; steep gradients are measured but not confirmed
+- [x] Text on a sky, text with a drop shadow, and letters hidden by their own colour
+- [x] Page performance: the checks run in a worker, so the page never freezes
 - [ ] Overlapping areas, then vertical and tilted text
-- [ ] Slice 6: GUI polish, docs, distribution (optional Tauri wrapper)
+- [ ] Slice 6: web polish, hosting and the manual accessibility audit (the Netlify build is done)
 - [ ] Slice 7: APCA toggle
 
 Optional later (not scheduled)
 - [ ] Eyedropper for picking a text colour from the image
 - [ ] Zoom controls for precise placement
-
-Phase 2: later
-- [ ] Video input via ffmpeg, timeline report
-- [ ] Moving or animated text
-- [ ] Performance work
-- [ ] Flash (photosensitivity) analyser
 
 ---
 
@@ -71,7 +67,7 @@ framecheck/
         heatmap.rs          pure buffer-to-buffer heatmap rendering
         report.rs           serialisable result structs (Slice 3)
         apca.rs             (Slice 7)
-    framecheck-cli/         native binary: clap, PNG/file IO, JSON output, exit codes
+    framecheck-cli/         development and test tool: clap, PNG/file IO, JSON output, exit codes
     framecheck-wasm/        (Slice 5) wasm-bindgen wrapper around core
     framecheck-xtask/       cargo web / cargo web-test helper
   web/                      (Slice 5) browser UI, real DOM for accessibility
@@ -82,7 +78,7 @@ Rules for `framecheck-core`:
 
 - Raw RGBA buffers in; findings, reports and buffers out
 - No filesystem, no `std::process`, no threads, no `Instant`/`SystemTime`
-- No `image` crate and no ffmpeg (PNG decode/encode happens in the CLI or browser)
+- No `image` crate (PNG decode/encode happens in the CLI or browser)
 - `serde` derives are allowed on report structs (WASM-safe); `serde_json` lives in the CLI
 - All colour maths in f64
 - Keep the contrast calculation in one place so another model (APCA) can be added later
@@ -182,23 +178,29 @@ Split into three slices so the pipeline is proven before UI work.
 - The page has a "Find text automatically" button, a Suggestions list with Add as area, Dismiss, Add all and Dismiss all, a polite live region, focus management and a distinct dotted `S` outline on the canvas; axe states cover High and Low confidence, no suggestions and the photographic warning
 - Release WASM detection on a 1080x1920 flat graphic takes about 18 ms, so it stays on the main thread
 
-#### Slice 5c.2: photos with a detector (in progress; 5c.2-2a, 5c.2-2b and 5c.2-2c done)
+#### Slice 5c.2: photos with a detector (done, except 5c.2-2d)
+
+These notes are the original plan. Later decisions changed parts of it; for example, there is now one "Find text" button and found lines become areas at once. See `docs/DECISIONS.md`.
 
 Photos are out of scope for 5c.1. The work is split so the detector is chosen on evidence before any model ships.
 
 - **5c.2-0: areas JSON (done).** Save and load the area boxes, colours and settings as a small, versioned JSON file. This is the labelling format for the test corpus; it contains no image data and makes no network request. See `docs/DECISIONS.md`.
-- **5c.2-1: detector evaluation spike.** Build a labelled corpus of real images using the 5c.2-0 format. Compare a classical baseline, `ocrs` and a small PaddleOCR detector on the same corpus. Record each candidate's licence, download size and speed (cold and warm, per image and per megapixel), and the detection quality (recall and precision against the labels). Prefer a classical method when it is close enough. No model is integrated in this step.
-- **5c.2-2: integrate the chosen detector as an opt-in local model.** The model runs locally in the browser or desktop app, is opt-in, downloads once with a visible size, is cached, is clearable, and has weights licensed for free commercial use. Record the licence and source in `docs/DECISIONS.md` before use. Keep the detection limits from `AGENTS.md`: cap the image side length, run heavy work in a Web Worker, support cancel, never block the page, and show download progress. Suggestions remain suggestions: nothing is measured or added until the user accepts.
+- **5c.2-1: detector evaluation spike (done).** Build a labelled corpus of real images using the 5c.2-0 format. Compare a classical baseline, `ocrs` and a small PaddleOCR detector on the same corpus. Record each candidate's licence, download size and speed (cold and warm, per image and per megapixel), and the detection quality (recall and precision against the labels). Prefer a classical method when it is close enough. No model is integrated in this step.
+- **5c.2-2: integrate the chosen detector as an opt-in local model (done).** The model runs locally in the browser, is opt-in, downloads once with a visible size, is cached, is clearable, and has weights licensed for free commercial use. Record the licence and source in `docs/DECISIONS.md` before use. Keep the detection limits from `AGENTS.md`: cap the image side length, run heavy work in a Web Worker, support cancel, never block the page, and show download progress. Suggestions remain suggestions: nothing is measured or added until the user accepts.
 - **5c.2-2c: find text on photos (done).** "Find text automatically" runs the classical detector first; on a photo it offers or runs the local model, lists its boxes in the existing Suggestions list with a permanent note and no confidence number, and marks an area added from a model suggestion as "text colour not set" and unverified until the user sets a colour. A second button, "Find text with the text detection model", always runs the model, so a real photo the classical check calls a flat graphic can still reach it; classical suggestions carry a short note pointing to that button. Cancel, the specific errors, the automatic run after a download, the explicit button, and the areas JSON round-trip are covered by tests. See `docs/DECISIONS.md` and the corpus classification table in `docs/DETECTOR-EVAL.md`.
 - **5c.2-3: colour estimation on photos (3a, 3b and 3d done).** 3a added the estimator in core and the WASM export; 3b uses it in the interface: a High estimate pre-fills the area's colour and is marked as estimated and editable, while Low and None leave the colour not set. The page passes the full frame because the crop is not equivalent (the component-height cap is frame-relative). 3d makes hand-drawn and Add area boxes start with no colour and estimate it automatically after the box settles, with an explicit "Estimate text colour" button per area; a user-entered colour is never overwritten by the automatic run. See `docs/DECISIONS.md`.
-- **5c.2-4: outline and shadow policy.** Decide how outlines and shadows affect the text/background separation on photos, and document the policy and its tests.
+- **5c.2-4: outline and shadow policy (done).** The user marks text with an outline, shadow or glow, and its result is never a pass or a fail. See "Outlined text" in `docs/DECISIONS.md`.
 
 Keep accessibility: real DOM, labels, keyboard navigation, zoom.
 
-## Slice 6: Polish and distribution
+## Slice 6: Web polish and hosting
 
-- README with screenshots, `cargo install` instructions, documented limitations (sRGB only, text-layer assumptions)
-- Hosting the web version; optional Tauri wrapper for a desktop app
+- README with screenshots and documented limitations (sRGB only)
+- Hosting: the site builds for Netlify (done; see "Publishing on Netlify" in `docs/DECISIONS.md`). After the first deploy, check that the server compresses `.wasm`, `.mjs` and `.onnx`
+- Choose the final web address
+- A cache update path for the model, so a new model version replaces the stored one
+- Favicon: an inline SVG is in place. Decide on the final design, and add icon files if the PWA needs them
+- Optional: a PWA, so the page opens offline
 - Complete the manual accessibility audit described in `docs/ACCESSIBILITY.md` (keyboard-only, NVDA/Orca, 200% zoom, 320 px reflow, forced colors, reduced motion) before making any conformance statement
 
 ## Slice 7: APCA toggle
@@ -217,35 +219,6 @@ Not scheduled. Revisit after Slice 5c.
 
 - Eyedropper for picking a text colour from the image
 - Zoom controls for precise placement
-
----
-
-## Phase 2 (deferred)
-
-Notes kept from earlier planning, to reuse when this phase starts.
-
-**Video input**
-- `framecheck contrast --video clip.mp4 --text overlay.png`; shell out to `ffprobe`/`ffmpeg`, piping raw RGBA frames
-- Loop until each frame buffer is full (pipes return short reads); drain ffmpeg's stderr; clear error if ffmpeg is missing
-- Timestamps from frame index and fps (variable frame rate makes them approximate)
-- Compute the text mask and solid opacity once from the overlay, not per frame
-- Tests need ffmpeg: skip locally, fail when `CI` is set
-
-**Timeline report**
-- Merge consecutive failing frames into ranges (`0:42.3 - 0:47.1, worst 2.1:1`); merging lives in core
-- `--min-duration` to ignore sub-half-second dips; worst-frame thumbnails; JSON
-
-**Moving or animated text**
-- Alpha overlay video decoded in lockstep, or a region mode with keyframes
-
-**Performance**
-- Parallelism lives in the CLI driver, not core (rayon panics at runtime on wasm without extra setup)
-- Frame sampling applies to contrast only; `criterion` benchmarks
-
-**Flash analyser**
-- Screening tool, not formal certification; say so in docs and output
-- Opposing luminance transitions of at least 10% relative luminance; more than 3 flashes in any one-second window fails (WCAG 2.3.1)
-- Area rule approximated with tile-based counting; red flashes use a saturated-red measure; full frame rate
 
 ---
 
