@@ -328,7 +328,7 @@ mod tests {
         let bytes: Vec<u8> = (0..3u8)
             .flat_map(|y| (0..4u8).flat_map(move |x| [x, y, 7, 255]))
             .collect();
-        let frame = Frame::new(4, 3, &bytes, 0.0).expect("frame");
+        let frame = Frame::new(4, 3, &bytes).expect("frame");
         let area = AreaBox {
             x: 1,
             y: 1,

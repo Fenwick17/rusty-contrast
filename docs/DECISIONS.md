@@ -44,7 +44,7 @@ These are standing product constraints. They apply to every slice, not only the 
 
 ## Types
 
-- `Frame<'a>` borrows `&'a [u8]` RGBA, validated with checked arithmetic, and carries `timestamp: f64` seconds (0.0 for stills)
+- `Frame<'a>` borrows `&'a [u8]` RGBA, validated with checked arithmetic. It is one still image
 - All colour maths in f64; compare unrounded values, display to 2 decimal places
 - Use concrete analyser types; add `dyn` only if a heterogeneous collection is genuinely needed
 

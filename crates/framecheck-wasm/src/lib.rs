@@ -196,7 +196,7 @@ fn make_frame(rgba: &[u8], width: u32, height: u32) -> Result<Frame<'_>, String>
             rgba.len()
         ));
     }
-    Frame::new(width, height, rgba, 0.0).map_err(|error| error.to_string())
+    Frame::new(width, height, rgba).map_err(|error| error.to_string())
 }
 
 /// One colour in the palette JSON.

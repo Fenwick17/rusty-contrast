@@ -10,8 +10,8 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use framecheck_core::{
-    AreaReason, BandCounts, ContrastAnalyser, ContrastConfig, FlatError, Frame, MODE_TEXT_LAYER,
-    MODEL_WCAG2, Report, ReportResult, ReportSettings, SCHEMA_VERSION, Status, analyse_flat,
+    AreaReason, BandCounts, ContrastConfig, FlatError, Frame, MODE_TEXT_LAYER, MODEL_WCAG2, Report,
+    ReportResult, ReportSettings, SCHEMA_VERSION, Status, analyse_contrast, analyse_flat,
     build_flat_report, hex_colour, render_flat_heatmap, render_heatmap,
 };
 
@@ -94,12 +94,11 @@ fn run_text_layer(args: ContrastArgs) -> Result<ExitCode, CliError> {
     let (bg_width, bg_height, bg_buffer) = load_rgba(bg)?;
     let (text_width, text_height, text_buffer) = load_rgba(text_path)?;
 
-    let background = Frame::new(bg_width, bg_height, &bg_buffer, 0.0)?;
-    let text = Frame::new(text_width, text_height, &text_buffer, 0.0)?;
+    let background = Frame::new(bg_width, bg_height, &bg_buffer)?;
+    let text = Frame::new(text_width, text_height, &text_buffer)?;
 
     let config = build_contrast_config(&args);
-    let mut analyser = ContrastAnalyser::new(&text, config);
-    let result = analyser.analyse(&background)?;
+    let result = analyse_contrast(&background, &text, &config)?;
 
     if let Some(heatmap_path) = &args.heatmap {
         let buffer = render_heatmap(&background, &text, &result.band_map)?;
@@ -172,7 +171,7 @@ fn run_flat(args: ContrastArgs) -> Result<ExitCode, CliError> {
     }
 
     let (width, height, buffer) = load_rgba(image_path)?;
-    let image = Frame::new(width, height, &buffer, 0.0)?;
+    let image = Frame::new(width, height, &buffer)?;
 
     let config = args.flat_config();
     let result = analyse_flat(&image, &args.area, &config)?;

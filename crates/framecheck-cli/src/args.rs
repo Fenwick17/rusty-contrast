@@ -9,7 +9,7 @@ use framecheck_core::{DEFAULT_MAX_TEXT_SHARE, DEFAULT_TEXT_TOLERANCE, FlatArea, 
 #[command(
     name = "framecheck",
     version,
-    about = "Accessibility checks for images and video"
+    about = "Accessibility checks for images"
 )]
 pub struct Cli {
     #[command(subcommand)]

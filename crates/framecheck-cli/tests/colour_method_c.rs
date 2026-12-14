@@ -364,7 +364,7 @@ fn core_estimator_matches_method_c_on_every_model_box() {
         let rgba = images
             .entry(image)
             .or_insert_with(|| load_image(&root.join("tests/corpus/real").join(image)));
-        let frame = Frame::new(rgba.width(), rgba.height(), rgba.as_raw(), 0.0)
+        let frame = Frame::new(rgba.width(), rgba.height(), rgba.as_raw())
             .unwrap_or_else(|error| panic!("{image}: building the frame: {error}"));
         let area = AreaBox {
             x: box_line.x,
@@ -435,7 +435,7 @@ fn truth_is_in_the_top_two_candidates_on_the_low_lines() {
         let rgba = images
             .entry(image)
             .or_insert_with(|| load_image(&root.join("tests/corpus/real").join(image)));
-        let frame = Frame::new(rgba.width(), rgba.height(), rgba.as_raw(), 0.0)
+        let frame = Frame::new(rgba.width(), rgba.height(), rgba.as_raw())
             .unwrap_or_else(|error| panic!("{image}: building the frame: {error}"));
         let area = AreaBox {
             x: box_line.x,
@@ -508,7 +508,7 @@ fn every_high_estimate_is_within_sixteen_of_the_corpus_truth() {
         let rgba = images
             .entry(line.image.as_str())
             .or_insert_with(|| load_image(&root.join("tests/corpus/real").join(&line.image)));
-        let frame = Frame::new(rgba.width(), rgba.height(), rgba.as_raw(), 0.0)
+        let frame = Frame::new(rgba.width(), rgba.height(), rgba.as_raw())
             .unwrap_or_else(|error| panic!("{}: building the frame: {error}", line.image));
         let area = AreaBox {
             x: line.x,

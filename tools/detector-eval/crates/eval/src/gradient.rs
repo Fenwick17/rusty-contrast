@@ -299,7 +299,7 @@ fn check_case(folder: &Path, case: &Case, found: &mut Findings) -> Result<()> {
     for extension in ["png", "jpg"] {
         let path = folder.join(format!("{}.{extension}", case.name));
         let (width, height, rgba) = load(&path)?;
-        let frame = Frame::new(width, height, &rgba, 0.0)?;
+        let frame = Frame::new(width, height, &rgba)?;
         let memory = &mut AreaMemory::default();
         let [x, y, width, height] = case.area;
         let area = AreaBox {
@@ -409,7 +409,7 @@ fn real_images(repo_root: &Path) -> Result<()> {
     let output = cached_model_output(repo_root, &images)?;
     let found = check_all(&images, &Limits::asked_for()?, |image, found| {
         let (width, height, rgba) = load(&image.path)?;
-        let frame = Frame::new(width, height, &rgba, 0.0)?;
+        let frame = Frame::new(width, height, &rgba)?;
         let memory = &mut AreaMemory::default();
         let boxes = colour_eval::model_boxes(image, &output)?.context("no cached boxes")?;
         for (index, label) in image.labels.iter().enumerate() {

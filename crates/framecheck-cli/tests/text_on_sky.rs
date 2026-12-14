@@ -15,8 +15,7 @@ fn script_on_clouds_is_read_and_passes() {
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/corpus/real/cursive-overlap.jpg");
     let image = image::open(&path).expect("the corpus image").to_rgba8();
-    let frame =
-        Frame::new(image.width(), image.height(), image.as_raw(), 0.0).expect("a valid frame");
+    let frame = Frame::new(image.width(), image.height(), image.as_raw()).expect("a valid frame");
     for (x, y, width, height) in [(348, 173, 628, 196), (357, 369, 624, 95)] {
         let area = AreaBox {
             x,

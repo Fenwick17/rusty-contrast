@@ -26,7 +26,7 @@ fn load_frame(path: &Path) -> (Vec<u8>, u32, u32) {
 
 fn detect(path: &Path) -> Detection {
     let (buffer, width, height) = load_frame(path);
-    let frame = Frame::new(width, height, &buffer, 0.0).expect("valid frame");
+    let frame = Frame::new(width, height, &buffer).expect("valid frame");
     propose_text_areas(&frame, &DetectConfig::default())
 }
 
@@ -246,7 +246,7 @@ fn mixed_sizes_are_two_proposals_with_their_own_padding() {
 fn a_small_caption_below_the_palette_cut_off_is_still_found() {
     let path = generated("small_caption_1080x1920.png");
     let (buffer, width, height) = load_frame(&path);
-    let frame = Frame::new(width, height, &buffer, 0.0).expect("valid frame");
+    let frame = Frame::new(width, height, &buffer).expect("valid frame");
 
     // Fourteen 6x12 glyphs are 1008 pixels of 2,073,600, a share of 0.000486.
     let share = 1008.0 / (1080.0 * 1920.0);
@@ -361,7 +361,7 @@ fn the_real_image_has_three_proposals_that_contain_the_text() {
 #[test]
 fn the_real_image_proposals_fail_in_the_pale_half() {
     let (buffer, width, height) = load_frame(&real("colour-contrast-test.jpg"));
-    let frame = Frame::new(width, height, &buffer, 0.0).expect("valid frame");
+    let frame = Frame::new(width, height, &buffer).expect("valid frame");
     let detection = propose_text_areas(&frame, &DetectConfig::default());
     let areas: Vec<FlatArea> = detection
         .proposals

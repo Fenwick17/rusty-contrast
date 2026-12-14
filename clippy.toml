@@ -13,8 +13,8 @@
 # is safe on every target.
 
 disallowed-types = [
-    { path = "std::time::Instant", reason = "panics on wasm32-unknown-unknown; pass timestamps into core" },
-    { path = "std::time::SystemTime", reason = "panics on wasm32-unknown-unknown; pass timestamps into core" },
+    { path = "std::time::Instant", reason = "panics on wasm32-unknown-unknown" },
+    { path = "std::time::SystemTime", reason = "panics on wasm32-unknown-unknown" },
 ]
 
 disallowed-methods = [

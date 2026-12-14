@@ -837,7 +837,7 @@ mod tests {
     }
 
     fn detect(buffer: &[u8], width: u32, height: u32) -> Detection {
-        let frame = Frame::new(width, height, buffer, 0.0).expect("valid frame");
+        let frame = Frame::new(width, height, buffer).expect("valid frame");
         propose_text_areas(&frame, &DetectConfig::default())
     }
 
@@ -858,7 +858,7 @@ mod tests {
     #[test]
     fn an_area_outside_the_frame_has_no_accepted_line() {
         let buffer = frame_with(40, 40, Rgb8::WHITE, &[]);
-        let frame = Frame::new(40, 40, &buffer, 0.0).expect("valid frame");
+        let frame = Frame::new(40, 40, &buffer).expect("valid frame");
         for area in [
             crate::report::AreaBox {
                 x: 30,
@@ -977,7 +977,7 @@ mod tests {
                 }
             }
         }
-        let frame = Frame::new(400, 200, &buffer, 0.0).expect("valid frame");
+        let frame = Frame::new(400, 200, &buffer).expect("valid frame");
 
         let shipped = propose_text_areas(&frame, &DetectConfig::default());
         assert!(!shipped.flat_graphic);
@@ -1079,7 +1079,7 @@ mod tests {
             rects.extend(glyph_row(40, 20 + row * 40, 6, 10, white));
         }
         let buffer = frame_with(400, 200, navy, &rects);
-        let frame = Frame::new(400, 200, &buffer, 0.0).expect("valid frame");
+        let frame = Frame::new(400, 200, &buffer).expect("valid frame");
         let config = DetectConfig {
             max_proposals: 2,
             ..DetectConfig::default()
@@ -1613,7 +1613,7 @@ mod tests {
                     buffer.extend_from_slice(&[colour.r, colour.g, colour.b, 255]);
                 }
             }
-            let frame = Frame::new(width, height, &buffer, 0.0).expect("valid frame");
+            let frame = Frame::new(width, height, &buffer).expect("valid frame");
             let detection = propose_text_areas(&frame, &DetectConfig::default());
             for proposal in &detection.proposals {
                 prop_assert!(proposal.x < width);

@@ -2,12 +2,11 @@
 //!
 //! This crate performs no IO and depends on nothing that cannot run on
 //! `wasm32-unknown-unknown`. Decoding, file access, and process spawning live
-//! in the CLI (and, later, the web frontend).
+//! in the CLI and the web page.
 //!
-//! The public surface is deliberately small: callers hand in decoded frames
-//! and get findings back. See [`Frame`], [`analyser`], and [`contrast`].
+//! The public surface is deliberately small: callers hand in decoded images
+//! and get findings back. See [`Frame`], [`contrast`] and [`flat`].
 
-pub mod analyser;
 pub mod bands;
 pub mod color;
 pub mod contrast;
@@ -26,12 +25,10 @@ pub mod text_colour;
 pub mod text_finder;
 pub mod text_model;
 
-pub use analyser::{Analyser, Finding};
 pub use bands::{BAND_FAIL, BAND_NON_TEXT, BAND_PASS, BAND_SEVERE, Severity, classify};
 pub use color::{HexColourError, Rgb8, Rgba8, composite_over, contrast_ratio, relative_luminance};
 pub use contrast::{
-    ContrastAnalyser, ContrastConfig, ContrastError, ContrastFinding, ContrastResult,
-    analyse_contrast,
+    ContrastConfig, ContrastError, ContrastFinding, ContrastResult, analyse_contrast,
 };
 pub use detect::{
     Confidence, DEFAULT_MAX_PROPOSALS, DetectConfig, Detection, HIGH_MAX_FILL_RATIO,

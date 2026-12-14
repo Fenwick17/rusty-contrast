@@ -1128,7 +1128,7 @@ mod tests {
     }
 
     fn frame<'a>(width: u32, height: u32, bytes: &'a [u8]) -> Frame<'a> {
-        Frame::new(width, height, bytes, 0.0).expect("valid frame")
+        Frame::new(width, height, bytes).expect("valid frame")
     }
 
     fn approx_eq(a: f64, b: f64) -> bool {
