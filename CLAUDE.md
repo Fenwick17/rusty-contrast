@@ -136,8 +136,10 @@ rule is Adam's pending decision).
 
 10. **Rotated areas** (`docs/ROTATION-DESIGN.md`). Core and WASM take an optional `angle` (slice
    1). The areas file (still `schema_version` 1) and the CLI `--area` sixth field carry it (slice
-   2); a loaded angle is measured rotated. The page has no handle, field or keys yet, draws loaded
-   areas upright, and its colour estimate and Find text overlap check ignore the angle (slice 3).
+   2). The page (slice 3) has a rotate handle, an "Angle (degrees)" field and the `[` and `]`
+   keys (placeholders until Adam's NVDA and Orca test), announces key turns, and estimates and
+   checks overlap for turned areas. Drawing still makes an upright box. Detector oriented boxes
+   (slice 4) are not planned yet.
 
 An area still holds one colour. Text in several colours is found as a whole when
 the colour is estimated. With a typed colour, a second colour counts as text only
