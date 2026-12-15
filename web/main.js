@@ -15,6 +15,8 @@ import {
   normaliseColour,
   parseAngleInput,
   rotateHandlePosition,
+  turnedBounds,
+  turnedCorners,
   withAngle,
 } from './state.js';
 import {
@@ -1019,8 +1021,11 @@ function sameCandidates(left, right) {
  * an error here is unexpected; it is treated as "not estimated" rather than
  * guessing a colour.
  */
-async function estimateForBox({ x, y, width, height }) {
+async function estimateForBox({ x, y, width, height, angle }) {
   try {
+    if (isTurned({ angle })) {
+      return await callCore('estimateAreaColour', { x, y, width, height, angle });
+    }
     return await callCore('estimateTextColour', { x, y, width, height });
   } catch {
     return { colour: null, confidence: 'none', score: 0, runner_up: 0 };
@@ -1103,7 +1108,10 @@ async function runEstimate(areaId, { explicit = false } = {}) {
   ) {
     return;
   }
-  if (['x', 'y', 'width', 'height'].some((key) => area[key] !== before[key])) {
+  if (
+    ['x', 'y', 'width', 'height'].some((key) => area[key] !== before[key]) ||
+    (area.angle ?? 0) !== (before.angle ?? 0)
+  ) {
     // A moved box has its own automatic estimate on the way. That one never
     // replaces a typed colour, so a request from the button is run again.
     if (explicit) {
@@ -1907,32 +1915,58 @@ areaList.addEventListener(
 const CROP_HEIGHT = 80;
 const CROP_MAX_WIDTH = 480;
 
-/** Draw the part of the image an area covers. It is decorative. */
+/**
+ * Draw the part of the image an area covers. It is decorative. A turned area
+ * shows the pixels its turned box touches, with the turned outline on top.
+ */
 function drawAreaCrop(canvas, area) {
   const image = state.image;
-  const signature = [area.x, area.y, area.width, area.height].join();
+  const turned = isTurned(area);
+  const signature = [area.x, area.y, area.width, area.height]
+    .concat(turned ? [area.angle] : [])
+    .join();
   if (!image || canvas.dataset.signature === signature) {
     return;
   }
   canvas.dataset.signature = signature;
+  const crop = turnedBounds(area, image.width, image.height);
   canvas.height = CROP_HEIGHT;
   canvas.width = Math.max(
     1,
-    Math.min(CROP_MAX_WIDTH, Math.round((area.width / area.height) * CROP_HEIGHT)),
+    Math.min(CROP_MAX_WIDTH, Math.round((crop.width / crop.height) * CROP_HEIGHT)),
   );
-  canvas
-    .getContext('2d')
-    ?.drawImage(
-      image.bitmap,
-      area.x,
-      area.y,
-      area.width,
-      area.height,
-      0,
-      0,
-      canvas.width,
-      canvas.height,
+  const context = canvas.getContext('2d');
+  context?.drawImage(
+    image.bitmap,
+    crop.x,
+    crop.y,
+    crop.width,
+    crop.height,
+    0,
+    0,
+    canvas.width,
+    canvas.height,
+  );
+  if (context && turned) {
+    const scaleX = canvas.width / crop.width;
+    const scaleY = canvas.height / crop.height;
+    const corners = turnedCorners(area).map((corner) => ({
+      x: (corner.x - crop.x) * scaleX,
+      y: (corner.y - crop.y) * scaleY,
+    }));
+    context.beginPath();
+    corners.forEach((corner, index) =>
+      index === 0 ? context.moveTo(corner.x, corner.y) : context.lineTo(corner.x, corner.y),
     );
+    context.closePath();
+    // Two tones, as on the image, so the outline shows on any picture.
+    context.lineWidth = 3;
+    context.strokeStyle = '#000000';
+    context.stroke();
+    context.lineWidth = 1;
+    context.strokeStyle = '#ffffff';
+    context.stroke();
+  }
 }
 
 function addArea(rect) {

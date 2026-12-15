@@ -1,10 +1,16 @@
 import { test, expect } from '@playwright/test';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 
 import {
   addArea,
   canvasAreas,
   canvasBox,
   loadImage,
+  openMore,
+  readReport,
+  repoRoot,
   saveScreenshot,
   setAreaFields,
   textRowsFixturePath,
@@ -315,3 +321,172 @@ test('a turn into another area is allowed and gives the overlap message', async 
   expect((await canvasAreas(page))[0].angle).toBe(15);
   await expect(box).toBeFocused();
 });
+
+/** Record what the page asks the core worker, from inside the worker. */
+async function recordCoreRequests(page) {
+  const worker = page.workers().find((each) => each.url().includes('core-worker'));
+  await worker.evaluate(() => {
+    self.requests = [];
+    self.addEventListener('message', ({ data }) => self.requests.push(data));
+  });
+  return () => worker.evaluate(() => self.requests);
+}
+
+test('a turned area is estimated turned, an upright one as before', async ({ page }) => {
+  const item = await setUp(page);
+  const requests = await recordCoreRequests(page);
+  const estimate = item.getByRole('button', { name: 'Estimate text colour for Area 1' });
+
+  await estimate.click();
+  await expect
+    .poll(async () => (await requests()).map((request) => request.method))
+    .toContain('estimateTextColour');
+
+  await angleField(item).fill('30');
+  await estimate.click();
+  await expect
+    .poll(async () =>
+      (await requests())
+        .filter((request) => request.method === 'estimateAreaColour')
+        .map((request) => request.args[0]),
+    )
+    .toContainEqual({ x: 100, y: 60, width: 200, height: 80, angle: 30 });
+});
+
+test('a turn that reaches past the image is measured, clipped to the image', async ({
+  page,
+}) => {
+  const item = await setUp(page);
+  // The stored box stays inside the image, as for a move; its turned corners
+  // reach past the top edge and the check clips them.
+  await setAreaFields(item, { x: 0, y: 0 });
+  await angleField(item).fill('45');
+  await expect
+    .poll(async () => (await reportSoFar(page))?.areas[0]?.area)
+    .toEqual({ x: 0, y: 0, width: 200, height: 80, angle: 45 });
+  await expect(page.locator('#error')).toBeEmpty();
+  expect((await canvasAreas(page))[0]).toMatchObject({ x: 0, y: 0, angle: 45 });
+});
+
+test('the area thumbnail shows the turned bounds', async ({ page }) => {
+  const item = await setUp(page);
+  const crop = item.locator('.area-crop');
+  // Upright 200x80: 80 high and 200 wide.
+  await expect(crop).toHaveJSProperty('width', 200);
+  // At 90 degrees the box covers x 160 to 240 and y 0 to 200 (centre (200,
+  // 100)): bounds 80x200, so the 80-pixel-high thumbnail is 32 wide.
+  await angleField(item).fill('90');
+  await expect(crop).toHaveJSProperty('width', 32);
+  await expect(crop).toHaveJSProperty('height', 80);
+});
+
+test('a turned area survives save and load', async ({ page }, testInfo) => {
+  const item = await setUp(page);
+  await angleField(item).fill('-30');
+  await expect.poll(async () => (await canvasAreas(page))[0].angle).toBe(-30);
+
+  const downloadPromise = page.waitForEvent('download');
+  await openMore(page, 'more-files');
+  await page.getByRole('button', { name: 'Save areas' }).click();
+  const savedPath = testInfo.outputPath('turned.areas.json');
+  await (await downloadPromise).saveAs(savedPath);
+  const saved = JSON.parse(fs.readFileSync(savedPath, 'utf8'));
+  expect(saved.areas).toEqual([{ ...AREA, angle: -30 }]);
+
+  await page.reload();
+  await loadImage(page, textRowsFixturePath, '400x200');
+  await page.setInputFiles('#load-areas', savedPath);
+  await page.getByRole('button', { name: 'Replace areas' }).click();
+  await expect.poll(async () => (await canvasAreas(page))[0]).toEqual({
+    id: 1,
+    ...AREA,
+    angle: -30,
+  });
+  const loaded = page.locator('#area-list > li').first();
+  await loaded.locator('.area-select').click();
+  await loaded.locator('details[data-group="position"] summary').click();
+  await expect(angleField(loaded)).toHaveValue('-30');
+  await expect(areaBox(page)).toHaveAttribute(
+    'aria-label',
+    'Area 1, x 100, y 60, 200 by 80, rotated -30 degrees',
+  );
+});
+
+test('a turned area in a loaded file gives the CLI result', async ({ page }, testInfo) => {
+  test.setTimeout(240_000);
+  // The first white line of text_rows, with its padded box turned 8 degrees.
+  const area = { x: 33, y: 23, width: 136, height: 38, colour: '#ffffff', angle: 8 };
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await loadImage(page, textRowsFixturePath, '400x200');
+  const file = testInfo.outputPath('turned-line.areas.json');
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      schema_version: 1,
+      image: { name: path.basename(textRowsFixturePath), width: 400, height: 200 },
+      areas: [area],
+      // The CLI's defaults, so both sides measure with the same settings.
+      settings: { threshold: 4.5, text_tolerance: 12, edge_radius: 2, max_failing_pct: 5 },
+    }),
+  );
+  await page.setInputFiles('#load-areas', file);
+  await page.getByRole('button', { name: 'Replace areas' }).click();
+  await expect.poll(async () => (await reportSoFar(page))?.areas[0]?.area?.angle).toBe(8);
+  const report = await readReport(page);
+
+  const heatmapPath = testInfo.outputPath('turned-line-heatmap.png');
+  const cli = spawnSync(
+    'cargo',
+    [
+      'run',
+      '-q',
+      '-p',
+      'contrasty-cli',
+      '--',
+      'contrast',
+      '--image',
+      textRowsFixturePath,
+      '--area',
+      '33,23,136,38,#ffffff,8',
+      '--format',
+      'json',
+      '--heatmap',
+      heatmapPath,
+    ],
+    { cwd: repoRoot, encoding: 'utf8' },
+  );
+  expect([0, 1], cli.stderr).toContain(cli.status);
+  expect(report).toEqual(JSON.parse(cli.stdout));
+  expect(await heatmapPixels(page)).toEqual(await decodePngInPage(page, heatmapPath));
+});
+
+async function heatmapPixels(page) {
+  return page.locator('#heatmap').evaluate((canvas) => {
+    const context = canvas.getContext('2d');
+    return Array.from(context.getImageData(0, 0, canvas.width, canvas.height).data);
+  });
+}
+
+async function decodePngInPage(page, filePath) {
+  const base64 = fs.readFileSync(filePath).toString('base64');
+  return page.evaluate(async (encoded) => {
+    const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }), {
+      colorSpaceConversion: 'none',
+    });
+    const canvas = document.createElement('canvas');
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.drawImage(bitmap, 0, 0);
+    const data = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+    bitmap.close?.();
+    return Array.from(data);
+  }, base64);
+}
+
+/** The report once there is one, or `null` before the first check ends. */
+async function reportSoFar(page) {
+  const text = await page.locator('#report-json').textContent();
+  return text ? JSON.parse(text) : null;
+}
