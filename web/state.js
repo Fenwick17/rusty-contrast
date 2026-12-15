@@ -25,7 +25,7 @@ function clamp(value, min, max) {
 }
 
 /** Round to an integer and clamp it into `[min, max]`. */
-export function clampInt(value, min, max) {
+function clampInt(value, min, max) {
   const number = Number(value);
   if (!Number.isFinite(number)) {
     return min;
