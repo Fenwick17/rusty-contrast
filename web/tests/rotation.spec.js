@@ -490,3 +490,36 @@ async function reportSoFar(page) {
   const text = await page.locator('#report-json').textContent();
   return text ? JSON.parse(text) : null;
 }
+
+for (const width of [320, 640]) {
+  test(`at ${width} px a turned area causes no sideways scroll`, async ({ page }) => {
+    // 640 CSS px is a 1280 px window at 200% zoom; 320 is the reflow width.
+    await page.setViewportSize({ width, height: 900 });
+    await loadImage(page, textRowsFixturePath, '400x200');
+    const item = await addArea(page);
+    // The full width of the image, turned 45 degrees, reaches far past it.
+    await setAreaFields(item, { x: 0, y: 60, width: 400, height: 80, colour: '#ffffff' });
+    await angleField(item).fill('45');
+    await expect.poll(async () => (await canvasAreas(page))[0].angle).toBe(45);
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+
+    const stage = await page.locator('#stage').boundingBox();
+    const handle = await rotateHandle(page).boundingBox();
+    expect(handle.x).toBeGreaterThanOrEqual(stage.x - 0.5);
+    expect(handle.y).toBeGreaterThanOrEqual(stage.y - 0.5);
+    expect(handle.x + handle.width).toBeLessThanOrEqual(stage.x + stage.width + 0.5);
+    expect(handle.y + handle.height).toBeLessThanOrEqual(stage.y + stage.height + 0.5);
+
+    // The angle field and its help wrap inside the position grid.
+    const grid = await item.locator('.area-position-fields').boundingBox();
+    for (const part of [angleField(item), item.getByText('Or press [ and ]')]) {
+      const box = await part.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(grid.x - 0.5);
+      expect(box.x + box.width).toBeLessThanOrEqual(grid.x + grid.width + 0.5);
+    }
+  });
+}
