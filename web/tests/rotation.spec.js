@@ -140,3 +140,77 @@ test('drawing a new box makes an upright box', async ({ page }) => {
   const drawn = (await canvasAreas(page))[1];
   expect(drawn).not.toHaveProperty('angle');
 });
+
+function angleField(item) {
+  return item.getByRole('spinbutton', { name: 'Angle (degrees)' });
+}
+
+test('the angle field is in the area group with its description', async ({ page }) => {
+  const item = await setUp(page);
+  const group = item.getByRole('group', { name: 'Area 1 position and size' });
+  const field = angleField(group);
+  await expect(field).toHaveAttribute('type', 'number');
+  await expect(field).toHaveAttribute('min', '-180');
+  await expect(field).toHaveAttribute('max', '180');
+  await expect(field).toHaveAttribute('step', '1');
+  await expect(field).toHaveValue('0');
+  await expect(field).toHaveAccessibleDescription(
+    'Or press [ and ] while the area is focused. Shift turns by 15 degrees.',
+  );
+  await expect(field).not.toHaveAttribute('aria-invalid', 'true');
+});
+
+test('typing an angle turns the area and keeps focus in the field', async ({ page }) => {
+  const item = await setUp(page);
+  const field = angleField(item);
+  await field.fill('30');
+  await expect.poll(async () => (await canvasAreas(page))[0].angle).toBe(30);
+  await expect(field).toBeFocused();
+  // Back to 0 leaves no angle at all.
+  await field.fill('0');
+  await expect.poll(async () => (await canvasAreas(page))[0]).toEqual({ id: 1, ...AREA });
+  await expect(field).toBeFocused();
+});
+
+test('an entry of -180 shows as 180 once applied', async ({ page }) => {
+  const item = await setUp(page);
+  const field = angleField(item);
+  await field.fill('-180');
+  await field.blur();
+  await expect(field).toHaveValue('180');
+  await expect.poll(async () => (await canvasAreas(page))[0].angle).toBe(180);
+});
+
+test('an out-of-range or empty angle shows an error and leaves the area', async ({
+  page,
+}) => {
+  const item = await setUp(page);
+  const field = angleField(item);
+  await field.fill('30');
+  await expect.poll(async () => (await canvasAreas(page))[0].angle).toBe(30);
+
+  const error = 'Enter a number of degrees from -180 to 180.';
+  for (const value of ['200', '-180.5']) {
+    await field.fill(value);
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await expect(item.getByText(error)).toBeVisible();
+    await expect(field).toHaveAccessibleDescription(
+      `Or press [ and ] while the area is focused. Shift turns by 15 degrees. ${error}`,
+    );
+    await expect(field).toBeFocused();
+    expect((await canvasAreas(page))[0].angle).toBe(30);
+  }
+
+  // An empty field is an error once it is left, and the area keeps 30.
+  await field.fill('');
+  await field.blur();
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await expect(item.getByText(error)).toBeVisible();
+  expect((await canvasAreas(page))[0].angle).toBe(30);
+
+  // A valid value clears the error.
+  await field.fill('45');
+  await expect(field).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(item.getByText(error)).toBeHidden();
+  await expect.poll(async () => (await canvasAreas(page))[0].angle).toBe(45);
+});

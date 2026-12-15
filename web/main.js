@@ -12,7 +12,9 @@ import {
   requestArea,
   nextAreaId,
   normaliseColour,
+  parseAngleInput,
   rotateHandlePosition,
+  withAngle,
 } from './state.js';
 import {
   areasFileName,
@@ -1477,6 +1479,8 @@ function rebuildList() {
     positionSummary.textContent = 'Position and size';
     const positionFields = document.createElement('div');
     positionFields.className = 'area-position-fields';
+    positionFields.setAttribute('role', 'group');
+    positionFields.setAttribute('aria-label', `Area ${index + 1} position and size`);
     position.append(positionSummary, positionFields);
 
     const numberFields = [
@@ -1501,6 +1505,7 @@ function rebuildList() {
       wrap.append(labelElement, input);
       positionFields.append(wrap);
     }
+    positionFields.append(createAngleField(area));
 
     const colourWrap = document.createElement('div');
     colourWrap.className = 'colour-field';
@@ -1600,6 +1605,62 @@ function rebuildList() {
   });
 }
 
+const ANGLE_ERROR = 'Enter a number of degrees from -180 to 180.';
+
+/**
+ * The angle field: the main keyboard route to turn an area, and one that needs
+ * no drag (WCAG 2.5.7). It is named by its label inside the area's
+ * "position and size" group, and describes the [ and ] keys.
+ */
+function createAngleField(area) {
+  const wrap = document.createElement('div');
+  wrap.className = 'mini-field angle-field';
+  const label = document.createElement('label');
+  label.htmlFor = `area-${area.id}-angle`;
+  label.textContent = 'Angle (degrees)';
+  const input = document.createElement('input');
+  input.type = 'number';
+  input.id = `area-${area.id}-angle`;
+  input.min = '-180';
+  input.max = '180';
+  input.step = '1';
+  input.dataset.field = 'angle';
+  const help = document.createElement('p');
+  help.className = 'help';
+  help.id = `area-${area.id}-angle-help`;
+  help.textContent =
+    'Or press [ and ] while the area is focused. Shift turns by 15 degrees.';
+  const error = document.createElement('p');
+  error.className = 'field-error';
+  error.id = `area-${area.id}-angle-error`;
+  error.dataset.role = 'angle-error';
+  error.textContent = ANGLE_ERROR;
+  error.hidden = true;
+  input.setAttribute('aria-describedby', help.id);
+  wrap.append(label, input, help, error);
+  return wrap;
+}
+
+/**
+ * Show or clear the angle field's error. While it shows, the field keeps the
+ * value the user typed, and `invalidFor` records the angle it was typed over,
+ * so a render does not overwrite it until the area turns some other way.
+ */
+function setAngleError(input, area, invalid) {
+  const error = document.getElementById(`area-${area.id}-angle-error`);
+  const help = `area-${area.id}-angle-help`;
+  if (invalid) {
+    input.setAttribute('aria-invalid', 'true');
+    input.setAttribute('aria-describedby', `${help} ${error.id}`);
+    input.dataset.invalidFor = String(area.angle ?? 0);
+  } else {
+    input.removeAttribute('aria-invalid');
+    input.setAttribute('aria-describedby', help);
+    delete input.dataset.invalidFor;
+  }
+  error.hidden = !invalid;
+}
+
 /** The colour each input last showed, so a user's edit can be told apart. */
 const renderedColours = new WeakMap();
 
@@ -1647,6 +1708,16 @@ function syncList(skipInput) {
       if (input && input !== skipInput) {
         input.value = String(area[field]);
       }
+    }
+    const angleInput = item.querySelector('[data-field="angle"]');
+    const angle = String(area.angle ?? 0);
+    // An invalid entry stays, with its error, until the area turns some other
+    // way; then the field shows the area's angle again.
+    if (angleInput && angleInput !== skipInput && angleInput.dataset.invalidFor !== angle) {
+      if (angleInput.dataset.invalidFor !== undefined) {
+        setAngleError(angleInput, area, false);
+      }
+      angleInput.value = angle;
     }
 
     item.querySelector('[data-field="outlined"]').checked =
@@ -2099,6 +2170,11 @@ function handleAreaInput(event, commit) {
     return;
   }
 
+  if (field === 'angle') {
+    handleAngleInput(target, area, commit);
+    return;
+  }
+
   const value = target.valueAsNumber;
   if (!Number.isFinite(value)) {
     if (commit) {
@@ -2116,6 +2192,40 @@ function handleAreaInput(event, commit) {
   scheduleEstimate(area.id);
   render({ skipInput: commit ? null : target });
   scheduleAnalysis({ immediate: commit });
+}
+
+/**
+ * Apply the angle field. A value from -180 to 180 turns the area in whole
+ * degrees, and -180 shows as 180 once applied. A value out of range shows an
+ * error at once; an empty or unfinished entry, such as "-", only when the
+ * field is left, so typing a minus sign does not flash an error. An error never
+ * changes the area.
+ */
+function handleAngleInput(target, area, commit) {
+  const value = target.valueAsNumber;
+  const parsed = parseAngleInput(value);
+  if (!parsed.ok) {
+    if (Number.isFinite(value) || commit) {
+      setAngleError(target, area, true);
+    }
+    if (commit) {
+      const index = state.areas.findIndex((current) => current.id === area.id);
+      announce(`Area ${index + 1} angle not changed. ${ANGLE_ERROR}`, {
+        immediate: true,
+      });
+    }
+    return;
+  }
+  setAngleError(target, area, false);
+  const next = withAngle(area, parsed.angle);
+  if ((next.angle ?? 0) !== (area.angle ?? 0)) {
+    updateArea(next);
+    scheduleEstimate(area.id);
+    render({ skipInput: commit ? null : target });
+    scheduleAnalysis({ immediate: commit });
+  } else if (commit) {
+    render({ skipInput: null });
+  }
 }
 
 fileInput.addEventListener('change', async () => {

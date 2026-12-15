@@ -757,6 +757,22 @@
         font-size: 0.875rem;
       }
 
+      /* The angle field takes a whole row of the position grid, so its help
+         and error text wrap under it at any width. */
+      .angle-field {
+        grid-column: 1 / -1;
+      }
+
+      .angle-field .help {
+        margin: 0.25rem 0 0;
+      }
+
+      .field-error {
+        color: var(--fail-text);
+        font-weight: 700;
+        margin: 0.25rem 0 0;
+      }
+
       .mini-field input {
         background: var(--surface);
         border: 1px solid var(--border);
