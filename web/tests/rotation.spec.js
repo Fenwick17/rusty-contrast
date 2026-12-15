@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { AxeBuilder } from '@axe-core/playwright';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -523,3 +524,50 @@ for (const width of [320, 640]) {
     }
   });
 }
+
+const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+async function expectNoViolations(page, state) {
+  const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+  expect(
+    results.violations,
+    `${state} accessibility violations:\n${JSON.stringify(results.violations, null, 2)}`,
+  ).toEqual([]);
+}
+
+test('axe finds no violations in any rotation state', async ({ page }) => {
+  const item = await setUp(page);
+  await expectNoViolations(page, 'angle 0');
+
+  const field = angleField(item);
+  await field.fill('30');
+  await expect.poll(async () => (await canvasAreas(page))[0].angle).toBe(30);
+  await expectNoViolations(page, 'rotated');
+
+  await areaBox(page).focus();
+  await expectNoViolations(page, 'rotated box focused');
+
+  await rotateHandle(page).hover();
+  await expectNoViolations(page, 'rotate handle hovered');
+  await rotateHandle(page).focus();
+  await expect(rotateHandle(page)).toBeFocused();
+  await expectNoViolations(page, 'rotate handle focused');
+
+  await field.fill('200');
+  await expect(field).toHaveAttribute('aria-invalid', 'true');
+  await expectNoViolations(page, 'invalid angle');
+  await field.fill('0');
+  await expect(field).not.toHaveAttribute('aria-invalid', 'true');
+
+  // Area 2 just below area 1; turning area 1 by 15 degrees makes them overlap.
+  const second = await addArea(page);
+  await setAreaFields(second, { x: 100, y: 145, width: 200, height: 40, colour: '#ffffff' });
+  await item.locator('.area-select').click();
+  await page.locator('#area-boxes .area-box[data-area-id="1"]').focus();
+  await page.keyboard.press('Shift+BracketRight');
+  await expect(page.getByRole('alert')).toContainText('Areas 1 and 2 overlap');
+  await expectNoViolations(page, 'overlap message');
+
+  await page.setViewportSize({ width: 320, height: 800 });
+  await expectNoViolations(page, '320 px');
+});
