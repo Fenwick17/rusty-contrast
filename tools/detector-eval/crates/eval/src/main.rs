@@ -278,6 +278,7 @@ fn parse_box(text: &str) -> Result<contrasty_core::report::AreaBox> {
         y: parse(parts[1])?,
         width: parse(parts[2])?,
         height: parse(parts[3])?,
+        angle: 0.0,
     })
 }
 

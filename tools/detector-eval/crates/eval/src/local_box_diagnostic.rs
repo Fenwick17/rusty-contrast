@@ -389,6 +389,7 @@ fn union(a: AreaBox, b: AreaBox) -> AreaBox {
         y: top,
         width: right - left,
         height: bottom - top,
+        angle: 0.0,
     }
 }
 
@@ -410,6 +411,7 @@ fn difference_rects(a: AreaBox, b: AreaBox) -> Vec<AreaBox> {
             y: a.y,
             width: a.width,
             height: (top_end - ay1) as u32,
+            angle: 0.0,
         });
     }
     let bottom_start = ay1.max(by2);
@@ -419,6 +421,7 @@ fn difference_rects(a: AreaBox, b: AreaBox) -> Vec<AreaBox> {
             y: bottom_start as u32,
             width: a.width,
             height: (ay2 - bottom_start) as u32,
+            angle: 0.0,
         });
     }
     let mid_top = ay1.max(by1);
@@ -431,6 +434,7 @@ fn difference_rects(a: AreaBox, b: AreaBox) -> Vec<AreaBox> {
                 y: mid_top as u32,
                 width: (left_end - ax1) as u32,
                 height: (mid_bottom - mid_top) as u32,
+                angle: 0.0,
             });
         }
         let right_start = ax1.max(bx2);
@@ -440,6 +444,7 @@ fn difference_rects(a: AreaBox, b: AreaBox) -> Vec<AreaBox> {
                 y: mid_top as u32,
                 width: (ax2 - right_start) as u32,
                 height: (mid_bottom - mid_top) as u32,
+                angle: 0.0,
             });
         }
     }

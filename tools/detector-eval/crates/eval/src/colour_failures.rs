@@ -235,6 +235,7 @@ pub(crate) fn ring_bounds(area: AreaBox, width: u32, height: u32) -> AreaBox {
         y: top,
         width: right - left,
         height: bottom - top,
+        angle: 0.0,
     }
 }
 

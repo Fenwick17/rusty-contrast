@@ -231,6 +231,7 @@ fn corpus_images(dump: &mut String) -> usize {
                 y,
                 width,
                 height,
+                angle: 0.0,
             };
             dump.push_str(&estimate_outputs(&name, &frame, bounds));
             let Some(colour) = area["colour"].as_str() else {
@@ -277,6 +278,7 @@ fn colour_fixture_boxes(dump: &mut String) -> usize {
             y: number("y"),
             width: number("width"),
             height: number("height"),
+            angle: 0.0,
         };
         let name = format!("{image_name} model line {}", line["line"]);
         dump.push_str(&estimate_outputs(&name, &frame, bounds));

@@ -307,6 +307,7 @@ fn check_case(folder: &Path, case: &Case, found: &mut Findings) -> Result<()> {
             y,
             width,
             height,
+            angle: 0.0,
         };
         let colour = Rgb8::from_hex(&case.colour)?;
         if is("sky") || is("shadow") {

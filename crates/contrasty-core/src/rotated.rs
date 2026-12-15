@@ -4,6 +4,7 @@
 //! in degrees, clockwise on screen, about the box centre. At angle 0 the area is
 //! exactly the box.
 
+use crate::frame::Frame;
 use crate::report::AreaBox;
 
 /// The sine and cosine of an angle in degrees.
@@ -35,8 +36,8 @@ pub(crate) struct Turned {
 }
 
 impl Turned {
-    pub(crate) fn new(area: AreaBox, angle: f64) -> Self {
-        let (sin, cos) = sin_cos(angle);
+    pub(crate) fn new(area: AreaBox) -> Self {
+        let (sin, cos) = sin_cos(area.angle);
         Self {
             centre_x: f64::from(area.x) + f64::from(area.width) / 2.0,
             centre_y: f64::from(area.y) + f64::from(area.height) / 2.0,
@@ -62,21 +63,23 @@ impl Turned {
         u.abs() <= self.half_width && v.abs() <= self.half_height
     }
 
+    /// The point of the image at `(u, v)` in the box's own frame.
+    pub(crate) fn image(&self, u: f64, v: f64) -> (f64, f64) {
+        (
+            self.centre_x + self.cos * u - self.sin * v,
+            self.centre_y + self.sin * u + self.cos * v,
+        )
+    }
+
     /// The four corners in the image, in order round the box.
     pub(crate) fn corners(&self) -> [(f64, f64); 4] {
-        [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(across, down)| {
-            let u = across * self.half_width;
-            let v = down * self.half_height;
-            (
-                self.centre_x + self.cos * u - self.sin * v,
-                self.centre_y + self.sin * u + self.cos * v,
-            )
-        })
+        [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+            .map(|(across, down)| self.image(across * self.half_width, down * self.half_height))
     }
 }
 
 /// The pixels of a turned area.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) struct AreaMask {
     /// The pixels that the turned box touches, clipped to the image.
     pub(crate) bounds: AreaBox,
@@ -85,9 +88,9 @@ pub(crate) struct AreaMask {
 }
 
 impl AreaMask {
-    /// The mask of `area` turned by `angle` in an image of this size.
-    pub(crate) fn new(image_width: u32, image_height: u32, area: AreaBox, angle: f64) -> Self {
-        let turned = Turned::new(area, angle);
+    /// The mask of a turned area in an image of this size.
+    pub(crate) fn new(image_width: u32, image_height: u32, area: AreaBox) -> Self {
+        let turned = Turned::new(area);
         let corners = turned.corners();
         let low = |pick: fn(&(f64, f64)) -> f64, size: u32| {
             let least = corners.iter().map(pick).fold(f64::INFINITY, f64::min);
@@ -106,6 +109,7 @@ impl AreaMask {
             y: top,
             width: right - left,
             height: bottom - top,
+            angle: 0.0,
         };
         let inside = (top..bottom)
             .flat_map(|y| (left..right).map(move |x| (x, y)))
@@ -130,16 +134,101 @@ impl AreaMask {
     }
 }
 
+/// Pixels read one at a time: a frame, or the upright copy of a turned area.
+pub(crate) trait Picture {
+    fn width(&self) -> u32;
+    fn height(&self) -> u32;
+    /// The colour at `(x, y)`, which lies within the picture, or `None` when it
+    /// comes from outside the image. Outside pixels are treated as pixels beyond
+    /// the side of a frame are: they are not there.
+    fn at(&self, x: u32, y: u32) -> Option<[u8; 3]>;
+}
+
+impl Picture for Frame<'_> {
+    fn width(&self) -> u32 {
+        Frame::width(self)
+    }
+
+    fn height(&self) -> u32 {
+        Frame::height(self)
+    }
+
+    fn at(&self, x: u32, y: u32) -> Option<[u8; 3]> {
+        self.pixel(x, y).map(|pixel| [pixel.r, pixel.g, pixel.b])
+    }
+}
+
+/// Where the box sits in an upright copy, across and down. Everything read
+/// round a box, its margin, surroundings and ring, is far closer than this.
+pub(crate) const ROOM: u32 = 1_048_576;
+
+/// The upright copy of a turned area and everything round it.
+///
+/// Each pixel of the copy is the image pixel its centre falls in, the nearest
+/// one, so the copy has no new colours. The box sits at `(ROOM, ROOM)`, and the
+/// copy reaches as far as anyone reads: pixels are worked out when they are
+/// read, so its size costs nothing.
+pub(crate) struct Upright<'a> {
+    frame: &'a Frame<'a>,
+    turned: Turned,
+    /// The box in the copy, upright.
+    pub(crate) area: AreaBox,
+}
+
+impl<'a> Upright<'a> {
+    pub(crate) fn new(frame: &'a Frame<'a>, area: AreaBox) -> Self {
+        Self {
+            frame,
+            turned: Turned::new(area),
+            area: AreaBox {
+                x: ROOM,
+                y: ROOM,
+                width: area.width,
+                height: area.height,
+                angle: 0.0,
+            },
+        }
+    }
+}
+
+impl Picture for Upright<'_> {
+    fn width(&self) -> u32 {
+        u32::MAX
+    }
+
+    fn height(&self) -> u32 {
+        u32::MAX
+    }
+
+    fn at(&self, x: u32, y: u32) -> Option<[u8; 3]> {
+        let room = f64::from(ROOM);
+        let u = f64::from(x) + 0.5 - room - self.turned.half_width;
+        let v = f64::from(y) + 0.5 - room - self.turned.half_height;
+        let (x, y) = self.turned.image(u, v);
+        let (x, y) = (x.floor(), y.floor());
+        if x < 0.0 || y < 0.0 {
+            return None;
+        }
+        // Beyond the far sides, `pixel` gives `None`.
+        self.frame.at(x as u32, y as u32)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn area(x: u32, y: u32, width: u32, height: u32) -> AreaBox {
+        turned(x, y, width, height, 0.0)
+    }
+
+    fn turned(x: u32, y: u32, width: u32, height: u32, angle: f64) -> AreaBox {
         AreaBox {
             x,
             y,
             width,
             height,
+            angle,
         }
     }
 
@@ -150,7 +239,7 @@ mod tests {
         // |dx| + |dy| <= 2 * sqrt(2) = 2.83, which holds for the offsets
         // (+-0.5, +-0.5), (+-0.5, +-1.5) and (+-1.5, +-0.5): pixel centres at
         // 4 +- 0.5 are pixels 3 and 4, and at 4 +- 1.5 pixels 2 and 5.
-        let mask = AreaMask::new(8, 8, area(2, 2, 4, 4), 45.0);
+        let mask = AreaMask::new(8, 8, turned(2, 2, 4, 4, 45.0));
         let expected = [
             (3, 2),
             (4, 2),
@@ -178,6 +267,7 @@ mod tests {
         y: 13,
         width: 20,
         height: 4,
+        angle: 30.0,
     };
 
     /// The pixels inside the bar fixture's box, as `(row, first, last)`.
@@ -208,7 +298,7 @@ mod tests {
 
     #[test]
     fn the_bar_box_turned_30_degrees_holds_the_80_pixels_worked_out_by_hand() {
-        let mask = AreaMask::new(40, 30, BAR_BOX, 30.0);
+        let mask = AreaMask::new(40, 30, BAR_BOX);
         let expected: Vec<(u32, u32)> = (BAR_ROWS.iter())
             .flat_map(|&(row, first, last)| (first..=last).map(move |x| (x, row)))
             .collect();
@@ -219,9 +309,112 @@ mod tests {
         assert_eq!(mask.bounds, area(10, 8, 20, 14));
     }
 
+    /// The bar fixture's colours: a black bar on `#777777`.
+    pub(crate) const BAR: [u8; 3] = [0, 0, 0];
+    pub(crate) const BAR_BACKGROUND: [u8; 3] = [0x77, 0x77, 0x77];
+
+    /// The bar fixture image, 40 x 30, as RGBA bytes. A pixel is bar when its
+    /// centre is at `|u| <= 6` and `|v| <= 1` in the frame of [`BAR_BOX`].
+    pub(crate) fn bar_image() -> Vec<u8> {
+        let turned = Turned::new(BAR_BOX);
+        let mut bytes = Vec::new();
+        for y in 0..30 {
+            for x in 0..40 {
+                let (u, v) = turned.local(f64::from(x) + 0.5, f64::from(y) + 0.5);
+                let colour = if u.abs() <= 6.0 && v.abs() <= 1.0 {
+                    BAR
+                } else {
+                    BAR_BACKGROUND
+                };
+                bytes.extend_from_slice(&[colour[0], colour[1], colour[2], 255]);
+            }
+        }
+        bytes
+    }
+
+    #[test]
+    fn the_upright_copy_of_the_bar_box_holds_the_bar_in_its_middle_rows() {
+        // Worked out by hand: copy pixel (i, j) of the box has its centre at
+        // u = i - 9.5, v = j - 1.5, which lies in image pixel
+        // floor(20 + u cos 30 - v sin 30), floor(15 + u sin 30 + v cos 30).
+        // That pixel is bar for columns 4 to 14 of row 1 and 5 to 15 of row 2,
+        // and nowhere in rows 0 and 3. The closest of these points is 0.013 px
+        // from the side of a pixel.
+        let bytes = bar_image();
+        let frame = Frame::new(40, 30, &bytes).expect("a frame");
+        let upright = Upright::new(&frame, BAR_BOX);
+        assert_eq!(upright.area, area(ROOM, ROOM, 20, 4));
+        let rows: Vec<String> = (0..4)
+            .map(|y| {
+                (0..20)
+                    .map(|x| match upright.at(ROOM + x, ROOM + y) {
+                        Some(BAR) => '#',
+                        Some(BAR_BACKGROUND) => '.',
+                        other => panic!("({x}, {y}) is {other:?}"),
+                    })
+                    .collect()
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                "....................",
+                "....###########.....",
+                ".....###########....",
+                "....................",
+            ]
+        );
+    }
+
+    #[test]
+    fn the_copy_takes_the_pixel_each_centre_falls_in() {
+        // Red is x and green is y. The 30 x 20 box at (10, 40) turned a quarter
+        // has its centre at (25, 50); copy pixel (i, j) of the box has its
+        // centre at u = i - 14.5, v = j - 9.5, which lies at
+        // x = 25 - v = 34.5 - j and y = 50 + u = 35.5 + i, in image pixel
+        // (34 - j, 35 + i).
+        let mut bytes = Vec::new();
+        for y in 0..100u8 {
+            for x in 0..60u8 {
+                bytes.extend_from_slice(&[x, y, 7, 255]);
+            }
+        }
+        let frame = Frame::new(60, 100, &bytes).expect("a frame");
+        let upright = Upright::new(&frame, turned(10, 40, 30, 20, 90.0));
+        assert_eq!((upright.width(), upright.height()), (u32::MAX, u32::MAX));
+        assert_eq!(upright.area, area(ROOM, ROOM, 30, 20));
+        assert_eq!(upright.at(ROOM, ROOM), Some([34, 35, 7]));
+        assert_eq!(upright.at(ROOM + 29, ROOM + 19), Some([15, 64, 7]));
+        // Round the box it goes on the same way: i = j = -2 is (36, 33).
+        assert_eq!(upright.at(ROOM - 2, ROOM - 2), Some([36, 33, 7]));
+    }
+
+    #[test]
+    fn copy_pixels_from_outside_the_image_are_not_there() {
+        // The 3 x 22 box at (10, 0) turned a quarter, in a 20 x 11 image: copy
+        // pixel (i, j) has its centre at u = i - 1, v = j - 10.5, so it is
+        // image pixel (22 - j, 10 + i). Only column 0 (row 10) is in the image,
+        // and only from row 3 (column 19) on.
+        let bytes: Vec<u8> = (0..20 * 11).flat_map(|_| [200, 100, 50, 255]).collect();
+        let frame = Frame::new(20, 11, &bytes).expect("a frame");
+        let upright = Upright::new(&frame, turned(10, 0, 3, 22, 90.0));
+        for j in 0..22 {
+            for i in 0..3 {
+                let expected = (i == 0 && j >= 3).then_some([200, 100, 50]);
+                assert_eq!(upright.at(ROOM + i, ROOM + j), expected, "({i}, {j})");
+            }
+        }
+        // Round the box, the copy reaches past the top and the left of the
+        // image too. i = -4, j = 6 is image (16, 6), which is there, but
+        // i = -4, j = 26 is (-4, 6) and i = 2, j = 25 is (-3, 12).
+        assert_eq!(upright.at(ROOM - 4, ROOM + 6), Some([200, 100, 50]));
+        assert_eq!(upright.at(ROOM - 4, ROOM + 26), None);
+        assert_eq!(upright.at(ROOM + 2, ROOM + 25), None);
+    }
+
     #[test]
     fn at_angle_0_the_mask_is_the_box() {
-        let mask = AreaMask::new(10, 8, area(2, 3, 5, 4), 0.0);
+        let mask = AreaMask::new(10, 8, turned(2, 3, 5, 4, 0.0));
         assert_eq!(mask.bounds, area(2, 3, 5, 4));
         assert_eq!(mask.inside, vec![true; 20]);
     }
@@ -233,11 +426,11 @@ mod tests {
         // Pixel centres lie on all four edges: columns 0 and 22, rows 9 and 12.
         // Edges count as inside, so the mask is columns 0 to 22 (23) in rows 9
         // to 12 (4), 92 pixels. Exact quarter turns keep every edge alike.
-        let mask = AreaMask::new(30, 30, area(10, 0, 3, 22), 90.0);
+        let mask = AreaMask::new(30, 30, turned(10, 0, 3, 22, 90.0));
         assert_eq!(mask.bounds, area(0, 9, 23, 4));
         assert_eq!(mask.inside, vec![true; 92]);
         // A quarter turn the other way round gives the same pixels.
-        let other_way = AreaMask::new(30, 30, area(10, 0, 3, 22), -90.0);
+        let other_way = AreaMask::new(30, 30, turned(10, 0, 3, 22, -90.0));
         assert_eq!(other_way, mask);
     }
 
@@ -245,7 +438,7 @@ mod tests {
     fn half_a_turn_is_the_box_itself() {
         // Turned 180 or -180 degrees, a box covers its own pixels.
         for angle in [180.0, -180.0] {
-            let mask = AreaMask::new(10, 8, area(2, 3, 5, 4), angle);
+            let mask = AreaMask::new(10, 8, turned(2, 3, 5, 4, angle));
             assert_eq!(mask.bounds, area(2, 3, 5, 4), "{angle}");
             assert_eq!(mask.inside, vec![true; 20], "{angle}");
         }
@@ -255,7 +448,7 @@ mod tests {
     fn the_mask_is_clipped_to_the_image() {
         // The 3 x 22 box of the quarter-turn test, in an image 20 wide and 11
         // high: only columns 0 to 19 and rows 9 and 10 are left.
-        let mask = AreaMask::new(20, 11, area(10, 0, 3, 22), 90.0);
+        let mask = AreaMask::new(20, 11, turned(10, 0, 3, 22, 90.0));
         assert_eq!(mask.bounds, area(0, 9, 20, 2));
         assert_eq!(mask.inside, vec![true; 40]);
     }
@@ -265,13 +458,13 @@ mod tests {
         // A 4 x 2 box at the origin has its centre at (2, 1). Turned 90 degrees
         // clockwise on screen (y down), its width points down, so the point one
         // below the centre is one along the width.
-        let turned = Turned::new(area(0, 0, 4, 2), 90.0);
-        assert_eq!(turned.local(2.0, 2.0), (1.0, 0.0));
+        let quarter = Turned::new(turned(0, 0, 4, 2, 90.0));
+        assert_eq!(quarter.local(2.0, 2.0), (1.0, 0.0));
         // And the point one to the right of the centre is one up its height.
-        assert_eq!(turned.local(3.0, 1.0), (0.0, -1.0));
+        assert_eq!(quarter.local(3.0, 1.0), (0.0, -1.0));
         // At 30 degrees the width points along (cos 30, sin 30).
-        let turned = Turned::new(area(0, 0, 4, 2), 30.0);
-        let (u, v) = turned.local(2.0 + 3f64.sqrt() / 2.0, 1.5);
+        let thirty = Turned::new(turned(0, 0, 4, 2, 30.0));
+        let (u, v) = thirty.local(2.0 + 3f64.sqrt() / 2.0, 1.5);
         assert!((u - 1.0).abs() < 1e-12 && v.abs() < 1e-12, "{u} {v}");
     }
 

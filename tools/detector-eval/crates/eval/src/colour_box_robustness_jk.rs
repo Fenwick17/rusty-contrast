@@ -857,6 +857,7 @@ mod tests {
             y,
             width,
             height,
+            angle: 0.0,
         }
     }
 

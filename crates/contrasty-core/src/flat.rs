@@ -610,6 +610,7 @@ fn check_area(
         y: area.y,
         width: area.width,
         height: area.height,
+        angle: 0.0,
     };
     let finder = TextFinder::new(
         frame,

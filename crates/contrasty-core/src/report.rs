@@ -131,12 +131,23 @@ pub struct Report {
 }
 
 /// The pixel box of one flat-mode area, in full-image coordinates.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+///
+/// `x`, `y`, `width` and `height` are the box before it is turned. `angle` turns
+/// it about its centre, in degrees, clockwise on screen; at 0 the area is the
+/// box. The report leaves `angle` out when it is 0.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct AreaBox {
     pub x: u32,
     pub y: u32,
     pub width: u32,
     pub height: u32,
+    #[serde(skip_serializing_if = "is_upright")]
+    pub angle: f64,
+}
+
+/// Whether an angle leaves a box as it is. Serde passes it by reference.
+fn is_upright(angle: &f64) -> bool {
+    *angle == 0.0
 }
 
 /// Settings used for a flattened-image check.
@@ -240,6 +251,7 @@ pub fn build_flat_report(
                     y: finding.area.y,
                     width: finding.area.width,
                     height: finding.area.height,
+                    angle: 0.0,
                 },
                 colour: hex_colour(finding.area.colour),
                 text_pixel_count: finding.text_pixel_count,
@@ -432,7 +444,8 @@ mod tests {
                 x: 3,
                 y: 4,
                 width: 5,
-                height: 6
+                height: 6,
+                angle: 0.0,
             }
         );
         assert_eq!(area_report.colour, "#0a141e");

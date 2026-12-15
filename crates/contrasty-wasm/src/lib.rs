@@ -521,6 +521,7 @@ fn estimate_text_colour_impl(
         y,
         width: area_width,
         height: area_height,
+        angle: 0.0,
     };
     let estimate = with_memory(&frame, |memory| {
         core_estimate_area_colour(&frame, area, memory)
