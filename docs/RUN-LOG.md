@@ -55,6 +55,15 @@ Also open, not blocking step 3:
 and record that the 0.05 px rule is not met; 3 clip the mask, so the core
 checks only the unturned box as today; 4 mutants on GitHub only. Work went on.
 
+5. **Step 4, a pixel centre on the far edge.** Section 2 maps an image pixel
+   inside the mask to copy pixel `(floor(u + w/2), floor(v + h/2))`. Edges count
+   as inside, so a centre at `u = w/2` maps to column `w`, one past the box's
+   last copy column, where the finder has no class (likewise `v = h/2`). This
+   happens for every quarter turn of a box with one odd and one even side.
+   Asked Adam whether to use the box's last copy column (`w - 1`), which is
+   the nearest copy pixel of the box, or leave such pixels unmeasured.
+   **Answered by Adam, 2026-12-15:** the last copy column (and row).
+
 Not a question, recorded: the core rejects an angle that is not a finite number
 from -180 to 180, by the rule section 1 gives for the areas file.
 

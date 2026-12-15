@@ -43,6 +43,7 @@ use crate::memory::AreaMemory;
 use crate::palette::{count_colours, pack, unpack};
 use crate::regions::{FailingPixel, Region, group_regions};
 use crate::report::{AreaBox, BandCounts};
+use crate::rotated::AreaMask;
 use crate::text_finder::{FinderConfig, FoundText, NotFound, TextColours, TextFinder};
 
 /// Default per-channel text tolerance, chosen from the JPEG tolerance sweep.
@@ -200,8 +201,9 @@ impl AreaReason {
 /// A user-supplied area and the colour of the text inside it.
 ///
 /// Coordinates are in pixels, top-left origin. `width` and `height` must be
-/// positive and the area must lie fully inside the image.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// positive and the area, before it is turned, must lie fully inside the image.
+/// A turned area may reach past the image; only its pixels in the image count.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FlatArea {
     /// Left edge.
     pub x: u32,
@@ -224,6 +226,9 @@ pub struct FlatArea {
     /// image as well, and a pass needs that to be clear. Otherwise the area is
     /// [`Status::Unverified`] with a reason.
     pub estimated: bool,
+    /// How far the box is turned about its centre, in degrees, clockwise on
+    /// screen, from -180 to 180. At 0 the area is the box.
+    pub angle: f64,
 }
 
 impl FlatArea {
@@ -237,6 +242,25 @@ impl FlatArea {
             colour,
             outlined: false,
             estimated: false,
+            angle: 0.0,
+        }
+    }
+
+    /// Turn the box about its centre by `angle` degrees, clockwise on screen.
+    #[must_use]
+    pub const fn with_angle(mut self, angle: f64) -> Self {
+        self.angle = angle;
+        self
+    }
+
+    /// The box and its angle.
+    pub(crate) const fn bounds(&self) -> AreaBox {
+        AreaBox {
+            x: self.x,
+            y: self.y,
+            width: self.width,
+            height: self.height,
+            angle: self.angle,
         }
     }
 
@@ -502,7 +526,14 @@ pub fn check_flat_again(
     let mut warnings = Vec::new();
 
     for (index, area) in areas.iter().enumerate() {
-        let one_colour = classify_area(frame, area, config.text_tolerance, config.edge_radius);
+        let mask = AreaMask::new(frame.width(), frame.height(), area.bounds());
+        let one_colour = classify_area(
+            frame,
+            area,
+            &mask,
+            config.text_tolerance,
+            config.edge_radius,
+        );
         if !one_colour.contains(&Pixel::Text) {
             // An area with no text pixels is not measured and never passes or
             // fails. It still gets a report entry so one empty area cannot
@@ -513,12 +544,12 @@ pub fn check_flat_again(
 
         let question = (*area, *config);
         let checked = memory.checked.get(&question).unwrap_or_else(|| {
-            let answer = check_area(frame, area, one_colour, config, memory);
+            let answer = check_area(frame, area, &mask, one_colour, config, memory);
             memory.checked.keep(question, answer.clone());
             answer
         });
         let checked = checked.ok_or(FlatError::NoBackgroundPixels { index: index + 1 })?;
-        for ((x, y), (class, band)) in area_pixels(area).zip(checked.maps) {
+        for ((x, y), (class, band)) in mask.pixels().zip(checked.maps) {
             let pixel = y as usize * frame_width + x as usize;
             classification_map[pixel] = class;
             band_map[pixel] = band;
@@ -587,7 +618,8 @@ enum Pixel {
 #[derive(Clone)]
 pub(crate) struct Checked {
     result: FlatAreaResult,
-    /// The classification and band of each pixel of the area.
+    /// The classification and band of each pixel of the area, in the order of
+    /// [`AreaMask::pixels`].
     maps: Vec<(u8, u8)>,
     dominant_background: Rgb8,
     /// Percentage of the background that passes or fails by very little or
@@ -601,20 +633,14 @@ pub(crate) struct Checked {
 fn check_area(
     frame: &Frame,
     area: &FlatArea,
+    mask: &AreaMask,
     one_colour: Vec<Pixel>,
     config: &FlatConfig,
     memory: &mut AreaMemory,
 ) -> Option<Checked> {
-    let bounds = AreaBox {
-        x: area.x,
-        y: area.y,
-        width: area.width,
-        height: area.height,
-        angle: 0.0,
-    };
     let finder = TextFinder::new(
         frame,
-        bounds,
+        area.bounds(),
         FinderConfig {
             tolerance: config.text_tolerance,
             edge_radius: config.edge_radius as usize,
@@ -623,7 +649,7 @@ fn check_area(
     // The user has said what an outlined text is, so its fill is measured like a
     // given colour; the result is never confirmed either way.
     if area.estimated && !area.outlined {
-        return check_estimated(frame, area, &finder, one_colour, config, memory);
+        return check_estimated(frame, area, mask, &finder, one_colour, config, memory);
     }
     // What stands out in the image comes first, because it sees the whole of a
     // strong gradient. It must hold the given colour, and only matters when it
@@ -632,10 +658,15 @@ fn check_area(
         !found.rejected && holds(found, &one_colour) && adds_text(found, &one_colour)
     };
     let found = (finder.in_image(None, memory).ok())
+        .map(|found| on_area(found, mask))
         .filter(more_text)
-        .or_else(|| finder.starting_from(area.colour).ok().filter(more_text))
+        .or_else(|| {
+            (finder.starting_from(area.colour).ok())
+                .map(|found| on_area(found, mask))
+                .filter(more_text)
+        })
         .and_then(|found| {
-            let checked = measure_found(frame, area, &found, config)?;
+            let checked = measure_found(frame, mask, area, &found, config)?;
             Some(if found.steep {
                 checked.unverified(AreaReason::SteepGradient)
             } else {
@@ -645,7 +676,7 @@ fn check_area(
     let mut checked = match found {
         Some(checked) => checked,
         None => {
-            let plain = measure_one_colour(frame, area, &one_colour, config)?;
+            let plain = measure_one_colour(frame, mask, area, &one_colour, config)?;
             // Every pixel of the colour counted as text here, also any behind it.
             if plain.result.finding.status == Status::Pass && finder.has_solid_patch(area.colour) {
                 plain.unverified(AreaReason::LettersMayBeHidden)
@@ -665,6 +696,24 @@ fn check_area(
         finding.failed = false;
     }
     Some(checked)
+}
+
+/// The text found, for the area's pixels in the order of [`AreaMask::pixels`].
+///
+/// The finder looks at a turned area in its upright copy, so each pixel takes
+/// the class of the copy pixel its centre falls in (`docs/ROTATION-DESIGN.md`,
+/// section 2). Nothing is measured on the copy: the contrast is measured on the
+/// image's own pixels. At angle 0 the text is as found.
+fn on_area(found: FoundText, mask: &AreaMask) -> FoundText {
+    let copy: Vec<usize> = mask.copy_pixels().collect();
+    FoundText {
+        text: copy.iter().map(|&index| found.text[index]).collect(),
+        compare_with: copy
+            .iter()
+            .map(|&index| found.compare_with[index])
+            .collect(),
+        ..found
+    }
 }
 
 /// Whether the text found has pixels of the area's own colour.
@@ -690,19 +739,21 @@ const MIN_ADDED_TEXT: usize = 8;
 fn check_estimated(
     frame: &Frame,
     area: &FlatArea,
+    mask: &AreaMask,
     finder: &TextFinder,
     one_colour: Vec<Pixel>,
     config: &FlatConfig,
     memory: &mut AreaMemory,
 ) -> Option<Checked> {
-    let reason = match finder.in_image(Some(area.colour), memory) {
+    let found = finder.in_image(Some(area.colour), memory);
+    let reason = match found.map(|found| on_area(found, mask)) {
         Err(NotFound::LooksOutlined) => AreaReason::LooksOutlined,
         Err(NotFound::NotSeparated) => AreaReason::TextNotSeparated,
         Ok(found) => {
             // The result must be about the colour the user sees on the area.
             let checked = Some(&found)
                 .filter(|found| holds(found, &one_colour))
-                .and_then(|found| measure_found(frame, area, found, config));
+                .and_then(|found| measure_found(frame, mask, area, found, config));
             match checked {
                 Some(checked) => match trust(&found, &checked, config) {
                     Trust::Clear => return Some(checked),
@@ -718,7 +769,7 @@ fn check_estimated(
             }
         }
     };
-    let plain = measure_one_colour(frame, area, &one_colour, config)?;
+    let plain = measure_one_colour(frame, mask, area, &one_colour, config)?;
     // Nothing is ever a pass or a fail when the text may have an outline.
     let fails = plain.result.finding.failed && reason != AreaReason::LooksOutlined;
     Some(if fails {
@@ -780,6 +831,7 @@ impl Checked {
 /// Measure the text found, each background pixel against the text next to it.
 fn measure_found(
     frame: &Frame,
+    mask: &AreaMask,
     area: &FlatArea,
     found: &FoundText,
     config: &FlatConfig,
@@ -791,7 +843,7 @@ fn measure_found(
             None => Pixel::Edge,
         })
         .collect();
-    let mut checked = measure(frame, area, &pixels, config)?;
+    let mut checked = measure(frame, mask, area, &pixels, config)?;
     checked.result.finding.text_colours = found.colours;
     Some(checked)
 }
@@ -800,11 +852,12 @@ fn measure_found(
 /// that colour, so it also gets the reliability check.
 fn measure_one_colour(
     frame: &Frame,
+    mask: &AreaMask,
     area: &FlatArea,
     pixels: &[Pixel],
     config: &FlatConfig,
 ) -> Option<Checked> {
-    let mut checked = measure(frame, area, pixels, config)?;
+    let mut checked = measure(frame, mask, area, pixels, config)?;
     let finding = &mut checked.result.finding;
     finding.reliability = reliability(
         finding.text_share,
@@ -816,9 +869,11 @@ fn measure_one_colour(
     Some(checked)
 }
 
-/// Score every background pixel of an area. `None` when there is none.
+/// Score every background pixel of an area, on the image's own pixels inside
+/// the mask. `None` when there is none.
 fn measure(
     frame: &Frame,
+    mask: &AreaMask,
     area: &FlatArea,
     pixels: &[Pixel],
     config: &FlatConfig,
@@ -831,7 +886,7 @@ fn measure(
     let mut background_colours: Vec<u32> = Vec::new();
     let mut maps = Vec::with_capacity(pixels.len());
 
-    for ((x, y), &pixel) in area_pixels(area).zip(pixels) {
+    for ((x, y), &pixel) in mask.pixels().zip(pixels) {
         let text_colour = match pixel {
             Pixel::Text => {
                 maps.push((CLASS_TEXT, BAND_NON_TEXT));
@@ -895,13 +950,6 @@ fn measure(
         dominant_background: dominant_colour(&mut background_colours),
         close_pct: share_of_background(close),
     })
-}
-
-/// The image position of every pixel of an area, row by row.
-fn area_pixels(area: &FlatArea) -> impl Iterator<Item = (u32, u32)> + use<> {
-    let area = *area;
-    (area.y..area.y + area.height)
-        .flat_map(move |y| (area.x..area.x + area.width).map(move |x| (x, y)))
 }
 
 /// One pixel of an area that was checked to lie inside the frame.
@@ -1065,39 +1113,55 @@ fn areas_overlap(a: &FlatArea, b: &FlatArea) -> bool {
 }
 
 /// Which pixels of an area match its colour, and which are blended edges next
-/// to those. The result is area-local and row by row.
-fn classify_area(frame: &Frame, area: &FlatArea, tolerance: u8, edge_radius: u32) -> Vec<Pixel> {
-    let width = area.width as usize;
-    let height = area.height as usize;
-    let mut pixels: Vec<Pixel> = area_pixels(area)
-        .map(|(x, y)| {
+/// to those, in the order of [`AreaMask::pixels`].
+///
+/// Only the image's own pixels inside the mask are looked at, so a pixel of the
+/// colour just outside the area makes no edge inside it.
+fn classify_area(
+    frame: &Frame,
+    area: &FlatArea,
+    mask: &AreaMask,
+    tolerance: u8,
+    edge_radius: u32,
+) -> Vec<Pixel> {
+    let bounds = mask.bounds;
+    let width = bounds.width as usize;
+    let height = bounds.height as usize;
+    let rows = bounds.y..bounds.y + bounds.height;
+    let mut pixels: Vec<Option<Pixel>> = (rows
+        .flat_map(|y| (bounds.x..bounds.x + width as u32).map(move |x| (x, y))))
+    .zip(&mask.inside)
+    .map(|((x, y), &inside)| {
+        inside.then(|| {
             if rgb_close_to(opaque_pixel(frame, x, y), area.colour, tolerance) {
                 Pixel::Text
             } else {
                 Pixel::Background(area.colour)
             }
         })
-        .collect();
+    })
+    .collect();
 
     // Beyond the larger dimension every non-text pixel is an edge, so clamping
     // keeps the loop bounded for very large radii.
-    let radius = edge_radius.min(area.width.max(area.height)) as usize;
+    let radius = edge_radius.min(bounds.width.max(bounds.height)) as usize;
     for y in 0..height {
         for x in 0..width {
-            if pixels[y * width + x] != Pixel::Text {
+            if pixels[y * width + x] != Some(Pixel::Text) {
                 continue;
             }
             for near_y in y.saturating_sub(radius)..=(y + radius).min(height - 1) {
                 for near_x in x.saturating_sub(radius)..=(x + radius).min(width - 1) {
-                    let near = &mut pixels[near_y * width + near_x];
-                    if *near != Pixel::Text {
+                    if let Some(near @ (Pixel::Background(_) | Pixel::Edge)) =
+                        &mut pixels[near_y * width + near_x]
+                    {
                         *near = Pixel::Edge;
                     }
                 }
             }
         }
     }
-    pixels
+    pixels.into_iter().flatten().collect()
 }
 
 #[cfg(test)]
@@ -1120,8 +1184,14 @@ mod tests {
         edge: Vec<bool>,
     }
 
+    /// The pixels of an area in an image.
+    fn mask_of(image: &Frame, area: &FlatArea) -> AreaMask {
+        AreaMask::new(image.width(), image.height(), area.bounds())
+    }
+
     fn masks(image: &Frame, area: &FlatArea, tolerance: u8, edge_radius: u32) -> AreaMasks {
-        let pixels = classify_area(image, area, tolerance, edge_radius);
+        let mask = mask_of(image, area);
+        let pixels = classify_area(image, area, &mask, tolerance, edge_radius);
         AreaMasks {
             text: pixels.iter().map(|&p| p == Pixel::Text).collect(),
             edge: pixels.iter().map(|&p| p == Pixel::Edge).collect(),
@@ -1250,6 +1320,99 @@ mod tests {
             FlatConfigError::RegionGap.to_string(),
             "--region-gap must be a positive integer"
         );
+    }
+
+    #[test]
+    fn a_turned_area_is_measured_on_the_image_pixels_inside_it() {
+        // Design section 5, "30-degree bar": a black bar on #777777 with the
+        // 20 x 4 box turned 30 degrees round it (`rotated::tests::BAR_BOX`).
+        // Worked out by hand from |u| <= 10, |v| <= 2 for the box and |u| <= 6,
+        // |v| <= 1 for the bar: 80 pixels inside, 24 of them bar. The pixels
+        // inside within 2 (Chebyshev) of the bar are 40 edges, which leaves 16
+        // background pixels, all #777777. The bar is no letter, so the finder
+        // gives nothing and the one-colour check measures it.
+        use crate::rotated::tests::{BAR_BOX, bar_image};
+        let bytes = bar_image();
+        let image = frame(40, 30, &bytes);
+        let area = FlatArea::new(10, 13, 20, 4, Rgb8::BLACK).with_angle(BAR_BOX.angle);
+        let result = analyse_flat(&image, &[area], &FlatConfig::default()).expect("a result");
+        let finding = &result.areas[0].finding;
+        assert_eq!(finding.text_pixel_count, 24);
+        assert_eq!(finding.background_pixel_count, 16);
+        // WCAG: #777777 is (119 / 255 + 0.055) / 1.055 to the power 2.4 =
+        // 0.184475, and against black (0.184475 + 0.05) / 0.05 = 4.6895.
+        let grey = ((119.0 / 255.0 + 0.055) / 1.055_f64).powf(2.4);
+        let expected = (grey + 0.05) / 0.05;
+        assert!(
+            approx_eq(finding.worst_ratio, expected),
+            "{}",
+            finding.worst_ratio
+        );
+        assert!(
+            approx_eq(finding.median_ratio, expected),
+            "{}",
+            finding.median_ratio
+        );
+        assert_eq!(finding.status, Status::Pass);
+        // Only the 80 pixels inside are classified; the rest of the image is
+        // outside every area.
+        let classes = |class: u8| {
+            (result.classification_map.iter())
+                .filter(|&&c| c == class)
+                .count()
+        };
+        assert_eq!(classes(CLASS_TEXT), 24);
+        assert_eq!(classes(CLASS_EDGE), 40);
+        assert_eq!(classes(CLASS_BACKGROUND), 16);
+        assert_eq!(classes(CLASS_OUTSIDE), 40 * 30 - 80);
+    }
+
+    #[test]
+    fn a_quarter_turned_area_takes_the_found_text_from_its_upright_copy() {
+        // A 60 x 100 white image with two black bars, x 16 to 35 and y 37 to 40
+        // and 49 to 52. The 31 x 20 box at (10, 40) turned 90 degrees covers
+        // x 15 to 35 and y 34 to 65 (672 pixels). Its upright copy's pixel
+        // (i, j) is image pixel (35 - j, 35 + i), so the bars are two glyphs
+        // in copy columns 2 to 5 and 14 to 17, the copy's full height, which
+        // the finder reads as the text.
+        //
+        // Image pixel (x, y) falls in copy column y - 34 and row 35 - x. Row 65
+        // and column 15 fall just past the copy and take its last column and
+        // row. So rows 36 to 39 and 48 to 51 are text (8 x 21 = 168), rows
+        // within 2 of those are edges (168), and rows 42 to 45 and 54 to 65 are
+        // background (16 x 21 = 336), all white: 21:1 against black.
+        let bytes: Vec<u8> = (0..100)
+            .flat_map(|y| (0..60).map(move |x| (x, y)))
+            .flat_map(|(x, y)| {
+                let bar =
+                    (16..=35).contains(&x) && ((37..=40).contains(&y) || (49..=52).contains(&y));
+                if bar { [0, 0, 0, 255] } else { [255; 4] }
+            })
+            .collect();
+        let image = frame(60, 100, &bytes);
+        let area = FlatArea::new(10, 40, 31, 20, Rgb8::BLACK)
+            .with_angle(90.0)
+            .with_estimated_colour();
+        let result = analyse_flat(&image, &[area], &FlatConfig::default()).expect("a result");
+        let finding = &result.areas[0].finding;
+        // An estimated colour is confirmed only when the finder read the text.
+        assert_eq!(finding.status, Status::Pass);
+        assert_eq!(finding.reason, None);
+        assert_eq!(finding.text_pixel_count, 168);
+        assert_eq!(finding.background_pixel_count, 336);
+        assert!(
+            approx_eq(finding.worst_ratio, 21.0),
+            "{}",
+            finding.worst_ratio
+        );
+        assert!(
+            approx_eq(finding.median_ratio, 21.0),
+            "{}",
+            finding.median_ratio
+        );
+        // Row 65, beyond the copy's last column, is measured background.
+        let row_65 = &result.classification_map[65 * 60 + 15..=65 * 60 + 35];
+        assert_eq!(row_65, [CLASS_BACKGROUND; 21]);
     }
 
     #[test]
@@ -2746,8 +2909,10 @@ mod tests {
     fn measured(failing_pct: f64, close_pct: f64) -> Checked {
         let bytes = [[255; 4], [0, 0, 0, 255], [0, 0, 0, 255], [0, 0, 0, 255]].concat();
         let area = FlatArea::new(0, 0, 4, 1, Rgb8::WHITE);
+        let image = frame(4, 1, &bytes);
         let mut checked = measure_found(
-            &frame(4, 1, &bytes),
+            &image,
+            &mask_of(&image, &area),
             &area,
             &found_text(false, false, false),
             &FlatConfig::default(),
@@ -2808,7 +2973,9 @@ mod tests {
         let background = Pixel::Background(Rgb8::WHITE);
         let pixels = [Pixel::Text, background, background, Pixel::Edge];
         let config = FlatConfig::default();
-        let checked = measure(&frame(4, 1, &bytes), &area, &pixels, &config).expect("measured");
+        let image = frame(4, 1, &bytes);
+        let mask = mask_of(&image, &area);
+        let checked = measure(&image, &mask, &area, &pixels, &config).expect("measured");
         assert!(approx_eq(checked.close_pct, 50.0));
         assert!(approx_eq(checked.result.finding.failing_pct, 0.0));
 
@@ -2819,7 +2986,7 @@ mod tests {
         };
         let white = [255; 16];
         let checked =
-            measure(&frame(4, 1, &white), &area, &pixels, &on_the_limit).expect("measured");
+            measure(&frame(4, 1, &white), &mask, &area, &pixels, &on_the_limit).expect("measured");
         assert!(approx_eq(checked.close_pct, 0.0));
     }
 

@@ -25,7 +25,7 @@ fn sin_cos(angle: f64) -> (f64, f64) {
 }
 
 /// A box turned about its centre.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Turned {
     centre_x: f64,
     centre_y: f64,
@@ -85,6 +85,9 @@ pub(crate) struct AreaMask {
     pub(crate) bounds: AreaBox,
     /// Whether each pixel of `bounds`, row by row, has its centre in the box.
     pub(crate) inside: Vec<bool>,
+    turned: Turned,
+    width: usize,
+    height: usize,
 }
 
 impl AreaMask {
@@ -115,7 +118,29 @@ impl AreaMask {
             .flat_map(|y| (left..right).map(move |x| (x, y)))
             .map(|(x, y)| turned.holds_pixel(x, y))
             .collect();
-        Self { bounds, inside }
+        Self {
+            bounds,
+            inside,
+            turned,
+            width: area.width as usize,
+            height: area.height as usize,
+        }
+    }
+
+    /// For every pixel inside, row by row, the pixel of the box's upright copy
+    /// that its centre falls in, as an index into the box row by row.
+    ///
+    /// A centre on the box's far edge falls just past the copy's last column
+    /// or row, and takes that column or row (Adam, 2026-12-15). At angle 0 every
+    /// pixel is its own copy pixel.
+    pub(crate) fn copy_pixels(&self) -> impl Iterator<Item = usize> + '_ {
+        self.pixels().map(|(x, y)| {
+            let (u, v) = self.turned.local(f64::from(x) + 0.5, f64::from(y) + 0.5);
+            // A centre a rounding error short of the near edge stays in the box.
+            let column = ((u + self.turned.half_width).floor() as usize).min(self.width - 1);
+            let row = ((v + self.turned.half_height).floor() as usize).min(self.height - 1);
+            row * self.width + column
+        })
     }
 
     /// The image position of every pixel inside the box, row by row.
@@ -215,7 +240,7 @@ impl Picture for Upright<'_> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn area(x: u32, y: u32, width: u32, height: u32) -> AreaBox {
@@ -413,6 +438,26 @@ mod tests {
     }
 
     #[test]
+    fn each_pixel_takes_the_copy_pixel_its_centre_falls_in() {
+        // A 3 x 2 box at (2, 2) turned 90 degrees has its centre at (3.5, 3)
+        // and covers x 2.5 to 4.5 and y 1.5 to 4.5: columns 2 to 4 and rows 1
+        // to 4, with centres on all four edges. Pixel (x, y) has u = y - 2.5
+        // and v = 3 - x, so it falls in copy column floor(u + 1.5) = y - 1 and
+        // row floor(v + 1) = 4 - x. Row 4 gives column 3 and column 2 gives row
+        // 2, just past the copy, and they take its last column and row.
+        let mask = AreaMask::new(10, 10, turned(2, 2, 3, 2, 90.0));
+        assert_eq!(mask.bounds, area(2, 1, 3, 4));
+        let copy: Vec<usize> = mask.copy_pixels().collect();
+        assert_eq!(copy, [3, 3, 0, 4, 4, 1, 5, 5, 2, 5, 5, 2]);
+        // Upright, every pixel is its own.
+        let upright = AreaMask::new(10, 10, area(2, 2, 3, 2));
+        assert_eq!(
+            upright.copy_pixels().collect::<Vec<_>>(),
+            [0, 1, 2, 3, 4, 5]
+        );
+    }
+
+    #[test]
     fn at_angle_0_the_mask_is_the_box() {
         let mask = AreaMask::new(10, 8, turned(2, 3, 5, 4, 0.0));
         assert_eq!(mask.bounds, area(2, 3, 5, 4));
@@ -431,7 +476,8 @@ mod tests {
         assert_eq!(mask.inside, vec![true; 92]);
         // A quarter turn the other way round gives the same pixels.
         let other_way = AreaMask::new(30, 30, turned(10, 0, 3, 22, -90.0));
-        assert_eq!(other_way, mask);
+        assert_eq!(other_way.bounds, mask.bounds);
+        assert_eq!(other_way.inside, mask.inside);
     }
 
     #[test]
