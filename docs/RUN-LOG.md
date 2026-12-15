@@ -64,6 +64,12 @@ checks only the unturned box as today; 4 mutants on GitHub only. Work went on.
    the nearest copy pixel of the box, or leave such pixels unmeasured.
    **Answered by Adam, 2026-12-15:** the last copy column (and row).
 
+Recorded, not asked: section 5's overlap fixture says a pair 0.5 px apart does
+not overlap and "the same pair 0.5 px closer does", but 0.5 px closer is
+touching, which section 2's rule says is no overlap. The tests follow the rule:
+0.5 px apart and touching along an edge or at a corner do not overlap, 0.5 px
+into each other does.
+
 Not a question, recorded: the core rejects an angle that is not a finite number
 from -180 to 180, by the rule section 1 gives for the areas file.
 

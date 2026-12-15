@@ -78,6 +78,37 @@ impl Turned {
     }
 }
 
+/// How far two boxes may reach into each other, in pixels, and still only
+/// touch. It only absorbs rounding.
+const TOUCHING: f64 = 1e-9;
+
+/// Whether two turned boxes share any area, by the separating-axis test on
+/// their corners. Boxes that only touch, along an edge or at a corner, do not.
+pub(crate) fn boxes_overlap(a: AreaBox, b: AreaBox) -> bool {
+    let a = Turned::new(a);
+    let b = Turned::new(b);
+    let (a_corners, b_corners) = (a.corners(), b.corners());
+    // The axes of two rectangles are their sides' directions.
+    let axes = [
+        (a.cos, a.sin),
+        (-a.sin, a.cos),
+        (b.cos, b.sin),
+        (-b.sin, b.cos),
+    ];
+    axes.iter().all(|&(across, down)| {
+        let extent = |corners: &[(f64, f64); 4]| {
+            let along = corners.map(|(x, y)| x * across + y * down);
+            let least = along.iter().copied().fold(f64::INFINITY, f64::min);
+            let most = along.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            (least, most)
+        };
+        let (a_least, a_most) = extent(&a_corners);
+        let (b_least, b_most) = extent(&b_corners);
+        // A gap along any axis keeps the boxes apart.
+        !(a_most - b_least <= TOUCHING || b_most - a_least <= TOUCHING)
+    })
+}
+
 /// The pixels of a turned area.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct AreaMask {
@@ -435,6 +466,10 @@ pub(crate) mod tests {
         assert_eq!(upright.at(ROOM - 4, ROOM + 6), Some([200, 100, 50]));
         assert_eq!(upright.at(ROOM - 4, ROOM + 26), None);
         assert_eq!(upright.at(ROOM + 2, ROOM + 25), None);
+        // Column 0 and row 0 of the image are in it: i = 0, j = 22 is (0, 10)
+        // and i = -10, j = 3 is (19, 0).
+        assert_eq!(upright.at(ROOM, ROOM + 22), Some([200, 100, 50]));
+        assert_eq!(upright.at(ROOM - 10, ROOM + 3), Some([200, 100, 50]));
     }
 
     #[test]
@@ -455,6 +490,41 @@ pub(crate) mod tests {
             upright.copy_pixels().collect::<Vec<_>>(),
             [0, 1, 2, 3, 4, 5]
         );
+    }
+
+    #[test]
+    fn turned_boxes_overlap_only_when_they_share_area() {
+        // The 3 x 2 box at (10, 10) turned 90 degrees has its centre at
+        // (11.5, 11) and covers x 10.5 to 12.5 and y 9.5 to 12.5.
+        let a = turned(10, 10, 3, 2, 90.0);
+        // An upright box from x 13 is 0.5 px away along the x axis.
+        assert!(!boxes_overlap(a, area(13, 10, 4, 2)));
+        // From x 12 it reaches 0.5 px into it.
+        assert!(boxes_overlap(a, area(12, 10, 4, 2)));
+        // The same turned box at (12, 10) covers x 12.5 to 14.5: it touches
+        // along an edge, which is no overlap. One pixel nearer, it overlaps.
+        assert!(!boxes_overlap(a, turned(12, 10, 3, 2, 90.0)));
+        assert!(boxes_overlap(a, turned(11, 10, 3, 2, 90.0)));
+        // At (12, 13) it covers x 12.5 to 14.5 and y 12.5 to 15.5: the two
+        // touch only at the corner (12.5, 12.5).
+        assert!(!boxes_overlap(a, turned(12, 13, 3, 2, 90.0)));
+        // The order does not matter.
+        assert!(!boxes_overlap(turned(12, 13, 3, 2, 90.0), a));
+        assert!(boxes_overlap(area(12, 10, 4, 2), a));
+    }
+
+    #[test]
+    fn a_turned_box_can_be_kept_apart_by_its_own_side_alone() {
+        // The 4 x 4 box at (0, 0) turned 45 degrees is the diamond
+        // |x - 2| + |y - 2| <= 2 sqrt(2) = 2.83, reaching x and y from -0.83 to
+        // 4.83. The upright box from (4, 4) to (6, 6) overlaps that along both
+        // the x and the y axis, but its corner (4, 4) has |dx| + |dy| = 4, so
+        // the diamond's own side keeps them apart. The box from (3, 3) has its
+        // corner inside the diamond (2 < 2.83).
+        let diamond = turned(0, 0, 4, 4, 45.0);
+        assert!(!boxes_overlap(diamond, area(4, 4, 2, 2)));
+        assert!(!boxes_overlap(area(4, 4, 2, 2), diamond));
+        assert!(boxes_overlap(diamond, area(3, 3, 2, 2)));
     }
 
     #[test]

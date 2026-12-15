@@ -20,7 +20,7 @@ use serde::Serialize;
 
 use crate::color::Rgb8;
 use crate::detect::{region_has_accepted_line, within};
-use crate::flat::DEFAULT_TEXT_TOLERANCE;
+use crate::flat::{ANGLES, DEFAULT_TEXT_TOLERANCE};
 use crate::frame::Frame;
 use crate::report::AreaBox;
 use crate::rotated::{Picture, Upright};
@@ -91,6 +91,9 @@ pub enum TextColourError {
     /// The area has zero width or height.
     #[error("text colour area has zero width or height")]
     EmptyArea,
+    /// The area's angle is not a number of degrees from -180 to 180.
+    #[error("text colour area angle must be a number of degrees from -180 to 180")]
+    InvalidAngle,
     /// The area is not fully inside the frame.
     #[error(
         "text colour area ({x}, {y}, {width}x{height}) is outside the \
@@ -293,6 +296,9 @@ struct Candidate {
 fn validate_area(frame: &Frame, area: AreaBox) -> Result<(), TextColourError> {
     if area.width == 0 || area.height == 0 {
         return Err(TextColourError::EmptyArea);
+    }
+    if !ANGLES.contains(&area.angle) {
+        return Err(TextColourError::InvalidAngle);
     }
     let right = u64::from(area.x) + u64::from(area.width);
     let bottom = u64::from(area.y) + u64::from(area.height);
@@ -580,6 +586,29 @@ mod tests {
         let upright = Upright::new(&frame, area);
         let copy_height = estimate_in(&upright, 32, upright.area);
         assert_eq!(copy_height.colour, None);
+    }
+
+    #[test]
+    fn an_angle_must_be_degrees_from_minus_180_to_180() {
+        let buffer = frame_with(20, 20, Rgb8::WHITE, &[]);
+        let frame = Frame::new(20, 20, &buffer).expect("valid frame");
+        let area = |angle| AreaBox {
+            x: 5,
+            y: 5,
+            width: 4,
+            height: 4,
+            angle,
+        };
+        for angle in [-180.0, 45.0, 180.0] {
+            assert!(estimate_text_colour(&frame, area(angle)).is_ok(), "{angle}");
+        }
+        for angle in [-180.5, 181.0, f64::NEG_INFINITY, f64::NAN] {
+            assert_eq!(
+                estimate_text_colour(&frame, area(angle)),
+                Err(TextColourError::InvalidAngle),
+                "{angle}"
+            );
+        }
     }
 
     #[test]

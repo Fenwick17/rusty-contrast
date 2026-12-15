@@ -43,7 +43,7 @@ use crate::memory::AreaMemory;
 use crate::palette::{count_colours, pack, unpack};
 use crate::regions::{FailingPixel, Region, group_regions};
 use crate::report::{AreaBox, BandCounts};
-use crate::rotated::AreaMask;
+use crate::rotated::{AreaMask, boxes_overlap};
 use crate::text_finder::{FinderConfig, FoundText, NotFound, TextColours, TextFinder};
 
 /// Default per-channel text tolerance, chosen from the JPEG tolerance sweep.
@@ -463,6 +463,9 @@ pub enum FlatError {
     /// Two areas overlap, which would make the band map ambiguous.
     #[error("areas {first} and {second} overlap; areas must not overlap")]
     OverlappingAreas { first: usize, second: usize },
+    /// An area's angle is not a number of degrees from -180 to 180.
+    #[error("area {index} has an angle of {angle}; use a number of degrees from -180 to 180")]
+    InvalidAngle { index: usize, angle: f64 },
     /// No pixel in an area matches the text colour.
     ///
     /// [`analyse_flat`] no longer returns this: an area with no text pixels is
@@ -1068,11 +1071,20 @@ fn low_reliability_warning(
     format!("area {index}: {}", reasons.join("; "))
 }
 
+/// The angles an area may have, in degrees. -180 and 180 are the same turn.
+pub(crate) const ANGLES: std::ops::RangeInclusive<f64> = -180.0..=180.0;
+
 fn validate_areas(frame: &Frame, areas: &[FlatArea]) -> Result<(), FlatError> {
     for (index, area) in areas.iter().enumerate() {
         let index = index + 1;
         if area.width == 0 || area.height == 0 {
             return Err(FlatError::EmptyArea { index });
+        }
+        if !ANGLES.contains(&area.angle) {
+            return Err(FlatError::InvalidAngle {
+                index,
+                angle: area.angle,
+            });
         }
         let right = u64::from(area.x) + u64::from(area.width);
         let bottom = u64::from(area.y) + u64::from(area.height);
@@ -1101,7 +1113,12 @@ fn validate_areas(frame: &Frame, areas: &[FlatArea]) -> Result<(), FlatError> {
     Ok(())
 }
 
+/// Whether two areas share any pixels' worth of area. Areas that only touch
+/// do not. Upright areas are compared in whole pixels, as they always were.
 fn areas_overlap(a: &FlatArea, b: &FlatArea) -> bool {
+    if a.angle != 0.0 || b.angle != 0.0 {
+        return boxes_overlap(a.bounds(), b.bounds());
+    }
     let a_right = u64::from(a.x) + u64::from(a.width);
     let a_bottom = u64::from(a.y) + u64::from(a.height);
     let b_right = u64::from(b.x) + u64::from(b.width);
@@ -1365,6 +1382,101 @@ mod tests {
         assert_eq!(classes(CLASS_EDGE), 40);
         assert_eq!(classes(CLASS_BACKGROUND), 16);
         assert_eq!(classes(CLASS_OUTSIDE), 40 * 30 - 80);
+        // The band map marks only the 16 measured pixels, all passing.
+        let bands = |band: u8| (result.band_map.iter()).filter(|&&b| b == band).count();
+        assert_eq!(bands(crate::bands::BAND_PASS), 16);
+        assert_eq!(bands(BAND_NON_TEXT), 40 * 30 - 16);
+    }
+
+    /// A 60 x 100 white image with two black bars, x 16 to 35 and y 37 to 40
+    /// and 49 to 52.
+    fn two_bars() -> Vec<u8> {
+        (0..100)
+            .flat_map(|y| (0..60).map(move |x| (x, y)))
+            .flat_map(|(x, y)| {
+                let bar =
+                    (16..=35).contains(&x) && ((37..=40).contains(&y) || (49..=52).contains(&y));
+                if bar { [0, 0, 0, 255] } else { [255; 4] }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_turned_area_is_not_answered_from_what_was_found_upright() {
+        // The box of `a_quarter_turned_area_takes_the_found_text_from_its_upright_copy`,
+        // checked turned and then upright with one memory, gives the upright
+        // answer of a fresh check: the angle is part of what is remembered.
+        let bytes = two_bars();
+        let image = frame(60, 100, &bytes);
+        let upright = FlatArea::new(10, 40, 31, 20, Rgb8::BLACK).with_estimated_colour();
+        let turned = upright.with_angle(90.0);
+        let config = FlatConfig::default();
+        let mut memory = AreaMemory::default();
+        let first = check_flat_again(&image, &[turned], &config, &mut memory).expect("a result");
+        let second = check_flat_again(&image, &[upright], &config, &mut memory).expect("a result");
+        let fresh = analyse_flat(&image, &[upright], &config).expect("a result");
+        assert_eq!(second, fresh);
+        assert_ne!(second.areas[0].finding, first.areas[0].finding);
+        // And back again, from memory, the turned answer is the same.
+        let again = check_flat_again(&image, &[turned], &config, &mut memory).expect("a result");
+        assert_eq!(again, first);
+    }
+
+    #[test]
+    fn turned_areas_overlap_when_they_share_area() {
+        // Upright, the 3 x 2 boxes at (10, 10) and (10, 12) touch along y 12.
+        // Turned 90 degrees about its centre (11.5, 11), the first reaches
+        // y 12.5, 0.5 px into the second.
+        let bytes = [255u8; 20 * 20 * 4];
+        let image = frame(20, 20, &bytes);
+        let first = FlatArea::new(10, 10, 3, 2, Rgb8::BLACK);
+        let second = FlatArea::new(10, 12, 3, 2, Rgb8::BLACK);
+        let config = FlatConfig::default();
+        assert!(analyse_flat(&image, &[first, second], &config).is_ok());
+        assert_eq!(
+            analyse_flat(&image, &[first.with_angle(90.0), second], &config),
+            Err(FlatError::OverlappingAreas {
+                first: 1,
+                second: 2
+            })
+        );
+        assert_eq!(
+            analyse_flat(&image, &[second, first.with_angle(90.0)], &config),
+            Err(FlatError::OverlappingAreas {
+                first: 1,
+                second: 2
+            })
+        );
+    }
+
+    #[test]
+    fn an_angle_must_be_degrees_from_minus_180_to_180() {
+        let bytes = [255u8; 20 * 20 * 4];
+        let image = frame(20, 20, &bytes);
+        let area = FlatArea::new(5, 5, 4, 4, Rgb8::BLACK);
+        let config = FlatConfig::default();
+        for angle in [-180.0, -30.0, 0.0, 30.0, 180.0] {
+            assert!(
+                analyse_flat(&image, &[area.with_angle(angle)], &config).is_ok(),
+                "{angle}"
+            );
+        }
+        for angle in [-180.5, 181.0, f64::INFINITY, f64::NAN] {
+            let error = analyse_flat(&image, &[area, area.with_angle(angle)], &config)
+                .expect_err("an invalid angle");
+            assert!(
+                matches!(error, FlatError::InvalidAngle { index: 2, angle: got } if got.to_bits() == angle.to_bits()),
+                "{error:?}"
+            );
+        }
+        assert_eq!(
+            FlatError::InvalidAngle {
+                index: 2,
+                angle: 200.0
+            }
+            .to_string(),
+            "area 2 has an angle of 200; use a number of degrees from -180 to 180"
+        );
     }
 
     #[test]
@@ -1381,14 +1493,7 @@ mod tests {
         // row. So rows 36 to 39 and 48 to 51 are text (8 x 21 = 168), rows
         // within 2 of those are edges (168), and rows 42 to 45 and 54 to 65 are
         // background (16 x 21 = 336), all white: 21:1 against black.
-        let bytes: Vec<u8> = (0..100)
-            .flat_map(|y| (0..60).map(move |x| (x, y)))
-            .flat_map(|(x, y)| {
-                let bar =
-                    (16..=35).contains(&x) && ((37..=40).contains(&y) || (49..=52).contains(&y));
-                if bar { [0, 0, 0, 255] } else { [255; 4] }
-            })
-            .collect();
+        let bytes = two_bars();
         let image = frame(60, 100, &bytes);
         let area = FlatArea::new(10, 40, 31, 20, Rgb8::BLACK)
             .with_angle(90.0)
