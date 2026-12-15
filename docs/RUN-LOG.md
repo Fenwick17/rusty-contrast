@@ -2,7 +2,7 @@
 
 Investigations, stops and results that do not belong in `docs/DECISIONS.md`.
 
-## 2026-12-15: rotated areas, slice 1 (stopped at step 2, then answered)
+## 2026-12-15: rotated areas, slice 1 (stopped at step 2, then answered; finished)
 
 Branch `rotation-core`. Done: step 1, the angle-0 parity tests
 (`crates/contrasty-cli/tests/rotation_parity.rs`: 35 flat cases, 17 corpus
@@ -72,6 +72,32 @@ into each other does.
 
 Not a question, recorded: the core rejects an angle that is not a finite number
 from -180 to 180, by the rule section 1 gives for the areas file.
+
+Also recorded, choices the design leaves open:
+
+- The upright copy is not stored. Each copy pixel is read from the image on
+  demand (nearest pixel), so a turned area allocates nothing extra.
+- The WASM `estimate_text_colour` keeps its seven arguments and angle 0. A
+  turned area is estimated with a new export, `estimate_area_colour(rgba, width,
+  height, area_json)`, whose JSON takes an optional `angle`, so the page needs
+  no change in this slice.
+- The text share of a turned area still divides by `w x h`, the box's own area.
+
+### Result
+
+All seven steps are done, one commit each.
+
+- **Parity:** at angle 0 the report JSON, heatmap, maps, warnings, regions and
+  estimates are byte for byte the same as before, for the 35 flat cases, 17
+  corpus images and 40 model boxes, after steps 3 to 6.
+- **Thin strokes:** `#1a4bd6` exactly at 10, 20 and 30 degrees on the first
+  run, from both Method C (High) and the finder. The doubled copy was not
+  needed.
+- **144-pixel 45-degree fixture:** 4 text, 108 background, 21:1, on the
+  one-colour path, as worked out in the design.
+- **Corpus after:** unchanged. Method C 33 High (32 correct), 8 Low (5 correct),
+  1 None, and its JSON is byte for byte the same; `--gradient --real` High right
+  319, High wrong 5, not High 54.
 
 ## 2026-12-12: same colour across lines (STOPPED)
 
