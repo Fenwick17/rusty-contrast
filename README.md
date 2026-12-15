@@ -23,12 +23,31 @@ Supported input formats: PNG and JPEG. Heatmap output is PNG.
   uncertain one is left for you to choose. An estimate can be wrong and text can
   be missed, so check the result. Flat graphics can also be searched without the
   model, under More.
+- When a colour estimate is uncertain, up to two possible text colours are offered
+  as buttons; nothing is set until you choose one. After every search the page asks
+  whether any text is missing and offers to add an area for it.
+- Turn an area to fit slanted text, with the rotate handle, the angle field or the
+  `[` and `]` keys.
+- Mark text that has an outline, shadow or glow. Its result is then never a pass or
+  a fail, because the page cannot measure those effects.
+- Save the areas to a small JSON file and load them again. The file holds the
+  boxes, colours and settings, never the image.
 
 ## Privacy
 
 Everything runs on your device. There are no accounts, no API keys, no
 analytics and no hosted processing. The only network requests are for this
 site's own files: the page, the optional model and its runtime.
+
+## Development
+
+Run `npm ci` in `web/` once. Then:
+
+- `cargo web` builds the WASM and serves the page.
+- `cargo web-test` runs the unit and browser tests, including axe.
+- `cargo check-fast` runs format, lint and tests for the crates you changed.
+
+`AGENTS.md` and `docs/TESTING.md` describe the full checks.
 
 ## Publishing
 

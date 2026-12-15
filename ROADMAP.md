@@ -34,7 +34,9 @@ Images only: video, animated text and flash detection are out of scope. APCA com
 - [x] Gradient text: text whose colour changes is found as a whole and compared only with the background next to it; steep gradients are measured but not confirmed
 - [x] Text on a sky, text with a drop shadow, and letters hidden by their own colour
 - [x] Page performance: the checks run in a worker, so the page never freezes
-- [ ] Overlapping areas, then vertical and tilted text
+- [x] Rotated areas, slices 1 to 3: core and WASM take an angle, the areas file and CLI carry it, and the page turns a box with a handle, an angle field or the `[` and `]` keys (see `docs/ROTATION-DESIGN.md`). The keys still need the manual NVDA and Orca test
+- [ ] Rotated areas, slice 4: oriented boxes from the detector (deferred until real images show slanted text is common)
+- [ ] Overlapping areas
 - [ ] Slice 6: web polish, hosting and the manual accessibility audit (the Netlify build is done)
 - [ ] Slice 7: APCA toggle
 
@@ -66,11 +68,19 @@ rusty-contrast/
         regions.rs          failing-region grouping (Slice 3)
         heatmap.rs          pure buffer-to-buffer heatmap rendering
         report.rs           serialisable result structs (Slice 3)
-        apca.rs             (Slice 7)
+        detect.rs           classical text proposals on flat graphics (Slice 5c.1)
+        text_model.rs       boxes from the detection model's output (Slice 5c.2)
+        text_colour.rs      text colour estimate, Method C (Slice 5c.2-5)
+        text_finder.rs      finds all of the text, including gradients
+        pixel_grid.rs       helpers for the finder
+        rotated.rs          turned areas
+        memory.rs           answers kept between checks
+        apca.rs             (Slice 7, not yet)
     contrasty-cli/         development and test tool: clap, PNG/file IO, JSON output, exit codes
     contrasty-wasm/        (Slice 5) wasm-bindgen wrapper around core
-    contrasty-xtask/       cargo web / cargo web-test helper
+    contrasty-xtask/       cargo web, site, web-test, mutate and check-fast
   web/                      (Slice 5) browser UI, real DOM for accessibility
+  tools/detector-eval/      separate dev-only evaluation workspace (cargo eval-detect)
   docs/DECISIONS.md
 ```
 
@@ -88,7 +98,7 @@ Rules for `contrasty-core`:
 
 ## Done so far
 
-**Slice 0:** workspace, CI (fmt, clippy -D warnings, tests, wasm build of core), colour maths, `Frame<'a>` with timestamp.
+**Slice 0:** workspace, CI (fmt, clippy -D warnings, tests, wasm build of core), colour maths, `Frame<'a>` (the timestamp went with the video code).
 
 **Slice 1:** `contrasty contrast --bg photo.png --text overlay.png`. Text layer is text only. Solid-opacity method (see DECISIONS.md) so anti-aliased edges don't cause false failures. Pass/fail by `--max-failing-pct`; exit 0/1/2.
 
@@ -229,7 +239,7 @@ Not scheduled. Revisit after Slice 5c.
 - CLI integration tests for exit codes 0, 1, 2; error cases leave no output files and leave inputs untouched
 - Property tests: ratio always in [1, 21]; swapping foreground and background gives the same ratio; results stable across `--alpha-cutoff` on anti-aliased input
 - Palette property tests: shares in [0, 1], shares sum to at most 1, pixel counts sum to at most width x height, output length at most `max_colours`, and the order is non-increasing
-- Mutation testing: `cargo mutants -p contrasty-core` must report zero unexplained missed mutants
+- Mutation testing: the "Mutation tests" workflow on GitHub tests every mutant in the changed core files of a pull request and must report zero missed
 - Real-world golden fixture checked by hand against WebAIM
 
 ## Risks to keep in mind
