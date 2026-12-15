@@ -474,6 +474,18 @@ export function rotateHandlePosition(area, offset, margin, imageWidth, imageHeig
 }
 
 /**
+ * The area turned to `degrees`, wrapped to whole degrees from -179 to 180. At
+ * 0 the `angle` key is left out, so an upright area is the same object shape
+ * as before rotation existed.
+ */
+export function withAngle(area, degrees) {
+  const angle = wrapAngle(degrees);
+  const rest = { ...area };
+  delete rest.angle;
+  return angle === 0 ? rest : { ...rest, angle };
+}
+
+/**
  * Whole degrees from -179 to 180. -180 and 180 are the same turn and are
  * given as 180; turning past 180 carries on from -179.
  */

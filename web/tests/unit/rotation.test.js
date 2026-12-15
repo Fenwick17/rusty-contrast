@@ -14,6 +14,7 @@ import {
   turnedAreasOverlap,
   turnedBounds,
   turnedCorners,
+  withAngle,
   wrapAngle,
 } from '../../state.js';
 import { areasOverlap } from '../../find-text.js';
@@ -353,4 +354,12 @@ test('areasOverlap in find-text uses the turned test for a turned area', () => {
 
 test('the eight resize handles are unchanged', () => {
   assert.deepEqual(HANDLES, ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']);
+});
+
+test('withAngle keeps no angle key at 0, so an upright area is unchanged', () => {
+  const area = { id: 1, x: 1, y: 2, width: 3, height: 4, colour: null };
+  assert.deepEqual(withAngle(area, 30), { ...area, angle: 30 });
+  assert.deepEqual(withAngle({ ...area, angle: 30 }, 0), area);
+  assert.deepEqual(withAngle(area, -180), { ...area, angle: 180 });
+  assert.deepEqual(withAngle(area, 375), { ...area, angle: 15 });
 });

@@ -8,9 +8,11 @@ import {
   handlePositions,
   hasColourSuggestions,
   hasTextColour,
+  isTurned,
   requestArea,
   nextAreaId,
   normaliseColour,
+  rotateHandlePosition,
 } from './state.js';
 import {
   areasFileName,
@@ -145,6 +147,15 @@ let pendingEstimateAnnouncement = null;
 let pendingEstimateAfter = null;
 let handlesAreaId = null;
 const estimateTimers = new Map();
+
+/** Half of a 24 CSS px handle, and the rotate handle's distance from the edge. */
+const HANDLE_HALF_PX = 12;
+const ROTATE_HANDLE_GAP_PX = 24;
+/** A circular arrow, drawn in the handle's text colour; the name is on the button. */
+const ROTATE_ICON =
+  '<svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="14" height="14">' +
+  '<path d="M13 8a5 5 0 1 1-1.6-3.7" fill="none" stroke="currentColor" stroke-width="2"/>' +
+  '<path d="M13.5 1.5v4h-4z" fill="currentColor"/></svg>';
 
 const HANDLE_NAMES = {
   nw: 'top left',
@@ -653,6 +664,8 @@ function renderBoxes({ skipLabels = false } = {}) {
     box.style.top = `${(area.y / image.height) * 100}%`;
     box.style.width = `${(area.width / image.width) * 100}%`;
     box.style.height = `${(area.height / image.height) * 100}%`;
+    // A turned box turns about its centre, as the area does.
+    box.style.transform = isTurned(area) ? `rotate(${area.angle}deg)` : '';
     box.tabIndex = area.id === state.selectedId ? 0 : -1;
     if (isNew || !skipLabels) {
       box.setAttribute('aria-label', boxLabel(area, index));
@@ -661,6 +674,9 @@ function renderBoxes({ skipLabels = false } = {}) {
   for (const box of existing.values()) {
     box.remove();
   }
+  // A turned box can reach past the image. Clip it then, so it never makes the
+  // page scroll sideways; upright boxes are left exactly as before.
+  areaBoxes.classList.toggle('has-turned', state.areas.some(isTurned));
 }
 
 /** Handle the keys that adjust or delete the focused area box. */
@@ -727,7 +743,10 @@ function renderHandles() {
   }
   resizeHandles.hidden = false;
 
-  if (handlesAreaId !== selected.id || resizeHandles.childElementCount !== HANDLES.length) {
+  if (
+    handlesAreaId !== selected.id ||
+    resizeHandles.childElementCount !== HANDLES.length + 1
+  ) {
     const index = state.areas.indexOf(selected);
     resizeHandles.replaceChildren();
     for (const handle of HANDLES) {
@@ -745,12 +764,37 @@ function renderHandles() {
       });
       resizeHandles.append(button);
     }
+    // The ninth handle turns the box. Like the resize handles it is a pointer
+    // target only; the keyboard turns a box with [ and ] or the angle field.
+    const rotate = document.createElement('button');
+    rotate.type = 'button';
+    rotate.className = 'rotate-handle';
+    rotate.dataset.handle = 'rotate';
+    rotate.tabIndex = -1;
+    rotate.setAttribute('aria-label', `Rotate Area ${index + 1}`);
+    rotate.innerHTML = ROTATE_ICON;
+    rotate.addEventListener('pointerdown', (event) => {
+      controller.beginRotate(event);
+    });
+    resizeHandles.append(rotate);
     handlesAreaId = selected.id;
   }
 
   const positions = handlePositions(selected);
+  // The rotate handle sits a fixed screen distance outside the top edge, so
+  // the distance is turned into image pixels at the current display scale.
+  const shown = interactiveCanvas.getBoundingClientRect();
+  const scale = shown.width > 0 ? shown.width / state.image.width : 1;
+  const rotateAt = rotateHandlePosition(
+    selected,
+    ROTATE_HANDLE_GAP_PX / scale,
+    HANDLE_HALF_PX / scale,
+    state.image.width,
+    state.image.height,
+  );
   for (const button of resizeHandles.children) {
-    const position = positions[button.dataset.handle];
+    const position =
+      button.dataset.handle === 'rotate' ? rotateAt : positions[button.dataset.handle];
     // Keep the 24 px button fully inside the stage. Without this clamp a handle
     // on the image edge would stick out and cause horizontal page overflow at
     // narrow viewports.
