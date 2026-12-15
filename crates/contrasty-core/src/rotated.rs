@@ -1,0 +1,288 @@
+//! Areas turned about their centre (`docs/ROTATION-DESIGN.md`).
+//!
+//! An area keeps its unturned box, `x`, `y`, `width` and `height`, and an angle
+//! in degrees, clockwise on screen, about the box centre. At angle 0 the area is
+//! exactly the box.
+
+use crate::report::AreaBox;
+
+/// The sine and cosine of an angle in degrees.
+///
+/// Whole quarter turns are exact, so a box turned by 90 or 180 degrees keeps the
+/// pixel centres that lie on its edges, on both sides alike.
+fn sin_cos(angle: f64) -> (f64, f64) {
+    let quarters = angle / 90.0;
+    if quarters.fract() == 0.0 {
+        return match (quarters as i64).rem_euclid(4) {
+            0 => (0.0, 1.0),
+            1 => (1.0, 0.0),
+            2 => (0.0, -1.0),
+            _ => (-1.0, 0.0),
+        };
+    }
+    angle.to_radians().sin_cos()
+}
+
+/// A box turned about its centre.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Turned {
+    centre_x: f64,
+    centre_y: f64,
+    half_width: f64,
+    half_height: f64,
+    sin: f64,
+    cos: f64,
+}
+
+impl Turned {
+    pub(crate) fn new(area: AreaBox, angle: f64) -> Self {
+        let (sin, cos) = sin_cos(angle);
+        Self {
+            centre_x: f64::from(area.x) + f64::from(area.width) / 2.0,
+            centre_y: f64::from(area.y) + f64::from(area.height) / 2.0,
+            half_width: f64::from(area.width) / 2.0,
+            half_height: f64::from(area.height) / 2.0,
+            sin,
+            cos,
+        }
+    }
+
+    /// A point of the image in the box's own frame: `(u, v)` from the centre,
+    /// with `u` along the box's width.
+    pub(crate) fn local(&self, x: f64, y: f64) -> (f64, f64) {
+        let dx = x - self.centre_x;
+        let dy = y - self.centre_y;
+        (self.cos * dx + self.sin * dy, self.cos * dy - self.sin * dx)
+    }
+
+    /// Whether the centre of pixel `(x, y)` is inside the box. Edges count as
+    /// inside.
+    pub(crate) fn holds_pixel(&self, x: u32, y: u32) -> bool {
+        let (u, v) = self.local(f64::from(x) + 0.5, f64::from(y) + 0.5);
+        u.abs() <= self.half_width && v.abs() <= self.half_height
+    }
+
+    /// The four corners in the image, in order round the box.
+    pub(crate) fn corners(&self) -> [(f64, f64); 4] {
+        [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].map(|(across, down)| {
+            let u = across * self.half_width;
+            let v = down * self.half_height;
+            (
+                self.centre_x + self.cos * u - self.sin * v,
+                self.centre_y + self.sin * u + self.cos * v,
+            )
+        })
+    }
+}
+
+/// The pixels of a turned area.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct AreaMask {
+    /// The pixels that the turned box touches, clipped to the image.
+    pub(crate) bounds: AreaBox,
+    /// Whether each pixel of `bounds`, row by row, has its centre in the box.
+    pub(crate) inside: Vec<bool>,
+}
+
+impl AreaMask {
+    /// The mask of `area` turned by `angle` in an image of this size.
+    pub(crate) fn new(image_width: u32, image_height: u32, area: AreaBox, angle: f64) -> Self {
+        let turned = Turned::new(area, angle);
+        let corners = turned.corners();
+        let low = |pick: fn(&(f64, f64)) -> f64, size: u32| {
+            let least = corners.iter().map(pick).fold(f64::INFINITY, f64::min);
+            (least.floor().max(0.0) as u32).min(size)
+        };
+        let high = |pick: fn(&(f64, f64)) -> f64, size: u32| {
+            let most = corners.iter().map(pick).fold(f64::NEG_INFINITY, f64::max);
+            (most.ceil().max(0.0) as u32).min(size)
+        };
+        let left = low(|corner| corner.0, image_width);
+        let top = low(|corner| corner.1, image_height);
+        let right = high(|corner| corner.0, image_width);
+        let bottom = high(|corner| corner.1, image_height);
+        let bounds = AreaBox {
+            x: left,
+            y: top,
+            width: right - left,
+            height: bottom - top,
+        };
+        let inside = (top..bottom)
+            .flat_map(|y| (left..right).map(move |x| (x, y)))
+            .map(|(x, y)| turned.holds_pixel(x, y))
+            .collect();
+        Self { bounds, inside }
+    }
+
+    /// The image position of every pixel inside the box, row by row.
+    pub(crate) fn pixels(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        let AreaBox {
+            x,
+            y,
+            width,
+            height,
+            ..
+        } = self.bounds;
+        (y..y + height)
+            .flat_map(move |row| (x..x + width).map(move |column| (column, row)))
+            .zip(&self.inside)
+            .filter_map(|(position, &inside)| inside.then_some(position))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn area(x: u32, y: u32, width: u32, height: u32) -> AreaBox {
+        AreaBox {
+            x,
+            y,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn a_square_turned_45_degrees_holds_the_12_pixels_of_the_diamond() {
+        // Design section 5: in an 8 x 8 image the box x=2 y=2 w=4 h=4 has its
+        // centre at (4, 4). At 45 degrees a pixel is inside when
+        // |dx| + |dy| <= 2 * sqrt(2) = 2.83, which holds for the offsets
+        // (+-0.5, +-0.5), (+-0.5, +-1.5) and (+-1.5, +-0.5): pixel centres at
+        // 4 +- 0.5 are pixels 3 and 4, and at 4 +- 1.5 pixels 2 and 5.
+        let mask = AreaMask::new(8, 8, area(2, 2, 4, 4), 45.0);
+        let expected = [
+            (3, 2),
+            (4, 2),
+            (2, 3),
+            (3, 3),
+            (4, 3),
+            (5, 3),
+            (2, 4),
+            (3, 4),
+            (4, 4),
+            (5, 4),
+            (3, 5),
+            (4, 5),
+        ];
+        assert_eq!(mask.pixels().collect::<Vec<_>>(), expected);
+        // The corners are 2 * sqrt(2) = 2.83 from the centre along the axes, so
+        // the box touches pixels 1 to 6 across and down.
+        assert_eq!(mask.bounds, area(1, 1, 6, 6));
+    }
+
+    /// The bar fixture's box (design section 5): 20 x 4 at (10, 13) in a 40 x 30
+    /// image, centre (20, 15), turned 30 degrees.
+    pub(crate) const BAR_BOX: AreaBox = AreaBox {
+        x: 10,
+        y: 13,
+        width: 20,
+        height: 4,
+    };
+
+    /// The pixels inside the bar fixture's box, as `(row, first, last)`.
+    ///
+    /// Worked out by hand: a pixel centre at offset `(dx, dy)` from (20, 15)
+    /// has `u = (sqrt(3) dx + dy) / 2` and `v = (sqrt(3) dy - dx) / 2`, and is
+    /// inside when `|u| <= 10` and `|v| <= 2`. Every row is one run. The
+    /// closest centres are 0.013 px from an edge, for example offset
+    /// (-5.5, -5.5) with `v = -2.013`; the design's 0.05 px rule cannot be met
+    /// by a 20 x 4 box with a whole-pixel position at 30 degrees (Adam,
+    /// 2026-12-15, `docs/RUN-LOG.md`).
+    pub(crate) const BAR_ROWS: [(u32, u32, u32); 14] = [
+        (8, 12, 12),
+        (9, 12, 13),
+        (10, 11, 15),
+        (11, 10, 17),
+        (12, 12, 19),
+        (13, 13, 20),
+        (14, 15, 22),
+        (15, 17, 24),
+        (16, 19, 26),
+        (17, 20, 27),
+        (18, 22, 29),
+        (19, 24, 28),
+        (20, 26, 27),
+        (21, 27, 27),
+    ];
+
+    #[test]
+    fn the_bar_box_turned_30_degrees_holds_the_80_pixels_worked_out_by_hand() {
+        let mask = AreaMask::new(40, 30, BAR_BOX, 30.0);
+        let expected: Vec<(u32, u32)> = (BAR_ROWS.iter())
+            .flat_map(|&(row, first, last)| (first..=last).map(move |x| (x, row)))
+            .collect();
+        assert_eq!(expected.len(), 80);
+        assert_eq!(mask.pixels().collect::<Vec<_>>(), expected);
+        // The corners are (12.34, 8.27), (29.66, 18.27), (27.66, 21.73) and
+        // (10.34, 11.73), so the box touches columns 10 to 29 and rows 8 to 21.
+        assert_eq!(mask.bounds, area(10, 8, 20, 14));
+    }
+
+    #[test]
+    fn at_angle_0_the_mask_is_the_box() {
+        let mask = AreaMask::new(10, 8, area(2, 3, 5, 4), 0.0);
+        assert_eq!(mask.bounds, area(2, 3, 5, 4));
+        assert_eq!(mask.inside, vec![true; 20]);
+    }
+
+    #[test]
+    fn a_quarter_turn_keeps_the_pixel_centres_on_all_four_edges() {
+        // A 3 x 22 box at (10, 0) has its centre at (11.5, 11). Turned a quarter
+        // it is 22 wide and 3 high: x from 0.5 to 22.5 and y from 9.5 to 12.5.
+        // Pixel centres lie on all four edges: columns 0 and 22, rows 9 and 12.
+        // Edges count as inside, so the mask is columns 0 to 22 (23) in rows 9
+        // to 12 (4), 92 pixels. Exact quarter turns keep every edge alike.
+        let mask = AreaMask::new(30, 30, area(10, 0, 3, 22), 90.0);
+        assert_eq!(mask.bounds, area(0, 9, 23, 4));
+        assert_eq!(mask.inside, vec![true; 92]);
+        // A quarter turn the other way round gives the same pixels.
+        let other_way = AreaMask::new(30, 30, area(10, 0, 3, 22), -90.0);
+        assert_eq!(other_way, mask);
+    }
+
+    #[test]
+    fn half_a_turn_is_the_box_itself() {
+        // Turned 180 or -180 degrees, a box covers its own pixels.
+        for angle in [180.0, -180.0] {
+            let mask = AreaMask::new(10, 8, area(2, 3, 5, 4), angle);
+            assert_eq!(mask.bounds, area(2, 3, 5, 4), "{angle}");
+            assert_eq!(mask.inside, vec![true; 20], "{angle}");
+        }
+    }
+
+    #[test]
+    fn the_mask_is_clipped_to_the_image() {
+        // The 3 x 22 box of the quarter-turn test, in an image 20 wide and 11
+        // high: only columns 0 to 19 and rows 9 and 10 are left.
+        let mask = AreaMask::new(20, 11, area(10, 0, 3, 22), 90.0);
+        assert_eq!(mask.bounds, area(0, 9, 20, 2));
+        assert_eq!(mask.inside, vec![true; 40]);
+    }
+
+    #[test]
+    fn local_coordinates_turn_clockwise_on_screen() {
+        // A 4 x 2 box at the origin has its centre at (2, 1). Turned 90 degrees
+        // clockwise on screen (y down), its width points down, so the point one
+        // below the centre is one along the width.
+        let turned = Turned::new(area(0, 0, 4, 2), 90.0);
+        assert_eq!(turned.local(2.0, 2.0), (1.0, 0.0));
+        // And the point one to the right of the centre is one up its height.
+        assert_eq!(turned.local(3.0, 1.0), (0.0, -1.0));
+        // At 30 degrees the width points along (cos 30, sin 30).
+        let turned = Turned::new(area(0, 0, 4, 2), 30.0);
+        let (u, v) = turned.local(2.0 + 3f64.sqrt() / 2.0, 1.5);
+        assert!((u - 1.0).abs() < 1e-12 && v.abs() < 1e-12, "{u} {v}");
+    }
+
+    #[test]
+    fn sines_of_quarter_turns_are_exact() {
+        assert_eq!(sin_cos(0.0), (0.0, 1.0));
+        assert_eq!(sin_cos(90.0), (1.0, 0.0));
+        assert_eq!(sin_cos(180.0), (0.0, -1.0));
+        assert_eq!(sin_cos(-90.0), (-1.0, 0.0));
+        assert_eq!(sin_cos(-180.0), (0.0, -1.0));
+        let (sin, cos) = sin_cos(30.0);
+        assert!((sin - 0.5).abs() < 1e-15 && (cos - 3f64.sqrt() / 2.0).abs() < 1e-15);
+    }
+}
