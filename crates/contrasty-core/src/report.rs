@@ -576,4 +576,12 @@ mod tests {
         assert_eq!(report.to, "#ff9e00");
         assert_eq!(report.change, ColourChange::TopToBottom);
     }
+
+    #[test]
+    fn only_an_angle_of_0_leaves_a_box_upright() {
+        assert!(is_upright(&0.0));
+        assert!(is_upright(&-0.0));
+        assert!(!is_upright(&30.0));
+        assert!(!is_upright(&-90.0));
+    }
 }

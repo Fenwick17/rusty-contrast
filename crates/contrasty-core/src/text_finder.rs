@@ -1049,20 +1049,20 @@ fn surroundings(picture: &impl Picture, window: AreaBox, reach: u32) -> Vec<[u8;
     let spacing = (reach / 12).max(1);
     let columns = window.width.div_ceil(spacing);
     let rows = window.height.div_ceil(spacing);
-    let sampled = |at: u32, size: u32| -> Vec<u32> {
-        (at.saturating_sub(reach)..=(at + reach).min(size - 1))
+    let sampled = |at: u32| -> Vec<u32> {
+        (at.saturating_sub(reach)..=at + reach)
             .step_by(spacing as usize)
             .collect()
     };
     let mut points: Vec<[u8; 3]> = Vec::with_capacity((columns * rows) as usize);
     for row in 0..rows {
-        let down = sampled(window.y + row * spacing, picture.height());
+        let down = sampled(window.y + row * spacing);
         // Neighbouring points share most of their columns, so only the columns
         // that change are counted again.
         let mut across: Vec<u32> = Vec::new();
         let mut counts = ColourCounts::new();
         for column in 0..columns {
-            let next = sampled(window.x + column * spacing, picture.width());
+            let next = sampled(window.x + column * spacing);
             for &x in across.iter().filter(|x| next.binary_search(x).is_err()) {
                 for &y in &down {
                     if let Some(colour) = picture.at(x, y) {

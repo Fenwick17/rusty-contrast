@@ -895,6 +895,15 @@ mod tests {
                 height: 0,
                 angle: 0.0,
             },
+            // Past the right edge at the end of the number range, where
+            // x + width does not fit in a u32.
+            crate::report::AreaBox {
+                x: u32::MAX - 4,
+                y: 10,
+                width: 8,
+                height: 10,
+                angle: 0.0,
+            },
         ] {
             assert!(!region_has_accepted_line(
                 &frame,

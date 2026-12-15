@@ -528,6 +528,27 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_box_turned_30_degrees_is_kept_apart_by_its_normal_alone() {
+        // The 20 x 2 box at (0, 9) turned 30 degrees has its centre at
+        // (10, 10), its length along L = (cos 30, sin 30) = (0.866, 0.5) and
+        // its normal N = (-0.5, 0.866). It reaches 10 along L and 1 along N, so
+        // 10 x 0.866 + 0.5 = 9.16 across x and 10 x 0.5 + 0.866 = 5.87 down y.
+        // A 2 x 2 upright square reaches 1 x (0.5 + 0.866) = 1.37 along N.
+        // The square at (9, 12) has its centre at (10, 13), offset (0, 3):
+        // 3 x 0.866 = 2.60 along N, more than 1 + 1.37 = 2.37, so the boxes
+        // are apart. Along L (1.5 < 11.37), x (0 < 10.16) and y (3 < 6.87) they
+        // overlap, so only N keeps them apart.
+        let bar = turned(0, 9, 20, 2, 30.0);
+        let square = area(9, 12, 2, 2);
+        assert!(!boxes_overlap(bar, square));
+        assert!(!boxes_overlap(square, bar));
+        // The square at (9, 11), offset (0, 2), is 2 x 0.866 = 1.73 along N,
+        // less than 2.37, so they overlap.
+        assert!(boxes_overlap(bar, area(9, 11, 2, 2)));
+        assert!(boxes_overlap(area(9, 11, 2, 2), bar));
+    }
+
+    #[test]
     fn at_angle_0_the_mask_is_the_box() {
         let mask = AreaMask::new(10, 8, turned(2, 3, 5, 4, 0.0));
         assert_eq!(mask.bounds, area(2, 3, 5, 4));
