@@ -134,6 +134,11 @@ rule is Adam's pending decision).
    (`letters_may_be_hidden`) when something of that colour is far thicker than the strokes
    of the text (decision "Letters hidden by their own colour").
 
+10. **Rotated areas** (`docs/ROTATION-DESIGN.md`). Core and WASM take an optional `angle` (slice
+   1). The areas file (still `schema_version` 1) and the CLI `--area` sixth field carry it (slice
+   2); a loaded angle is measured rotated. The page has no handle, field or keys yet, draws loaded
+   areas upright, and its colour estimate and Find text overlap check ignore the angle (slice 3).
+
 An area still holds one colour. Text in several colours is found as a whole when
 the colour is estimated. With a typed colour, a second colour counts as text only
 when the finder clearly separates the text; otherwise it is measured as background.

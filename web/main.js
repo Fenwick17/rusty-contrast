@@ -8,6 +8,7 @@ import {
   handlePositions,
   hasColourSuggestions,
   hasTextColour,
+  requestArea,
   nextAreaId,
   normaliseColour,
 } from './state.js';
@@ -1844,15 +1845,7 @@ function buildRequest() {
   const request = {
     // Areas without a text colour are not measured: no colour is guessed for
     // them. The report's area list is this coloured subset, in order.
-    areas: state.areas.filter(hasTextColour).map((area) => ({
-      x: area.x,
-      y: area.y,
-      width: area.width,
-      height: area.height,
-      colour: area.colour,
-      ...(area.outlined ? { outlined: true } : {}),
-      ...(area.colourEstimated ? { estimated: true } : {}),
-    })),
+    areas: state.areas.filter(hasTextColour).map(requestArea),
     threshold: largeTextInput.checked ? 3.0 : 4.5,
   };
 

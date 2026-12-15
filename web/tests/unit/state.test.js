@@ -18,6 +18,7 @@ import {
   moveArea,
   nextAreaId,
   normaliseColour,
+  requestArea,
   rectFromPoints,
   resizeArea,
 } from '../../state.js';
@@ -415,4 +416,45 @@ test('ids and names are stable', () => {
   assert.equal(nextAreaId([{ id: 1 }, { id: 3 }]), 4);
   assert.equal(areaName(0), 'Area 1');
   assert.equal(areaName(9), 'Area 10');
+});
+test('requestArea sends an upright area exactly as before', () => {
+  const area = { id: 3, x: 1, y: 2, width: 10, height: 20, colour: '#ffffff' };
+  assert.deepEqual(requestArea(area), {
+    x: 1,
+    y: 2,
+    width: 10,
+    height: 20,
+    colour: '#ffffff',
+  });
+  assert.deepEqual(Object.keys(requestArea({ ...area, angle: 0 })), [
+    'x',
+    'y',
+    'width',
+    'height',
+    'colour',
+  ]);
+});
+
+test('requestArea carries a loaded angle and the markers to the analysis', () => {
+  const area = {
+    id: 1,
+    x: 1,
+    y: 2,
+    width: 10,
+    height: 20,
+    colour: '#000000',
+    outlined: true,
+    colourEstimated: true,
+    angle: -30,
+  };
+  assert.deepEqual(requestArea(area), {
+    x: 1,
+    y: 2,
+    width: 10,
+    height: 20,
+    colour: '#000000',
+    outlined: true,
+    estimated: true,
+    angle: -30,
+  });
 });

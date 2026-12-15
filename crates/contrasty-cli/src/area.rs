@@ -1,23 +1,28 @@
-//! Parsing of flattened-mode `--area x,y,w,h,colour` arguments.
+//! Parsing of flattened-mode `--area x,y,w,h,colour[,angle]` arguments.
 //!
 //! Kept in its own module with no clap dependency so the visual-check example
 //! can share it via a path import.
 
 use contrasty_core::{FlatArea, Rgb8};
 
-/// Parse `x,y,w,h,colour` into a flattened-mode area.
+/// Parse `x,y,w,h,colour` or `x,y,w,h,colour,angle` into a flattened-mode
+/// area.
 ///
-/// The colour is 3 or 6 hex digits, with or without a leading '#'.
+/// The colour is 3 or 6 hex digits, with or without a leading '#'. The
+/// optional angle is in degrees, clockwise about the box centre, from -180 to
+/// 180; -180 is the same turn as 180 and is read as 180. A missing angle is 0.
 ///
 /// # Errors
 ///
 /// Returns a human-readable message if a coordinate is not a `u32`, the width
-/// or height is zero, or the colour is not valid hex.
+/// or height is zero, the colour is not valid hex, or the angle is not a
+/// number of degrees from -180 to 180.
 pub fn parse_area(value: &str) -> Result<FlatArea, String> {
     let parts: Vec<&str> = value.split(',').map(str::trim).collect();
-    if parts.len() != 5 {
+    if !(5..=6).contains(&parts.len()) {
         return Err(format!(
-            "expected x,y,w,h,colour with 5 comma-separated parts, got {value:?}"
+            "expected x,y,w,h,colour with 5 comma-separated parts, \
+             or x,y,w,h,colour,angle with 6, got {value:?}"
         ));
     }
     let x = parse_u32(parts[0], "x")?;
@@ -30,7 +35,19 @@ pub fn parse_area(value: &str) -> Result<FlatArea, String> {
         ));
     }
     let colour = Rgb8::from_hex(parts[4]).map_err(|error| error.to_string())?;
-    Ok(FlatArea::new(x, y, width, height, colour))
+    let angle = parts.get(5).map_or(Ok(0.0), |text| parse_angle(text))?;
+    Ok(FlatArea::new(x, y, width, height, colour).with_angle(angle))
+}
+
+fn parse_angle(value: &str) -> Result<f64, String> {
+    match value.parse::<f64>() {
+        Ok(degrees) if (-180.0..=180.0).contains(&degrees) => {
+            Ok(if degrees == -180.0 { 180.0 } else { degrees })
+        }
+        _ => Err(format!(
+            "angle must be a number of degrees from -180 to 180, got {value:?}"
+        )),
+    }
 }
 
 fn parse_u32(value: &str, name: &str) -> Result<u32, String> {
@@ -68,6 +85,64 @@ mod tests {
     fn propagates_a_bad_hex_colour() {
         let error = parse_area("0,0,1,1,#ggg").unwrap_err();
         assert!(error.contains("hex"), "{error}");
+    }
+
+    #[test]
+    fn a_missing_angle_is_upright() {
+        let area = parse_area("10,20,30,40,#fff").expect("valid area");
+        assert_eq!(area.angle, 0.0);
+    }
+
+    #[test]
+    fn an_angle_of_zero_is_the_same_area_as_none() {
+        let with = parse_area("10,20,30,40,#fff,0").expect("valid area");
+        assert_eq!(with, parse_area("10,20,30,40,#fff").expect("valid area"));
+    }
+
+    #[test]
+    fn reads_the_sixth_field_as_degrees() {
+        for (text, degrees) in [("30", 30.0), (" -45.5 ", -45.5), ("180", 180.0)] {
+            let area = parse_area(&format!("10,20,30,40,#12ab00,{text}")).expect("valid area");
+            assert_eq!(
+                area,
+                FlatArea::new(10, 20, 30, 40, Rgb8::new(0x12, 0xab, 0x00)).with_angle(degrees),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn minus_180_is_read_as_180() {
+        let area = parse_area("10,20,30,40,#fff,-180").expect("valid area");
+        assert_eq!(area.angle, 180.0);
+    }
+
+    #[test]
+    fn rejects_an_angle_that_is_not_a_number() {
+        for text in ["abc", "", "30deg"] {
+            let error = parse_area(&format!("0,0,1,1,#fff,{text}")).unwrap_err();
+            assert_eq!(
+                error,
+                format!("angle must be a number of degrees from -180 to 180, got {text:?}")
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_an_angle_out_of_range() {
+        for text in ["-180.5", "181", "inf", "NaN"] {
+            let error = parse_area(&format!("0,0,1,1,#fff,{text}")).unwrap_err();
+            assert_eq!(
+                error,
+                format!("angle must be a number of degrees from -180 to 180, got {text:?}")
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_seven_parts() {
+        let error = parse_area("0,0,1,1,#fff,30,1").unwrap_err();
+        assert!(error.contains("5 comma-separated parts"), "{error}");
     }
 
     #[test]

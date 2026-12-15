@@ -349,6 +349,28 @@ export function hasTextColour(area) {
 }
 
 /**
+ * The analysis request entry for one area with a text colour.
+ *
+ * The optional fields are sent only when set, so an upright area without
+ * markers gives the same request JSON as before rotation existed. `angle`
+ * (degrees clockwise about the box centre) is sent only when it is not 0.
+ */
+export function requestArea(area) {
+  return {
+    x: area.x,
+    y: area.y,
+    width: area.width,
+    height: area.height,
+    colour: area.colour,
+    ...(area.outlined ? { outlined: true } : {}),
+    ...(area.colourEstimated ? { estimated: true } : {}),
+    ...(typeof area.angle === 'number' && area.angle !== 0
+      ? { angle: area.angle }
+      : {}),
+  };
+}
+
+/**
  * True when an area has no colour but a low-confidence estimate offered
  * possible colours to choose from.
  *

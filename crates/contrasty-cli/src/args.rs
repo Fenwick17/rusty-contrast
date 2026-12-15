@@ -35,10 +35,12 @@ pub struct ContrastArgs {
     pub image: Option<PathBuf>,
 
     /// Area and solid text colour for flattened mode: x,y,w,h,colour where
-    /// colour is 3 or 6 hex digits with or without '#'. Repeatable.
+    /// colour is 3 or 6 hex digits with or without '#'. An optional sixth
+    /// field turns the box clockwise about its centre by that many degrees,
+    /// from -180 to 180. Repeatable.
     #[arg(
         long = "area",
-        value_name = "x,y,w,h,COLOUR",
+        value_name = "x,y,w,h,COLOUR[,ANGLE]",
         value_parser = parse_area,
         action = ArgAction::Append
     )]
@@ -118,7 +120,7 @@ impl ContrastArgs {
     }
 }
 
-/// Parse `x,y,w,h,colour` into a flattened-mode area.
+/// Parse `x,y,w,h,colour[,angle]` into a flattened-mode area.
 ///
 /// The colour is 3 or 6 hex digits, with or without a leading '#'.
 pub use crate::area::parse_area;
