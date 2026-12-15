@@ -22,6 +22,7 @@ fn script_on_clouds_is_read_and_passes() {
             y,
             width,
             height,
+            angle: 0.0,
         };
         let estimate = estimate_area_colour(&frame, area, &mut AreaMemory::default())
             .expect("the box is in the image");

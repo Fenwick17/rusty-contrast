@@ -371,6 +371,7 @@ fn core_estimator_matches_method_c_on_every_model_box() {
             y: box_line.y,
             width: box_line.width,
             height: box_line.height,
+            angle: 0.0,
         };
         let estimate = estimate_text_colour(&frame, area)
             .unwrap_or_else(|error| panic!("{image} line {line}: {error}"));
@@ -442,6 +443,7 @@ fn truth_is_in_the_top_two_candidates_on_the_low_lines() {
             y: box_line.y,
             width: box_line.width,
             height: box_line.height,
+            angle: 0.0,
         };
         let estimate = estimate_text_colour(&frame, area)
             .unwrap_or_else(|error| panic!("{image} line {line}: {error}"));
@@ -515,6 +517,7 @@ fn every_high_estimate_is_within_sixteen_of_the_corpus_truth() {
             y: line.y,
             width: line.width,
             height: line.height,
+            angle: 0.0,
         };
         let estimate = estimate_text_colour(&frame, area)
             .unwrap_or_else(|error| panic!("{} line {}: {error}", line.image, line.line));

@@ -70,6 +70,7 @@ use crate::flat::{DEFAULT_TEXT_TOLERANCE, hex_colour};
 use crate::frame::Frame;
 use crate::palette::{dominant_colours_with_min_share, pack, unpack};
 use crate::regions::UnionFind;
+use crate::rotated::Picture;
 
 /// How many palette colours are considered as text candidates.
 pub const MAX_CANDIDATE_COLOURS: usize = 12;
@@ -421,11 +422,13 @@ fn candidate_lines(
 ) -> Result<Vec<Line>, CandidateError> {
     candidate_lines_in_region(
         frame,
+        frame.height(),
         crate::report::AreaBox {
             x: 0,
             y: 0,
             width: frame.width(),
             height: frame.height(),
+            angle: 0.0,
         },
         colour,
         tolerance,
@@ -437,10 +440,13 @@ fn candidate_lines(
 /// This is the shared implementation behind [`candidate_lines`] and the text
 /// colour estimator. The mask is restricted to `area`, but the component
 /// height cap stays relative to the full image, exactly as the flat-graphic
-/// proposer applies it. An area that is not fully inside the frame returns no
-/// lines instead of panicking.
+/// proposer applies it: `image_height` is the image's height, also when
+/// `picture` is the upright copy of a turned area. Pixels from outside the
+/// image are never in the mask. An area that is not fully inside the picture
+/// returns no lines instead of panicking.
 fn candidate_lines_in_region(
-    frame: &Frame,
+    picture: &impl Picture,
+    image_height: u32,
     area: crate::report::AreaBox,
     colour: Rgb8,
     tolerance: u8,
@@ -455,17 +461,17 @@ fn candidate_lines_in_region(
     // A zero-width or zero-height area loops no times and returns no lines,
     // so only the frame bounds need an explicit guard. The estimator rejects
     // zero-size areas with a typed error before calling this helper.
-    if right > u64::from(frame.width()) || bottom > u64::from(frame.height()) {
+    if right > u64::from(picture.width()) || bottom > u64::from(picture.height()) {
         return Ok(Vec::new());
     }
-    let (pixels, remainder) = frame.rgba().as_chunks::<4>();
-    debug_assert!(remainder.is_empty());
 
     let mut mask = vec![false; width * height];
     for y in area.y..area.y + area.height {
         for x in area.x..area.x + area.width {
-            let pixel = pixels[y as usize * frame.width() as usize + x as usize];
-            if within(pixel[0], pixel[1], pixel[2], colour, tolerance) {
+            let Some([r, g, b]) = picture.at(x, y) else {
+                continue;
+            };
+            if within(r, g, b, colour, tolerance) {
                 mask[(y - area.y) as usize * width + (x - area.x) as usize] = true;
             }
         }
@@ -496,7 +502,7 @@ fn candidate_lines_in_region(
         ));
     }
 
-    let max_height = (u64::from(frame.height()) * MAX_COMPONENT_HEIGHT_PERCENT / 100) as u32;
+    let max_height = (u64::from(image_height) * MAX_COMPONENT_HEIGHT_PERCENT / 100) as u32;
     let kept: Vec<usize> = components
         .iter()
         .enumerate()
@@ -544,7 +550,7 @@ fn candidate_lines_in_region(
             continue;
         }
         let colour = line_colour(
-            frame,
+            picture,
             area,
             &component_id,
             &components,
@@ -731,13 +737,14 @@ fn touch(
 /// estimator. It calls the same implementation as [`candidate_lines`], so the
 /// two cannot drift apart.
 pub(crate) fn region_has_accepted_line(
-    frame: &Frame,
+    picture: &impl Picture,
+    image_height: u32,
     area: crate::report::AreaBox,
     colour: Rgb8,
     tolerance: u8,
 ) -> bool {
     matches!(
-        candidate_lines_in_region(frame, area, colour, tolerance),
+        candidate_lines_in_region(picture, image_height, area, colour, tolerance),
         Ok(lines) if !lines.is_empty()
     )
 }
@@ -746,7 +753,7 @@ pub(crate) fn region_has_accepted_line(
 ///
 /// `component_id` and `bbox` are local to `area`.
 fn line_colour(
-    frame: &Frame,
+    picture: &impl Picture,
     area: crate::report::AreaBox,
     component_id: &[u32],
     components: &[Component],
@@ -765,10 +772,10 @@ fn line_colour(
             let index = y as usize * width + x as usize;
             let id = component_id[index];
             if id != u32::MAX && in_line[id as usize] {
-                let pixel = frame
-                    .pixel(area.x + x, area.y + y)
-                    .expect("line pixels were validated to be inside the frame");
-                *counts.entry(pack(pixel.r, pixel.g, pixel.b)).or_insert(0) += 1;
+                let [r, g, b] = picture
+                    .at(area.x + x, area.y + y)
+                    .expect("line pixels are in the mask, so in the image");
+                *counts.entry(pack(r, g, b)).or_insert(0) += 1;
             }
         }
     }
@@ -865,28 +872,42 @@ mod tests {
                 y: 10,
                 width: 20,
                 height: 10,
+                angle: 0.0,
             },
             crate::report::AreaBox {
                 x: 10,
                 y: 30,
                 width: 10,
                 height: 20,
+                angle: 0.0,
             },
             crate::report::AreaBox {
                 x: 0,
                 y: 0,
                 width: 0,
                 height: 10,
+                angle: 0.0,
             },
             crate::report::AreaBox {
                 x: 0,
                 y: 0,
                 width: 10,
                 height: 0,
+                angle: 0.0,
+            },
+            // Past the right edge at the end of the number range, where
+            // x + width does not fit in a u32.
+            crate::report::AreaBox {
+                x: u32::MAX - 4,
+                y: 10,
+                width: 8,
+                height: 10,
+                angle: 0.0,
             },
         ] {
             assert!(!region_has_accepted_line(
                 &frame,
+                frame.height(),
                 area,
                 Rgb8::WHITE,
                 DEFAULT_TEXT_TOLERANCE

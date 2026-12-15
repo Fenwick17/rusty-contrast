@@ -36,6 +36,7 @@ use crate::frame::Frame;
 use crate::memory::{AreaMemory, Followed, StandingOut};
 use crate::pixel_grid::{Bounds, Counts, Grid, MIN_SHAPE_PIXELS, distance, upper_middle};
 use crate::report::AreaBox;
+use crate::rotated::{Picture, Upright};
 use crate::text_colour::{
     TextColourConfidence, TextColourError, TextColourEstimate, estimate_text_colour,
 };
@@ -238,8 +239,21 @@ pub(crate) struct TextFinder {
 }
 
 impl TextFinder {
-    /// Look at an area that lies inside the frame.
+    /// Look at an area that lies inside the frame before it is turned.
+    ///
+    /// A turned area is looked at in its upright copy, so the text and the
+    /// colours to compare with are given for the pixels of the copy's box.
     pub(crate) fn new(frame: &Frame, area: AreaBox, config: FinderConfig) -> Self {
+        if area.angle == 0.0 {
+            return Self::look(frame, area, area, config);
+        }
+        let upright = Upright::new(frame, area);
+        Self::look(&upright, upright.area, area, config)
+    }
+
+    /// Look at the upright `area` of `picture`. `asked` is the area as it was
+    /// asked about, which is what is remembered.
+    fn look(picture: &impl Picture, area: AreaBox, asked: AreaBox, config: FinderConfig) -> Self {
         let reach = area.width.min(area.height);
         let margin = (reach / 4).max(8);
         let x = area.x.saturating_sub(margin);
@@ -247,22 +261,23 @@ impl TextFinder {
         let window = AreaBox {
             x,
             y,
-            width: (area.x + area.width + margin).min(frame.width()) - x,
-            height: (area.y + area.height + margin).min(frame.height()) - y,
+            width: (area.x + area.width + margin).min(picture.width()) - x,
+            height: (area.y + area.height + margin).min(picture.height()) - y,
+            angle: 0.0,
         };
-        let grid = Grid::new(frame, window);
+        let grid = Grid::new(picture, window);
         let left = (area.x - x) as usize;
         let top = (area.y - y) as usize;
-        let asked = area;
         let area = Bounds {
             left,
             right: left + area.width as usize - 1,
             top,
             bottom: top + area.height as usize - 1,
         };
-        let local = surroundings(frame, window, reach);
-        let contrast: Vec<u8> = (local.iter().zip(&grid.pixels))
-            .map(|(&local, &pixel)| distance(pixel, local))
+        let local = surroundings(picture, window, reach);
+        // A pixel from outside the image never stands out.
+        let contrast: Vec<u8> = (local.iter().zip(&grid.pixels).zip(&grid.outside))
+            .map(|((&local, &pixel), &outside)| if outside { 0 } else { distance(pixel, local) })
             .collect();
         let standing_out = (grid.within(area))
             .filter(|&index| contrast[index] > STANDS_OUT)
@@ -355,7 +370,8 @@ impl TextFinder {
     }
 
     fn matches(&self, index: usize, colour: [u8; 3]) -> bool {
-        distance(self.grid.pixels[index], colour) <= self.config.tolerance
+        !self.grid.outside[index]
+            && distance(self.grid.pixels[index], colour) <= self.config.tolerance
     }
 
     /// Every pixel of one colour, and everything that gradually continues it.
@@ -1027,33 +1043,38 @@ impl Usual {
 }
 
 /// The median colour within `reach` of every pixel of a window. Points on a
-/// coarse grid are worked out, and each pixel takes the nearest one.
-fn surroundings(frame: &Frame, window: AreaBox, reach: u32) -> Vec<[u8; 3]> {
+/// coarse grid are worked out, and each pixel takes the nearest one. Pixels
+/// from outside the image are left out.
+fn surroundings(picture: &impl Picture, window: AreaBox, reach: u32) -> Vec<[u8; 3]> {
     let spacing = (reach / 12).max(1);
     let columns = window.width.div_ceil(spacing);
     let rows = window.height.div_ceil(spacing);
-    let sampled = |at: u32, size: u32| -> Vec<u32> {
-        (at.saturating_sub(reach)..=(at + reach).min(size - 1))
+    let sampled = |at: u32| -> Vec<u32> {
+        (at.saturating_sub(reach)..=at + reach)
             .step_by(spacing as usize)
             .collect()
     };
     let mut points: Vec<[u8; 3]> = Vec::with_capacity((columns * rows) as usize);
     for row in 0..rows {
-        let down = sampled(window.y + row * spacing, frame.height());
+        let down = sampled(window.y + row * spacing);
         // Neighbouring points share most of their columns, so only the columns
         // that change are counted again.
         let mut across: Vec<u32> = Vec::new();
         let mut counts = ColourCounts::new();
         for column in 0..columns {
-            let next = sampled(window.x + column * spacing, frame.width());
+            let next = sampled(window.x + column * spacing);
             for &x in across.iter().filter(|x| next.binary_search(x).is_err()) {
                 for &y in &down {
-                    counts.remove(opaque(frame, x, y));
+                    if let Some(colour) = picture.at(x, y) {
+                        counts.remove(colour);
+                    }
                 }
             }
             for &x in next.iter().filter(|x| across.binary_search(x).is_err()) {
                 for &y in &down {
-                    counts.add(opaque(frame, x, y));
+                    if let Some(colour) = picture.at(x, y) {
+                        counts.add(colour);
+                    }
                 }
             }
             across = next;
@@ -1107,11 +1128,6 @@ impl ColourCounts {
                 .unwrap_or(0)
         })
     }
-}
-
-fn opaque(frame: &Frame, x: u32, y: u32) -> [u8; 3] {
-    let pixel = (frame.pixel(x, y)).expect("samples are kept inside the frame");
-    [pixel.r, pixel.g, pixel.b]
 }
 
 fn bytes(colour: Rgb8) -> [u8; 3] {
@@ -1197,6 +1213,7 @@ mod tests {
             y: 0,
             width: width as u32,
             height: height as u32,
+            angle: 0.0,
         };
         let grid = Grid::new(&frame, asked);
         let contrast: Vec<u8> = (grid.pixels.iter())
@@ -1217,6 +1234,72 @@ mod tests {
             contrast,
             grid,
         }
+    }
+
+    const CONFIG: FinderConfig = FinderConfig {
+        tolerance: DEFAULT_TEXT_TOLERANCE,
+        edge_radius: EDGE,
+    };
+
+    #[test]
+    fn pixels_from_outside_the_image_never_match_or_stand_out() {
+        // A white image with a turned box in its corner: much of the upright
+        // copy round the box is outside the image, and outside pixels are
+        // black. Black would match black and stand out from white.
+        let bytes = frame_bytes(30, 30, |_, _| grey(255));
+        let frame = Frame::new(30, 30, &bytes).expect("frame");
+        let area = AreaBox {
+            x: 0,
+            y: 0,
+            width: 20,
+            height: 10,
+            angle: 45.0,
+        };
+        let finder = TextFinder::new(&frame, area, CONFIG);
+        let outside: Vec<usize> = (0..finder.grid.pixels.len())
+            .filter(|&index| finder.grid.outside[index])
+            .collect();
+        assert!(!outside.is_empty());
+        for index in outside {
+            assert!(!finder.matches(index, grey(0)), "{index}");
+            assert_eq!(finder.contrast[index], 0, "{index}");
+        }
+        // The surroundings are read from the image alone, so they are white
+        // for every pixel of the image, also next to the black outside ones.
+        for index in (0..finder.grid.pixels.len()).filter(|&index| !finder.grid.outside[index]) {
+            assert_eq!(finder.local[index], grey(255), "{index}");
+        }
+        assert!(finder.standing_out.is_empty());
+        assert!(!finder.has_solid_patch(Rgb8::BLACK));
+    }
+
+    #[test]
+    fn a_turned_area_is_read_from_its_upright_copy() {
+        // The picture of `a_turned_box_limits_letter_height_by_the_image_not_the_copy`
+        // in `text_colour.rs`: in the upright copy of the box x=10 y=40 w=30
+        // h=20 turned 90 degrees, two black bars on white are two glyphs 4
+        // wide and 20 high, in columns 2 to 5 and 14 to 17. They are the text:
+        // 160 pixels, and the colour is black. Upright, the same box holds one
+        // bar lying down, 20 long and 4 high, which is no letter.
+        let bytes = frame_bytes(60, 100, |x, y| {
+            let bar = (15..=34).contains(&x) && ((37..=40).contains(&y) || (49..=52).contains(&y));
+            grey(if bar { 0 } else { 255 })
+        });
+        let frame = Frame::new(60, 100, &bytes).expect("frame");
+        let area = AreaBox {
+            x: 10,
+            y: 40,
+            width: 30,
+            height: 20,
+            angle: 90.0,
+        };
+        let found = (TextFinder::new(&frame, area, CONFIG))
+            .in_image(None, &mut AreaMemory::default())
+            .expect("text");
+        assert_eq!(found.colour, Rgb8::BLACK);
+        let glyph = |x: usize| (2..=5).contains(&x) || (14..=17).contains(&x);
+        let expected: Vec<bool> = (0..600).map(|index| glyph(index % 30)).collect();
+        assert_eq!(found.text, expected);
     }
 
     /// Four upright strokes, 8 wide and 60 high, and a block `side` wide and high.
@@ -1394,6 +1477,7 @@ mod tests {
             y: 40,
             width: 7,
             height: 4,
+            angle: 0.0,
         };
         // Reach 24 samples every second pixel. Points are at x 41, 43, 45, 47
         // and y 40, 42; the samples on both sides balance, so each point's
@@ -1416,6 +1500,7 @@ mod tests {
                 y,
                 width: 1,
                 height: 1,
+                angle: 0.0,
             };
             surroundings(&frame, window, 24)[0]
         };
@@ -1436,6 +1521,7 @@ mod tests {
             y: 50,
             width: 3,
             height: 1,
+            angle: 0.0,
         };
         let local = surroundings(&frame, window, 5);
         assert_eq!(local, [[50, 50, 0], [51, 50, 0], [52, 50, 0]]);
@@ -1455,6 +1541,7 @@ mod tests {
                 y,
                 width,
                 height,
+                angle: 0.0,
             };
             let finder = TextFinder::new(&frame, area, config);
             let a = finder.area;
@@ -1494,6 +1581,7 @@ mod tests {
             y: 20,
             width: 20,
             height: 20,
+            angle: 0.0,
         };
         let config = FinderConfig {
             tolerance: 0,
@@ -2066,6 +2154,7 @@ mod tests {
             y: 4,
             width: 192,
             height: 52,
+            angle: 0.0,
         };
         let estimate =
             estimate_area_colour(&frame, area, &mut AreaMemory::default()).expect("estimate");
@@ -2396,6 +2485,7 @@ mod tests {
             y: 4,
             width: 132,
             height: 52,
+            angle: 0.0,
         };
         let estimate =
             estimate_area_colour(&frame, area, &mut AreaMemory::default()).expect("estimate");
@@ -2561,5 +2651,53 @@ mod tests {
     fn an_equal_change_both_ways_is_described_from_top_to_bottom() {
         let both = change((8, 8), |x, y| (100 + 5 * x + 5 * y) as u8).expect("changes");
         assert_eq!(both.change, ColourChange::TopToBottom);
+    }
+
+    /// Design section 5, "Thin strokes": an 80 x 80 white image with three
+    /// strokes of `#1a4bd6`, 2 px wide and 13 px tall, along the local u-axis
+    /// of the 40 x 20 box at (20, 30) turned by `angle`. A pixel is stroke when
+    /// its centre has |v| <= 6 and u in [c - 1, c + 1) for c = -10, 0 or 10.
+    fn thin_strokes(angle: f64) -> Vec<u8> {
+        let (sin, cos) = angle.to_radians().sin_cos();
+        (0..80)
+            .flat_map(|y| (0..80).map(move |x| (x, y)))
+            .flat_map(|(x, y)| {
+                let (dx, dy) = (f64::from(x) + 0.5 - 40.0, f64::from(y) + 0.5 - 40.0);
+                let u = cos * dx + sin * dy;
+                let v = cos * dy - sin * dx;
+                let stroke = v.abs() <= 6.0
+                    && [-10.0, 0.0, 10.0]
+                        .iter()
+                        .any(|c| (c - 1.0..c + 1.0).contains(&u));
+                if stroke {
+                    [0x1a, 0x4b, 0xd6, 255]
+                } else {
+                    [255; 4]
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn thin_strokes_in_a_turned_box_give_their_own_colour() {
+        // The upright copy only copies pixels, so the answer is the painted
+        // colour exactly.
+        let stroke = Rgb8::new(0x1a, 0x4b, 0xd6);
+        for angle in [10.0, 20.0, 30.0] {
+            let bytes = thin_strokes(angle);
+            let frame = Frame::new(80, 80, &bytes).expect("valid frame");
+            let area = AreaBox {
+                x: 20,
+                y: 30,
+                width: 40,
+                height: 20,
+                angle,
+            };
+            let plain = estimate_text_colour(&frame, area).expect("valid area");
+            assert_eq!(plain.colour, Some(stroke), "Method C at {angle} degrees");
+            let mut memory = AreaMemory::default();
+            let found = estimate_area_colour(&frame, area, &mut memory).expect("valid area");
+            assert_eq!(found.colour, Some(stroke), "the finder at {angle} degrees");
+        }
     }
 }

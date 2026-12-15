@@ -500,6 +500,7 @@ pub(crate) fn model_area(box_rect: &BoxRect, width: u32, height: u32) -> Option<
         y: top,
         width: right - left,
         height: bottom - top,
+        angle: 0.0,
     })
 }
 
@@ -601,6 +602,7 @@ pub(crate) fn load_images(repo_root: &Path) -> Result<Vec<ImageData>> {
                     y: area.y,
                     width: area.width,
                     height: area.height,
+                    angle: 0.0,
                 },
                 colour: line_fills.as_ref().map_or(fill, |fills| fills[index]),
             });

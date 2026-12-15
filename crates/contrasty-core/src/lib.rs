@@ -19,6 +19,7 @@ pub mod palette;
 mod pixel_grid;
 pub mod regions;
 pub mod report;
+mod rotated;
 #[cfg(test)]
 mod test_letters;
 pub mod text_colour;

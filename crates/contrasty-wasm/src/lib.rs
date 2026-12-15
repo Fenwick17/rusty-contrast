@@ -75,6 +75,24 @@ struct AreaRequest {
     /// The colour was estimated from the image, not given by the user.
     #[serde(default)]
     estimated: bool,
+    /// Degrees the box is turned about its centre, clockwise on screen. A
+    /// missing angle is 0.
+    #[serde(default)]
+    angle: f64,
+}
+
+/// The area of [`estimate_area_colour`].
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EstimateRequest {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+    /// Degrees the box is turned about its centre, clockwise on screen. A
+    /// missing angle is 0.
+    #[serde(default)]
+    angle: f64,
 }
 
 /// The report and heatmap for one flattened-image analysis.
@@ -515,13 +533,58 @@ fn estimate_text_colour_impl(
     area_width: u32,
     area_height: u32,
 ) -> Result<String, String> {
-    let frame = make_frame(rgba, width, height)?;
     let area = AreaBox {
         x,
         y,
         width: area_width,
         height: area_height,
+        angle: 0.0,
     };
+    estimate_in_area(rgba, width, height, area)
+}
+
+/// [`estimate_text_colour`] for an area given as JSON, which may be turned:
+/// `{"x": 10, "y": 20, "width": 100, "height": 40, "angle": 30}`. A missing
+/// `angle` is 0; any other field is an error. The result is the same JSON.
+///
+/// # Errors
+///
+/// Returns an error if the area JSON is invalid, the pixel buffer length does
+/// not match the dimensions, the area has zero width or height, its angle is
+/// not from -180 to 180, or the area before it is turned is not fully inside
+/// the image.
+#[wasm_bindgen]
+pub fn estimate_area_colour(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    area_json: &str,
+) -> Result<String, JsError> {
+    estimate_area_colour_impl(rgba, width, height, area_json)
+        .map_err(|message| JsError::new(&message))
+}
+
+fn estimate_area_colour_impl(
+    rgba: &[u8],
+    width: u32,
+    height: u32,
+    area_json: &str,
+) -> Result<String, String> {
+    let request: EstimateRequest =
+        serde_json::from_str(area_json).map_err(|error| format!("invalid area JSON: {error}"))?;
+    let area = AreaBox {
+        x: request.x,
+        y: request.y,
+        width: request.width,
+        height: request.height,
+        angle: request.angle,
+    };
+    estimate_in_area(rgba, width, height, area)
+}
+
+/// The estimate for one area as JSON.
+fn estimate_in_area(rgba: &[u8], width: u32, height: u32, area: AreaBox) -> Result<String, String> {
+    let frame = make_frame(rgba, width, height)?;
     let estimate = with_memory(&frame, |memory| {
         core_estimate_area_colour(&frame, area, memory)
     })
@@ -611,7 +674,7 @@ fn parse_request(json: &str) -> Result<ParsedRequest, String> {
             );
             flat.outlined = area.outlined;
             flat.estimated = area.estimated;
-            Ok(flat)
+            Ok(flat.with_angle(area.angle))
         })
         .collect::<Result<Vec<_>, String>>()?;
 
@@ -1232,5 +1295,131 @@ mod tests {
         assert_eq!(status(0), "pass");
         assert_eq!(status(200), "fail");
         assert_eq!(status(0), "pass");
+    }
+
+    /// A 20x20 black image with a white bar 4 wide and 12 tall at (8, 4).
+    fn upright_bar_image() -> Vec<u8> {
+        image(20, 20, [0, 0, 0], (8, 4, 4, 12), [255, 255, 255])
+    }
+
+    #[test]
+    fn a_missing_angle_and_angle_zero_give_the_same_bytes() {
+        let rgba = upright_bar_image();
+        let area = r##""x":2,"y":7,"width":16,"height":6,"colour":"#ffffff""##;
+        let without = analyse_flat_impl(&rgba, 20, 20, &format!(r#"{{"areas":[{{{area}}}]}}"#))
+            .expect("analysis succeeds");
+        let with = analyse_flat_impl(
+            &rgba,
+            20,
+            20,
+            &format!(r#"{{"areas":[{{{area},"angle":0}}]}}"#),
+        )
+        .expect("analysis succeeds");
+        assert_eq!(without.report_json, with.report_json);
+        assert_eq!(without.heatmap_rgba, with.heatmap_rgba);
+        assert!(!with.report_json.contains("angle"), "{}", with.report_json);
+    }
+
+    #[test]
+    fn a_quarter_turned_area_is_measured_where_it_lies() {
+        // The 16x10 box centred on (10, 10) turned 90 degrees covers columns
+        // 5..=14 and rows 2..=17: 160 pixels. The white bar (columns 8..=11,
+        // rows 4..=15) is the 48 text pixels, a share of 0.3. With edge radius 1
+        // the black pixels in columns 7..=12, rows 3..=16 are edges
+        // (84 - 48 = 36), which leaves 160 - 48 - 36 = 76 as background. White
+        // on black is 21:1.
+        let rgba = upright_bar_image();
+        let json = r##"{"areas":[{"x":2,"y":5,"width":16,"height":10,"colour":"#ffffff","angle":90}],"edge_radius":1}"##;
+        let output = analyse_flat_impl(&rgba, 20, 20, json).expect("analysis succeeds");
+        let report: serde_json::Value =
+            serde_json::from_str(&output.report_json).expect("valid JSON");
+        let area = &report["areas"][0];
+        assert_eq!(area["area"]["x"], 2);
+        assert_eq!(area["area"]["y"], 5);
+        assert_eq!(area["area"]["width"], 16);
+        assert_eq!(area["area"]["height"], 10);
+        assert_eq!(area["area"]["angle"], 90.0);
+        assert_eq!(area["text_pixel_count"], 48);
+        assert_eq!(area["background_pixel_count"], 76);
+        assert_eq!(area["status"], "pass");
+        assert_eq!(area["worst_ratio"], 21.0);
+    }
+
+    #[test]
+    fn an_angle_must_be_a_number_of_degrees() {
+        for angle in ["null", r#""30""#] {
+            let error = parse_request(
+                &one_area_request("")
+                    .replace(r#""colour""#, &format!(r#""angle":{angle},"colour""#)),
+            )
+            .unwrap_err();
+            assert!(error.contains("invalid type"), "{angle}: {error}");
+        }
+        let rgba = upright_bar_image();
+        let json =
+            r##"{"areas":[{"x":2,"y":7,"width":16,"height":6,"colour":"#ffffff","angle":200}]}"##;
+        let error = analyse_flat_impl(&rgba, 20, 20, json).unwrap_err();
+        assert!(error.contains("an angle of 200"), "{error}");
+        assert!(error.contains("from -180 to 180"), "{error}");
+    }
+
+    #[test]
+    fn estimate_area_colour_matches_the_positional_export_at_angle_zero() {
+        let rgba = glyph_row_image();
+        let positional =
+            estimate_text_colour_impl(&rgba, 40, 40, 10, 10, 16, 12).expect("valid estimate");
+        for json in [
+            r#"{"x":10,"y":10,"width":16,"height":12}"#,
+            r#"{"x":10,"y":10,"width":16,"height":12,"angle":0}"#,
+        ] {
+            let by_area = estimate_area_colour_impl(&rgba, 40, 40, json).expect("valid estimate");
+            assert_eq!(by_area, positional, "{json}");
+        }
+    }
+
+    #[test]
+    fn estimate_area_colour_rejects_bad_requests() {
+        let rgba = glyph_row_image();
+        let error = estimate_area_colour_impl(
+            &rgba,
+            40,
+            40,
+            r#"{"x":10,"y":10,"width":16,"height":12,"nope":1}"#,
+        )
+        .unwrap_err();
+        assert!(error.contains("unknown field"), "{error}");
+        let error = estimate_area_colour_impl(
+            &rgba,
+            40,
+            40,
+            r#"{"x":10,"y":10,"width":16,"height":12,"angle":-181}"#,
+        )
+        .unwrap_err();
+        assert!(error.contains("from -180 to 180"), "{error}");
+    }
+
+    #[test]
+    fn area_box_names_an_angle_only_when_turned() {
+        let mut area = AreaBox {
+            x: 1,
+            y: 2,
+            width: 3,
+            height: 4,
+            angle: 0.0,
+        };
+        let upright = r#"{"x":1,"y":2,"width":3,"height":4}"#;
+        assert_eq!(serde_json::to_string(&area).expect("serialises"), upright);
+        area.angle = -0.0;
+        assert_eq!(serde_json::to_string(&area).expect("serialises"), upright);
+        area.angle = 30.0;
+        assert_eq!(
+            serde_json::to_string(&area).expect("serialises"),
+            r#"{"x":1,"y":2,"width":3,"height":4,"angle":30.0}"#
+        );
+        area.angle = -90.0;
+        assert_eq!(
+            serde_json::to_string(&area).expect("serialises"),
+            r#"{"x":1,"y":2,"width":3,"height":4,"angle":-90.0}"#
+        );
     }
 }

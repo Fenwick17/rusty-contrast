@@ -2,18 +2,24 @@
 
 use std::collections::VecDeque;
 
-use crate::frame::Frame;
 use crate::report::AreaBox;
+use crate::rotated::Picture;
 
 /// Parts of the text smaller than this are specks, not letters.
 pub(crate) const MIN_SHAPE_PIXELS: usize = 8;
 
-/// The opaque RGB pixels of one rectangle of a frame, row by row.
+/// The opaque RGB pixels of one rectangle of a picture, row by row.
+///
+/// In the upright copy of a turned area some pixels come from outside the
+/// image. They are treated as pixels beyond the side of the grid are: they are
+/// no one's neighbours and are in no square.
 #[derive(Debug)]
 pub(crate) struct Grid {
     pub(crate) width: usize,
     pub(crate) height: usize,
     pub(crate) pixels: Vec<[u8; 3]>,
+    /// Which pixels come from outside the image. Their colour is black.
+    pub(crate) outside: Vec<bool>,
 }
 
 /// How many chosen pixels lie above and to the left of every point, which gives
@@ -87,20 +93,18 @@ impl Bounds {
 }
 
 impl Grid {
-    /// Copy a rectangle that lies inside the frame.
-    pub(crate) fn new(frame: &Frame, area: AreaBox) -> Self {
+    /// Copy a rectangle that lies inside the picture.
+    pub(crate) fn new(picture: &impl Picture, area: AreaBox) -> Self {
         let rows = area.y..area.y + area.height;
-        let pixels = rows
+        let read: Vec<Option<[u8; 3]>> = rows
             .flat_map(|y| (area.x..area.x + area.width).map(move |x| (x, y)))
-            .map(|(x, y)| {
-                let pixel = frame.pixel(x, y).expect("the area is inside the frame");
-                [pixel.r, pixel.g, pixel.b]
-            })
+            .map(|(x, y)| picture.at(x, y))
             .collect();
         Self {
             width: area.width as usize,
             height: area.height as usize,
-            pixels,
+            pixels: read.iter().map(|pixel| pixel.unwrap_or([0; 3])).collect(),
+            outside: read.iter().map(Option::is_none).collect(),
         }
     }
 
@@ -117,12 +121,9 @@ impl Grid {
         (index % self.width, index / self.width)
     }
 
-    /// The pixels up to `radius` away in every direction, including `index`.
-    pub(crate) fn square(
-        &self,
-        index: usize,
-        radius: usize,
-    ) -> impl Iterator<Item = usize> + use<> {
+    /// The pixels up to `radius` away in every direction, including `index`,
+    /// that are in the image.
+    pub(crate) fn square(&self, index: usize, radius: usize) -> impl Iterator<Item = usize> + '_ {
         let (x, y) = self.position(index);
         self.within(
             Bounds {
@@ -133,6 +134,7 @@ impl Grid {
             }
             .grown(radius, self),
         )
+        .filter(|&near| !self.outside[near])
     }
 
     /// Every pixel of a box.
@@ -141,8 +143,8 @@ impl Grid {
         (b.top..=b.bottom).flat_map(move |y| y * width + b.left..=y * width + b.right)
     }
 
-    /// The pixels above, below, left and right.
-    pub(crate) fn neighbours(&self, index: usize) -> impl Iterator<Item = usize> + use<> {
+    /// The pixels above, below, left and right that are in the image.
+    pub(crate) fn neighbours(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
         let (x, y) = self.position(index);
         [
             (y > 0).then(|| index - self.width),
@@ -152,6 +154,7 @@ impl Grid {
         ]
         .into_iter()
         .flatten()
+        .filter(|&next| !self.outside[next])
     }
 
     pub(crate) fn median(&self, indices: impl Iterator<Item = usize>) -> Option<[u8; 3]> {
@@ -206,8 +209,11 @@ impl Grid {
         depth
     }
 
+    /// Whether one of the eight pixels round `index` is beyond the grid or
+    /// outside the image. In a grid with no outside pixels this is a pixel on
+    /// the side of the grid.
     fn on_border(&self, index: usize) -> bool {
-        self.neighbours(index).count() < 4
+        self.square(index, 1).count() < 9
     }
 
     /// The 8-connected parts of `inside`, without the specks.
@@ -219,10 +225,13 @@ impl Grid {
     }
 
     /// Groups of neighbouring pixels outside `taken`, where each step from one
-    /// pixel to the next changes the colour by at most `step`.
+    /// pixel to the next changes the colour by at most `step`. Pixels from
+    /// outside the image are in no group.
     pub(crate) fn similar_groups(&self, taken: &[bool], step: u8) -> Vec<Vec<usize>> {
         self.connected(
-            taken.iter().map(|taken| !taken).collect(),
+            (taken.iter().zip(&self.outside))
+                .map(|(&taken, &outside)| !taken && !outside)
+                .collect(),
             |index| self.neighbours(index),
             |a, b| distance(self.pixels[a], self.pixels[b]) <= step,
         )
@@ -307,6 +316,7 @@ impl Bounds {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frame::Frame;
 
     const B: [u8; 3] = [0, 0, 0];
     const W: [u8; 3] = [255, 255, 255];
@@ -318,6 +328,7 @@ mod tests {
             width: rows[0].len(),
             height: rows.len(),
             pixels: inside.iter().map(|&i| if i { W } else { B }).collect(),
+            outside: vec![false; inside.len()],
         };
         (grid, inside)
     }
@@ -334,6 +345,7 @@ mod tests {
             y: 1,
             width: 2,
             height: 2,
+            angle: 0.0,
         };
         let grid = Grid::new(&frame, area);
         assert_eq!((grid.width, grid.height), (2, 2));
@@ -464,6 +476,91 @@ mod tests {
         assert_eq!(grid.depth(&inside), [1, 1, 1, 1, 2, 1, 1, 1, 1]);
     }
 
+    /// [`picture`], where `o` is a pixel from outside the image.
+    fn picture_with_holes(rows: &[&str]) -> (Grid, Vec<bool>) {
+        let (mut grid, inside) = picture(rows);
+        grid.outside = rows.concat().chars().map(|c| c == 'o').collect();
+        (grid, inside)
+    }
+
+    /// A white picture whose listed pixels are outside the image.
+    struct Holes {
+        width: u32,
+        height: u32,
+        holes: Vec<(u32, u32)>,
+    }
+
+    impl Picture for Holes {
+        fn width(&self) -> u32 {
+            self.width
+        }
+
+        fn height(&self) -> u32 {
+            self.height
+        }
+
+        fn at(&self, x: u32, y: u32) -> Option<[u8; 3]> {
+            (!self.holes.contains(&(x, y))).then_some(W)
+        }
+    }
+
+    #[test]
+    fn a_grid_marks_the_pixels_from_outside_the_image_and_makes_them_black() {
+        let holes = Holes {
+            width: 4,
+            height: 3,
+            holes: vec![(1, 1), (3, 2)],
+        };
+        let area = AreaBox {
+            x: 1,
+            y: 1,
+            width: 3,
+            height: 2,
+            angle: 0.0,
+        };
+        let grid = Grid::new(&holes, area);
+        assert_eq!(grid.outside, [true, false, false, false, false, true]);
+        assert_eq!(grid.pixels, [B, W, W, W, W, B]);
+    }
+
+    #[test]
+    fn outside_pixels_are_no_neighbours_and_in_no_square() {
+        let (grid, _) = picture_with_holes(&[".o.", "o..", "..."]);
+        // The middle pixel, 4, has neighbours 1, 3, 5 and 7; 1 and 3 are gone.
+        assert_eq!(grid.neighbours(4).collect::<Vec<_>>(), [7, 5]);
+        assert_eq!(grid.square(4, 1).collect::<Vec<_>>(), [0, 2, 4, 5, 6, 7, 8]);
+    }
+
+    #[test]
+    fn outside_pixels_count_as_outside_for_depth_also_at_a_corner() {
+        // Without the hole, pixel 6 (row 1, column 1) would be 2 deep and the
+        // middle 3, as in `depth_counts_steps_from_the_outside`. The hole
+        // touches pixel 6 only at a corner, and that makes it the edge of the
+        // stroke, 1 deep, so the middle, next to it, is 2 deep.
+        let (grid, inside) = picture_with_holes(&["o####", "#####", "#####", "#####", "#####"]);
+        #[rustfmt::skip]
+        let expected = [
+            0, 1, 1, 1, 1,
+            1, 1, 2, 2, 1,
+            1, 2, 2, 2, 1,
+            1, 2, 2, 2, 1,
+            1, 1, 1, 1, 1,
+        ];
+        assert_eq!(grid.depth(&inside), expected);
+    }
+
+    #[test]
+    fn outside_pixels_never_join_a_group_or_make_a_path() {
+        // Outside pixels are black. Two black pixels with a hole between them
+        // are two groups, and the hole is in neither.
+        let (grid, _) = picture_with_holes(&[".o."]);
+        assert_eq!(grid.similar_groups(&[false; 3], 0), [vec![0], vec![2]]);
+        // Pixel 0 is text, and every pixel round it is outside, so no other
+        // pixel can be reached from it. Pixel 8 would be 2 away through 4.
+        let (grid, inside) = picture_with_holes(&["#o.", "oo.", "..."]);
+        assert_eq!(grid.nearest(&inside)[8], None);
+    }
+
     #[test]
     fn shapes_join_at_corners_and_leave_out_specks() {
         let (grid, inside) = picture(&[
@@ -484,6 +581,7 @@ mod tests {
             width: 6,
             height: 1,
             pixels: vec![grey(0), grey(8), grey(16), grey(25), grey(30), grey(30)],
+            outside: vec![false; 6],
         };
         let taken = [false, false, false, false, false, true];
         // Steps of 8 join, the step of 9 does not, and taken pixels are left out.

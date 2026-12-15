@@ -20,9 +20,10 @@ use serde::Serialize;
 
 use crate::color::Rgb8;
 use crate::detect::{region_has_accepted_line, within};
-use crate::flat::DEFAULT_TEXT_TOLERANCE;
+use crate::flat::{ANGLES, DEFAULT_TEXT_TOLERANCE};
 use crate::frame::Frame;
 use crate::report::AreaBox;
+use crate::rotated::{Picture, Upright};
 
 /// Per-channel tolerance for a pixel to match a candidate colour.
 pub const TEXT_COLOUR_TOLERANCE: u8 = DEFAULT_TEXT_TOLERANCE;
@@ -90,6 +91,9 @@ pub enum TextColourError {
     /// The area has zero width or height.
     #[error("text colour area has zero width or height")]
     EmptyArea,
+    /// The area's angle is not a number of degrees from -180 to 180.
+    #[error("text colour area angle must be a number of degrees from -180 to 180")]
+    InvalidAngle,
     /// The area is not fully inside the frame.
     #[error(
         "text colour area ({x}, {y}, {width}x{height}) is outside the \
@@ -177,30 +181,43 @@ impl TextColourEstimate {
 /// [`TextColourEstimate::candidates`], in descending score order, so a caller
 /// can offer the top two as suggestions when the estimate is uncertain.
 ///
+/// A turned area is read from its upright copy (`docs/ROTATION-DESIGN.md`):
+/// the box, the ring round it in its own frame and the stroke test all use the
+/// copy, and pixels from outside the image are left out of each. The stroke
+/// test's height limit is still relative to the image's height.
+///
 /// # Errors
 ///
 /// Returns [`TextColourError::EmptyArea`] when `area` has zero width or height,
-/// and [`TextColourError::AreaOutsideFrame`] when `area` is not fully inside
-/// the frame.
+/// and [`TextColourError::AreaOutsideFrame`] when `area`, before it is turned,
+/// is not fully inside the frame.
 pub fn estimate_text_colour(
     frame: &Frame,
     area: AreaBox,
 ) -> Result<TextColourEstimate, TextColourError> {
     validate_area(frame, area)?;
+    if area.angle == 0.0 {
+        return Ok(estimate_in(frame, frame.height(), area));
+    }
+    let upright = Upright::new(frame, area);
+    Ok(estimate_in(&upright, frame.height(), upright.area))
+}
 
-    let pixels = box_pixels(frame, area);
+/// [`estimate_text_colour`] for an upright box inside `picture`.
+fn estimate_in(picture: &impl Picture, image_height: u32, area: AreaBox) -> TextColourEstimate {
+    let pixels = box_pixels(picture, area);
     debug_assert!(
         !pixels.is_empty(),
-        "a validated area has at least one pixel"
+        "a validated area has at least one pixel in the image"
     );
-    let ring = ring_pixels(frame, area);
+    let ring = ring_pixels(picture, area);
     let ring_median = median_colour(&ring)
         .or_else(|| median_colour(&pixels))
         .unwrap_or(Rgb8::BLACK);
 
     let mut valid: Vec<Candidate> = Vec::new();
     for colour in candidate_colours(&pixels) {
-        if !region_has_accepted_line(frame, area, colour, TEXT_COLOUR_TOLERANCE) {
+        if !region_has_accepted_line(picture, image_height, area, colour, TEXT_COLOUR_TOLERANCE) {
             continue;
         }
         let inside = count_matches(&pixels, colour) as f64 / pixels.len() as f64;
@@ -255,16 +272,16 @@ pub fn estimate_text_colour(
         .collect();
 
     match kept.as_slice() {
-        [] => Ok(TextColourEstimate::none()),
+        [] => TextColourEstimate::none(),
         [best, rest @ ..] => {
             let runner_up = rest.first().map_or(0.0, |candidate| candidate.score);
-            Ok(TextColourEstimate {
+            TextColourEstimate {
                 colour: Some(best.colour),
                 confidence: confidence_for(best.score, runner_up),
                 score: best.score,
                 runner_up,
                 candidates,
-            })
+            }
         }
     }
 }
@@ -279,6 +296,9 @@ struct Candidate {
 fn validate_area(frame: &Frame, area: AreaBox) -> Result<(), TextColourError> {
     if area.width == 0 || area.height == 0 {
         return Err(TextColourError::EmptyArea);
+    }
+    if !ANGLES.contains(&area.angle) {
+        return Err(TextColourError::InvalidAngle);
     }
     let right = u64::from(area.x) + u64::from(area.width);
     let bottom = u64::from(area.y) + u64::from(area.height);
@@ -295,28 +315,31 @@ fn validate_area(frame: &Frame, area: AreaBox) -> Result<(), TextColourError> {
     Ok(())
 }
 
-fn box_pixels(frame: &Frame, area: AreaBox) -> Vec<[u8; 3]> {
+/// The pixels of the box that are in the image.
+fn box_pixels(picture: &impl Picture, area: AreaBox) -> Vec<[u8; 3]> {
     let mut pixels = Vec::with_capacity(area.width as usize * area.height as usize);
     for y in area.y..area.y + area.height {
         for x in area.x..area.x + area.width {
-            let pixel = frame
-                .pixel(x, y)
-                .expect("a validated area is inside the frame");
-            pixels.push([pixel.r, pixel.g, pixel.b]);
+            pixels.extend(picture.at(x, y));
         }
     }
     pixels
 }
 
-fn ring_pixels(frame: &Frame, area: AreaBox) -> Vec<[u8; 3]> {
-    let pad = ((TEXT_COLOUR_RING_FRACTION * f64::from(area.height)).round() as u32)
-        .max(TEXT_COLOUR_RING_MIN);
+/// How far the ring reaches out from the box.
+fn ring_padding(area: AreaBox) -> u32 {
+    ((TEXT_COLOUR_RING_FRACTION * f64::from(area.height)).round() as u32).max(TEXT_COLOUR_RING_MIN)
+}
+
+/// The pixels round the box that are in the image.
+fn ring_pixels(picture: &impl Picture, area: AreaBox) -> Vec<[u8; 3]> {
+    let pad = ring_padding(area);
     let left = area.x.saturating_sub(pad);
     let top = area.y.saturating_sub(pad);
     let right = (u64::from(area.x) + u64::from(area.width) + u64::from(pad))
-        .min(u64::from(frame.width())) as u32;
+        .min(u64::from(picture.width())) as u32;
     let bottom = (u64::from(area.y) + u64::from(area.height) + u64::from(pad))
-        .min(u64::from(frame.height())) as u32;
+        .min(u64::from(picture.height())) as u32;
     let box_right = area.x + area.width;
     let box_bottom = area.y + area.height;
 
@@ -327,8 +350,7 @@ fn ring_pixels(frame: &Frame, area: AreaBox) -> Vec<[u8; 3]> {
             if in_box {
                 continue;
             }
-            let pixel = frame.pixel(x, y).expect("the ring is clipped to the frame");
-            pixels.push([pixel.r, pixel.g, pixel.b]);
+            pixels.extend(picture.at(x, y));
         }
     }
     pixels
@@ -507,6 +529,7 @@ mod tests {
                 y: 10,
                 width: 16,
                 height: 12,
+                angle: 0.0,
             },
         );
 
@@ -514,6 +537,100 @@ mod tests {
         assert_eq!(result.confidence, TextColourConfidence::High);
         assert!((result.score - 0.5).abs() < 1e-12, "score {}", result.score);
         assert_eq!(result.runner_up, 0.0);
+    }
+
+    #[test]
+    fn a_turned_box_limits_letter_height_by_the_image_not_the_copy() {
+        // Design section 5, "Height cap". A 60 x 100 white image with two black
+        // bars, x 15 to 34 and y 37 to 40 and 49 to 52. The box x=10 y=40 w=30
+        // h=20 turned 90 degrees has its centre at (25, 50), and its upright
+        // copy's pixel (i, j) of the box is image pixel (34 - j, 35 + i). So
+        // in the copy the bars are two 4 x 20 glyphs in columns 2 to 5 and 14
+        // to 17, 8 apart, the full height of the box.
+        //
+        // Each is 20 high. The limit is 60% of the image's height, 60, so they
+        // make a line: 160 black of the 320 pixels round them, a fill of 0.5.
+        // The ring is 6 out (0.3 x 20) and reads image rows 29 to 34 and 65 to
+        // 70 and columns 9 to 14 and 35 to 40, all white. Black is the only
+        // candidate, with a score of 160 / 600 and no runner-up: High.
+        let white = Rgb8::WHITE;
+        let black = Rgb8::BLACK;
+        let buffer = frame_with(
+            60,
+            100,
+            white,
+            &[(15, 37, 20, 4, black), (15, 49, 20, 4, black)],
+        );
+        let area = AreaBox {
+            x: 10,
+            y: 40,
+            width: 30,
+            height: 20,
+            angle: 90.0,
+        };
+        let result = estimate(&buffer, 60, 100, area);
+        assert_eq!(result.colour, Some(black));
+        assert_eq!(result.confidence, TextColourConfidence::High);
+        let expected = 160.0 / 600.0;
+        assert!(
+            (result.score - expected).abs() < 1e-12,
+            "score {}",
+            result.score
+        );
+        assert_eq!(result.runner_up, 0.0);
+
+        // A copy just big enough for the box and its ring is 20 + 2 x 6 = 32
+        // high, and 60% of that is 19, so its height would reject both glyphs
+        // and leave no colour.
+        let frame = Frame::new(60, 100, &buffer).expect("valid frame");
+        let upright = Upright::new(&frame, area);
+        let copy_height = estimate_in(&upright, 32, upright.area);
+        assert_eq!(copy_height.colour, None);
+    }
+
+    #[test]
+    fn an_angle_must_be_degrees_from_minus_180_to_180() {
+        let buffer = frame_with(20, 20, Rgb8::WHITE, &[]);
+        let frame = Frame::new(20, 20, &buffer).expect("valid frame");
+        let area = |angle| AreaBox {
+            x: 5,
+            y: 5,
+            width: 4,
+            height: 4,
+            angle,
+        };
+        for angle in [-180.0, 45.0, 180.0] {
+            assert!(estimate_text_colour(&frame, area(angle)).is_ok(), "{angle}");
+        }
+        for angle in [-180.5, 181.0, f64::NEG_INFINITY, f64::NAN] {
+            assert_eq!(
+                estimate_text_colour(&frame, area(angle)),
+                Err(TextColourError::InvalidAngle),
+                "{angle}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_turned_box_reads_only_the_pixels_in_the_image() {
+        // The 3 x 22 box at (10, 0) turned 90 degrees, in a 20 x 11 image. In
+        // its upright copy, pixel (i, j) of the box is image pixel
+        // (22 - j, 10 + i), which is in the image for i from -10 to 0 and j
+        // from 3 to 22. The box has 19 of them (i = 0, j = 3 to 21). The ring
+        // is 7 out (0.3 x 22, rounded), so it reaches i = -7 to 9 and j = -7 to
+        // 28: 8 x 20 = 160 in the image, less the box's 19, is 141.
+        let buffer = frame_with(20, 11, Rgb8::WHITE, &[]);
+        let frame = Frame::new(20, 11, &buffer).expect("valid frame");
+        let area = AreaBox {
+            x: 10,
+            y: 0,
+            width: 3,
+            height: 22,
+            angle: 90.0,
+        };
+        let upright = Upright::new(&frame, area);
+        assert_eq!(box_pixels(&upright, upright.area).len(), 19);
+        assert_eq!(ring_pixels(&upright, upright.area).len(), 141);
     }
 
     #[test]
@@ -548,6 +665,7 @@ mod tests {
                 y: 5,
                 width: 40,
                 height: 30,
+                angle: 0.0,
             },
         );
 
@@ -596,6 +714,7 @@ mod tests {
                 y: 10,
                 width: 44,
                 height: 20,
+                angle: 0.0,
             },
         );
 
@@ -639,6 +758,7 @@ mod tests {
                 y: 5,
                 width: 40,
                 height: 30,
+                angle: 0.0,
             },
         );
 
@@ -678,6 +798,7 @@ mod tests {
                 y: 10,
                 width: 44,
                 height: 20,
+                angle: 0.0,
             },
         );
 
@@ -722,6 +843,7 @@ mod tests {
                 y: 10,
                 width: 44,
                 height: 20,
+                angle: 0.0,
             },
         );
 
@@ -770,6 +892,7 @@ mod tests {
                 y: 10,
                 width: 44,
                 height: 20,
+                angle: 0.0,
             },
         );
 
@@ -820,6 +943,7 @@ mod tests {
                 y: 10,
                 width: 44,
                 height: 20,
+                angle: 0.0,
             },
         );
 
@@ -848,6 +972,7 @@ mod tests {
                 y: 10,
                 width: 16,
                 height: 12,
+                angle: 0.0,
             },
         );
 
@@ -869,6 +994,7 @@ mod tests {
                 y: 10,
                 width: 20,
                 height: 20,
+                angle: 0.0,
             },
         );
 
@@ -905,6 +1031,7 @@ mod tests {
                 y: 10,
                 width: 44,
                 height: 20,
+                angle: 0.0,
             },
         );
 
@@ -931,6 +1058,7 @@ mod tests {
                 y: 10,
                 width: 20,
                 height: 20,
+                angle: 0.0,
             },
         );
 
@@ -954,6 +1082,7 @@ mod tests {
                 y: 10,
                 width: 4,
                 height: 12,
+                angle: 0.0,
             },
         );
 
@@ -982,6 +1111,7 @@ mod tests {
                 y: 10,
                 width: 80,
                 height: 80,
+                angle: 0.0,
             },
         );
 
@@ -1017,6 +1147,7 @@ mod tests {
                 y: 0,
                 width: 16,
                 height: 24,
+                angle: 0.0,
             },
         );
 
@@ -1049,6 +1180,7 @@ mod tests {
                 y: 0,
                 width: 16,
                 height: 12,
+                angle: 0.0,
             },
         );
 
@@ -1082,6 +1214,7 @@ mod tests {
                 y: 10,
                 width: 16,
                 height: 12,
+                angle: 0.0,
             },
         );
 
@@ -1223,6 +1356,7 @@ mod tests {
             y: 50,
             width: 20,
             height: 100,
+            angle: 0.0,
         };
         assert_eq!(ring_pixels(&frame, area).len(), 10_800);
     }
@@ -1282,12 +1416,14 @@ mod tests {
                 y: 0,
                 width: 0,
                 height: 1,
+                angle: 0.0,
             },
             AreaBox {
                 x: 0,
                 y: 0,
                 width: 1,
                 height: 0,
+                angle: 0.0,
             },
         ] {
             assert_eq!(
@@ -1307,6 +1443,7 @@ mod tests {
             y: 5,
             width: 6,
             height: 1,
+            angle: 0.0,
         };
         assert_eq!(
             estimate_text_colour(&frame, area),
@@ -1326,6 +1463,7 @@ mod tests {
             y: 0,
             width: 2,
             height: 1,
+            angle: 0.0,
         };
         assert!(matches!(
             estimate_text_colour(&frame, area),
@@ -1342,6 +1480,7 @@ mod tests {
             y: 5,
             width: 5,
             height: 5,
+            angle: 0.0,
         };
         assert!(estimate_text_colour(&frame, area).is_ok());
     }
@@ -1360,6 +1499,7 @@ mod tests {
             y: 10,
             width: 16,
             height: 12,
+            angle: 0.0,
         };
         let first = estimate(&buffer, 40, 40, area);
         let second = estimate(&buffer, 40, 40, area);
@@ -1389,6 +1529,7 @@ mod tests {
                 y: y % frame_height,
                 width: (width % (frame_width - x % frame_width)) + 1,
                 height: (height % (frame_height - y % frame_height)) + 1,
+                angle: 0.0,
             };
 
             let first = estimate_text_colour(&frame, area).expect("area is inside");
@@ -1434,7 +1575,7 @@ mod tests {
             let buffer = vec![255; (frame_width * frame_height * 4) as usize];
             let frame = Frame::new(frame_width, frame_height, &buffer)
                 .expect("valid frame");
-            let area = AreaBox { x, y, width, height };
+            let area = AreaBox { x, y, width, height, angle: 0.0 };
             let result = estimate_text_colour(&frame, area);
 
             if width == 0 || height == 0 {

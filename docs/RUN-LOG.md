@@ -2,6 +2,103 @@
 
 Investigations, stops and results that do not belong in `docs/DECISIONS.md`.
 
+## 2026-12-15: rotated areas, slice 1 (stopped at step 2, then answered; finished)
+
+Branch `rotation-core`. Done: step 1, the angle-0 parity tests
+(`crates/contrasty-cli/tests/rotation_parity.rs`: 35 flat cases, 17 corpus
+images, 40 model boxes; they pass on unchanged code, and every output was
+saved to compare with the finished slice). Written but not committed:
+`AreaMask` with the 45-degree 12-pixel test and tests for quarter turns,
+half turns and clipping.
+
+Before: Method C on the 42 corpus lines gives 33 High (32 correct; the wrong
+one is `cursive-overlap.jpg` line 1, known), 8 Low (5 correct), 1 None. The
+brief's "31 High, 8 Low, 1 None" is the count from before `cursive-overlap.jpg`.
+`cargo eval-detect --gradient --real` gives High right 319, High wrong 5, not
+High 54.
+
+Stopped because two rules need a choice that the design does not make.
+
+1. **Copy pixels from outside the image.** Section 2 says they "are marked
+   outside", but the finder and the estimator have no outside pixel inside
+   their rectangle: today they only clip rectangles to the frame. Near an image
+   edge the copy's margin (the finder's window plus the reach of its
+   surroundings, about 1.25 times the shorter side plus 8 px, and the
+   estimator's ring) reaches outside the image, so this cannot be avoided.
+   - A. Treat them as pixels beyond the frame are treated today: never text,
+     never standing out, skipped by the surroundings, ring, box and candidate
+     masks, and outside for neighbours and stroke depth. This follows the
+     design, but it adds an outside check to about a dozen grid and finder
+     functions, each needing its own test for the mutation run.
+   - B. Give them the colour of the nearest image pixel. No new colours and
+     almost no finder changes, but they are not marked outside: border pixels
+     are repeated outwards and can change what stands out near the edge.
+2. **The 30-degree bar fixture.** Boxes have whole-pixel positions, so a 20 x 4
+   box always has its centre on a whole pixel and its pixel centres at the same
+   offsets wherever it is placed. At 30 degrees the closest centre is 0.013 px
+   from an edge, so "no pixel centre within 0.05 px of an edge" cannot be met.
+   Of the nearby choices only 20 x 4 at 31 degrees meets it (0.054 px).
+   Rounding error is about 1e-15 px, so 0.013 px is still unambiguous.
+
+Also open, not blocking step 3:
+
+3. **A turned box that leaves the image.** The core checks only the unturned
+   box today. Section 2 clips the mask to the image; section 3 has the page
+   keep a turned box inside the image. Should the core reject a turned box
+   whose corners leave the image, as it rejects an unturned one?
+4. **The mutation run.** `cargo mutate --full` runs every mutant in all of
+   core, not only the changed files, and the standing rules keep mutants on
+   GitHub. `cargo mutate` with no flag runs the changed files on a quarter of
+   the cores.
+
+**Answered by Adam, 2026-12-15:** 1 A (as beyond the frame); 2 keep 30 degrees
+and record that the 0.05 px rule is not met; 3 clip the mask, so the core
+checks only the unturned box as today; 4 mutants on GitHub only. Work went on.
+
+5. **Step 4, a pixel centre on the far edge.** Section 2 maps an image pixel
+   inside the mask to copy pixel `(floor(u + w/2), floor(v + h/2))`. Edges count
+   as inside, so a centre at `u = w/2` maps to column `w`, one past the box's
+   last copy column, where the finder has no class (likewise `v = h/2`). This
+   happens for every quarter turn of a box with one odd and one even side.
+   Asked Adam whether to use the box's last copy column (`w - 1`), which is
+   the nearest copy pixel of the box, or leave such pixels unmeasured.
+   **Answered by Adam, 2026-12-15:** the last copy column (and row).
+
+Recorded, not asked: section 5's overlap fixture says a pair 0.5 px apart does
+not overlap and "the same pair 0.5 px closer does", but 0.5 px closer is
+touching, which section 2's rule says is no overlap. The tests follow the rule:
+0.5 px apart and touching along an edge or at a corner do not overlap, 0.5 px
+into each other does.
+
+Not a question, recorded: the core rejects an angle that is not a finite number
+from -180 to 180, by the rule section 1 gives for the areas file.
+
+Also recorded, choices the design leaves open:
+
+- The upright copy is not stored. Each copy pixel is read from the image on
+  demand (nearest pixel), so a turned area allocates nothing extra.
+- The WASM `estimate_text_colour` keeps its seven arguments and angle 0. A
+  turned area is estimated with a new export, `estimate_area_colour(rgba, width,
+  height, area_json)`, whose JSON takes an optional `angle`, so the page needs
+  no change in this slice.
+- The text share of a turned area still divides by `w x h`, the box's own area.
+
+### Result
+
+All seven steps are done, one commit each.
+
+- **Parity:** at angle 0 the report JSON, heatmap, maps, warnings, regions and
+  estimates are byte for byte the same as before, for the 35 flat cases, 17
+  corpus images and 40 model boxes, after steps 3 to 6.
+- **Thin strokes:** `#1a4bd6` exactly at 10, 20 and 30 degrees on the first
+  run, from both Method C (High) and the finder. The doubled copy was not
+  needed.
+- **144-pixel 45-degree fixture:** 4 text, 108 background, 21:1, on the
+  one-colour path, as worked out in the design.
+- **Corpus after:** unchanged. Method C 33 High (32 correct), 8 Low (5 correct),
+  1 None, and its JSON is byte for byte the same; `--gradient --real` High right
+  319, High wrong 5, not High 54.
+
 ## 2026-12-12: same colour across lines (STOPPED)
 
 The rule was written and committed in `docs/DECISIONS.md` ("Same colour across

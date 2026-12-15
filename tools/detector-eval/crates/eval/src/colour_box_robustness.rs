@@ -35,6 +35,7 @@ pub(crate) const NAMED_AREA: AreaBox = AreaBox {
     y: 86,
     width: 156,
     height: 44,
+    angle: 0.0,
 };
 pub(crate) const NAMED_TRUTH: &str = "fffdff";
 
@@ -617,6 +618,7 @@ fn clamp_box(
         y: top,
         width: right - left,
         height: bottom - top,
+        angle: 0.0,
     }
 }
 
@@ -738,6 +740,7 @@ mod tests {
             y,
             width,
             height,
+            angle: 0.0,
         }
     }
 

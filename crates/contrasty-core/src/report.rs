@@ -131,12 +131,23 @@ pub struct Report {
 }
 
 /// The pixel box of one flat-mode area, in full-image coordinates.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+///
+/// `x`, `y`, `width` and `height` are the box before it is turned. `angle` turns
+/// it about its centre, in degrees, clockwise on screen; at 0 the area is the
+/// box. The report leaves `angle` out when it is 0.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct AreaBox {
     pub x: u32,
     pub y: u32,
     pub width: u32,
     pub height: u32,
+    #[serde(skip_serializing_if = "is_upright")]
+    pub angle: f64,
+}
+
+/// Whether an angle leaves a box as it is. Serde passes it by reference.
+fn is_upright(angle: &f64) -> bool {
+    *angle == 0.0
 }
 
 /// Settings used for a flattened-image check.
@@ -235,12 +246,7 @@ pub fn build_flat_report(
             let total = area_result.regions.len();
             let shown = total.min(max_regions);
             FlatAreaReport {
-                area: AreaBox {
-                    x: finding.area.x,
-                    y: finding.area.y,
-                    width: finding.area.width,
-                    height: finding.area.height,
-                },
+                area: finding.area.bounds(),
                 colour: hex_colour(finding.area.colour),
                 text_pixel_count: finding.text_pixel_count,
                 background_pixel_count: finding.background_pixel_count,
@@ -432,7 +438,8 @@ mod tests {
                 x: 3,
                 y: 4,
                 width: 5,
-                height: 6
+                height: 6,
+                angle: 0.0,
             }
         );
         assert_eq!(area_report.colour, "#0a141e");
@@ -568,5 +575,13 @@ mod tests {
         assert_eq!(report.from, "#ffdd00");
         assert_eq!(report.to, "#ff9e00");
         assert_eq!(report.change, ColourChange::TopToBottom);
+    }
+
+    #[test]
+    fn only_an_angle_of_0_leaves_a_box_upright() {
+        assert!(is_upright(&0.0));
+        assert!(is_upright(&-0.0));
+        assert!(!is_upright(&30.0));
+        assert!(!is_upright(&-90.0));
     }
 }
