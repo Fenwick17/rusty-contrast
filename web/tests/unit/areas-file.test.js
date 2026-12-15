@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   AREAS_SCHEMA_VERSION,
@@ -593,4 +596,128 @@ test('parseAreasFile rejects a non-boolean outlined value', () => {
     ok: false,
     error: 'Area 1 has an invalid outlined value "yes". Use true or false.',
   });
+});
+
+// Rotated areas (docs/ROTATION-DESIGN.md section 1). The angle is optional and
+// additive at schema_version 1: missing means 0, it is saved only when it is
+// not 0, and -180 and 180 are the same turn.
+
+function withAngle(angle) {
+  return file({
+    areas: [{ x: 0, y: 0, width: 10, height: 10, colour: '#ffffff', angle }],
+  });
+}
+
+// In memory an area at angle 0 has no `angle` key, like the other optional
+// markers, so an upright area is exactly today's object.
+const UPRIGHT = { x: 0, y: 0, width: 10, height: 10, colour: '#ffffff' };
+
+test('parseAreasFile loads a missing angle as 0', () => {
+  assert.deepEqual(parse(file()).areas, [UPRIGHT]);
+});
+
+test('parseAreasFile loads angle 0 as 0', () => {
+  assert.deepEqual(parse(withAngle(0)).areas, [UPRIGHT]);
+});
+
+test('parseAreasFile loads a valid angle and both ends of the range', () => {
+  for (const [angle, expected] of [
+    [30, 30],
+    [-45.5, -45.5],
+    [180, 180],
+    [-180, 180],
+  ]) {
+    const result = parse(withAngle(angle));
+    assert.equal(result.ok, true, String(angle));
+    assert.equal(result.areas[0].angle, expected, String(angle));
+  }
+});
+
+test('parseAreasFile rejects an angle that is not a number', () => {
+  for (const [angle, shown] of [
+    ['30', '"30"'],
+    [null, 'null'],
+    [true, 'true'],
+  ]) {
+    assert.deepEqual(parse(withAngle(angle)), {
+      ok: false,
+      error: `Area 1 has an angle of ${shown}. Use a number of degrees from -180 to 180.`,
+    });
+  }
+});
+
+test('parseAreasFile rejects an angle outside -180 to 180', () => {
+  // 1e309 is written into the JSON text by hand: JSON.parse reads it as
+  // Infinity, and JSON.stringify could not write it.
+  const infinite = file().replace('"colour":"#ffffff"', '"colour":"#ffffff","angle":1e309');
+  for (const [text, shown] of [
+    [withAngle(-180.5), '-180.5'],
+    [withAngle(181), '181'],
+    [infinite, 'Infinity'],
+  ]) {
+    assert.deepEqual(parse(text), {
+      ok: false,
+      error: `Area 1 has an angle of ${shown}. Use a number of degrees from -180 to 180.`,
+    });
+  }
+});
+
+test('parseAreasFile names the area with the bad angle', () => {
+  const good = { x: 0, y: 0, width: 10, height: 10, colour: '#ffffff' };
+  const result = parse(
+    file({ areas: [good, { ...good, x: 20 }, { ...good, x: 40, angle: 200 }] }),
+  );
+  assert.deepEqual(result, {
+    ok: false,
+    error: 'Area 3 has an angle of 200. Use a number of degrees from -180 to 180.',
+  });
+});
+
+test('an angle is saved only when it is not 0 and round-trips', () => {
+  const area = { x: 1, y: 2, width: 10, height: 20, colour: '#ffffff' };
+  const built = buildAreasFile({
+    imageName: 'photo.png',
+    imageWidth: 400,
+    imageHeight: 200,
+    areas: [
+      { ...area, angle: 0 },
+      { ...area, x: 50, angle: 30 },
+      { ...area, x: 100 },
+    ],
+    settings: {},
+  });
+  assert.equal(built.schema_version, 1);
+  assert.deepEqual(built.areas, [
+    area,
+    { ...area, x: 50, angle: 30 },
+    { ...area, x: 100 },
+  ]);
+  assert.deepEqual(parse(file({ areas: built.areas })).areas, built.areas);
+});
+
+test('every corpus areas file loads and saves back byte for byte', () => {
+  const dir = path.join(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '../../../tests/corpus/real',
+  );
+  const names = readdirSync(dir).filter((name) => name.endsWith('.areas.json'));
+  assert.equal(names.length > 0, true);
+  for (const name of names) {
+    const text = readFileSync(path.join(dir, name), 'utf8');
+    const { image } = JSON.parse(text);
+    const result = parseAreasFile(text, {
+      imageWidth: image.width,
+      imageHeight: image.height,
+      parseColour,
+    });
+    assert.equal(result.ok, true, name);
+    const saved = buildAreasFile({
+      imageName: result.imageName,
+      imageWidth: image.width,
+      imageHeight: image.height,
+      areas: result.areas,
+      settings: result.settings,
+    });
+    assert.equal(`${JSON.stringify(saved, null, 2)}\n`, text, name);
+  }
 });

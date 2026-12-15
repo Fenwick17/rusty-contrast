@@ -43,7 +43,8 @@ export function areasFileName(imageName) {
  * `colour_estimated: true`. An area whose colour was chosen from a
  * low-confidence suggestion carries `colourSuggested: true`, written as the
  * optional additive `colour_suggested: true`. An area the user marked as
- * outlined text carries `outlined: true`. `settings` is the analysis
+ * outlined text carries `outlined: true`. A rotated area carries `angle`
+ * in degrees, written only when it is not 0. `settings` is the analysis
  * request without the areas; only finite numbers are kept, so the file stays
  * small and deterministic.
  */
@@ -77,6 +78,7 @@ export function buildAreasFile({
         colourEstimated,
         colourSuggested,
         outlined,
+        angle,
       }) => {
         const area = {
           x: Math.round(x),
@@ -95,6 +97,11 @@ export function buildAreasFile({
         }
         if (outlined === true) {
           area.outlined = true;
+        }
+        // A rotated area saves its angle; an upright one leaves it out, so
+        // files with no rotation are unchanged.
+        if (typeof angle === 'number' && angle !== 0) {
+          area.angle = angle;
         }
         return area;
       },
@@ -268,6 +275,31 @@ export function parseAreasFile(text, { imageWidth, imageHeight, parseColour }) {
       };
     }
 
+    // The angle is optional and additive: degrees clockwise about the box
+    // centre, with x, y, width and height the unrotated box. A missing angle
+    // is 0. -180 and 180 are the same turn and load as 180.
+    let angle = 0;
+    if (raw.angle !== undefined) {
+      if (
+        typeof raw.angle !== 'number' ||
+        !Number.isFinite(raw.angle) ||
+        raw.angle < -180 ||
+        raw.angle > 180
+      ) {
+        const shown =
+          typeof raw.angle === 'number'
+            ? String(raw.angle)
+            : JSON.stringify(raw.angle);
+        return {
+          ok: false,
+          error:
+            `${label} has an angle of ${shown}. ` +
+            'Use a number of degrees from -180 to 180.',
+        };
+      }
+      angle = raw.angle === -180 ? 180 : raw.angle;
+    }
+
     const area = {
       x,
       y,
@@ -283,6 +315,9 @@ export function parseAreasFile(text, { imageWidth, imageHeight, parseColour }) {
     }
     if (raw.outlined) {
       area.outlined = true;
+    }
+    if (angle !== 0) {
+      area.angle = angle;
     }
     areas.push(area);
   }

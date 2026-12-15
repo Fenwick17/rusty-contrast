@@ -609,6 +609,32 @@ Method, experiment and results: "Letters hidden by their own colour" in `docs/DE
 - **No header rules.** Netlify compresses `.wasm` with brotli; this was seen on another site with a file of 16 MB after compression. Its default caching asks for a fresh copy each time, which is right because file names do not change between versions.
 - **Cost.** The Free plan has a hard monthly limit of 300 credits and cannot bill more. A production deploy uses 15 and 1 GB of traffic uses 20; deploy previews are free. When the credits run out, every site in the account is paused until the next month. Builds are skipped when nothing the site is made from changed.
 
+## Rotated areas: the areas file and the CLI (2026-12-15)
+
+Design: `docs/ROTATION-DESIGN.md` sections 1 and 6 (slice 2). The core and WASM request already
+take an `angle` (slice 1).
+
+- **Areas file.** It stays at `schema_version` 1. Each area may have an `angle`: degrees, clockwise
+  on screen, about the box centre, with `x`, `y`, `width` and `height` the unrotated box. A
+  missing `angle` is 0, and `angle` is written only when it is not 0, so every existing file loads
+  and saves byte for byte as before (a unit test checks every corpus `.areas.json`).
+- **Validation.** A present `angle` must be a finite number from -180 to 180; -180 loads as 180.
+  Anything else is rejected with an error naming the area, such as "Area 2 has an angle of 200.
+  Use a number of degrees from -180 to 180." A non-finite number (`1e309` in the file) is shown
+  as `Infinity`.
+- **On the page.** A loaded angle is kept on the area and sent with the analysis request, so a
+  rotated area is measured rotated. An upright area sends exactly the request it sent before.
+  There is no handle, field or key for the angle yet (slice 3).
+- **Older pages.** A page from before this change ignores `angle` and measures the upright box
+  without a warning. This is accepted as part of the additive approach.
+- **CLI.** `--area x,y,w,h,colour[,angle]`: an optional sixth field in degrees, -180 to 180,
+  with -180 read as 180. A bad value is a usage error: "angle must be a number of degrees from
+  -180 to 180, got ...". The text report adds ", turned N degrees" to a turned area; the JSON
+  report has `angle` on the area only when it is not 0. `visual_check` draws a turned area's
+  outline turned about its centre; its crops are still of the unrotated box.
+- **Not yet.** The page's colour estimate, the Find text overlap check and the drawn boxes still
+  treat a loaded area as upright. They come with slice 3.
+
 ## Accessibility (WCAG 2.2 AA)
 
 - The web UI targets WCAG 2.2 AA in light, dark and forced-colors modes. The success-criterion checklist, the automated coverage split and the pending manual audit live in `docs/ACCESSIBILITY.md`. That document states "targets WCAG 2.2 AA, manual audit pending"; no conformance is claimed.

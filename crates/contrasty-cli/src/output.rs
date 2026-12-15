@@ -143,8 +143,14 @@ fn print_area_summary(
     let finding = &area_result.finding;
     let area = finding.area;
     let verdict = status_verdict(finding.status);
+    // An upright area prints exactly as before; a turned one names its angle.
+    let turned = if area.angle == 0.0 {
+        String::new()
+    } else {
+        format!(", turned {} degrees", area.angle)
+    };
     println!(
-        "  area {number}: box ({}, {}) {}x{}, text colour {}",
+        "  area {number}: box ({}, {}) {}x{}{turned}, text colour {}",
         area.x,
         area.y,
         area.width,

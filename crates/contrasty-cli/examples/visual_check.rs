@@ -1063,11 +1063,12 @@ fn flat_area_block(
     };
 
     Ok(format!(
-        "<h3>Area {index}: box ({x}, {y}) {w}x{h}, text colour {colour}</h3>\n<p><strong>{verdict}</strong> — text pixels {text} ({text_share:.2}% of the box area), background pixels {background}, worst {worst:.2}:1, median {median:.2}:1, failing {failing:.2}%</p>\n{badges}\n{note}\n<p><strong>Bands:</strong> pass {pass} ({pass_pct:.2}%), fail {fail} ({fail_pct:.2}%), severe {severe} ({severe_pct:.2}%)</p>\n<p><strong>Regions:</strong> {total} total{omitted}</p>\n<ul>{region_lines}</ul>\n{dominant}\n<div class=\"crops\">\n<figure><img class=\"zoom\" src=\"{case_name}/{original_crop}\" alt=\"Zoomed original crop of area {index} for {case_name}\"><figcaption>Original, area {index} (2x)</figcaption></figure>\n<figure><img class=\"zoom\" src=\"{case_name}/{heatmap_crop}\" alt=\"Zoomed heatmap crop of area {index} for {case_name}\"><figcaption>Heatmap, area {index} (2x)</figcaption></figure>\n</div>\n{classification}\n{legend}",
+        "<h3>Area {index}: box ({x}, {y}) {w}x{h}{turned}, text colour {colour}</h3>\n<p><strong>{verdict}</strong> — text pixels {text} ({text_share:.2}% of the box area), background pixels {background}, worst {worst:.2}:1, median {median:.2}:1, failing {failing:.2}%</p>\n{badges}\n{note}\n<p><strong>Bands:</strong> pass {pass} ({pass_pct:.2}%), fail {fail} ({fail_pct:.2}%), severe {severe} ({severe_pct:.2}%)</p>\n<p><strong>Regions:</strong> {total} total{omitted}</p>\n<ul>{region_lines}</ul>\n{dominant}\n<div class=\"crops\">\n<figure><img class=\"zoom\" src=\"{case_name}/{original_crop}\" alt=\"Zoomed original crop of area {index} for {case_name}\"><figcaption>Original, area {index} (2x)</figcaption></figure>\n<figure><img class=\"zoom\" src=\"{case_name}/{heatmap_crop}\" alt=\"Zoomed heatmap crop of area {index} for {case_name}\"><figcaption>Heatmap, area {index} (2x)</figcaption></figure>\n</div>\n{classification}\n{legend}",
         x = area.x,
         y = area.y,
         w = area.width,
         h = area.height,
+        turned = turned_text(&area),
         colour = hex_colour(area.colour),
         verdict = verdict,
         text = finding.text_pixel_count,
@@ -1376,14 +1377,29 @@ fn area_overlay_svg(
     for (index, area) in areas.iter().enumerate() {
         let label = index + 1;
         let accessible = format!(
-            "Area {label}: box ({}, {}) {}x{}",
-            area.x, area.y, area.width, area.height
+            "Area {label}: box ({}, {}) {}x{}{}",
+            area.x,
+            area.y,
+            area.width,
+            area.height,
+            turned_text(area)
         );
         svg.push_str(&format!(
             "<g role=\"group\" aria-label=\"{}\">\n",
             escape(&accessible)
         ));
         svg.push_str(&format!("<title>{}</title>\n", escape(&accessible)));
+        // A turned area is drawn as its unrotated box turned about the box
+        // centre; SVG's rotate() is clockwise on screen, as the angle is.
+        let turned = area.angle != 0.0;
+        if turned {
+            svg.push_str(&format!(
+                "<g transform=\"rotate({} {} {})\">\n",
+                area.angle,
+                f64::from(area.x) + f64::from(area.width) / 2.0,
+                f64::from(area.y) + f64::from(area.height) / 2.0
+            ));
+        }
         svg.push_str(&format!(
             "<rect x=\"{x}\" y=\"{y}\" width=\"{w}\" height=\"{h}\" fill=\"none\" stroke=\"#000000\" stroke-width=\"4\" />\n",
             x = area.x,
@@ -1409,10 +1425,23 @@ fn area_overlay_svg(
             ty = area.y + label_height - font_size / 3,
             label = label
         ));
+        if turned {
+            svg.push_str("</g>\n");
+        }
         svg.push_str("</g>\n");
     }
     svg.push_str("</svg>\n");
     svg
+}
+
+/// ", turned N degrees" for a turned area, and nothing for an upright one, so
+/// upright areas are described exactly as before.
+fn turned_text(area: &FlatArea) -> String {
+    if area.angle == 0.0 {
+        String::new()
+    } else {
+        format!(", turned {} degrees", area.angle)
+    }
 }
 
 /// The figure that shows the inline overlay and links to the full-size SVG.
@@ -1572,6 +1601,39 @@ mod tests {
         assert!(html.contains("Area 1: box (10, 20) 30x40"), "{html}");
         assert!(html.contains("Area 2: box (50, 60) 70x80"), "{html}");
         assert!(html.contains("href=\"demo/areas.svg\""), "{html}");
+    }
+
+    #[test]
+    fn a_turned_area_is_outlined_turned_about_its_centre() {
+        // Box (10, 20) 30x40 has its centre at (10 + 15, 20 + 20) = (25, 40).
+        // SVG's rotate(a cx cy) turns clockwise on screen, as the angle does.
+        let areas = [FlatArea::new(10, 20, 30, 40, Rgb8::WHITE).with_angle(30.0)];
+        let svg = area_overlay_svg("demo", 200, 300, &areas, "image.png");
+        assert!(
+            svg.contains("Area 1: box (10, 20) 30x40, turned 30 degrees"),
+            "{svg}"
+        );
+        assert!(svg.contains("<g transform=\"rotate(30 25 40)\">"), "{svg}");
+        assert_eq!(svg.matches("rotate(").count(), 1, "{svg}");
+    }
+
+    #[test]
+    fn an_upright_area_has_no_turn_and_the_same_outline_as_before() {
+        let upright = [FlatArea::new(10, 20, 30, 40, Rgb8::WHITE)];
+        let svg = area_overlay_svg("demo", 200, 300, &upright, "image.png");
+        assert!(!svg.contains("rotate("), "{svg}");
+        assert!(!svg.contains("turned"), "{svg}");
+        assert!(
+            svg.contains(
+                "<g role=\"group\" aria-label=\"Area 1: box (10, 20) 30x40\">\n<title>Area 1: box (10, 20) 30x40</title>\n<rect x=\"10\" y=\"20\" width=\"30\" height=\"40\" fill=\"none\" stroke=\"#000000\" stroke-width=\"4\" />\n"
+            ),
+            "{svg}"
+        );
+        // A half-pixel centre is written as it is: box (0, 0) 5x3 at -45
+        // turns about (2.5, 1.5).
+        let odd = [FlatArea::new(0, 0, 5, 3, Rgb8::WHITE).with_angle(-45.0)];
+        let svg = area_overlay_svg("demo", 200, 300, &odd, "image.png");
+        assert!(svg.contains("rotate(-45 2.5 1.5)"), "{svg}");
     }
 
     #[test]
