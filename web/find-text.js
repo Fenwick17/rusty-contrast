@@ -1,8 +1,16 @@
 // Pure helpers for turning found text lines into areas. No DOM, so they run
 // under `node --test` unchanged.
 
-/** True when two areas share a pixel. Areas that only touch do not overlap. */
+import { isTurned, turnedAreasOverlap } from './state.js';
+
+/**
+ * True when two areas share a pixel. Areas that only touch do not overlap.
+ * When either is turned, the core's separating-axis rule decides.
+ */
 export function areasOverlap(a, b) {
+  if (isTurned(a) || isTurned(b)) {
+    return turnedAreasOverlap(a, b);
+  }
   return (
     a.x < b.x + b.width &&
     b.x < a.x + a.width &&
