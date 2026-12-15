@@ -633,7 +633,40 @@ take an `angle` (slice 1).
   report has `angle` on the area only when it is not 0. `visual_check` draws a turned area's
   outline turned about its centre; its crops are still of the unrotated box.
 - **Not yet.** The page's colour estimate, the Find text overlap check and the drawn boxes still
-  treat a loaded area as upright. They come with slice 3.
+  treat a loaded area as upright. They come with slice 3. (Done in slice 3; see "Rotated areas:
+  the page".)
+
+## Rotated areas: the page (2026-12-15)
+
+Design: `docs/ROTATION-DESIGN.md` section 3 (slice 3). Choices made while building it that the
+design does not spell out:
+
+- **Turning past the image.** A turn never moves the box. The stored box (`x`, `y`, width and
+  height) stays inside the image under today's rule for moves; turned corners that reach past the
+  image are clipped by the check. Resizing a turned box is clamped the same way.
+- **Resizing in the box's frame.** The drag is turned into the box's frame and rounded to whole
+  pixels; the opposite edges stay where they are on screen, then the stored box is rounded to
+  whole pixels, so an edge can drift by up to half a pixel.
+- **Keys.** `]` turns clockwise and `[` anticlockwise. With Shift many layouts type `}` and `{`,
+  so those count too. With Ctrl, Alt or Meta the keys are left to the browser and assistive
+  technology.
+- **Announcements.** Turning with the keys is announced, debounced. Turning with the handle or the
+  field is not, as moves with the pointer and the position fields are not. An invalid angle is
+  announced at once when the field is left ("Area 1 angle not changed. ..."). The overlap
+  sentence uses the page's area numbers and names an area the turned one overlaps.
+- **When the angle error shows.** A number out of range shows the error while typing. An empty or
+  unfinished entry, such as "-", shows it only when the field is left, so typing a minus sign does
+  not flash an error.
+- **The angle field** takes a whole row of the position grid. The four position fields are now in
+  a group named "Area N position and size", so the field can be named "Angle (degrees)".
+- **The rotate handle** is round, with an arrow icon, 24 CSS px from the edge it sits outside,
+  and kept inside the image like the resize handles.
+- **Turned boxes** are clipped to the image while any area is turned, so the page never scrolls
+  sideways; upright boxes are drawn exactly as before. The area number is drawn upright at the
+  box's own top-left corner.
+- **The colour estimate** of a turned area uses `estimate_area_colour`, which reads an upright
+  copy (slice 1). Upright areas still use the old call. Find text and Add area use the
+  separating-axis overlap test for turned areas.
 
 ## Accessibility (WCAG 2.2 AA)
 

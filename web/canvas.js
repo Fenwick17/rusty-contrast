@@ -5,11 +5,15 @@
 // mapped back through `canvasPointToImage`.
 
 import {
+  angleFromDrag,
   areaAtPoint,
   canvasPointToImage,
+  isTurned,
   moveArea,
   rectFromPoints,
   resizeArea,
+  turnedCorners,
+  withAngle,
 } from './state.js';
 
 const STATUS_STYLE = {
@@ -57,6 +61,27 @@ function strokeTwoTone(context, box, dash, lineWidth) {
   context.strokeStyle = OUTLINE_LIGHT;
   context.lineWidth = lineWidth;
   stroke(lineWidth);
+  context.restore();
+}
+
+/**
+ * Stroke an area's outline. A turned area is drawn as its unturned box turned
+ * about the box centre; an upright one exactly as before.
+ */
+function strokeArea(context, area, dash, lineWidth) {
+  if (!isTurned(area)) {
+    strokeTwoTone(context, area, dash, lineWidth);
+    return;
+  }
+  context.save();
+  context.translate(area.x + area.width / 2, area.y + area.height / 2);
+  context.rotate((area.angle * Math.PI) / 180);
+  strokeTwoTone(
+    context,
+    { x: -area.width / 2, y: -area.height / 2, width: area.width, height: area.height },
+    dash,
+    lineWidth,
+  );
   context.restore();
 }
 
@@ -111,16 +136,19 @@ export function renderScene(canvas, options) {
     const selected = area.id === selectedId;
     const lineWidth = selected ? baseLine * 2 : baseLine;
 
-    strokeTwoTone(context, area, style.dash, lineWidth);
+    strokeArea(context, area, style.dash, lineWidth);
 
+    // The number sits upright inside the box's own top-left corner, which is
+    // elsewhere on screen when the box is turned.
+    const corner = isTurned(area) ? turnedCorners(area)[0] : area;
     const label = String(index + 1);
     const textWidth = context.measureText(label).width;
     const paddingX = Math.round(fontSize * 0.35);
     const paddingY = Math.round(fontSize * 0.2);
     const labelWidth = textWidth + paddingX * 2;
     const labelHeight = fontSize + paddingY * 2;
-    const labelX = clamp(area.x + baseLine, 0, Math.max(0, image.width - labelWidth));
-    const labelY = clamp(area.y + baseLine, 0, Math.max(0, image.height - labelHeight));
+    const labelX = clamp(corner.x + baseLine, 0, Math.max(0, image.width - labelWidth));
+    const labelY = clamp(corner.y + baseLine, 0, Math.max(0, image.height - labelHeight));
     context.fillStyle = style.colour;
     context.fillRect(labelX, labelY, labelWidth, labelHeight);
     context.fillStyle = LABEL_TEXT;
@@ -133,13 +161,15 @@ export function renderScene(canvas, options) {
   }
 
   canvas.dataset.areas = JSON.stringify(
-    areas.map(({ id, x, y, width, height, colour }) => ({
+    areas.map(({ id, x, y, width, height, colour, angle }) => ({
       id,
       x,
       y,
       width,
       height,
       colour,
+      // Only a turned area lists its angle, so upright areas read as before.
+      ...(isTurned({ angle }) ? { angle } : {}),
     })),
   );
 }
@@ -180,6 +210,22 @@ export function createCanvasController(options) {
       image.width,
       image.height,
     );
+  }
+
+  /**
+   * The pointer in image pixels without clamping to the image. The rotate
+   * handle can sit outside the image, and clamping would bend the angle.
+   */
+  function freeImagePoint(event) {
+    const image = getImage();
+    const rect = canvas.getBoundingClientRect();
+    if (!image || !(rect.width > 0) || !(rect.height > 0)) {
+      return null;
+    }
+    return {
+      x: (event.clientX - rect.left) * (image.width / rect.width),
+      y: (event.clientY - rect.top) * (image.height / rect.height),
+    };
   }
 
   function onPointerDown(event) {
@@ -250,6 +296,18 @@ export function createCanvasController(options) {
     if (drag.mode === 'draw') {
       drag.rect = rectFromPoints(drag.start, point, image.width, image.height);
       onPreview(drag.rect);
+    } else if (drag.mode === 'rotate') {
+      const current = freeImagePoint(event);
+      if (current) {
+        const angle = angleFromDrag({
+          centre: drag.centre,
+          start: drag.start,
+          current,
+          startAngle: drag.original.angle ?? 0,
+          snap: event.shiftKey,
+        });
+        onUpdateArea(withAngle(drag.original, angle));
+      }
     } else if (drag.mode === 'move') {
       onUpdateArea(
         moveArea(
@@ -327,6 +385,40 @@ export function createCanvasController(options) {
     requestRender();
   }
 
+  /**
+   * Start turning the selected area from the rotate handle. The box turns
+   * about its centre in whole degrees; Shift snaps to 15-degree steps.
+   */
+  function beginRotate(event) {
+    if (drag || !getImage()) {
+      return;
+    }
+    const selected = getAreas().find((area) => area.id === getSelectedId());
+    const point = freeImagePoint(event);
+    if (!selected || !point) {
+      return;
+    }
+    event.preventDefault();
+    const target = event.currentTarget;
+    target?.setPointerCapture?.(event.pointerId);
+    drag = {
+      mode: 'rotate',
+      pointerId: event.pointerId,
+      start: point,
+      startClient: { x: event.clientX, y: event.clientY },
+      original: { ...selected },
+      centre: {
+        x: selected.x + selected.width / 2,
+        y: selected.y + selected.height / 2,
+      },
+      handle: null,
+      captureTarget: target ?? canvas,
+      moved: false,
+    };
+    onInteractionChange(true);
+    requestRender();
+  }
+
   canvas.addEventListener('pointerdown', onPointerDown);
   // Listen on the window so a drag that starts on a handle button keeps
   // receiving moves after the button is repositioned by the render.
@@ -339,5 +431,6 @@ export function createCanvasController(options) {
       return drag !== null;
     },
     beginResize,
+    beginRotate,
   };
 }

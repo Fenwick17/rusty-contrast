@@ -31,7 +31,10 @@ those disagree, `docs/DECISIONS.md` wins.
   an unsupported browser;
 - the dark theme;
 - forced-colors emulation;
-- a 320 CSS px viewport and a 200% zoom emulation.
+- a 320 CSS px viewport and a 200% zoom emulation;
+- rotated areas (`web/tests/rotation.spec.js`): angle 0, a rotated area, its box
+  focused, the rotate handle hovered and focused, an invalid angle, the overlap
+  message after a turn, and 320 px.
 
 The Playwright suite in `web/tests/` also covers:
 
@@ -321,6 +324,13 @@ before making any conformance statement.
 - Press Find text again and confirm nothing is added and the message says so.
   Press Add missing text and move the new box with the arrow keys.
 
+- Rotated areas: focus an area box and press `]`, `[`, Shift+`]` and
+  Shift+`[`. Confirm the box turns by 1 and 15 degrees, focus stays on the box,
+  and the arrow keys still move it left, right, up and down on screen. Open
+  Position and size, type an angle, and confirm focus stays in the field; type
+  200 and leave the field, and confirm the error is shown and the box does not
+  turn. Confirm a turned box's focus ring is visible.
+
 ### Screen reader (NVDA on Windows, Orca on Linux)
 
 - The canvas image role announces the image size, number of areas and overall
@@ -355,6 +365,18 @@ before making any conformance statement.
 - Move through the area rows. Confirm each reads its number, ratio and status, and
   whether it is expanded or collapsed. Confirm the error message is read once when
   two areas overlap, and that it does not cover the focused control.
+
+- Rotated areas (the `[` and `]` keys are placeholders and this check decides
+  whether they stay). With NVDA in browse mode and in focus mode, and with Orca,
+  focus an area box and press `[` and `]`. Record whether the screen reader
+  passes the keys to the box or uses them itself (NVDA browse mode may not pass
+  them). Confirm that after a burst of presses one announcement is read, such
+  as "Area 1 rotated to 15 degrees.", and, when the turn makes two areas
+  overlap, that the overlap sentence follows it and the alert is not read in a
+  confusing order. Confirm the box name ends with ", rotated 15 degrees" and
+  leaves it out at 0, that the image's name says "1 rotated area", and that the
+  Angle (degrees) field is read with its group "Area 1 position and size", its
+  description about `[` and `]`, and, when invalid, its error.
 
 ### 200% zoom
 

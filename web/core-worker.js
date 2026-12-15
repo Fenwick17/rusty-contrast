@@ -54,6 +54,18 @@ const methods = {
       ),
     ),
 
+  // A turned area goes as JSON with its angle; the core estimates it on an
+  // upright copy. Upright areas keep the positional call above.
+  estimateAreaColour: (core, area) =>
+    JSON.parse(
+      core.estimate_area_colour(
+        image.rgba,
+        image.width,
+        image.height,
+        JSON.stringify(area),
+      ),
+    ),
+
   proposeAreas: (core, optionsJson) =>
     JSON.parse(
       core.propose_areas(image.rgba, image.width, image.height, optionsJson),

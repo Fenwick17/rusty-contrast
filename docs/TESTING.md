@@ -1258,6 +1258,27 @@ Checks run in a worker, so a test that says "nothing changed" must first call
 `waitForChecks`. A large check can take seconds on a busy machine, so
 the longest wait for an expectation is 60 seconds.
 
+## Rotated areas
+
+Design: `docs/ROTATION-DESIGN.md`. The page's geometry is pure and tested under
+`node --test` in `web/tests/unit/rotation.test.js`: turned corners and bounds,
+hit testing, handle positions, resizing in the box's frame, the rotate handle's
+place and its flip, angle wrapping and the field's range, the drag and key
+turns, and the separating-axis overlap test with the core's rule (0.5 px apart,
+touching edges and corners). Every expected value is worked out by hand in a
+comment.
+
+`web/tests/rotation.spec.js` covers the handle (24 px, flip, drag, Shift snap),
+the Angle field (range, -180 shown as 180, the error, focus), the `[` and `]`
+keys, the debounced announcement and the names, a turn into an overlap, the
+turned estimate request, a turn past the image edge, the thumbnail, save and
+load, 320 px and 200% zoom, axe in every rotation state, and a turned area in a
+loaded file whose report and heatmap must equal the CLI's (`cargo run -p
+contrasty-cli`, as in `parity.spec.js`). Run them with `cargo web-test rotation`.
+
+The CLI side is in `crates/contrasty-cli/tests/rotation.rs` and the areas file
+side in `web/tests/unit/areas-file.test.js` (slice 2).
+
 ## Definition of done
 
 The full command list, and when to run each part, lives in the root `AGENTS.md`. During a slice,

@@ -8,9 +8,16 @@ import {
   handlePositions,
   hasColourSuggestions,
   hasTextColour,
+  isTurned,
   requestArea,
   nextAreaId,
+  keyToRotation,
   normaliseColour,
+  parseAngleInput,
+  rotateHandlePosition,
+  turnedBounds,
+  turnedCorners,
+  withAngle,
 } from './state.js';
 import {
   areasFileName,
@@ -22,7 +29,7 @@ import { detectText, detectorSupport, modelStatus } from './detector.js';
 import { mapDownloadError } from './detector-helpers.js';
 import { initDetectorUi } from './detector-ui.js';
 import { friendlyError } from './errors.js';
-import { foundMessage, freeRect, splitFound } from './find-text.js';
+import { foundMessage, freeRect, overlapFor, splitFound } from './find-text.js';
 import {
   createBadge,
   renderAreaResult,
@@ -145,6 +152,15 @@ let pendingEstimateAnnouncement = null;
 let pendingEstimateAfter = null;
 let handlesAreaId = null;
 const estimateTimers = new Map();
+
+/** Half of a 24 CSS px handle, and the rotate handle's distance from the edge. */
+const HANDLE_HALF_PX = 12;
+const ROTATE_HANDLE_GAP_PX = 24;
+/** A circular arrow, drawn in the handle's text colour; the name is on the button. */
+const ROTATE_ICON =
+  '<svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="14" height="14">' +
+  '<path d="M13 8a5 5 0 1 1-1.6-3.7" fill="none" stroke="currentColor" stroke-width="2"/>' +
+  '<path d="M13.5 1.5v4h-4z" fill="currentColor"/></svg>';
 
 const HANDLE_NAMES = {
   nw: 'top left',
@@ -384,7 +400,10 @@ function updateCanvasLabel() {
     return;
   }
   const count = state.areas.length;
-  const areas = `${count} area${count === 1 ? '' : 's'}`;
+  const turned = state.areas.filter(isTurned).length;
+  const rotated =
+    turned > 0 ? `, ${turned} rotated area${turned === 1 ? '' : 's'}` : '';
+  const areas = `${count} area${count === 1 ? '' : 's'}${rotated}`;
   const display = reportForDisplay();
   const overall = display
     ? ` Overall result: ${display.status}.`
@@ -517,9 +536,13 @@ function scheduleEstimateAnnouncement() {
   }, wait);
 }
 
-/** The accessible name for an area box, stating its current geometry. */
+/**
+ * The accessible name for an area box, stating its current geometry. The
+ * rotated part is left out at angle 0.
+ */
 function boxLabel(area, index) {
-  return `Area ${index + 1}, x ${area.x}, y ${area.y}, ${area.width} by ${area.height}`;
+  const turned = isTurned(area) ? `, rotated ${area.angle} degrees` : '';
+  return `Area ${index + 1}, x ${area.x}, y ${area.y}, ${area.width} by ${area.height}${turned}`;
 }
 
 /** Write the current geometry into a box's accessible name. */
@@ -594,6 +617,23 @@ function edgeMessage(previous, next, key, modifiers) {
   }
 }
 
+/**
+ * Announce a turn, debounced like moves and resizes because a held key
+ * repeats. When the turn makes the area overlap another measured area, the
+ * overlap message the analysis shows follows.
+ */
+function announceRotation(area) {
+  const index = state.areas.findIndex((current) => current.id === area.id);
+  if (index < 0) {
+    return;
+  }
+  const pair = overlapFor(state.areas, area.id);
+  const overlap = pair ? ` ${friendlyError(`areas ${pair[0]} and ${pair[1]} overlap`)}` : '';
+  announce(`Area ${index + 1} rotated to ${area.angle ?? 0} degrees.${overlap}`, {
+    onAnnounce: () => updateBoxLabel(area.id),
+  });
+}
+
 function announceAreaChange(area, edge = '') {
   const index = state.areas.findIndex((current) => current.id === area.id);
   if (index < 0) {
@@ -653,6 +693,8 @@ function renderBoxes({ skipLabels = false } = {}) {
     box.style.top = `${(area.y / image.height) * 100}%`;
     box.style.width = `${(area.width / image.width) * 100}%`;
     box.style.height = `${(area.height / image.height) * 100}%`;
+    // A turned box turns about its centre, as the area does.
+    box.style.transform = isTurned(area) ? `rotate(${area.angle}deg)` : '';
     box.tabIndex = area.id === state.selectedId ? 0 : -1;
     if (isNew || !skipLabels) {
       box.setAttribute('aria-label', boxLabel(area, index));
@@ -661,6 +703,9 @@ function renderBoxes({ skipLabels = false } = {}) {
   for (const box of existing.values()) {
     box.remove();
   }
+  // A turned box can reach past the image. Clip it then, so it never makes the
+  // page scroll sideways; upright boxes are left exactly as before.
+  areaBoxes.classList.toggle('has-turned', state.areas.some(isTurned));
 }
 
 /** Handle the keys that adjust or delete the focused area box. */
@@ -679,6 +724,23 @@ function handleBoxKeydown(event, id) {
   if (event.key === 'Delete' || event.key === 'Backspace') {
     event.preventDefault();
     deleteArea(id);
+    return;
+  }
+  const turn = keyToRotation(event.key, {
+    shift: event.shiftKey,
+    alt: event.altKey,
+    ctrl: event.ctrlKey,
+    meta: event.metaKey,
+  });
+  if (turn !== null) {
+    // The box element is kept, so focus stays on it.
+    event.preventDefault();
+    const turned = withAngle(area, (area.angle ?? 0) + turn);
+    updateArea(turned);
+    scheduleEstimate(turned.id);
+    render({ skipBoxLabels: true });
+    scheduleAnalysis();
+    announceRotation(turned);
     return;
   }
   const adjustment = adjustAreaForKey(
@@ -727,7 +789,10 @@ function renderHandles() {
   }
   resizeHandles.hidden = false;
 
-  if (handlesAreaId !== selected.id || resizeHandles.childElementCount !== HANDLES.length) {
+  if (
+    handlesAreaId !== selected.id ||
+    resizeHandles.childElementCount !== HANDLES.length + 1
+  ) {
     const index = state.areas.indexOf(selected);
     resizeHandles.replaceChildren();
     for (const handle of HANDLES) {
@@ -745,12 +810,37 @@ function renderHandles() {
       });
       resizeHandles.append(button);
     }
+    // The ninth handle turns the box. Like the resize handles it is a pointer
+    // target only; the keyboard turns a box with [ and ] or the angle field.
+    const rotate = document.createElement('button');
+    rotate.type = 'button';
+    rotate.className = 'rotate-handle';
+    rotate.dataset.handle = 'rotate';
+    rotate.tabIndex = -1;
+    rotate.setAttribute('aria-label', `Rotate Area ${index + 1}`);
+    rotate.innerHTML = ROTATE_ICON;
+    rotate.addEventListener('pointerdown', (event) => {
+      controller.beginRotate(event);
+    });
+    resizeHandles.append(rotate);
     handlesAreaId = selected.id;
   }
 
   const positions = handlePositions(selected);
+  // The rotate handle sits a fixed screen distance outside the top edge, so
+  // the distance is turned into image pixels at the current display scale.
+  const shown = interactiveCanvas.getBoundingClientRect();
+  const scale = shown.width > 0 ? shown.width / state.image.width : 1;
+  const rotateAt = rotateHandlePosition(
+    selected,
+    ROTATE_HANDLE_GAP_PX / scale,
+    HANDLE_HALF_PX / scale,
+    state.image.width,
+    state.image.height,
+  );
   for (const button of resizeHandles.children) {
-    const position = positions[button.dataset.handle];
+    const position =
+      button.dataset.handle === 'rotate' ? rotateAt : positions[button.dataset.handle];
     // Keep the 24 px button fully inside the stage. Without this clamp a handle
     // on the image edge would stick out and cause horizontal page overflow at
     // narrow viewports.
@@ -931,8 +1021,11 @@ function sameCandidates(left, right) {
  * an error here is unexpected; it is treated as "not estimated" rather than
  * guessing a colour.
  */
-async function estimateForBox({ x, y, width, height }) {
+async function estimateForBox({ x, y, width, height, angle }) {
   try {
+    if (isTurned({ angle })) {
+      return await callCore('estimateAreaColour', { x, y, width, height, angle });
+    }
     return await callCore('estimateTextColour', { x, y, width, height });
   } catch {
     return { colour: null, confidence: 'none', score: 0, runner_up: 0 };
@@ -1015,7 +1108,10 @@ async function runEstimate(areaId, { explicit = false } = {}) {
   ) {
     return;
   }
-  if (['x', 'y', 'width', 'height'].some((key) => area[key] !== before[key])) {
+  if (
+    ['x', 'y', 'width', 'height'].some((key) => area[key] !== before[key]) ||
+    (area.angle ?? 0) !== (before.angle ?? 0)
+  ) {
     // A moved box has its own automatic estimate on the way. That one never
     // replaces a typed colour, so a request from the button is run again.
     if (explicit) {
@@ -1433,6 +1529,8 @@ function rebuildList() {
     positionSummary.textContent = 'Position and size';
     const positionFields = document.createElement('div');
     positionFields.className = 'area-position-fields';
+    positionFields.setAttribute('role', 'group');
+    positionFields.setAttribute('aria-label', `Area ${index + 1} position and size`);
     position.append(positionSummary, positionFields);
 
     const numberFields = [
@@ -1457,6 +1555,7 @@ function rebuildList() {
       wrap.append(labelElement, input);
       positionFields.append(wrap);
     }
+    positionFields.append(createAngleField(area));
 
     const colourWrap = document.createElement('div');
     colourWrap.className = 'colour-field';
@@ -1556,6 +1655,62 @@ function rebuildList() {
   });
 }
 
+const ANGLE_ERROR = 'Enter a number of degrees from -180 to 180.';
+
+/**
+ * The angle field: the main keyboard route to turn an area, and one that needs
+ * no drag (WCAG 2.5.7). It is named by its label inside the area's
+ * "position and size" group, and describes the [ and ] keys.
+ */
+function createAngleField(area) {
+  const wrap = document.createElement('div');
+  wrap.className = 'mini-field angle-field';
+  const label = document.createElement('label');
+  label.htmlFor = `area-${area.id}-angle`;
+  label.textContent = 'Angle (degrees)';
+  const input = document.createElement('input');
+  input.type = 'number';
+  input.id = `area-${area.id}-angle`;
+  input.min = '-180';
+  input.max = '180';
+  input.step = '1';
+  input.dataset.field = 'angle';
+  const help = document.createElement('p');
+  help.className = 'help';
+  help.id = `area-${area.id}-angle-help`;
+  help.textContent =
+    'Or press [ and ] while the area is focused. Shift turns by 15 degrees.';
+  const error = document.createElement('p');
+  error.className = 'field-error';
+  error.id = `area-${area.id}-angle-error`;
+  error.dataset.role = 'angle-error';
+  error.textContent = ANGLE_ERROR;
+  error.hidden = true;
+  input.setAttribute('aria-describedby', help.id);
+  wrap.append(label, input, help, error);
+  return wrap;
+}
+
+/**
+ * Show or clear the angle field's error. While it shows, the field keeps the
+ * value the user typed, and `invalidFor` records the angle it was typed over,
+ * so a render does not overwrite it until the area turns some other way.
+ */
+function setAngleError(input, area, invalid) {
+  const error = document.getElementById(`area-${area.id}-angle-error`);
+  const help = `area-${area.id}-angle-help`;
+  if (invalid) {
+    input.setAttribute('aria-invalid', 'true');
+    input.setAttribute('aria-describedby', `${help} ${error.id}`);
+    input.dataset.invalidFor = String(area.angle ?? 0);
+  } else {
+    input.removeAttribute('aria-invalid');
+    input.setAttribute('aria-describedby', help);
+    delete input.dataset.invalidFor;
+  }
+  error.hidden = !invalid;
+}
+
 /** The colour each input last showed, so a user's edit can be told apart. */
 const renderedColours = new WeakMap();
 
@@ -1603,6 +1758,16 @@ function syncList(skipInput) {
       if (input && input !== skipInput) {
         input.value = String(area[field]);
       }
+    }
+    const angleInput = item.querySelector('[data-field="angle"]');
+    const angle = String(area.angle ?? 0);
+    // An invalid entry stays, with its error, until the area turns some other
+    // way; then the field shows the area's angle again.
+    if (angleInput && angleInput !== skipInput && angleInput.dataset.invalidFor !== angle) {
+      if (angleInput.dataset.invalidFor !== undefined) {
+        setAngleError(angleInput, area, false);
+      }
+      angleInput.value = angle;
     }
 
     item.querySelector('[data-field="outlined"]').checked =
@@ -1750,32 +1915,58 @@ areaList.addEventListener(
 const CROP_HEIGHT = 80;
 const CROP_MAX_WIDTH = 480;
 
-/** Draw the part of the image an area covers. It is decorative. */
+/**
+ * Draw the part of the image an area covers. It is decorative. A turned area
+ * shows the pixels its turned box touches, with the turned outline on top.
+ */
 function drawAreaCrop(canvas, area) {
   const image = state.image;
-  const signature = [area.x, area.y, area.width, area.height].join();
+  const turned = isTurned(area);
+  const signature = [area.x, area.y, area.width, area.height]
+    .concat(turned ? [area.angle] : [])
+    .join();
   if (!image || canvas.dataset.signature === signature) {
     return;
   }
   canvas.dataset.signature = signature;
+  const crop = turnedBounds(area, image.width, image.height);
   canvas.height = CROP_HEIGHT;
   canvas.width = Math.max(
     1,
-    Math.min(CROP_MAX_WIDTH, Math.round((area.width / area.height) * CROP_HEIGHT)),
+    Math.min(CROP_MAX_WIDTH, Math.round((crop.width / crop.height) * CROP_HEIGHT)),
   );
-  canvas
-    .getContext('2d')
-    ?.drawImage(
-      image.bitmap,
-      area.x,
-      area.y,
-      area.width,
-      area.height,
-      0,
-      0,
-      canvas.width,
-      canvas.height,
+  const context = canvas.getContext('2d');
+  context?.drawImage(
+    image.bitmap,
+    crop.x,
+    crop.y,
+    crop.width,
+    crop.height,
+    0,
+    0,
+    canvas.width,
+    canvas.height,
+  );
+  if (context && turned) {
+    const scaleX = canvas.width / crop.width;
+    const scaleY = canvas.height / crop.height;
+    const corners = turnedCorners(area).map((corner) => ({
+      x: (corner.x - crop.x) * scaleX,
+      y: (corner.y - crop.y) * scaleY,
+    }));
+    context.beginPath();
+    corners.forEach((corner, index) =>
+      index === 0 ? context.moveTo(corner.x, corner.y) : context.lineTo(corner.x, corner.y),
     );
+    context.closePath();
+    // Two tones, as on the image, so the outline shows on any picture.
+    context.lineWidth = 3;
+    context.strokeStyle = '#000000';
+    context.stroke();
+    context.lineWidth = 1;
+    context.strokeStyle = '#ffffff';
+    context.stroke();
+  }
 }
 
 function addArea(rect) {
@@ -2055,6 +2246,11 @@ function handleAreaInput(event, commit) {
     return;
   }
 
+  if (field === 'angle') {
+    handleAngleInput(target, area, commit);
+    return;
+  }
+
   const value = target.valueAsNumber;
   if (!Number.isFinite(value)) {
     if (commit) {
@@ -2072,6 +2268,40 @@ function handleAreaInput(event, commit) {
   scheduleEstimate(area.id);
   render({ skipInput: commit ? null : target });
   scheduleAnalysis({ immediate: commit });
+}
+
+/**
+ * Apply the angle field. A value from -180 to 180 turns the area in whole
+ * degrees, and -180 shows as 180 once applied. A value out of range shows an
+ * error at once; an empty or unfinished entry, such as "-", only when the
+ * field is left, so typing a minus sign does not flash an error. An error never
+ * changes the area.
+ */
+function handleAngleInput(target, area, commit) {
+  const value = target.valueAsNumber;
+  const parsed = parseAngleInput(value);
+  if (!parsed.ok) {
+    if (Number.isFinite(value) || commit) {
+      setAngleError(target, area, true);
+    }
+    if (commit) {
+      const index = state.areas.findIndex((current) => current.id === area.id);
+      announce(`Area ${index + 1} angle not changed. ${ANGLE_ERROR}`, {
+        immediate: true,
+      });
+    }
+    return;
+  }
+  setAngleError(target, area, false);
+  const next = withAngle(area, parsed.angle);
+  if ((next.angle ?? 0) !== (area.angle ?? 0)) {
+    updateArea(next);
+    scheduleEstimate(area.id);
+    render({ skipInput: commit ? null : target });
+    scheduleAnalysis({ immediate: commit });
+  } else if (commit) {
+    render({ skipInput: null });
+  }
 }
 
 fileInput.addEventListener('change', async () => {

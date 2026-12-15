@@ -92,6 +92,9 @@ export function resizeArea(area, handle, dx, dy, imageWidth, imageHeight) {
   if (!HANDLES.includes(handle)) {
     return clampArea(area, imageWidth, imageHeight);
   }
+  if (isTurned(area)) {
+    return resizeTurnedArea(area, handle, dx, dy, imageWidth, imageHeight);
+  }
   const maxWidth = Math.max(1, Math.round(imageWidth));
   const maxHeight = Math.max(1, Math.round(imageHeight));
   const stepX = Math.round(dx);
@@ -225,6 +228,10 @@ export function adjustAreaForKey(area, key, modifiers, step, imageWidth, imageHe
 
 /** True when an image point is inside an area (edges inclusive). */
 export function areaContainsPoint(area, point) {
+  if (isTurned(area)) {
+    const { u, v } = toLocal(area, point);
+    return Math.abs(u) <= area.width / 2 && Math.abs(v) <= area.height / 2;
+  }
   return (
     point.x >= area.x &&
     point.x <= area.x + area.width &&
@@ -243,8 +250,26 @@ export function areaAtPoint(areas, point) {
   return null;
 }
 
-/** The eight handle positions of an area, in image pixels. */
+/**
+ * The eight handle positions of an area, in image pixels. A turned area's
+ * handles sit on its turned edges.
+ */
 export function handlePositions(area) {
+  if (isTurned(area)) {
+    const halfWidth = area.width / 2;
+    const halfHeight = area.height / 2;
+    const at = (u, v) => fromLocal(area, u, v);
+    return {
+      nw: at(-halfWidth, -halfHeight),
+      n: at(0, -halfHeight),
+      ne: at(halfWidth, -halfHeight),
+      e: at(halfWidth, 0),
+      se: at(halfWidth, halfHeight),
+      s: at(0, halfHeight),
+      sw: at(-halfWidth, halfHeight),
+      w: at(-halfWidth, 0),
+    };
+  }
   const left = area.x;
   const top = area.y;
   const right = area.x + area.width;
@@ -274,6 +299,246 @@ export function hitHandle(area, point, tolerance) {
     ) {
       return handle;
     }
+  }
+  return null;
+}
+
+// Turned areas (docs/ROTATION-DESIGN.md). An area keeps its unturned box,
+// `x`, `y`, `width` and `height`, and an optional `angle` in degrees,
+// clockwise on screen, about the box centre. A missing angle is 0, and at 0
+// every helper above takes exactly its upright path.
+
+/** How far two boxes may reach into each other and still only touch. */
+const TOUCHING = 1e-9;
+
+/** True when an area has a non-zero angle. */
+export function isTurned(area) {
+  return typeof area?.angle === 'number' && area.angle !== 0;
+}
+
+/**
+ * The sine and cosine of an angle in degrees. Whole quarter turns are exact,
+ * as in the core, so a box turned by 90 or 180 degrees has exact corners.
+ */
+function sinCos(angle) {
+  const quarters = angle / 90;
+  if (Number.isInteger(quarters)) {
+    return [
+      { sin: 0, cos: 1 },
+      { sin: 1, cos: 0 },
+      { sin: 0, cos: -1 },
+      { sin: -1, cos: 0 },
+    ][((quarters % 4) + 4) % 4];
+  }
+  const radians = (angle * Math.PI) / 180;
+  return { sin: Math.sin(radians), cos: Math.cos(radians) };
+}
+
+function centreOf(area) {
+  return { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+}
+
+/** An image point in the box's own frame: `(u, v)` from the centre. */
+function toLocal(area, point) {
+  const { sin, cos } = sinCos(area.angle ?? 0);
+  const centre = centreOf(area);
+  const dx = point.x - centre.x;
+  const dy = point.y - centre.y;
+  return { u: cos * dx + sin * dy, v: cos * dy - sin * dx };
+}
+
+/** The image point at `(u, v)` in the box's own frame. */
+function fromLocal(area, u, v) {
+  const { sin, cos } = sinCos(area.angle ?? 0);
+  const centre = centreOf(area);
+  return { x: centre.x + cos * u - sin * v, y: centre.y + sin * u + cos * v };
+}
+
+/** The four corners of an area in image pixels, in order nw, ne, se, sw. */
+export function turnedCorners(area) {
+  const halfWidth = area.width / 2;
+  const halfHeight = area.height / 2;
+  return [
+    [-halfWidth, -halfHeight],
+    [halfWidth, -halfHeight],
+    [halfWidth, halfHeight],
+    [-halfWidth, halfHeight],
+  ].map(([u, v]) => fromLocal(area, u, v));
+}
+
+/**
+ * The pixels a turned area touches, clipped to the image: the axis-aligned
+ * bounds of its corners, as the core takes them. At angle 0 this is the box.
+ */
+export function turnedBounds(area, imageWidth, imageHeight) {
+  if (!isTurned(area)) {
+    return { x: area.x, y: area.y, width: area.width, height: area.height };
+  }
+  const corners = turnedCorners(area);
+  const xs = corners.map((corner) => corner.x);
+  const ys = corners.map((corner) => corner.y);
+  const left = clamp(Math.floor(Math.min(...xs)), 0, imageWidth);
+  const top = clamp(Math.floor(Math.min(...ys)), 0, imageHeight);
+  const right = clamp(Math.ceil(Math.max(...xs)), 0, imageWidth);
+  const bottom = clamp(Math.ceil(Math.max(...ys)), 0, imageHeight);
+  return { x: left, y: top, width: right - left, height: bottom - top };
+}
+
+/**
+ * Whether two areas share any area, by the separating-axis test on their
+ * corners, as the core decides it. Boxes that only touch do not overlap.
+ */
+export function turnedAreasOverlap(a, b) {
+  const aTurn = sinCos(a.angle ?? 0);
+  const bTurn = sinCos(b.angle ?? 0);
+  const aCorners = turnedCorners(a);
+  const bCorners = turnedCorners(b);
+  const axes = [
+    [aTurn.cos, aTurn.sin],
+    [-aTurn.sin, aTurn.cos],
+    [bTurn.cos, bTurn.sin],
+    [-bTurn.sin, bTurn.cos],
+  ];
+  return axes.every(([across, down]) => {
+    const extent = (corners) => {
+      const along = corners.map((corner) => corner.x * across + corner.y * down);
+      return [Math.min(...along), Math.max(...along)];
+    };
+    const [aLeast, aMost] = extent(aCorners);
+    const [bLeast, bMost] = extent(bCorners);
+    return !(aMost - bLeast <= TOUCHING || bMost - aLeast <= TOUCHING);
+  });
+}
+
+/**
+ * Resize a turned area from one handle, in the box's own frame.
+ *
+ * The drag is turned into the box frame and rounded to whole pixels, the
+ * named edges move, and the opposite edges stay where they are in the image.
+ * The new stored box is rounded to whole pixels and clamped to the image as a
+ * move is.
+ */
+function resizeTurnedArea(area, handle, dx, dy, imageWidth, imageHeight) {
+  const { sin, cos } = sinCos(area.angle);
+  const stepU = Math.round(cos * dx + sin * dy);
+  const stepV = Math.round(cos * dy - sin * dx);
+  let left = -area.width / 2;
+  let right = area.width / 2;
+  let top = -area.height / 2;
+  let bottom = area.height / 2;
+  if (handle.includes('w')) {
+    left = Math.min(left + stepU, right - 1);
+  }
+  if (handle.includes('e')) {
+    right = Math.max(right + stepU, left + 1);
+  }
+  if (handle.includes('n')) {
+    top = Math.min(top + stepV, bottom - 1);
+  }
+  if (handle.includes('s')) {
+    bottom = Math.max(bottom + stepV, top + 1);
+  }
+  const width = right - left;
+  const height = bottom - top;
+  const centre = fromLocal(area, (left + right) / 2, (top + bottom) / 2);
+  return clampArea(
+    {
+      ...area,
+      x: Math.round(centre.x - width / 2),
+      y: Math.round(centre.y - height / 2),
+      width,
+      height,
+    },
+    imageWidth,
+    imageHeight,
+  );
+}
+
+/**
+ * Where the rotate handle goes: `offset` image pixels outside the middle of
+ * the box's top edge, or of its bottom edge when a handle `margin` pixels
+ * round that spot would leave the image. Returns `{ x, y, side }`.
+ */
+export function rotateHandlePosition(area, offset, margin, imageWidth, imageHeight) {
+  const reach = area.height / 2 + offset;
+  const top = fromLocal(area, 0, -reach);
+  const fits =
+    top.x - margin >= 0 &&
+    top.y - margin >= 0 &&
+    top.x + margin <= imageWidth &&
+    top.y + margin <= imageHeight;
+  if (fits) {
+    return { ...top, side: 'top' };
+  }
+  return { ...fromLocal(area, 0, reach), side: 'bottom' };
+}
+
+/**
+ * The area turned to `degrees`, wrapped to whole degrees from -179 to 180. At
+ * 0 the `angle` key is left out, so an upright area is the same object shape
+ * as before rotation existed.
+ */
+export function withAngle(area, degrees) {
+  const angle = wrapAngle(degrees);
+  const rest = { ...area };
+  delete rest.angle;
+  return angle === 0 ? rest : { ...rest, angle };
+}
+
+/**
+ * Whole degrees from -179 to 180. -180 and 180 are the same turn and are
+ * given as 180; turning past 180 carries on from -179.
+ */
+export function wrapAngle(degrees) {
+  const whole = Math.round(degrees);
+  const wrapped = (((whole + 180) % 360) + 360) % 360 - 180;
+  return wrapped === -180 ? 180 : wrapped + 0;
+}
+
+/**
+ * Read the angle field's number. A value from -180 to 180 gives whole degrees,
+ * with -180 given as 180; anything else, including an empty field (NaN), is
+ * `{ ok: false }` and must not change the area.
+ */
+export function parseAngleInput(value) {
+  if (!Number.isFinite(value) || value < -180 || value > 180) {
+    return { ok: false };
+  }
+  return { ok: true, angle: wrapAngle(value) };
+}
+
+/**
+ * The angle after dragging the rotate handle: the start angle turned by the
+ * pointer's turn about the centre, in whole degrees. With `snap` (Shift) the
+ * result is the nearest multiple of 15 degrees.
+ */
+export function angleFromDrag({ centre, start, current, startAngle, snap = false }) {
+  if (current.x === centre.x && current.y === centre.y) {
+    return wrapAngle(startAngle);
+  }
+  const bearing = (point) =>
+    (Math.atan2(point.y - centre.y, point.x - centre.x) * 180) / Math.PI;
+  const raw = startAngle + bearing(current) - bearing(start);
+  return wrapAngle(snap ? Math.round(raw / 15) * 15 : raw);
+}
+
+/**
+ * The turn for a key on a focused area box, in degrees, or `null`. `]` turns
+ * clockwise and `[` anticlockwise by 1 degree, by 15 with Shift. Shift with
+ * those keys types `}` and `{` on many layouts. Ctrl, Alt and Meta are left to
+ * the browser and assistive technology.
+ */
+export function keyToRotation(key, modifiers) {
+  const { shift = false, alt = false, ctrl = false, meta = false } = modifiers ?? {};
+  if (alt || ctrl || meta) {
+    return null;
+  }
+  const step = shift ? 15 : 1;
+  if (key === ']' || key === '}') {
+    return step;
+  }
+  if (key === '[' || key === '{') {
+    return -step;
   }
   return null;
 }
