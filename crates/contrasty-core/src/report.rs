@@ -246,13 +246,7 @@ pub fn build_flat_report(
             let total = area_result.regions.len();
             let shown = total.min(max_regions);
             FlatAreaReport {
-                area: AreaBox {
-                    x: finding.area.x,
-                    y: finding.area.y,
-                    width: finding.area.width,
-                    height: finding.area.height,
-                    angle: 0.0,
-                },
+                area: finding.area.bounds(),
                 colour: hex_colour(finding.area.colour),
                 text_pixel_count: finding.text_pixel_count,
                 background_pixel_count: finding.background_pixel_count,
