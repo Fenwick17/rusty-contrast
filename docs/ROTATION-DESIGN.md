@@ -108,8 +108,8 @@ angle field and keyboard shortcuts.
   as 180 after it is applied. Values outside the range get an inline error.
 - **Shortcuts (placeholders):** `[` and `]` turn the box by 1 degree, and with
   Shift by 15 degrees, only while the area box itself has focus. Arrow keys still
-  move it. **NVDA and Orca behaviour needs Adam's manual testing** before these
-  keys are kept.
+  move it. Adam will test them with NVDA and Orca by hand later. That test does
+  not block any slice.
 - **Focus:** rotating never moves focus. Typing in the field keeps focus in the
   field.
 - **Overlaps (decision 5):** a rotation that makes boxes overlap is allowed. The
@@ -198,14 +198,8 @@ generated in code. Adam adds real rotated images later.
 |---|---|---|---|
 | 1 | Core: `angle` on `FlatArea` and `AreaBox`, the mask, the upright copy for the estimator, original-pixel measurement, ring, band map, overlap, memory key; WASM request | Definition of done steps 1 to 5; square, bar, height-cap and parity tests pass; mutation run 0 missed; `cargo eval-detect --gradient --real` unchanged | Mapping the copy's text classes back to original pixels misclassifies pixels at letter edges |
 | 2 | Areas file and CLI: optional `angle` at `schema_version` 1 (saved only when not 0, validated on load), the optional sixth field on `--area`, rotated outlines in `visual_check` | Areas-file unit tests and round-trip; CLI tests | An older page silently measures a rotated area as upright |
-| 3 | Web: handle, angle field, keys, announcements, overlap message, 320 px | Unit geometry tests; Playwright; axe 0 violations; `cargo web-test`; Adam's NVDA and Orca check of the keys | Focus or announcements break when boxes re-render; the handle clashes with resize handles |
+| 3 | Web: handle, angle field, keys, announcements, overlap message, 320 px | Unit geometry tests; Playwright; axe 0 violations; `cargo web-test` | Focus or announcements break when boxes re-render; the handle clashes with resize handles |
 | 4 | Detector oriented boxes (later, separate) | Pre-registered experiment passes; upright boxes identical; additive `detector_boxes` JSON | Noisy angles on short or upright lines; merge and overlap get harder |
-
-**Follow-up, not part of rotation:** an area that cannot run (for example
-because of an overlap) should say why on its result, such as "NOT RUN: Area 2
-overlaps Area 3". Today it says only "No result yet." This is already next
-candidate 4 in `CLAUDE.md`. Rotation makes it matter more, because overlaps are
-now allowed.
 
 ## 7. Decisions and open questions
 
@@ -228,10 +222,12 @@ A. Decided: whole degrees in the interface (field, handle snap, `[` and `]`,
    Shift 15); stored as an ordinary number so decimals can come later.
 C. and D. Removed: they no longer apply.
 
-Still open:
+B. Treated as non-blocking: `[` and `]` stay as planned, and Adam tests them
+   with NVDA and Orca by hand later.
+E. An area that does not run (for example because of an overlap) needs no
+   explanation on its result. The user can redraw it.
 
-B. Do `[` and `]` work with NVDA and Orca (browse mode and focus mode), or
-   should they change? Adam will test them by hand later.
+Nothing is still open.
 
 ## Recommendation
 
@@ -240,7 +236,7 @@ that slanted text is common. In slice 1 the riskiest step is giving the original
 pixels their text or background class from the upright copy. It needs the
 generated bar fixture and the angle-0 parity tests before anything else in the
 slice, because those prove the change cannot alter a result anyone gets today.
-Question B does not block any slice before slice 3's sign-off.
+No open question blocks any slice.
 Estimate: slice 1 touches about 9 files (7 core, 1 WASM, plus tests), slice 2
 about 5 (`areas-file.js`, 4 CLI files), slice 3 about 8 (`state.js`,
 `canvas.js`, `main.js`, `find-text.js`, `index.html`, CSS, and 2 or 3 test
