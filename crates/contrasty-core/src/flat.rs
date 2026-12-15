@@ -1388,6 +1388,88 @@ mod tests {
         assert_eq!(bands(BAND_NON_TEXT), 40 * 30 - 16);
     }
 
+    #[test]
+    fn a_45_degree_area_measures_only_the_144_pixels_inside_it() {
+        // Design section 5, "45-degree measurement": in a 20 x 20 image the box
+        // (4, 4, 12, 12) at 45 degrees holds the pixels with |dx| + |dy| <= 6√2
+        // about (10, 10): 36 per quadrant, 144 in all. The 4 centre pixels are
+        // black text, the other pixels inside white, the pixels outside #777777.
+        // The edges are the 6 x 6 block round the text less the text: 32. That
+        // leaves 108 background pixels, all white: 21:1 = (1 + 0.05) / 0.05.
+        let bytes: Vec<u8> = (0..20)
+            .flat_map(|y| (0..20).map(move |x| (x, y)))
+            .flat_map(|(x, y)| {
+                let (dx, dy) = (f64::from(x) + 0.5 - 10.0, f64::from(y) + 0.5 - 10.0);
+                if dx.abs() + dy.abs() > 6.0 * 2.0_f64.sqrt() {
+                    [0x77, 0x77, 0x77, 255]
+                } else if (9..=10).contains(&x) && (9..=10).contains(&y) {
+                    [0, 0, 0, 255]
+                } else {
+                    [255; 4]
+                }
+            })
+            .collect();
+        let image = frame(20, 20, &bytes);
+        let area = FlatArea::new(4, 4, 12, 12, Rgb8::BLACK).with_angle(45.0);
+        let config = FlatConfig::default();
+        let result = analyse_flat(&image, &[area], &config).expect("a result");
+        let finding = &result.areas[0].finding;
+        assert_eq!(finding.text_pixel_count, 4);
+        assert_eq!(finding.background_pixel_count, 108);
+        assert!(
+            approx_eq(finding.worst_ratio, 21.0),
+            "{}",
+            finding.worst_ratio
+        );
+        assert!(
+            approx_eq(finding.median_ratio, 21.0),
+            "{}",
+            finding.median_ratio
+        );
+        assert_eq!(finding.status, Status::Pass);
+        let classes = |class: u8| {
+            (result.classification_map.iter())
+                .filter(|&&c| c == class)
+                .count()
+        };
+        assert_eq!(classes(CLASS_TEXT), 4);
+        assert_eq!(classes(CLASS_EDGE), 32);
+        assert_eq!(classes(CLASS_BACKGROUND), 108);
+        assert_eq!(classes(CLASS_OUTSIDE), 400 - 144);
+
+        // One solid colour gives the finder no extra text, so the one-colour
+        // path measures it.
+        let mask = AreaMask::new(20, 20, area.bounds());
+        let one_colour = classify_area(
+            &image,
+            &area,
+            &mask,
+            config.text_tolerance,
+            config.edge_radius,
+        );
+        let finder = TextFinder::new(
+            &image,
+            area.bounds(),
+            FinderConfig {
+                tolerance: config.text_tolerance,
+                edge_radius: config.edge_radius as usize,
+            },
+        );
+        let mut memory = AreaMemory::default();
+        for found in [
+            finder.in_image(None, &mut memory).ok(),
+            finder.starting_from(area.colour).ok(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            assert!(!adds_text(&on_area(found, &mask), &one_colour));
+        }
+        let plain =
+            measure_one_colour(&image, &mask, &area, &one_colour, &config).expect("a background");
+        assert_eq!(&plain.result.finding, finding);
+    }
+
     /// A 60 x 100 white image with two black bars, x 16 to 35 and y 37 to 40
     /// and 49 to 52.
     fn two_bars() -> Vec<u8> {

@@ -2652,4 +2652,52 @@ mod tests {
         let both = change((8, 8), |x, y| (100 + 5 * x + 5 * y) as u8).expect("changes");
         assert_eq!(both.change, ColourChange::TopToBottom);
     }
+
+    /// Design section 5, "Thin strokes": an 80 x 80 white image with three
+    /// strokes of `#1a4bd6`, 2 px wide and 13 px tall, along the local u-axis
+    /// of the 40 x 20 box at (20, 30) turned by `angle`. A pixel is stroke when
+    /// its centre has |v| <= 6 and u in [c - 1, c + 1) for c = -10, 0 or 10.
+    fn thin_strokes(angle: f64) -> Vec<u8> {
+        let (sin, cos) = angle.to_radians().sin_cos();
+        (0..80)
+            .flat_map(|y| (0..80).map(move |x| (x, y)))
+            .flat_map(|(x, y)| {
+                let (dx, dy) = (f64::from(x) + 0.5 - 40.0, f64::from(y) + 0.5 - 40.0);
+                let u = cos * dx + sin * dy;
+                let v = cos * dy - sin * dx;
+                let stroke = v.abs() <= 6.0
+                    && [-10.0, 0.0, 10.0]
+                        .iter()
+                        .any(|c| (c - 1.0..c + 1.0).contains(&u));
+                if stroke {
+                    [0x1a, 0x4b, 0xd6, 255]
+                } else {
+                    [255; 4]
+                }
+            })
+            .collect()
+    }
+
+    #[test]
+    fn thin_strokes_in_a_turned_box_give_their_own_colour() {
+        // The upright copy only copies pixels, so the answer is the painted
+        // colour exactly.
+        let stroke = Rgb8::new(0x1a, 0x4b, 0xd6);
+        for angle in [10.0, 20.0, 30.0] {
+            let bytes = thin_strokes(angle);
+            let frame = Frame::new(80, 80, &bytes).expect("valid frame");
+            let area = AreaBox {
+                x: 20,
+                y: 30,
+                width: 40,
+                height: 20,
+                angle,
+            };
+            let plain = estimate_text_colour(&frame, area).expect("valid area");
+            assert_eq!(plain.colour, Some(stroke), "Method C at {angle} degrees");
+            let mut memory = AreaMemory::default();
+            let found = estimate_area_colour(&frame, area, &mut memory).expect("valid area");
+            assert_eq!(found.colour, Some(stroke), "the finder at {angle} degrees");
+        }
+    }
 }
