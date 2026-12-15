@@ -20,6 +20,26 @@ export function areasOverlap(a, b) {
 }
 
 /**
+ * The first area that `id` overlaps, as `[first, second]` page numbers with
+ * the smaller first, or `null`. Only areas with a text colour count: the
+ * others are not measured, so they cause no overlap error.
+ */
+export function overlapFor(areas, id) {
+  const measured = (area) => typeof area.colour === 'string' && area.colour !== '';
+  const index = areas.findIndex((area) => area.id === id);
+  if (index < 0 || !measured(areas[index])) {
+    return null;
+  }
+  const other = areas.findIndex(
+    (area, at) => at !== index && measured(area) && areasOverlap(area, areas[index]),
+  );
+  if (other < 0) {
+    return null;
+  }
+  return [Math.min(index, other) + 1, Math.max(index, other) + 1];
+}
+
+/**
  * Split found lines into those to add and those to skip.
  *
  * The analysis rejects overlapping areas, so a line that overlaps an existing

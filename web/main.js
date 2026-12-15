@@ -11,6 +11,7 @@ import {
   isTurned,
   requestArea,
   nextAreaId,
+  keyToRotation,
   normaliseColour,
   parseAngleInput,
   rotateHandlePosition,
@@ -26,7 +27,7 @@ import { detectText, detectorSupport, modelStatus } from './detector.js';
 import { mapDownloadError } from './detector-helpers.js';
 import { initDetectorUi } from './detector-ui.js';
 import { friendlyError } from './errors.js';
-import { foundMessage, freeRect, splitFound } from './find-text.js';
+import { foundMessage, freeRect, overlapFor, splitFound } from './find-text.js';
 import {
   createBadge,
   renderAreaResult,
@@ -397,7 +398,10 @@ function updateCanvasLabel() {
     return;
   }
   const count = state.areas.length;
-  const areas = `${count} area${count === 1 ? '' : 's'}`;
+  const turned = state.areas.filter(isTurned).length;
+  const rotated =
+    turned > 0 ? `, ${turned} rotated area${turned === 1 ? '' : 's'}` : '';
+  const areas = `${count} area${count === 1 ? '' : 's'}${rotated}`;
   const display = reportForDisplay();
   const overall = display
     ? ` Overall result: ${display.status}.`
@@ -530,9 +534,13 @@ function scheduleEstimateAnnouncement() {
   }, wait);
 }
 
-/** The accessible name for an area box, stating its current geometry. */
+/**
+ * The accessible name for an area box, stating its current geometry. The
+ * rotated part is left out at angle 0.
+ */
 function boxLabel(area, index) {
-  return `Area ${index + 1}, x ${area.x}, y ${area.y}, ${area.width} by ${area.height}`;
+  const turned = isTurned(area) ? `, rotated ${area.angle} degrees` : '';
+  return `Area ${index + 1}, x ${area.x}, y ${area.y}, ${area.width} by ${area.height}${turned}`;
 }
 
 /** Write the current geometry into a box's accessible name. */
@@ -605,6 +613,23 @@ function edgeMessage(previous, next, key, modifiers) {
     default:
       return '';
   }
+}
+
+/**
+ * Announce a turn, debounced like moves and resizes because a held key
+ * repeats. When the turn makes the area overlap another measured area, the
+ * overlap message the analysis shows follows.
+ */
+function announceRotation(area) {
+  const index = state.areas.findIndex((current) => current.id === area.id);
+  if (index < 0) {
+    return;
+  }
+  const pair = overlapFor(state.areas, area.id);
+  const overlap = pair ? ` ${friendlyError(`areas ${pair[0]} and ${pair[1]} overlap`)}` : '';
+  announce(`Area ${index + 1} rotated to ${area.angle ?? 0} degrees.${overlap}`, {
+    onAnnounce: () => updateBoxLabel(area.id),
+  });
 }
 
 function announceAreaChange(area, edge = '') {
@@ -697,6 +722,23 @@ function handleBoxKeydown(event, id) {
   if (event.key === 'Delete' || event.key === 'Backspace') {
     event.preventDefault();
     deleteArea(id);
+    return;
+  }
+  const turn = keyToRotation(event.key, {
+    shift: event.shiftKey,
+    alt: event.altKey,
+    ctrl: event.ctrlKey,
+    meta: event.metaKey,
+  });
+  if (turn !== null) {
+    // The box element is kept, so focus stays on it.
+    event.preventDefault();
+    const turned = withAngle(area, (area.angle ?? 0) + turn);
+    updateArea(turned);
+    scheduleEstimate(turned.id);
+    render({ skipBoxLabels: true });
+    scheduleAnalysis();
+    announceRotation(turned);
     return;
   }
   const adjustment = adjustAreaForKey(

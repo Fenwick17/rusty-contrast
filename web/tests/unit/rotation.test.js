@@ -363,3 +363,18 @@ test('withAngle keeps no angle key at 0, so an upright area is unchanged', () =>
   assert.deepEqual(withAngle(area, -180), { ...area, angle: 180 });
   assert.deepEqual(withAngle(area, 375), { ...area, angle: 15 });
 });
+
+test('overlapFor names the first coloured area a turned area overlaps', async () => {
+  const { overlapFor } = await import('../../find-text.js');
+  // Area 1 at 90 degrees covers x 2.5 to 7.5 (see the overlap tests above).
+  const turned = { id: 1, x: 0, y: 0, width: 10, height: 5, angle: 90, colour: '#ffffff' };
+  const apart = { id: 2, x: 5, y: 0, width: 10, height: 4, angle: 90, colour: '#000000' };
+  const into = { id: 3, x: 4, y: 0, width: 10, height: 4, angle: 90, colour: '#000000' };
+  assert.equal(overlapFor([turned, apart], 1), null);
+  // Page numbers, smaller first, as the analysis message gives them.
+  assert.deepEqual(overlapFor([turned, apart, into], 1), [1, 3]);
+  assert.deepEqual(overlapFor([apart, into, turned], 1), [2, 3]);
+  // An area with no colour is not measured, so it causes no overlap error.
+  assert.equal(overlapFor([turned, { ...into, colour: null }], 1), null);
+  assert.equal(overlapFor([{ ...turned, colour: null }, into], 1), null);
+});

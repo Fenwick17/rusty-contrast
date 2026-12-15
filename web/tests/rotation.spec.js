@@ -214,3 +214,104 @@ test('an out-of-range or empty angle shows an error and leaves the area', async 
   await expect(item.getByText(error)).toBeHidden();
   await expect.poll(async () => (await canvasAreas(page))[0].angle).toBe(45);
 });
+
+function areaBox(page) {
+  return page.locator('#area-boxes .area-box').first();
+}
+
+test('[ and ] turn the focused box by 1 degree, and by 15 with Shift', async ({
+  page,
+}) => {
+  await setUp(page);
+  const box = areaBox(page);
+  await box.focus();
+  await expect(box).toBeFocused();
+  const angle = async () => (await canvasAreas(page))[0].angle ?? 0;
+
+  await page.keyboard.press(']');
+  await expect.poll(angle).toBe(1);
+  await page.keyboard.press('Shift+BracketRight');
+  await expect.poll(angle).toBe(16);
+  await page.keyboard.press('[');
+  await expect.poll(angle).toBe(15);
+  await page.keyboard.press('Shift+BracketLeft');
+  await expect.poll(angle).toBe(0);
+  await page.keyboard.press('[');
+  await expect.poll(angle).toBe(-1);
+  // Rotating never moves focus.
+  await expect(box).toBeFocused();
+
+  // Arrow keys still move the box in the image frame.
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => (await canvasAreas(page))[0]).toEqual({
+    id: 1,
+    ...AREA,
+    x: AREA.x + 1,
+    angle: -1,
+  });
+  await expect(box).toBeFocused();
+});
+
+test('[ and ] do nothing while a field has focus', async ({ page }) => {
+  const item = await setUp(page);
+  await item.locator('[data-field="x"]').focus();
+  await page.keyboard.press(']');
+  await page.waitForTimeout(300);
+  expect((await canvasAreas(page))[0]).not.toHaveProperty('angle');
+});
+
+test('a turn is announced once, after the keys stop, and named on the box', async ({
+  page,
+}) => {
+  await setUp(page);
+  const box = areaBox(page);
+  await box.focus();
+  const region = page.locator('#area-announcements');
+  for (let press = 0; press < 3; press += 1) {
+    await page.keyboard.press('Shift+BracketRight');
+  }
+  await expect(region).toHaveText('Area 1 rotated to 45 degrees.');
+  await expect(box).toHaveAttribute(
+    'aria-label',
+    'Area 1, x 100, y 60, 200 by 80, rotated 45 degrees',
+  );
+  await expect(page.locator('#interactive')).toHaveAttribute(
+    'aria-label',
+    /^Image 400 by 200 pixels with 1 area, 1 rotated area\./,
+  );
+  // Back to 0: the rotated part is left out again.
+  for (let press = 0; press < 3; press += 1) {
+    await page.keyboard.press('Shift+BracketLeft');
+  }
+  await expect(region).toHaveText('Area 1 rotated to 0 degrees.');
+  await expect(box).toHaveAttribute('aria-label', 'Area 1, x 100, y 60, 200 by 80');
+  await expect(page.locator('#interactive')).toHaveAttribute(
+    'aria-label',
+    /^Image 400 by 200 pixels with 1 area\./,
+  );
+});
+
+test('a turn into another area is allowed and gives the overlap message', async ({
+  page,
+}) => {
+  const first = await setUp(page);
+  // Area 2 starts 5 px below area 1. At 15 degrees area 1's lowest corner is
+  // at y 100 + 100·sin 15 + 40·cos 15 ≈ 164.5, past y 145.
+  const second = await addArea(page);
+  await setAreaFields(second, { x: 100, y: 145, width: 200, height: 40, colour: '#ffffff' });
+  await expect.poll(async () => (await canvasAreas(page)).length).toBe(2);
+  await expect(page.locator('#error')).toBeEmpty();
+
+  await first.locator('.area-select').click();
+  const box = page.locator('#area-boxes .area-box[data-area-id="1"]');
+  await box.focus();
+  await page.keyboard.press('Shift+BracketRight');
+  const overlap =
+    'Areas 1 and 2 overlap. Move or resize one of them so their boxes do not share any pixels.';
+  await expect(page.locator('#area-announcements')).toHaveText(
+    `Area 1 rotated to 15 degrees. ${overlap}`,
+  );
+  await expect(page.getByRole('alert')).toHaveText(overlap);
+  expect((await canvasAreas(page))[0].angle).toBe(15);
+  await expect(box).toBeFocused();
+});
