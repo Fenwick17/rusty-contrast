@@ -52,17 +52,63 @@ box, so the mask adds nothing.
 
 **Two pixel sets (decision 1).**
 
-- **Estimating the colour uses an upright copy.** Copy the box into an upright
-  `w x h` buffer by nearest-neighbour sampling, so no new colours are made. The
-  finder, Method C and the hidden-letters check run on that copy with no change
-  to their code. They read text as horizontal lines, and in the copy it is. The
-  component-height cap, which is relative to the frame, is given the
+Is the flat analysis only colour distance and a pixel radius? **No.** Only
+the fallback, `classify_area` in `flat.rs`, works that way: text is within
+`text_tolerance` per channel of the area colour, and edges are non-text pixels
+within `edge_radius` (Chebyshev) of a text pixel. Before that fallback,
+`check_area` asks the text finder, and the finder's answer decides the
+measurement:
+
+```rust
+let found = (finder.in_image(None, memory).ok())
+    .filter(more_text)
+    .or_else(|| finder.starting_from(area.colour).ok().filter(more_text))
+    .and_then(|found| {
+        let checked = measure_found(frame, area, &found, config)?;
+```
+
+`measure_found` then takes every pixel's class from the finder:
+
+```rust
+let pixels: Vec<Pixel> = (found.text.iter().zip(&found.compare_with))
+    .map(|(&is_text, &compare_with)| match compare_with {
+        _ if is_text => Pixel::Text,
+        Some(colour) => Pixel::Background(colour),
+        None => Pixel::Edge,
+    })
+```
+
+`check_estimated` and the hidden-letters check (`finder.has_solid_patch`) use
+the finder as well. The finder assumes horizontal text (`text_finder.rs`):
+
+```rust
+/// A line of letters has at least this many shapes over this share of the
+/// area's width.
+const LINE_SHAPES: usize = 3;
+const LINE_WIDTH: f64 = 0.50;
+```
+
+So the design is:
+
+- **The one-colour path** (`classify_area`) classifies the **original** pixels
+  inside the mask directly. It uses no copy and no mapping.
+- **The finder paths** (finder-first measurement, `check_estimated`,
+  `has_solid_patch`, and the estimator) run on an **upright copy**. The copy
+  takes the nearest source pixel for each of its pixels, so it makes no new
+  colours. The component-height cap, which is relative to the frame, gets the
   **original frame's** height, not the copy's. Copy pixels whose source is
   outside the image are marked outside.
-- **Measuring the contrast uses the original pixels.** Only the original
-  pixels inside the mask are counted. Nothing measured is resampled. Each
-  original pixel takes its text or background class from the copy pixel it maps
-  to: map its centre into the box frame and take the nearest copy pixel.
+- **Mapping back.** The contrast is always measured on original pixels; nothing
+  measured is resampled. On the finder paths, each original pixel inside the
+  mask takes `text` and `compare_with` from the copy pixel its centre falls in:
+  local `(u, v)` goes to copy pixel `(floor(u + w/2), floor(v + h/2))`.
+- **Edges at the mask boundary.** Only pixels inside the mask can be text,
+  edge or background. On the one-colour path the edge radius is applied only
+  among inside pixels: a text pixel just outside the mask makes no edge inside
+  it and is not measured. This is today's rule at the box edge, so angle 0 is
+  unchanged. On the finder paths, edges are the copy's `compare_with = None`
+  pixels, mapped back. A letter cut by the slanted edge leaves its blended
+  pixels inside counted as background, as an upright box does today.
 
 **Each part:**
 
@@ -154,16 +200,45 @@ Expected values are worked out by hand, never taken from the tool's own output.
 No corpus image has slanted text (decision 7), so the core fixtures are images
 generated in code. Adam adds real rotated images later.
 
-- **45-degree square:** in an 8 x 8 image, box `x=2 y=2 w=4 h=4`, centre (4, 4).
-  At 45 degrees a pixel is inside when `|dx| + |dy| <= 2√2 ≈ 2.83`. That gives
-  the 12 pixels at offsets (±0.5, ±0.5), (±0.5, ±1.5) and (±1.5, ±0.5). No pixel
-  centre lies on the edge. Paint those 12 pixels black and the rest white: the
-  measurement must count exactly 12 pixels, and the ratio is 21:1.
+- **45-degree mask count:** in an 8 x 8 image, box `x=2 y=2 w=4 h=4`, centre
+  (4, 4). At 45 degrees a pixel is inside when `|dx| + |dy| <= 2√2 ≈ 2.83`. That
+  gives the 12 pixels at offsets (±0.5, ±0.5), (±0.5, ±1.5) and (±1.5, ±0.5). No
+  pixel centre lies on the edge. The mask must hold exactly these 12 pixels.
+- **45-degree measurement:** in a 20 x 20 image, box `x=4 y=4 w=12 h=12`, centre
+  (10, 10), angle 45, default config (`text_tolerance` 12, `edge_radius` 2).
+  Inside means `|dx| + |dy| <= 6√2 ≈ 8.49`, so 36 pixels per quadrant
+  (`i + j <= 7` for offsets `i + 0.5`, `j + 0.5`): **144** in all.
+  - Paint the 4 centre pixels (offsets ±0.5, ±0.5) black `#000000`, which is the
+    area colour. These are the **4 text** pixels.
+  - Paint the other inside pixels white. The edge pixels are the white pixels
+    within Chebyshev distance 2 of a text pixel. That is the 6 x 6 block of
+    offsets -2.5 to 2.5, all inside the mask, minus the 4 text pixels:
+    **32 edge** pixels. That leaves **108 background** pixels (144 - 4 - 32).
+  - Paint every pixel outside the mask `#777777`. Its luminance is about
+    0.1845, so against black it would give 4.69:1. A leaky mask therefore shows
+    as a worst ratio below 21.
+  - Expect a text pixel count of 4, a background pixel count of 108, and a
+    worst and median ratio of 21:1 (white against black,
+    `(1 + 0.05) / (0 + 0.05)`).
+  - One solid colour gives the finder no extra text (`adds_text` is false), so
+    the one-colour path measures this. The test asserts that too.
 - **30-degree bar:** generate a slanted bar of one text colour on one background
   colour, with a 20 x 4 box at 30 degrees around it. List the inside pixels by
   hand from the inequality above, and place the box so that no pixel centre lies
   within 0.05 px of an edge. The upright copy must give the bar colour, and the
   ratio must match a hand-computed WCAG value.
+- **Thin strokes:** generated images of three 2 px wide strokes of one colour,
+  such as `#1a4bd6` on white, laid out as a line of letters along the local
+  u-axis. Box angles 10, 20 and 30 degrees. The estimator on the upright copy
+  must return the stroke colour exactly: the copy only copies existing pixels,
+  so the answer is the painted colour, with no arithmetic. A throwaway geometry
+  check (not committed) over 20 sub-pixel placements found that a nearest-pixel
+  copy **thins 2 px strokes to 1 px in some columns but never breaks them**,
+  and **does break 1 px strokes**. The finder's stroke tests may still reject the
+  thinned strokes, so this test can fail. If it does, or for hairline text, the
+  alternative is a copy at twice the size, still nearest-pixel and so still
+  with no new colours, where every pixel size the finder uses is doubled to
+  match. See open question F.
 - **Height cap:** for a small box in a tall frame, the upright copy's estimate
   uses the frame height (a hand-built case where the two heights give different
   answers).
@@ -196,7 +271,7 @@ generated in code. Adam adds real rotated images later.
 
 | # | Slice | Done when | Main risk |
 |---|---|---|---|
-| 1 | Core: `angle` on `FlatArea` and `AreaBox`, the mask, the upright copy for the estimator, original-pixel measurement, ring, band map, overlap, memory key; WASM request | Definition of done steps 1 to 5; square, bar, height-cap and parity tests pass; mutation run 0 missed; `cargo eval-detect --gradient --real` unchanged | Mapping the copy's text classes back to original pixels misclassifies pixels at letter edges |
+| 1 | Core: `angle` on `FlatArea` and `AreaBox`, the mask, the upright copy for the estimator, original-pixel measurement, ring, band map, overlap, memory key; WASM request | Definition of done steps 1 to 5; mask-count, square, bar, thin-stroke, height-cap and parity tests pass; mutation run 0 missed; `cargo eval-detect --gradient --real` unchanged | On the finder paths, mapping the copy's `text` and `compare_with` back to original pixels misclassifies pixels at letter edges; thinned strokes in the copy fail the finder's stroke tests |
 | 2 | Areas file and CLI: optional `angle` at `schema_version` 1 (saved only when not 0, validated on load), the optional sixth field on `--area`, rotated outlines in `visual_check` | Areas-file unit tests and round-trip; CLI tests | An older page silently measures a rotated area as upright |
 | 3 | Web: handle, angle field, keys, announcements, overlap message, 320 px | Unit geometry tests; Playwright; axe 0 violations; `cargo web-test` | Focus or announcements break when boxes re-render; the handle clashes with resize handles |
 | 4 | Detector oriented boxes (later, separate) | Pre-registered experiment passes; upright boxes identical; additive `detector_boxes` JSON | Noisy angles on short or upright lines; merge and overlap get harder |
@@ -224,10 +299,17 @@ C. and D. Removed: they no longer apply.
 
 B. Treated as non-blocking: `[` and `]` stay as planned, and Adam tests them
    with NVDA and Orca by hand later.
-E. An area that does not run (for example because of an overlap) needs no
-   explanation on its result. The user can redraw it.
 
-Nothing is still open.
+Follow-up, not decided by Adam: say why an area is NOT RUN, for example
+"NOT RUN: Area 2 overlaps Area 3", instead of "No result yet." It matters more
+now that a rotation may cause an overlap. This is next candidate 4 in
+`CLAUDE.md`.
+
+Still open:
+
+F. If the thin-stroke test fails, or hairline (1 px) text must be read, should
+   the upright copy be made at twice the size with the finder's pixel sizes
+   doubled? This is not needed before slice 1 starts.
 
 ## Recommendation
 
@@ -236,7 +318,7 @@ that slanted text is common. In slice 1 the riskiest step is giving the original
 pixels their text or background class from the upright copy. It needs the
 generated bar fixture and the angle-0 parity tests before anything else in the
 slice, because those prove the change cannot alter a result anyone gets today.
-No open question blocks any slice.
+Question F is answered by slice 1's thin-stroke test; no open question blocks starting.
 Estimate: slice 1 touches about 9 files (7 core, 1 WASM, plus tests), slice 2
 about 5 (`areas-file.js`, 4 CLI files), slice 3 about 8 (`state.js`,
 `canvas.js`, `main.js`, `find-text.js`, `index.html`, CSS, and 2 or 3 test
