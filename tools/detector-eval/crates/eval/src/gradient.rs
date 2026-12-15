@@ -15,8 +15,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
-use framecheck_core::report::AreaBox;
-use framecheck_core::{
+use contrasty_core::report::AreaBox;
+use contrasty_core::{
     AreaMemory, FlatArea, FlatConfig, Frame, Rgb8, TextColourConfidence, check_flat_again,
     estimate_area_colour,
 };

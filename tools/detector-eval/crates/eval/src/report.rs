@@ -118,7 +118,7 @@ fn render_html(results: &Results) -> String {
     html.push_str(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <title>Frame Check detector evaluation</title>\n",
+         <title>Contrasty detector evaluation</title>\n",
     );
     html.push_str(
         "<style>\n\
@@ -141,7 +141,7 @@ fn render_html(results: &Results) -> String {
          </style>\n</head>\n<body>\n",
     );
 
-    html.push_str("<h1>Frame Check detector evaluation</h1>\n");
+    html.push_str("<h1>Contrasty detector evaluation</h1>\n");
     html.push_str(
         "<p>This is a development report for Slice 5c.2-1. No detector is integrated \
          into the app. The numbers compare candidate text detectors on a labelled \

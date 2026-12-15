@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 
-use framecheck_core::report::AreaBox;
-use framecheck_core::{Frame, Rgb8};
+use contrasty_core::report::AreaBox;
+use contrasty_core::{Frame, Rgb8};
 
 /// How many palette candidates are considered.
 pub const MAX_CANDIDATES: usize = 8;
@@ -143,17 +143,17 @@ pub(crate) fn distance(a: Rgb8, b: Rgb8) -> f64 {
     f64::from(squared_distance(a, b)).sqrt()
 }
 
-/// Method A: the shipped `framecheck_core::estimate_text_colour`.
+/// Method A: the shipped `contrasty_core::estimate_text_colour`.
 ///
 /// The prototype used to carry its own copy. It now calls the core function so
 /// the evaluation measures exactly what the app will ship.
 #[must_use]
 pub fn method_a(frame: &Frame, area: AreaBox) -> Estimate {
-    match framecheck_core::estimate_text_colour(frame, area) {
+    match contrasty_core::estimate_text_colour(frame, area) {
         Ok(estimate) => {
             let confidence = match estimate.confidence {
-                framecheck_core::TextColourConfidence::High => Confidence::High,
-                framecheck_core::TextColourConfidence::Low => Confidence::Low,
+                contrasty_core::TextColourConfidence::High => Confidence::High,
+                contrasty_core::TextColourConfidence::Low => Confidence::Low,
                 _ => Confidence::None,
             };
             Estimate {

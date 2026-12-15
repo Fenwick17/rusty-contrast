@@ -3,14 +3,14 @@
 //! This module is evaluation-only.
 //!
 //! The stroke/fill-ratio test is a copy of
-//! `framecheck_core::detect::region_has_accepted_line`, which is crate-private.
+//! `contrasty_core::detect::region_has_accepted_line`, which is crate-private.
 //! The copy uses the public core constants so it cannot drift on a constant.
 
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-use framecheck_core::report::AreaBox;
-use framecheck_core::{
+use contrasty_core::report::AreaBox;
+use contrasty_core::{
     Frame, HORIZONTAL_EXPAND_FRACTION, HORIZONTAL_EXPAND_MIN, MAX_COMPONENT_HEIGHT_PERCENT,
     MAX_COMPONENTS_PER_COLOUR, MAX_FILL_RATIO, MIN_COMPONENT_AREA, MIN_COMPONENT_HEIGHT,
     MIN_FILL_RATIO, MIN_LINE_COMPONENTS, MIN_LINE_HEIGHT, Rgb8, TEXT_COLOUR_TOLERANCE,
@@ -101,7 +101,7 @@ fn within(r: u8, g: u8, b: u8, colour: Rgb8, tolerance: u8) -> bool {
         && b.abs_diff(colour.b) <= tolerance
 }
 
-// --- Copy of framecheck_core::detect::region_has_accepted_line -------------
+// --- Copy of contrasty_core::detect::region_has_accepted_line -------------
 
 #[derive(Debug, Clone, Copy)]
 struct Component {

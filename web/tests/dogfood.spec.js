@@ -11,7 +11,7 @@ const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../..',
 );
-const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'framecheck-dogfood-'));
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'contrasty-dogfood-'));
 
 test.afterAll(() => {
   fs.rmSync(tempDir, { recursive: true, force: true });
@@ -103,7 +103,7 @@ async function measurePair(page, colorScheme, name, selector) {
       'run',
       '-q',
       '-p',
-      'framecheck-cli',
+      'contrasty-cli',
       '--',
       'contrast',
       '--image',

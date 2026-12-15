@@ -1,7 +1,7 @@
 //! Candidate `classical-5c1`: the shipped flat-graphic proposer with its
 //! flatness gate bypassed.
 //!
-//! This is the existing `framecheck_core::detect::propose_text_areas` algorithm
+//! This is the existing `contrasty_core::detect::propose_text_areas` algorithm
 //! run through the dev-only `propose_text_areas_ignoring_flatness` entry point.
 //! It is the free classical baseline the models have to beat.
 
@@ -9,9 +9,9 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
+use contrasty_core::detect::{DetectConfig, propose_text_areas_ignoring_flatness};
+use contrasty_core::frame::Frame;
 use detector_eval_corpus::{BoxRect, CorpusImage, decode_rgb};
-use framecheck_core::detect::{DetectConfig, propose_text_areas_ignoring_flatness};
-use framecheck_core::frame::Frame;
 
 use super::CandidateOutput;
 

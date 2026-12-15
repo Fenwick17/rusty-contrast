@@ -3,7 +3,7 @@ name = "detector-eval"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "Dev-only evaluation of candidate text detectors for Frame Check"
+description = "Dev-only evaluation of candidate text detectors for Contrasty"
 # explicitly by name.
 default-run = "detector-eval"
 
@@ -13,7 +13,7 @@ path = "src/main.rs"
 
 [dependencies]
 detector-eval-corpus.workspace = true
-framecheck-core.workspace = true
+contrasty-core.workspace = true
 image.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -21,7 +21,7 @@ toml.workspace = true
 anyhow.workspace = true
 
 # The evaluation is native-only development tooling. The WASM-safety rules in
-# the workspace-root `clippy.toml` apply to `framecheck-core`; opt out here for
+# the workspace-root `clippy.toml` apply to `contrasty-core`; opt out here for
 # the same reason the CLI does, because timing needs `Instant`.
 [lints.clippy]
 disallowed_types = "allow"

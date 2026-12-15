@@ -7,7 +7,7 @@ name: Mutation tests
 on:
   pull_request:
     paths:
-      - crates/framecheck-core/**
+      - crates/contrasty-core/**
       - .cargo/mutants.toml
       - .github/workflows/mutants.yml
       - rust-toolchain.toml

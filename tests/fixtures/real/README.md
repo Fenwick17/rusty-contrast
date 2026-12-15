@@ -48,7 +48,7 @@ from the tool's output.
 
    Add the expectations you verified by hand (result, ratios, bands, regions,
    heatmap probes). Do not copy values from the tool's own output.
-3. Run `cargo test -p framecheck-cli --test manifest`.
+3. Run `cargo test -p contrasty-cli --test manifest`.
 
 ## Missing files
 

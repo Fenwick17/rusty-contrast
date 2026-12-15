@@ -22,13 +22,13 @@ tests/
   fixtures/
     generated/               small PNGs and one JPEG written by the generator
     real/                    real-world images you add by hand
-crates/framecheck-cli/
+crates/contrasty-cli/
   examples/gen_fixtures.rs   deterministic fixture generator
   examples/visual_check.rs   HTML contact sheet
   tests/manifest.rs          the runner
   tests/common/manifest.rs   shared manifest loading and checking
-crates/framecheck-wasm/      wasm-bindgen wrapper around core
-crates/framecheck-xtask/     cargo web / web-test / mutate / check-fast helper
+crates/contrasty-wasm/      wasm-bindgen wrapper around core
+crates/contrasty-xtask/     cargo web / web-test / mutate / check-fast helper
 web/                         browser page, static server, Node unit tests, Playwright tests
 ```
 
@@ -40,7 +40,7 @@ commands below; run the full list before merging.
 - `cargo check-fast` runs `cargo fmt --check`, clippy and the tests for the
   crates that changed against `main` (committed or not). It is a slice-time
   shortcut, not the definition of done.
-- `cargo mutate` tests every mutant in the `framecheck-core` files that changed
+- `cargo mutate` tests every mutant in the `contrasty-core` files that changed
   since the branch left `main`, and nothing when none did. A change to the
   mutation settings, the compiler version, the core manifest or the shared test
   letters selects all of core. GitHub runs this for each pull request that
@@ -119,8 +119,8 @@ missed separately.
 
 Two mutants in the `boxes_from_map` flood fill currently time out:
 
-- `crates/framecheck-core/src/text_model.rs:323:38: replace && with || in boxes_from_map`
-- `crates/framecheck-core/src/text_model.rs:323:41: delete ! in boxes_from_map`
+- `crates/contrasty-core/src/text_model.rs:323:38: replace && with || in boxes_from_map`
+- `crates/contrasty-core/src/text_model.rs:323:41: delete ! in boxes_from_map`
 
 Both defeat the `!visited[neighbour]` guard that stops a visited pixel from
 being pushed again. The loop has no visited check when it pops, so the stack
@@ -138,10 +138,10 @@ the absolute times vary; the relative figures are the useful ones.
 | `cargo fmt --all -- --check` | 0.21 s | 0.17 s |
 | `cargo clippy --workspace --all-targets -- -D warnings` | 0.14 s | 0.13 s |
 | `cargo test --workspace` | 9.74 s | 1.21 s |
-| `cargo build -p framecheck-core --target wasm32-unknown-unknown` | 0.09 s | 0.05 s |
-| `cargo build -p framecheck-wasm --target wasm32-unknown-unknown` | 0.05 s | 0.05 s |
+| `cargo build -p contrasty-core --target wasm32-unknown-unknown` | 0.09 s | 0.05 s |
+| `cargo build -p contrasty-wasm --target wasm32-unknown-unknown` | 0.05 s | 0.05 s |
 | `cargo web-test` | 22.8 s | 22.2 s |
-| `cargo mutants -p framecheck-core` (744 mutants) | 611 s | 205 s |
+| `cargo mutants -p contrasty-core` (744 mutants) | 611 s | 205 s |
 | `cargo check-fast` | n/a | 1.5 s |
 | `cargo mutate` (core unchanged) | n/a | 0.06 s |
 
@@ -171,35 +171,35 @@ Before (`opt-level = 0`):
 
 | Crate | Test | Time |
 | --- | --- | --- |
-| framecheck-cli | `manifest_cases` | 8.162 s |
-| framecheck-cli | `the_real_image_proposals_fail_in_the_pale_half` | 1.727 s |
-| framecheck-cli | `generated_fixtures_match_generator` | 1.219 s |
-| framecheck-cli | `the_real_image_has_three_proposals_that_contain_the_text` | 1.189 s |
-| framecheck-cli | `the_new_fixtures_are_deterministic_and_do_not_overlap` | 0.794 s |
-| framecheck-cli | `a_small_caption_below_the_palette_cut_off_is_still_found` | 0.689 s |
-| framecheck-cli | `negative_fixtures_yield_no_proposals` | 0.279 s |
-| framecheck-cli | `text_rows_jpeg_matches_the_png_within_tolerance` | 0.190 s |
-| framecheck-core | `proposals_stay_inside_the_image_and_do_not_overlap` | 0.323 s |
-| framecheck-core | `the_dev_entry_point_ignores_the_flatness_gate` | 0.244 s |
-| framecheck-core | `palette_invariants` | 0.222 s |
-| framecheck-core | `a_photographic_image_returns_no_proposals_and_a_warning` | 0.117 s |
-| framecheck-core | `region_pixel_counts_sum_to_total` | 0.104 s |
-| framecheck-core | `every_pixel_belongs_to_exactly_one_region` | 0.103 s |
-| framecheck-core | `regions_only_contain_background_pixels_of_their_area` | 0.077 s |
-| framecheck-core | `bounding_box_contains_all_region_pixels` | 0.076 s |
-| framecheck-core | `proposals_are_deterministic` | 0.058 s |
-| framecheck-core | `an_overlapping_padded_box_retries_with_no_padding` | 0.052 s |
-| framecheck-wasm | `propose_areas_returns_the_photographic_warning` | 0.112 s |
-| framecheck-wasm | `propose_areas_reports_hand_computed_proposals` | 0.041 s |
-| framecheck-wasm | `propose_areas_accepts_explicit_options` | 0.041 s |
-| framecheck-wasm | `propose_areas_rejects_unknown_fields` | 0.034 s |
-| framecheck-wasm | `propose_areas_rejects_zero_max_proposals` | 0.033 s |
-| framecheck-wasm | `failing_report_has_fail_status` | 0.011 s |
-| framecheck-wasm | `zero_dimensions_are_rejected` | 0.010 s |
-| framecheck-wasm | `propose_areas_rejects_a_length_mismatch` | 0.009 s |
-| framecheck-wasm | `palette_rejects_zero_dimensions` | 0.009 s |
-| framecheck-wasm | `bad_colour_is_rejected` | 0.009 s |
-| framecheck-xtask | every test | under 0.01 s |
+| contrasty-cli | `manifest_cases` | 8.162 s |
+| contrasty-cli | `the_real_image_proposals_fail_in_the_pale_half` | 1.727 s |
+| contrasty-cli | `generated_fixtures_match_generator` | 1.219 s |
+| contrasty-cli | `the_real_image_has_three_proposals_that_contain_the_text` | 1.189 s |
+| contrasty-cli | `the_new_fixtures_are_deterministic_and_do_not_overlap` | 0.794 s |
+| contrasty-cli | `a_small_caption_below_the_palette_cut_off_is_still_found` | 0.689 s |
+| contrasty-cli | `negative_fixtures_yield_no_proposals` | 0.279 s |
+| contrasty-cli | `text_rows_jpeg_matches_the_png_within_tolerance` | 0.190 s |
+| contrasty-core | `proposals_stay_inside_the_image_and_do_not_overlap` | 0.323 s |
+| contrasty-core | `the_dev_entry_point_ignores_the_flatness_gate` | 0.244 s |
+| contrasty-core | `palette_invariants` | 0.222 s |
+| contrasty-core | `a_photographic_image_returns_no_proposals_and_a_warning` | 0.117 s |
+| contrasty-core | `region_pixel_counts_sum_to_total` | 0.104 s |
+| contrasty-core | `every_pixel_belongs_to_exactly_one_region` | 0.103 s |
+| contrasty-core | `regions_only_contain_background_pixels_of_their_area` | 0.077 s |
+| contrasty-core | `bounding_box_contains_all_region_pixels` | 0.076 s |
+| contrasty-core | `proposals_are_deterministic` | 0.058 s |
+| contrasty-core | `an_overlapping_padded_box_retries_with_no_padding` | 0.052 s |
+| contrasty-wasm | `propose_areas_returns_the_photographic_warning` | 0.112 s |
+| contrasty-wasm | `propose_areas_reports_hand_computed_proposals` | 0.041 s |
+| contrasty-wasm | `propose_areas_accepts_explicit_options` | 0.041 s |
+| contrasty-wasm | `propose_areas_rejects_unknown_fields` | 0.034 s |
+| contrasty-wasm | `propose_areas_rejects_zero_max_proposals` | 0.033 s |
+| contrasty-wasm | `failing_report_has_fail_status` | 0.011 s |
+| contrasty-wasm | `zero_dimensions_are_rejected` | 0.010 s |
+| contrasty-wasm | `propose_areas_rejects_a_length_mismatch` | 0.009 s |
+| contrasty-wasm | `palette_rejects_zero_dimensions` | 0.009 s |
+| contrasty-wasm | `bad_colour_is_rejected` | 0.009 s |
+| contrasty-xtask | every test | under 0.01 s |
 
 The CLI has eight tests above 0.1 s; the rest are under 0.1 s.
 
@@ -207,32 +207,32 @@ After (`opt-level = 1`):
 
 | Crate | Test | Time |
 | --- | --- | --- |
-| framecheck-cli | `manifest_cases` | 0.858 s |
-| framecheck-cli | `the_real_image_proposals_fail_in_the_pale_half` | 0.264 s |
-| framecheck-cli | `generated_fixtures_match_generator` | 0.191 s |
-| framecheck-cli | `the_real_image_has_three_proposals_that_contain_the_text` | 0.166 s |
-| framecheck-cli | `the_new_fixtures_are_deterministic_and_do_not_overlap` | 0.157 s |
-| framecheck-core | `proposals_stay_inside_the_image_and_do_not_overlap` | 0.057 s |
-| framecheck-core | `the_dev_entry_point_ignores_the_flatness_gate` | 0.051 s |
-| framecheck-core | `a_photographic_image_returns_no_proposals_and_a_warning` | 0.034 s |
-| framecheck-core | `the_blind_spot_yields_no_proposals` | 0.019 s |
-| framecheck-core | `solid_opacity_result_is_stable_across_cutoffs` | 0.019 s |
-| framecheck-core | `region_pixel_counts_sum_to_total` | 0.018 s |
-| framecheck-core | `palette_invariants` | 0.018 s |
-| framecheck-core | `bounding_box_contains_all_region_pixels` | 0.017 s |
-| framecheck-core | `two_rows_are_two_proposals_sorted_top_to_bottom` | 0.017 s |
-| framecheck-core | `a_dense_row_is_rejected_by_the_fill_bound` | 0.017 s |
-| framecheck-wasm | `propose_areas_returns_the_photographic_warning` | 0.022 s |
-| framecheck-wasm | `propose_areas_rejects_unknown_fields` | 0.010 s |
-| framecheck-wasm | `parse_colour_rejects_bad_values` | 0.010 s |
-| framecheck-wasm | `palette_rejects_zero_dimensions` | 0.010 s |
-| framecheck-wasm | `no_text_pixels_is_unverified_in_the_report` | 0.010 s |
-| framecheck-wasm | `propose_areas_reports_hand_computed_proposals` | 0.009 s |
-| framecheck-wasm | `propose_areas_rejects_zero_max_proposals` | 0.009 s |
-| framecheck-wasm | `propose_areas_rejects_a_length_mismatch` | 0.009 s |
-| framecheck-wasm | `propose_areas_accepts_explicit_options` | 0.009 s |
-| framecheck-wasm | `parse_colour_returns_normalised_hex` | 0.009 s |
-| framecheck-xtask | every test | under 0.01 s |
+| contrasty-cli | `manifest_cases` | 0.858 s |
+| contrasty-cli | `the_real_image_proposals_fail_in_the_pale_half` | 0.264 s |
+| contrasty-cli | `generated_fixtures_match_generator` | 0.191 s |
+| contrasty-cli | `the_real_image_has_three_proposals_that_contain_the_text` | 0.166 s |
+| contrasty-cli | `the_new_fixtures_are_deterministic_and_do_not_overlap` | 0.157 s |
+| contrasty-core | `proposals_stay_inside_the_image_and_do_not_overlap` | 0.057 s |
+| contrasty-core | `the_dev_entry_point_ignores_the_flatness_gate` | 0.051 s |
+| contrasty-core | `a_photographic_image_returns_no_proposals_and_a_warning` | 0.034 s |
+| contrasty-core | `the_blind_spot_yields_no_proposals` | 0.019 s |
+| contrasty-core | `solid_opacity_result_is_stable_across_cutoffs` | 0.019 s |
+| contrasty-core | `region_pixel_counts_sum_to_total` | 0.018 s |
+| contrasty-core | `palette_invariants` | 0.018 s |
+| contrasty-core | `bounding_box_contains_all_region_pixels` | 0.017 s |
+| contrasty-core | `two_rows_are_two_proposals_sorted_top_to_bottom` | 0.017 s |
+| contrasty-core | `a_dense_row_is_rejected_by_the_fill_bound` | 0.017 s |
+| contrasty-wasm | `propose_areas_returns_the_photographic_warning` | 0.022 s |
+| contrasty-wasm | `propose_areas_rejects_unknown_fields` | 0.010 s |
+| contrasty-wasm | `parse_colour_rejects_bad_values` | 0.010 s |
+| contrasty-wasm | `palette_rejects_zero_dimensions` | 0.010 s |
+| contrasty-wasm | `no_text_pixels_is_unverified_in_the_report` | 0.010 s |
+| contrasty-wasm | `propose_areas_reports_hand_computed_proposals` | 0.009 s |
+| contrasty-wasm | `propose_areas_rejects_zero_max_proposals` | 0.009 s |
+| contrasty-wasm | `propose_areas_rejects_a_length_mismatch` | 0.009 s |
+| contrasty-wasm | `propose_areas_accepts_explicit_options` | 0.009 s |
+| contrasty-wasm | `parse_colour_returns_normalised_hex` | 0.009 s |
+| contrasty-xtask | every test | under 0.01 s |
 
 The CLI has six tests above 0.1 s; the rest are under 0.1 s.
 
@@ -245,7 +245,7 @@ without changing a single assertion, image or expected value.
 
 `cargo-nextest` was evaluated as the test runner for normal runs and for
 `cargo mutants --test-tool nextest`. It is not used: with the optimised test
-profile, `cargo nextest run -p framecheck-core` takes about 0.26 s against
+profile, `cargo nextest run -p contrasty-core` takes about 0.26 s against
 0.17 s for `cargo test`, and the mutation run was no faster. The results were
 identical. Install it with `cargo install cargo-nextest --locked` if you want
 per-test timings.
@@ -292,7 +292,7 @@ a message that says to run it. The runtime files are copied into the generated
 
 ### Commands
 
-- `cargo web` builds `crates/framecheck-wasm` with wasm-pack in release mode and
+- `cargo web` builds `crates/contrasty-wasm` with wasm-pack in release mode and
   serves `web/` on localhost. The server prints the URL, normally
   `http://127.0.0.1:8080/`. Stop it with Ctrl-C. It prints the profile it built,
   for example `Built WASM (release)`.
@@ -306,7 +306,7 @@ a message that says to run it. The runtime files are copied into the generated
   instead. Name test files to run only those, for example
   `cargo web-test palette outlined-text`. It does not install dependencies; run `npm ci` in `web/` first.
 
-Both aliases live in `.cargo/config.toml` and call `framecheck-xtask`.
+Both aliases live in `.cargo/config.toml` and call `contrasty-xtask`.
 
 ### Unit tests for the area model
 
@@ -648,7 +648,7 @@ the `web-test-screenshots` artifact.
 ## How it works
 
 `cargo test` runs `tests/manifest.rs`. It loads `tests/cases.toml`, runs each
-case through `env!("CARGO_BIN_EXE_framecheck")`, and checks every expectation
+case through `env!("CARGO_BIN_EXE_contrasty")`, and checks every expectation
 present in the case.
 
 - Exit 0/1 cases are checked through `--format json`, which the runner adds. The
@@ -727,7 +727,7 @@ images are public too, so only add images you have the right to publish.
    regions_total = { value = 1 }
    ```
 
-3. **Run the suite.** `cargo test -p framecheck-cli --test manifest`.
+3. **Run the suite.** `cargo test -p contrasty-cli --test manifest`.
 
 If a case fails on its first run, stop and check the arithmetic. Do not change
 the expectation to match the tool and do not change production code to match the
@@ -870,7 +870,7 @@ cargo visual -- --image PATH --area "x,y,w,h,#hex" [--area ...] [existing flags]
 
 This reuses the CLI's argument parsing and flat-mode analysis, and writes
 `target/visual-check/adhoc/index.html` for that one run. It accepts the same
-flags as `framecheck contrast --image`, including `--large-text`,
+flags as `contrasty contrast --image`, including `--large-text`,
 `--region-gap`, `--max-regions`, `--text-tolerance` (alias `--tolerance`),
 `--max-text-share`, `--edge-radius`, `--threshold` and `--max-failing-pct`.
 The page has the same overlay, heatmap,
@@ -974,7 +974,7 @@ no-overlap checks.
 
 ## Detector post-processing tests (Slice 5c.2-2a)
 
-`framecheck-core::text_model` is pure and WASM-safe. Its tests use
+`contrasty-core::text_model` is pure and WASM-safe. Its tests use
 hand-computed values only, except for one clearly labelled parity check.
 
 - **Input size.** 1280x720 -> 960x544, 720x1280 -> 544x960, 100x50 -> 96x64,
@@ -993,27 +993,27 @@ hand-computed values only, except for one clearly labelled parity check.
   score, and the touching/far-left boundaries.
 - **Property test.** Output boxes stay inside the image, have non-negative
   size, and are deterministic.
-- **One parity check.** `crates/framecheck-core/tests/text_model_parity.rs`
-  reads `crates/framecheck-core/tests/fixtures/parity-photo-contrast-2-crop.gray`,
+- **One parity check.** `crates/contrasty-core/tests/text_model_parity.rs`
+  reads `crates/contrasty-core/tests/fixtures/parity-photo-contrast-2-crop.gray`,
   a 400x120 crop of the `photo-contrast-2.jpg` probability map max-pooled 4x to
   100x30 and quantised to 8 bits. The expected box comes from the JavaScript
   prototype on the same crop. It is labelled as a parity check against the
   prototype, not ground truth.
-- **WASM.** `crates/framecheck-wasm` tests the three exports
+- **WASM.** `crates/contrasty-wasm` tests the three exports
   (`detector_input_size`, `prepare_detector_input`, `detector_boxes`) with
   hand-computed values and error cases.
 
 Run them with:
 
 ```sh
-cargo test -p framecheck-core text_model
-cargo test -p framecheck-core --test text_model_parity
-cargo test -p framecheck-wasm
+cargo test -p contrasty-core text_model
+cargo test -p contrasty-core --test text_model_parity
+cargo test -p contrasty-wasm
 ```
 
 `cargo mutate --full` tests 1119 mutants: 1075 caught, 42 unviable, 2
 timeouts, 0 missed. The `text_model` module alone (`cargo mutate --file
-crates/framecheck-core/src/text_model.rs`) is 241 mutants: 236 caught, 3
+crates/contrasty-core/src/text_model.rs`) is 241 mutants: 236 caught, 3
 unviable, 2 timeouts, 0 missed. The text-colour module alone is 111 mutants:
 107 caught, 4 unviable, 0 missed. The two timeouts are the `&&`/`!` mutants of
 the flood-fill push condition, which make the loop revisit visited pixels
@@ -1022,7 +1022,7 @@ forever. They are not missed mutants, and no exclusion was added. The full
 
 ## Text colour estimation tests (Slice 5c.2-3a)
 
-`framecheck-core::text_colour` is pure and WASM-safe. Its tests use
+`contrasty-core::text_colour` is pure and WASM-safe. Its tests use
 hand-computed values and one property test.
 
 - **High confidence.** A 40x40 white frame with two black 4x12 glyphs and a
@@ -1051,7 +1051,7 @@ hand-computed values and one property test.
   has High or Low confidence; scores are finite; High meets both thresholds and
   Low fails at least one; no colour always means None with zero scores. Area
   validation matches the frame bounds for arbitrary coordinates.
-- **WASM.** `crates/framecheck-wasm` tests the `estimate_text_colour` export
+- **WASM.** `crates/contrasty-wasm` tests the `estimate_text_colour` export
   with a hand-computed `{ colour: "#000000", confidence: "high", score: 0.5,
   runner_up: 0 }`, a null colour for a uniform box, and the out-of-bounds,
   zero-size and length-mismatch errors.
@@ -1063,13 +1063,13 @@ hand-computed values and one property test.
 Run them with:
 
 ```sh
-cargo test -p framecheck-core text_colour
-cargo test -p framecheck-wasm
+cargo test -p contrasty-core text_colour
+cargo test -p contrasty-wasm
 ```
 
 ## Text colour estimate in the interface (Slice 5c.2-3b)
 
-This slice is web-only; `framecheck-core` and `framecheck-wasm` are unchanged,
+This slice is web-only; `contrasty-core` and `contrasty-wasm` are unchanged,
 so no mutation run is required.
 
 - **The page passes the full frame, not a crop.** A crop was tried and matched
@@ -1107,7 +1107,7 @@ cargo web-test
 An area with no text pixels is reported as unverified instead of failing the
 whole report. The tests are:
 
-- **Core, hand-computed.** `crates/framecheck-core/src/flat.rs` covers one empty
+- **Core, hand-computed.** `crates/contrasty-core/src/flat.rs` covers one empty
   and one valid area (the valid area has one white text pixel and three black
   background pixels, so its median is exactly 21:1 and it passes; the empty area
   has zero counts and is unverified), all areas empty, two empty and one valid,
@@ -1116,10 +1116,10 @@ whole report. The tests are:
   text at tolerance 12 and background at tolerance 11.
 - **Property test.** Every area gets exactly one report entry, whether it is
   empty or valid, and the entry's box matches the input area.
-- **Report builder.** `crates/framecheck-core/src/report.rs` checks that the
+- **Report builder.** `crates/contrasty-core/src/report.rs` checks that the
   unverified area carries `reason: "no_text_pixels"` and the exact message, and
   that a measured area omits both fields.
-- **WASM.** `crates/framecheck-wasm` checks that a request whose area has no
+- **WASM.** `crates/contrasty-wasm` checks that a request whose area has no
   matching text pixels returns a report with an unverified area, the reason and
   the message, instead of an error. Bad colours, out-of-bounds areas and
   overlapping areas still return errors.
@@ -1137,16 +1137,16 @@ whole report. The tests are:
 Run them with:
 
 ```sh
-cargo test -p framecheck-core flat
-cargo test -p framecheck-wasm
+cargo test -p contrasty-core flat
+cargo test -p contrasty-wasm
 cargo web-test
 ```
 
-`cargo mutate --full` is required because `framecheck-core` changed.
+`cargo mutate --full` is required because `contrasty-core` changed.
 
 ## Hand-drawn areas estimate their colour (Slice 5c.2-3d)
 
-This slice is web-only; `framecheck-core` and `framecheck-wasm` are unchanged,
+This slice is web-only; `contrasty-core` and `contrasty-wasm` are unchanged,
 so no mutation run is required.
 
 - **New areas start not set.** A drawn box or an Add area box starts with
@@ -1209,7 +1209,7 @@ cargo web-test
 - **Unit tests** in `pixel_grid.rs`, `text_finder.rs` and `flat.rs` use pictures
   of a few pixels, or block letters from `test_letters.rs`, so every expected
   contrast, count and ratio is worked out by hand in the test.
-- **CLI** (`crates/framecheck-cli/tests/gradient.rs`) and **browser**
+- **CLI** (`crates/contrasty-cli/tests/gradient.rs`) and **browser**
   (`web/tests/gradient-text.spec.js`) use the generated fixture
   `gradient_lines_400x300.png`, three lines on `#12343f`:
 

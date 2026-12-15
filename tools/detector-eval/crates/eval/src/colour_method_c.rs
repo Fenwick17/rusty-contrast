@@ -1,17 +1,17 @@
 //! Dev-only Method C experiment: ring-median and blend removal
 //! (pre-registered 2026-12-10).
 //!
-//! This module is evaluation-only. It does not change `framecheck-core` or the
+//! This module is evaluation-only. It does not change `contrasty-core` or the
 //! web app. The method, the constants and the success rule are written down in
 //! `docs/DETECTOR-EVAL.md` before it was run; nothing here is tuned against the
 //! corpus.
 //!
 //! Method C keeps Method A's candidates, scores and stroke test, then removes
 //! background-like candidates and likely blends before ranking. The stroke test
-//! is the shared copy of `framecheck_core::detect::region_has_accepted_line`.
+//! is the shared copy of `contrasty_core::detect::region_has_accepted_line`.
 
-use framecheck_core::report::AreaBox;
-use framecheck_core::{Frame, Rgb8, TEXT_COLOUR_TOLERANCE};
+use contrasty_core::report::AreaBox;
+use contrasty_core::{Frame, Rgb8, TEXT_COLOUR_TOLERANCE};
 
 use crate::colour_estimate::{self, Confidence, Estimate, HIGH_MARGIN, HIGH_SCORE};
 use crate::colour_regions::{median_colour, region_has_accepted_line};

@@ -3,7 +3,7 @@
 Usage: python3 text-variety-cases.py <output folder>
 Needs Pillow and NumPy. For each case it writes a PNG, a quality 85 JPEG and a
 mask of the true text pixels. cases.json holds the correct result for each case,
-worked out from the colours that were drawn, never from Frame Check itself.
+worked out from the colours that were drawn, never from Contrasty itself.
 """
 
 import json

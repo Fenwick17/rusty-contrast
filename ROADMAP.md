@@ -49,12 +49,12 @@ Optional later (not scheduled)
 Cargo workspace. The core must stay WASM-safe so the browser version can reuse it.
 
 ```
-framecheck/
+rusty-contrast/
   Cargo.toml                (workspace)
   rust-toolchain.toml       pinned toolchain
   clippy.toml               disallowed types/methods (WASM safety)
   crates/
-    framecheck-core/        library: pure logic, no IO
+    contrasty-core/        library: pure logic, no IO
       src/
         lib.rs
         color.rs            sRGB -> linear, relative luminance, contrast ratio, compositing
@@ -67,14 +67,14 @@ framecheck/
         heatmap.rs          pure buffer-to-buffer heatmap rendering
         report.rs           serialisable result structs (Slice 3)
         apca.rs             (Slice 7)
-    framecheck-cli/         development and test tool: clap, PNG/file IO, JSON output, exit codes
-    framecheck-wasm/        (Slice 5) wasm-bindgen wrapper around core
-    framecheck-xtask/       cargo web / cargo web-test helper
+    contrasty-cli/         development and test tool: clap, PNG/file IO, JSON output, exit codes
+    contrasty-wasm/        (Slice 5) wasm-bindgen wrapper around core
+    contrasty-xtask/       cargo web / cargo web-test helper
   web/                      (Slice 5) browser UI, real DOM for accessibility
   docs/DECISIONS.md
 ```
 
-Rules for `framecheck-core`:
+Rules for `contrasty-core`:
 
 - Raw RGBA buffers in; findings, reports and buffers out
 - No filesystem, no `std::process`, no threads, no `Instant`/`SystemTime`
@@ -82,7 +82,7 @@ Rules for `framecheck-core`:
 - `serde` derives are allowed on report structs (WASM-safe); `serde_json` lives in the CLI
 - All colour maths in f64
 - Keep the contrast calculation in one place so another model (APCA) can be added later
-- Must build with `cargo build -p framecheck-core --target wasm32-unknown-unknown`
+- Must build with `cargo build -p contrasty-core --target wasm32-unknown-unknown`
 
 ---
 
@@ -90,7 +90,7 @@ Rules for `framecheck-core`:
 
 **Slice 0:** workspace, CI (fmt, clippy -D warnings, tests, wasm build of core), colour maths, `Frame<'a>` with timestamp.
 
-**Slice 1:** `framecheck contrast --bg photo.png --text overlay.png`. Text layer is text only. Solid-opacity method (see DECISIONS.md) so anti-aliased edges don't cause false failures. Pass/fail by `--max-failing-pct`; exit 0/1/2.
+**Slice 1:** `contrasty contrast --bg photo.png --text overlay.png`. Text layer is text only. Solid-opacity method (see DECISIONS.md) so anti-aliased edges don't cause false failures. Pass/fail by `--max-failing-pct`; exit 0/1/2.
 
 **Slice 2:** `--heatmap out.png`, `--threshold`, `--large-text`. Heatmap rendering is a pure function in core.
 
@@ -98,11 +98,11 @@ Rules for `framecheck-core`:
 
 **Slice 3:** severity bands (pass/fail/severe relative to the active threshold), region findings (grid-bucket grouping, `--region-gap`, `--max-regions`), graded heatmap (fail and severe tints), and `--format json` with a versioned report. Core stays WASM-safe; `serde` derives live in core and `serde_json` in the CLI.
 
-**Slice 4:** flattened-image mode. `framecheck contrast --image banner.png --area "x,y,w,h,#ffffff" [--area ...]` finds text pixels by colour tolerance, excludes blended edges within `--edge-radius`, and measures only the remaining background pixels against the supplied solid text colour. Same bands, regions, heatmap and JSON as the text-layer mode, with a new `"mode"` field; flat reports carry a per-area array. Overlapping areas are rejected. Solid opaque text only; alpha is ignored. JPEG input is supported (treated as opaque RGB); heatmap output stays PNG.
+**Slice 4:** flattened-image mode. `contrasty contrast --image banner.png --area "x,y,w,h,#ffffff" [--area ...]` finds text pixels by colour tolerance, excludes blended edges within `--edge-radius`, and measures only the remaining background pixels against the supplied solid text colour. Same bands, regions, heatmap and JSON as the text-layer mode, with a new `"mode"` field; flat reports carry a per-area array. Overlapping areas are rejected. Solid opaque text only; alpha is ignored. JPEG input is supported (treated as opaque RGB); heatmap output stays PNG.
 
 **Slice 4c:** flat-mode reliability. The default text tolerance is 12, chosen from a JPEG tolerance sweep recorded in `docs/DECISIONS.md`. Each area reports its text share and a reliability signal (`ok` or `low`); a low-reliability area whose measured result would pass is `unverified` instead of `pass`, and the check exits 1 with a warning. The JSON report gains `text_share`, `reliability` and `status` per area plus a top-level `status` and `warnings`; the schema version stays 1. The visual page shows the sweep table and reliability/status badges.
 
-**Slice 5a:** WASM bindings and a minimal browser page. The `FlatResult` to `FlatReport` builder moved into `framecheck-core` so the CLI and WASM share one schema. `framecheck-wasm` exposes `analyse_flat` to JavaScript. `web/` is plain HTML and ES modules: load a PNG or JPEG, enter one area box and a text colour, press Run, and see the status badge, key numbers, warnings, the box on the image and the heatmap. `cargo web` builds and serves the page; `cargo web-test` runs a Playwright parity test against the CLI. PNG parity is exact; JPEG decoders differ, so exact parity is only guaranteed for PNG.
+**Slice 5a:** WASM bindings and a minimal browser page. The `FlatResult` to `FlatReport` builder moved into `contrasty-core` so the CLI and WASM share one schema. `contrasty-wasm` exposes `analyse_flat` to JavaScript. `web/` is plain HTML and ES modules: load a PNG or JPEG, enter one area box and a text colour, press Run, and see the status badge, key numbers, warnings, the box on the image and the heatmap. `cargo web` builds and serves the page; `cargo web-test` runs a Playwright parity test against the CLI. PNG parity is exact; JPEG decoders differ, so exact parity is only guaranteed for PNG.
 
 **Slice 5a.1:** WASM API tidy before 5b. `analyse_flat` returns one `FlatOutput` with the report JSON, the heatmap bytes, width and height, so the analysis runs once. Hex colour parsing (`Rgb8::from_hex`) and `FlatConfig::validate` live in core and are shared by the CLI and WASM. A GitHub Actions job runs the browser parity test and uploads the screenshots. `cargo web` builds the WASM in release mode by default; `cargo web --dev` opts into a debug build.
 
@@ -110,7 +110,7 @@ Rules for `framecheck-core`:
 
 **Slice 5b.1 accessibility addendum:** the web UI targets WCAG 2.2 AA in light, dark and forced-colors themes. Dragging has non-drag alternatives (Add area, number inputs, keyboard resizing); resize handles and controls are at least 24x24 CSS px; box outlines, handles and focus rings are two-tone; the canvas role and label state the image size, area count and overall result; each area renders a failing-regions table as the text alternative to the heatmap; results use `role="status"` and errors `role="alert"` with actionable messages; reflow is checked at 320 px and 200% zoom. axe runs the WCAG 2.2 AA tag set with zero violations and no disabled rules, plus keyboard-only, target-size, focus-indicator, overflow and dogfood contrast tests. The checklist and the **pending manual audit** are in `docs/ACCESSIBILITY.md`; no conformance is claimed.
 
-**Slice 5b.2:** dominant-colour palette and swatches. `framecheck_core::palette::dominant_colours` quantises pixels to 4 bits per channel (4096 buckets), picks each bucket's most common exact colour, merges Chebyshev-neighbour buckets into the heavier one and returns up to `max_colours` colours with shares of at least 0.1 percent, sorted deterministically. It also reports `top_share` and a `flat_graphic` flag based on the top 16 merged colours covering at least 70 percent of the image; the threshold comes from a fixture table in `docs/DECISIONS.md`. The WASM wrapper exports `dominant_colours` as JSON. The page computes the palette once when an image loads from the stored RGBA buffer and shows a "Colours in this image" group of swatch buttons, each with a chip, the hex value and the share. Clicking a swatch sets the selected area's colour, re-runs the analysis and announces the change; swatches are disabled until an area is selected, and a photographic note appears when `flat_graphic` is false. Eyedropper and zoom moved to the optional-later list.
+**Slice 5b.2:** dominant-colour palette and swatches. `contrasty_core::palette::dominant_colours` quantises pixels to 4 bits per channel (4096 buckets), picks each bucket's most common exact colour, merges Chebyshev-neighbour buckets into the heavier one and returns up to `max_colours` colours with shares of at least 0.1 percent, sorted deterministically. It also reports `top_share` and a `flat_graphic` flag based on the top 16 merged colours covering at least 70 percent of the image; the threshold comes from a fixture table in `docs/DECISIONS.md`. The WASM wrapper exports `dominant_colours` as JSON. The page computes the palette once when an image loads from the stored RGBA buffer and shows a "Colours in this image" group of swatch buttons, each with a chip, the hex value and the share. Clicking a swatch sets the selected area's colour, re-runs the analysis and announces the change; swatches are disabled until an area is selected, and a photographic note appears when `flat_graphic` is false. Eyedropper and zoom moved to the optional-later list.
 
 **Slice 5c.2-0:** areas JSON. The page saves the current areas and analysis settings as a small, versioned JSON file (`schema_version: 1`, image name and size, integer boxes with `#rrggbb` colours, and the settings) and loads it back. The file never contains image pixels and never leaves the device. Loading validates the JSON, the schema version, the image size, every box's bounds and every colour (through the core parser exported as WASM `parse_colour`), shows a clear `role="alert"` message and changes nothing on a rejection, and asks for one confirmation in a native `<dialog>` before replacing the areas. Saving announces "Saved N areas" and a confirmed load announces "Loaded N areas" through the existing polite live region. The pure build/parse helpers live in `web/areas-file.js` with `node --test` unit tests; Playwright covers the round trip, the rejections and the dialog. This is the labelling format for the 5c.2-1 corpus.
 
@@ -134,7 +134,7 @@ Answers "where and how badly".
 
 Most people only have the flattened image, not a separate text layer.
 
-- `framecheck contrast --image banner.png --area "x,y,w,h,#ffffff" [--area ...]` measures the text colour against the background pixels in each area
+- `contrasty contrast --image banner.png --area "x,y,w,h,#ffffff" [--area ...]` measures the text colour against the background pixels in each area
 - Text pixels are found within `--text-tolerance`; blended edges within `--edge-radius` are excluded; only background pixels are measured
 - Same bands, regions, heatmap and JSON as Slice 3, with `"mode": "flat"` and a per-area report
 - Several areas allowed; areas must not overlap
@@ -147,7 +147,7 @@ Split into three slices so the pipeline is proven before UI work.
 
 ### Slice 5a: pipeline and parity (done)
 
-- `framecheck-wasm` exposes `analyse_flat(rgba, width, height, request_json)` returning one `FlatOutput` with the report JSON and heatmap bytes
+- `contrasty-wasm` exposes `analyse_flat(rgba, width, height, request_json)` returning one `FlatOutput` with the report JSON and heatmap bytes
 - The `FlatResult` to `FlatReport` builder lives in core and is shared by the CLI and WASM
 - `web/` is plain HTML and ES modules: file picker, text colour, one area box, Run, status badge, key numbers, warnings, box overlay and heatmap
 - `cargo web` builds and serves; `cargo web-test` runs the Playwright parity test
@@ -172,7 +172,7 @@ Split into three slices so the pipeline is proven before UI work.
 
 #### Slice 5c.1: flat-graphic text proposals (done)
 
-- `framecheck_core::detect::propose_text_areas` proposes likely text lines on flat graphics from the dominant-colour palette: candidate colours, 8-connected components, line grouping, fill-ratio and component-count checks, padding, non-overlap resolution and a deterministic order
+- `contrasty_core::detect::propose_text_areas` proposes likely text lines on flat graphics from the dominant-colour palette: candidate colours, 8-connected components, line grouping, fill-ratio and component-count checks, padding, non-overlap resolution and a deterministic order
 - Suggestions are never silent results: nothing is measured or added until the user accepts. "No text found" is never a pass. The palette's 4-bit merge blind spot (for example white on `#F0F0F0`) is documented and tested
 - WASM `propose_areas(rgba, width, height, options_json)` returns the proposals as JSON
 - The page has a "Find text automatically" button, a Suggestions list with Add as area, Dismiss, Add all and Dismiss all, a polite live region, focus management and a distinct dotted `S` outline on the canvas; axe states cover High and Low confidence, no suggestions and the photographic warning
@@ -229,7 +229,7 @@ Not scheduled. Revisit after Slice 5c.
 - CLI integration tests for exit codes 0, 1, 2; error cases leave no output files and leave inputs untouched
 - Property tests: ratio always in [1, 21]; swapping foreground and background gives the same ratio; results stable across `--alpha-cutoff` on anti-aliased input
 - Palette property tests: shares in [0, 1], shares sum to at most 1, pixel counts sum to at most width x height, output length at most `max_colours`, and the order is non-increasing
-- Mutation testing: `cargo mutants -p framecheck-core` must report zero unexplained missed mutants
+- Mutation testing: `cargo mutants -p contrasty-core` must report zero unexplained missed mutants
 - Real-world golden fixture checked by hand against WebAIM
 
 ## Risks to keep in mind

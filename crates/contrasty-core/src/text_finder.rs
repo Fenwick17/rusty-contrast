@@ -1,0 +1,2565 @@
+//! Find the pixels of some text, including text whose colour changes.
+//!
+//! Matching one colour works for solid text. In gradient text, or text that
+//! fades, most letters are some other colour, and counting those as background
+//! compares the text with itself. This module follows the colour along the
+//! letters instead, and reads the text colour again next to every measured
+//! pixel.
+//!
+//! The method is "Gradient text from the image alone" in
+//! `docs/DETECTOR-EVAL.md`, which also records how it was tested:
+//!
+//! 1. **What stands out.** Every pixel is compared with the median colour of
+//!    its surroundings.
+//! 2. **Follow the colour.** From a starting colour, similar neighbouring
+//!    groups join when they continue it, across gaps between letters too.
+//!    Without a known colour, the start is the commonest colour that stands
+//!    out, and further colours are picked up until nearly everything that
+//!    stands out is accounted for.
+//! 3. **Check the letters.** A shape with soft edges, very thick strokes, long
+//!    straight runs or a colour edge inside it is not trusted as a letter.
+//!
+//! When something that is not a letter stands out too, such as a cloud, one
+//! colour that looks like a line of letters on its own is the text, and the
+//! rest is background ("Sky read as text" in the same document).
+//!
+//! When these steps do not give a clear answer the finder says so. It never
+//! guesses.
+
+use std::collections::BTreeMap;
+
+use serde::Serialize;
+
+use crate::color::Rgb8;
+use crate::flat::DEFAULT_TEXT_TOLERANCE;
+use crate::frame::Frame;
+use crate::memory::{AreaMemory, Followed, StandingOut};
+use crate::pixel_grid::{Bounds, Counts, Grid, MIN_SHAPE_PIXELS, distance, upper_middle};
+use crate::report::AreaBox;
+use crate::text_colour::{
+    TextColourConfidence, TextColourError, TextColourEstimate, estimate_text_colour,
+};
+
+/// Neighbouring pixels this similar belong to one group.
+const STEP: u8 = 8;
+/// Two parts of the text may differ by this much and still be one gradual
+/// change. Background differs from its surroundings by no more than this.
+const JUMP: u8 = 24;
+/// A pixel this far from its surroundings is a strong sign of text.
+const STANDS_OUT: u8 = 48;
+/// How many pixels away a blurred letter edge can reach.
+const NEAR: usize = 3;
+/// What stands out this close to the text is its blurred edge.
+const EDGE: usize = 2;
+
+/// How many colours may be picked up.
+const MAX_STARTS: usize = 6;
+/// Less than this share of what stands out is not worth another colour.
+const LEFT_OVER_PART: f64 = 0.03;
+/// The text found must account for this share of what stands out, and must
+/// itself differ from its surroundings in this share of its pixels.
+const EXPLAINED_SHARE: f64 = 0.80;
+
+/// A line of letters has at least this many shapes over this share of the
+/// area's width.
+const LINE_SHAPES: usize = 3;
+const LINE_WIDTH: f64 = 0.50;
+
+/// The share of a letter's outline that must be a sharp change of colour.
+const MIN_SHARP_SHARE: f64 = 0.80;
+/// Stroke depth against the tallest shape. No letter is thicker.
+const MAX_DEPTH_HEIGHTS: f64 = 0.22;
+/// Stroke depth against the other shapes, when there are enough to compare.
+const MAX_DEPTH_RATIO: f64 = 1.75;
+const MAX_EXTRA_DEPTH: f64 = 2.0;
+const ENOUGH_SHAPES: usize = 3;
+/// A straight run longer than this many shape heights is not part of a letter.
+const MAX_RUN_HEIGHTS: f64 = 1.2;
+/// A shape this tall, against the tallest, is used to learn the stroke depth.
+const TALL_SHARE: f64 = 0.40;
+/// A colour edge inside a stroke: this much change over this many pixels, all
+/// of them at least this deep.
+const INNER_CHANGE: u8 = 12;
+const INNER_SPAN: usize = 4;
+const SUDDEN_SHARE: f64 = 0.60;
+const INNER_DEPTH: usize = 3;
+
+/// Blurred edges lie between the text and its background in brightness. A pixel
+/// this far outside that is something else, and enough of them, against the
+/// text, suggest an outline. JPEG smears colour, so colour is not used.
+const OWN_BRIGHTNESS: f64 = 40.0;
+const OUTLINE_SHARE: f64 = 0.20;
+
+/// An outline goes all round a letter and a drop shadow falls to one side. With
+/// an arrow of length 1 from the text to each of those pixels, this is how long
+/// the average arrow must be for a shadow.
+const SHADOW_SIDE: f64 = 0.70;
+
+/// Strokes this shallow are so thin that blur alone changes their measurement.
+const THIN_DEPTH: f64 = 2.0;
+
+/// The usual stroke is this deep: the depth at this percentage of the middle
+/// lines, high enough to be a thick stroke in a font that has thin ones too.
+const USUAL_STROKE_PERCENT: usize = 75;
+/// Something this many times deeper than the usual stroke is not a stroke.
+const PATCH_DEPTHS: f64 = 2.25;
+
+/// How many parts the text is split into to describe its colours.
+const PARTS: usize = 8;
+
+/// Where the text colour changes, for text that is not one colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ColourChange {
+    /// `from` is at the top and `to` at the bottom.
+    TopToBottom,
+    /// `from` is at the left and `to` at the right.
+    LeftToRight,
+    /// Both colours are used, but not as one change from end to end.
+    Mixed,
+}
+
+/// Two colours that describe text that is not one colour. They are read from
+/// blurred pixels, so they are close to the real colours but not exact.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextColours {
+    pub from: Rgb8,
+    pub to: Rgb8,
+    pub change: ColourChange,
+}
+
+/// Estimate the text colour of an area, including text that changes colour.
+///
+/// The text is first read from what stands out in the area. When that is clear,
+/// its commonest colour is a [`TextColourConfidence::High`] answer. When it is
+/// not, the answer is that of [`estimate_text_colour`], which looks for one
+/// solid colour.
+///
+/// # Errors
+///
+/// Returns [`TextColourError`] when the area is empty or not fully inside the
+/// frame.
+pub fn estimate_area_colour(
+    frame: &Frame,
+    area: AreaBox,
+    memory: &mut AreaMemory,
+) -> Result<TextColourEstimate, TextColourError> {
+    let mut estimate = estimate_text_colour(frame, area)?;
+    let config = FinderConfig {
+        tolerance: DEFAULT_TEXT_TOLERANCE,
+        edge_radius: EDGE,
+    };
+    let finder = TextFinder::new(frame, area, config);
+    let colour = match finder.in_image(None, memory) {
+        Ok(found) => Some(found.colour),
+        Err(_) => finder.what_stands_out(memory).shadowed.map(rgb),
+    };
+    if colour.is_some() {
+        estimate.colour = colour;
+        estimate.confidence = TextColourConfidence::High;
+    }
+    Ok(estimate)
+}
+
+/// Why the finder has no answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotFound {
+    /// Another strong colour hugs the text.
+    LooksOutlined,
+    /// The text and the picture behind it cannot be told apart.
+    NotSeparated,
+}
+
+/// The text found in an area.
+#[derive(Debug)]
+pub(crate) struct FoundText {
+    /// The text pixels, area-local and row by row.
+    pub(crate) text: Vec<bool>,
+    /// For each area pixel, the text colour to compare it with. `None` for text
+    /// and for the blurred edges next to it.
+    pub(crate) compare_with: Vec<Option<Rgb8>>,
+    /// The commonest text colour.
+    pub(crate) colour: Rgb8,
+    /// The colours of text that is not one colour.
+    pub(crate) colours: Option<TextColours>,
+    /// The strokes are very thin, so blur affects the measurement.
+    pub(crate) thin: bool,
+    /// Part of what was followed does not look like letters and was dropped.
+    pub(crate) rejected: bool,
+    /// The colour changes so quickly along the letters that something behind
+    /// them could be missed.
+    pub(crate) steep: bool,
+}
+
+/// How pixels near the text are treated. Both are settings of the check.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FinderConfig {
+    /// Largest per-channel difference for a pixel to match the starting colour.
+    pub(crate) tolerance: u8,
+    /// How far blurred edges reach; they are not measured.
+    pub(crate) edge_radius: usize,
+}
+
+/// Where a strong colour that is not a blurred edge lies next to some text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Hugged {
+    /// Hardly anywhere.
+    No,
+    /// Mostly on one side, as a drop shadow does.
+    OneSide,
+    /// On all sides, as an outline does.
+    AllRound,
+}
+
+/// The letters found, before anything is measured.
+struct Letters {
+    text: Vec<bool>,
+    typical_depth: f64,
+    rejected: bool,
+    steep: bool,
+}
+
+/// One area of a frame and everything known about its surroundings.
+pub(crate) struct TextFinder {
+    /// The area in the frame.
+    asked: AreaBox,
+    grid: Grid,
+    /// The area inside the grid. The rest is a margin round it.
+    area: Bounds,
+    config: FinderConfig,
+    /// The shorter side of the area: how far the surroundings reach.
+    reach: usize,
+    /// The median colour around each pixel, and how far the pixel is from it.
+    local: Vec<[u8; 3]>,
+    contrast: Vec<u8>,
+    /// Pixels of the area that clearly differ from their surroundings.
+    standing_out: Vec<usize>,
+}
+
+impl TextFinder {
+    /// Look at an area that lies inside the frame.
+    pub(crate) fn new(frame: &Frame, area: AreaBox, config: FinderConfig) -> Self {
+        let reach = area.width.min(area.height);
+        let margin = (reach / 4).max(8);
+        let x = area.x.saturating_sub(margin);
+        let y = area.y.saturating_sub(margin);
+        let window = AreaBox {
+            x,
+            y,
+            width: (area.x + area.width + margin).min(frame.width()) - x,
+            height: (area.y + area.height + margin).min(frame.height()) - y,
+        };
+        let grid = Grid::new(frame, window);
+        let left = (area.x - x) as usize;
+        let top = (area.y - y) as usize;
+        let asked = area;
+        let area = Bounds {
+            left,
+            right: left + area.width as usize - 1,
+            top,
+            bottom: top + area.height as usize - 1,
+        };
+        let local = surroundings(frame, window, reach);
+        let contrast: Vec<u8> = (local.iter().zip(&grid.pixels))
+            .map(|(&local, &pixel)| distance(pixel, local))
+            .collect();
+        let standing_out = (grid.within(area))
+            .filter(|&index| contrast[index] > STANDS_OUT)
+            .collect();
+        Self {
+            asked,
+            grid,
+            area,
+            config,
+            reach: reach as usize,
+            local,
+            contrast,
+            standing_out,
+        }
+    }
+
+    /// Find the text from its known colour. Only that colour and its gradual
+    /// changes count as text.
+    pub(crate) fn starting_from(&self, colour: Rgb8) -> Result<FoundText, NotFound> {
+        let letters = self.letters(self.continue_from(bytes(colour)))?;
+        Ok(self.describe(letters, colour))
+    }
+
+    /// Find the text from the image alone.
+    ///
+    /// What stands out is tried first, because it must account for nearly all
+    /// of itself. `estimate` is the fallback, and only when it stands out.
+    pub(crate) fn in_image(
+        &self,
+        estimate: Option<Rgb8>,
+        memory: &mut AreaMemory,
+    ) -> Result<FoundText, NotFound> {
+        let mut rejected = false;
+        let standing_out = self.what_stands_out(memory);
+        if let Some((text, colour)) = standing_out.everything {
+            self.check_outline(&text)?;
+            let letters = self.letters(text)?;
+            if !letters.rejected {
+                return Ok(self.describe(letters, rgb(colour)));
+            }
+            if let Some((text, colour)) = standing_out.letters_only {
+                return Ok(self.describe(self.letters(text)?, rgb(colour)));
+            }
+            rejected = true;
+        }
+        let colour = (estimate.filter(|&colour| self.colour_stands_out(bytes(colour))))
+            .ok_or(NotFound::NotSeparated)?;
+        let text = self.continue_from(bytes(colour));
+        self.check_outline(&text)?;
+        let mut letters = self.letters(text)?;
+        letters.rejected |= rejected;
+        Ok(self.describe(letters, colour))
+    }
+
+    /// What stands out, from memory when this area was looked at before.
+    fn what_stands_out(&self, memory: &mut AreaMemory) -> StandingOut {
+        let question = (self.asked, self.config.tolerance);
+        memory.standing_out.get(&question).unwrap_or_else(|| {
+            let answer = self.standing_out();
+            memory.standing_out.keep(question, answer.clone());
+            answer
+        })
+    }
+
+    /// Whether the pixels of this colour in the area are mostly not background.
+    fn colour_stands_out(&self, colour: [u8; 3]) -> bool {
+        let mut differs: Vec<u8> = (self.grid.within(self.area))
+            .filter(|&index| self.matches(index, colour))
+            .map(|index| self.contrast[index])
+            .collect();
+        !differs.is_empty() && upper_middle(&mut differs) > STANDS_OUT
+    }
+
+    /// Whether something of this colour in the area is far thicker than the
+    /// strokes of the text. Letters in front of it cannot be seen.
+    ///
+    /// Only the strokes of the same text are used as a measure, so the size of
+    /// the image and the weight of the font do not matter. One solid shape with
+    /// no strokes to compare it with is not a patch.
+    pub(crate) fn has_solid_patch(&self, colour: Rgb8) -> bool {
+        let grid = &self.grid;
+        let same: Vec<bool> = (0..grid.pixels.len())
+            .map(|index| self.matches(index, bytes(colour)))
+            .collect();
+        let depth = grid.depth(&same);
+        let usual = usual_stroke_depth(grid, &depth);
+        let deepest = (grid.within(self.area).map(|index| depth[index])).max();
+        // Depths are whole pixels, so one more can be rounding.
+        deepest.is_some_and(|deepest| deepest as f64 > PATCH_DEPTHS * usual as f64 + 1.0)
+    }
+
+    fn matches(&self, index: usize, colour: [u8; 3]) -> bool {
+        distance(self.grid.pixels[index], colour) <= self.config.tolerance
+    }
+
+    /// Every pixel of one colour, and everything that gradually continues it.
+    fn continue_from(&self, colour: [u8; 3]) -> Vec<bool> {
+        let seed = (0..self.grid.pixels.len())
+            .map(|index| self.matches(index, colour))
+            .collect();
+        self.follow(seed)
+    }
+
+    /// Follow the text colour from group to group.
+    fn follow(&self, seed: Vec<bool>) -> Vec<bool> {
+        let mut waiting: Vec<Group> = (self.grid.similar_groups(&seed, STEP).into_iter())
+            .filter_map(|pixels| self.group(pixels))
+            .collect();
+        let mut owner = vec![usize::MAX; self.grid.pixels.len()];
+        for group in &waiting {
+            for &index in &group.pixels {
+                owner[index] = group.id();
+            }
+        }
+        // Tiny groups are mostly blurred edges: they join, but nothing joins to
+        // them unless they stand out a lot, as a row of a steep gradient does.
+        let mut helpers = seed.clone();
+        let mut text = seed;
+        // Looking at a group again can only change the answer when text was found
+        // in the part of the picture that answer came from.
+        let mut new_text = vec![self.grid.bounds_of_all()];
+        loop {
+            let so_far = SoFar {
+                counts: self.grid.counts(&helpers),
+                text: &helpers,
+                owner: &owner,
+            };
+            let mut joined = Vec::new();
+            let mut rest = Vec::new();
+            for mut group in waiting {
+                if (new_text.iter()).any(|new| new.overlaps(group.looked_at)) {
+                    match self.joins(&group, &so_far) {
+                        Ok(()) => {
+                            joined.push(group);
+                            continue;
+                        }
+                        Err(looked_at) => group.looked_at = looked_at,
+                    }
+                }
+                rest.push(group);
+            }
+            if joined.is_empty() {
+                return text;
+            }
+            for group in &joined {
+                for &index in &group.pixels {
+                    text[index] = true;
+                    helpers[index] |= group.is_large() || self.contrast[index] > 2 * STANDS_OUT;
+                }
+            }
+            new_text = joined.iter().map(|group| group.bounds).collect();
+            waiting = rest;
+        }
+    }
+
+    /// Text differs from its own surroundings. A patch of background does not,
+    /// so it is never a group that can join.
+    fn group(&self, pixels: Vec<usize>) -> Option<Group> {
+        let mut differs: Vec<u8> = pixels.iter().map(|&index| self.contrast[index]).collect();
+        if upper_middle(&mut differs) <= JUMP {
+            return None;
+        }
+        Some(Group {
+            colour: self.grid.median(pixels.iter().copied())?,
+            bounds: self.grid.bounds(&pixels)?,
+            looked_at: self.grid.bounds_of_all(),
+            pixels,
+        })
+    }
+
+    /// Whether a group continues the text: it touches it with almost no change
+    /// of colour, or its colour is close to that of the nearest text. If not,
+    /// the error is the part of the picture that was looked at.
+    fn joins(&self, group: &Group, so_far: &SoFar) -> Result<(), Bounds> {
+        let grid = &self.grid;
+        let close_by = group.bounds.grown(NEAR, grid);
+        if so_far.counts.within(close_by) != 0 && self.continues_next_to(group, so_far) {
+            return Ok(());
+        }
+        if !group.is_large() {
+            return Err(close_by);
+        }
+        let (difference, looked_at) = self.facing_difference(group, so_far);
+        if difference.is_some_and(|difference| difference <= JUMP) {
+            Ok(())
+        } else {
+            Err(looked_at)
+        }
+    }
+
+    /// Whether a group continues text that it touches or nearly touches.
+    fn continues_next_to(&self, group: &Group, so_far: &SoFar) -> bool {
+        let grid = &self.grid;
+        let text = so_far.text;
+        let touches = group.pixels.iter().any(|&index| {
+            (grid.neighbours(index))
+                .any(|next| text[next] && distance(grid.pixels[index], grid.pixels[next]) <= STEP)
+        });
+        if touches {
+            return true;
+        }
+        let near = (grid.within(group.bounds.grown(NEAR, grid))).filter(|&index| {
+            text[index] && (grid.square(index, NEAR)).any(|near| so_far.owner[near] == group.id())
+        });
+        (grid.median(near)).is_some_and(|near| distance(group.colour, near) <= JUMP)
+    }
+
+    /// How far a group's colour is from the closest text, comparing the two
+    /// sides that face each other, and the part of the picture looked at. Text
+    /// further away than the height of the area is not looked for.
+    fn facing_difference(&self, group: &Group, so_far: &SoFar) -> (Option<u8>, Bounds) {
+        let grid = &self.grid;
+        let mut look = 4;
+        loop {
+            let look_now = look.min(self.reach);
+            let looked_at = group.bounds.grown(look_now, grid);
+            if so_far.counts.within(looked_at) >= MIN_SHAPE_PIXELS {
+                let found: Vec<usize> = (grid.within(looked_at))
+                    .filter(|&index| so_far.text[index])
+                    .collect();
+                return (self.difference(group, &found, look_now), looked_at);
+            }
+            if look >= self.reach {
+                return (None, looked_at);
+            }
+            look += look / 2;
+        }
+    }
+
+    /// Compare the side of a group that faces some text with that text.
+    fn difference(&self, group: &Group, found: &[usize], look: usize) -> Option<u8> {
+        let grid = &self.grid;
+        let facing = grid.bounds(found)?.grown(look + 4, grid);
+        let side: Vec<usize> = (group.pixels.iter().copied())
+            .filter(|&index| facing.contains(grid.position(index)))
+            .collect();
+        let side = if side.len() >= MIN_SHAPE_PIXELS {
+            grid.median(side.into_iter())?
+        } else {
+            group.colour
+        };
+        Some(distance(side, grid.median(found.iter().copied())?))
+    }
+
+    /// Find what stands out. When some of it does not look like letters, also
+    /// look for one colour that does. When the text seems to be outlined, look
+    /// for one line with a drop shadow.
+    fn standing_out(&self) -> StandingOut {
+        let followed = self.follow_what_stands_out();
+        let everything = self.everything(&followed);
+        let all_letters = (everything.iter())
+            .all(|(text, _)| (self.letters(text.clone())).is_ok_and(|found| !found.rejected));
+        // Looking for lines takes long, so only when one could be used.
+        let has_shadow = |(text, _): &(Vec<bool>, _)| self.hugged(text) == Hugged::OneSide;
+        let lines = if all_letters && !followed.iter().any(has_shadow) {
+            Vec::new()
+        } else {
+            self.lines_of_letters(&followed)
+        };
+        let clean: Vec<usize> = (lines.iter())
+            .filter(|&&(_, hugged)| hugged == Hugged::No)
+            .map(|&(this, _)| this)
+            .collect();
+        let letters_only = match clean[..] {
+            [this] => Some(followed[this].clone()),
+            _ => None,
+        };
+        let shadowed = match lines[..] {
+            [(this, Hugged::OneSide)] if self.colour_stands_out(followed[this].1) => {
+                Some(followed[this].1)
+            }
+            _ => None,
+        };
+        StandingOut {
+            everything,
+            letters_only,
+            shadowed,
+        }
+    }
+
+    /// Follow the commonest colour that stands out, then further colours while
+    /// something that stands out is left over. Each has its own text.
+    fn follow_what_stands_out(&self) -> Vec<(Vec<bool>, [u8; 3])> {
+        let total = self.standing_out.len() as f64;
+        let mut text = vec![false; self.grid.pixels.len()];
+        let mut followed = Vec::new();
+        for _ in 0..MAX_STARTS {
+            let left = self.left_over(&text);
+            if (left.len() as f64) < LEFT_OVER_PART * total {
+                break;
+            }
+            let Some(colour) = self.commonest(&left) else {
+                break;
+            };
+            let more = self.continue_from(colour);
+            add(&mut text, &more);
+            followed.push((more, colour));
+        }
+        followed
+    }
+
+    /// All the text together and its commonest colour, or `None` when too much
+    /// stays left over or what was found is mostly background.
+    fn everything(&self, followed: &[(Vec<bool>, [u8; 3])]) -> Followed {
+        let total = self.standing_out.len() as f64;
+        let &(_, first) = followed.first()?;
+        let mut text = vec![false; self.grid.pixels.len()];
+        for (more, _) in followed {
+            add(&mut text, more);
+        }
+        let left = self.left_over(&text).len() as f64;
+        let found = count(&text) as f64;
+        let distinct = (text.iter().zip(&self.contrast))
+            .filter(|&(&is_text, &contrast)| is_text && contrast > JUMP)
+            .count() as f64;
+        let explained =
+            left <= (1.0 - EXPLAINED_SHARE) * total && distinct >= EXPLAINED_SHARE * found;
+        explained.then_some((text, first))
+    }
+
+    /// The colours that look like a line of letters on their own, when the rest
+    /// is nothing or holds something else, such as clouds behind the text.
+    fn lines_of_letters(&self, followed: &[(Vec<bool>, [u8; 3])]) -> Vec<(usize, Hugged)> {
+        let is_line = |this: usize| {
+            let (text, _) = &followed[this];
+            let mut rest = vec![false; text.len()];
+            for (other, _) in followed {
+                add(&mut rest, other);
+            }
+            for (rest, &is_text) in rest.iter_mut().zip(text) {
+                *rest &= !is_text;
+            }
+            self.is_a_line_of_letters(text)
+                && (!rest.contains(&true) || self.has_more_than_letters(rest))
+        };
+        (0..followed.len())
+            .filter(|&this| is_line(this))
+            .map(|this| (this, self.hugged(&followed[this].0)))
+            .collect()
+    }
+
+    /// Whether a colour is a line of letters across the area. It may have a drop
+    /// shadow, but not an outline.
+    fn is_a_line_of_letters(&self, text: &[bool]) -> bool {
+        let grid = &self.grid;
+        let Ok(found) = self.letters(text.to_vec()) else {
+            return false;
+        };
+        if found.rejected || found.steep || self.hugged(text) == Hugged::AllRound {
+            return false;
+        }
+        let shapes = (grid.shapes(text).iter())
+            .filter(|shape| (shape.iter()).any(|&index| self.area.contains(grid.position(index))))
+            .count();
+        let inside: Vec<usize> = (grid.within(self.area))
+            .filter(|&index| text[index])
+            .collect();
+        shapes >= LINE_SHAPES
+            && (grid.bounds(&inside)).is_some_and(|bounds| {
+                bounds.width() as f64 >= LINE_WIDTH * self.area.width() as f64
+            })
+    }
+
+    /// Whether some of what else was found does not look like letters.
+    fn has_more_than_letters(&self, rest: Vec<bool>) -> bool {
+        let size = count(&rest);
+        (self.letters(rest)).map_or(0, |found| count(&found.text)) < size
+    }
+
+    /// What stands out and is neither text nor a blurred edge of it.
+    fn left_over(&self, text: &[bool]) -> Vec<usize> {
+        let nearest = self.grid.nearest(text);
+        (self.standing_out.iter().copied())
+            .filter(|&index| nearest[index].is_none_or(|(_, far)| far > EDGE))
+            .collect()
+    }
+
+    /// The commonest colour of some pixels, read from the middle of strokes,
+    /// which stand out more than their blurred edges.
+    fn commonest(&self, pixels: &[usize]) -> Option<[u8; 3]> {
+        let centres: Vec<usize> = (pixels.iter().copied())
+            .filter(|&index| {
+                (self.grid.square(index, 1)).all(|near| self.contrast[near] <= self.contrast[index])
+            })
+            .collect();
+        let from = if centres.is_empty() { pixels } else { &centres };
+        let mut buckets: BTreeMap<[u8; 3], Vec<usize>> = BTreeMap::new();
+        for &index in from {
+            let bucket = self.grid.pixels[index].map(|channel| channel >> 4);
+            buckets.entry(bucket).or_default().push(index);
+        }
+        let commonest = buckets.into_values().max_by_key(Vec::len)?;
+        self.grid.median(commonest.into_iter())
+    }
+
+    /// Stop when another strong colour hugs the text, as an outline does.
+    fn check_outline(&self, text: &[bool]) -> Result<(), NotFound> {
+        match self.hugged(text) {
+            Hugged::No => Ok(()),
+            Hugged::OneSide | Hugged::AllRound => Err(NotFound::LooksOutlined),
+        }
+    }
+
+    /// Whether another strong colour hugs the text, and on which sides.
+    fn hugged(&self, text: &[bool]) -> Hugged {
+        let grid = &self.grid;
+        let nearest = grid.nearest(text);
+        // For every pixel that is not a blurred edge, the way to it from the text.
+        let arrows: Vec<(f64, f64)> = (self.standing_out.iter())
+            .filter_map(|&index| {
+                let (source, far) = nearest[index]?;
+                let is_own = (1..=NEAR).contains(&far)
+                    && outside_range(
+                        brightness(grid.pixels[index]),
+                        brightness(grid.pixels[source]),
+                        brightness(self.local[index]),
+                    );
+                let (x, y) = grid.position(index);
+                let (from_x, from_y) = grid.position(source);
+                let across = x as f64 - from_x as f64;
+                let along = y as f64 - from_y as f64;
+                let length = across.hypot(along);
+                is_own.then_some((across / length, along / length))
+            })
+            .collect();
+        let own = arrows.len() as f64;
+        let right: f64 = arrows.iter().map(|arrow| arrow.0).sum();
+        let down: f64 = arrows.iter().map(|arrow| arrow.1).sum();
+        let size = grid.within(self.area).filter(|&index| text[index]).count();
+        if own <= OUTLINE_SHARE * size as f64 {
+            Hugged::No
+        } else if right.hypot(down) >= SHADOW_SIDE * own {
+            Hugged::OneSide
+        } else {
+            Hugged::AllRound
+        }
+    }
+
+    /// Keep the shapes that look like letters. A dropped shape is background.
+    fn letters(&self, mut text: Vec<bool>) -> Result<Letters, NotFound> {
+        let grid = &self.grid;
+        let depth = grid.depth(&text);
+        let shapes: Vec<Shape> = (grid.shapes(&text).into_iter())
+            .filter_map(|pixels| {
+                Some(Shape {
+                    deepest: pixels.iter().map(|&index| depth[index]).max()?,
+                    bounds: grid.bounds(&pixels)?,
+                    pixels,
+                })
+            })
+            .collect();
+        let tallest = (shapes.iter().map(|shape| shape.bounds.height()))
+            .max()
+            .unwrap_or(0);
+        // Specks and dots say nothing about the stroke, so only tall shapes count.
+        let typical_depth = middle(
+            (shapes.iter())
+                .filter(|shape| shape.bounds.height() as f64 >= TALL_SHARE * tallest as f64)
+                .map(|shape| shape.deepest)
+                .collect(),
+        );
+        let usual = Usual {
+            depth: typical_depth,
+            shapes: shapes.len(),
+            tallest,
+        };
+        let mut rejected = false;
+        let mut steep = false;
+        for shape in &shapes {
+            match self.look_at(shape, &depth, &usual) {
+                Look::Letter => {}
+                Look::SteepLetter => steep = true,
+                Look::Other => {
+                    rejected = true;
+                    for &index in &shape.pixels {
+                        text[index] = false;
+                    }
+                }
+            }
+        }
+        if !text.contains(&true) {
+            return Err(NotFound::NotSeparated);
+        }
+        Ok(Letters {
+            text,
+            typical_depth,
+            rejected,
+            steep,
+        })
+    }
+
+    fn look_at(&self, shape: &Shape, depth: &[usize], usual: &Usual) -> Look {
+        let mut inside = vec![false; depth.len()];
+        for &index in &shape.pixels {
+            inside[index] = true;
+        }
+        let looks_like_letter = self.has_sharp_edges(shape, &inside)
+            && !usual.is_too_thick(shape.deepest)
+            && self.longest_run(shape, &inside) as f64 <= MAX_RUN_HEIGHTS * usual.tallest as f64;
+        if !looks_like_letter {
+            return Look::Other;
+        }
+        let allowed = usual.depth * usual.depth;
+        let changes = self.inner_changes(shape, &inside, depth);
+        if changes.len() as f64 <= allowed {
+            return Look::Letter;
+        }
+        let sudden = changes.iter().filter(|colours| is_sudden(colours)).count();
+        if sudden as f64 <= allowed {
+            Look::SteepLetter
+        } else {
+            Look::Other
+        }
+    }
+
+    /// Whether nearly all of the outline is a clear change of colour.
+    fn has_sharp_edges(&self, shape: &Shape, inside: &[bool]) -> bool {
+        let grid = &self.grid;
+        let edge: Vec<usize> = (shape.pixels.iter().copied())
+            .filter(|&index| grid.neighbours(index).any(|next| !inside[next]))
+            .collect();
+        let sharp = (edge.iter())
+            .filter(|&&index| {
+                (grid.square(index, NEAR)).any(|near| {
+                    !inside[near] && distance(grid.pixels[index], grid.pixels[near]) > JUMP
+                })
+            })
+            .count();
+        sharp as f64 >= MIN_SHARP_SHARE * edge.len() as f64
+    }
+
+    /// The longest unbroken row of the shape's pixels.
+    fn longest_run(&self, shape: &Shape, inside: &[bool]) -> usize {
+        let mut longest = 0;
+        let mut run = 0;
+        // Boxes are walked row by row, so a run ends at the left edge too.
+        for index in self.grid.within(shape.bounds) {
+            if !inside[index] || self.grid.position(index).0 == shape.bounds.left {
+                run = 0;
+            }
+            run += usize::from(inside[index]);
+            longest = longest.max(run);
+        }
+        longest
+    }
+
+    /// The short rows and columns deep inside a shape whose colour changes
+    /// clearly. Two things of different colour that touch, such as a letter and
+    /// a lamp behind it, have them where they meet. So does a steep gradient,
+    /// nearly everywhere.
+    fn inner_changes(&self, shape: &Shape, inside: &[bool], depth: &[usize]) -> Vec<Vec<[u8; 3]>> {
+        let grid = &self.grid;
+        let deep = |index: usize| inside[index] && depth[index] >= INNER_DEPTH;
+        let mut smooth: Vec<Option<[u8; 3]>> = vec![None; grid.pixels.len()];
+        for &index in shape.pixels.iter().filter(|&&index| deep(index)) {
+            smooth[index] = grid.median(grid.square(index, 2).filter(|&near| inside[near]));
+        }
+        // Pixels this deep never reach the side of the grid, so stepping past
+        // the end of a row always meets one that is not deep.
+        let change = |index: usize, stride: usize| -> Option<Vec<[u8; 3]>> {
+            let colours: Vec<[u8; 3]> = (0..=INNER_SPAN)
+                .map(|step| smooth.get(index + step * stride).copied().flatten())
+                .collect::<Option<_>>()?;
+            (distance(colours[0], colours[INNER_SPAN]) > INNER_CHANGE).then_some(colours)
+        };
+        // One pixel counts once: the more sudden of its row and its column.
+        (shape.pixels.iter())
+            .filter_map(|&index| {
+                let across = change(index, 1);
+                let down = change(index, grid.width);
+                match (across, down) {
+                    (Some(across), Some(down)) if is_sudden(&down) => Some(down).or(Some(across)),
+                    (across, down) => across.or(down),
+                }
+            })
+            .collect()
+    }
+
+    /// Read the text colour next to every pixel that will be measured.
+    fn describe(&self, letters: Letters, colour: Rgb8) -> FoundText {
+        let grid = &self.grid;
+        let Letters {
+            text,
+            typical_depth,
+            rejected,
+            steep,
+        } = letters;
+        let colours = self.text_colours(&text);
+        let half_side = patch(typical_depth, colours.is_some());
+        let nearest = grid.nearest(&text);
+        let mut nearby: BTreeMap<usize, Option<Rgb8>> = BTreeMap::new();
+        let compare_with = (grid.within(self.area))
+            .map(|index| {
+                let (source, _) =
+                    nearest[index].filter(|&(_, far)| far > self.config.edge_radius)?;
+                *nearby.entry(source).or_insert_with(|| {
+                    let near = grid.square(source, half_side).filter(|&near| text[near]);
+                    self.unblurred(near).map(rgb)
+                })
+            })
+            .collect();
+        FoundText {
+            compare_with,
+            colour,
+            colours,
+            thin: typical_depth <= THIN_DEPTH,
+            // In text of one colour, a change inside a letter is not a gradient.
+            rejected: rejected || (steep && colours.is_none()),
+            steep,
+            text: grid.within(self.area).map(|index| text[index]).collect(),
+        }
+    }
+
+    /// The colour of some text. Blurred edges are dimmer than the real colour,
+    /// so it is read from the quarter of the pixels that stand out most.
+    fn unblurred(&self, pixels: impl Iterator<Item = usize>) -> Option<[u8; 3]> {
+        // The most contrast first, then the order in the grid.
+        let mut ranked: Vec<(u8, u32)> = pixels
+            .map(|index| (u8::MAX - self.contrast[index], index as u32))
+            .collect();
+        let quarter = ranked.len().div_ceil(4);
+        if quarter < ranked.len() {
+            ranked.select_nth_unstable(quarter);
+            ranked.truncate(quarter);
+        }
+        (self.grid).median(ranked.into_iter().map(|(_, index)| index as usize))
+    }
+
+    /// Two colours that describe the text in the area, unless it is one colour.
+    fn text_colours(&self, text: &[bool]) -> Option<TextColours> {
+        let pixels: Vec<usize> = (self.grid.within(self.area))
+            .filter(|&index| text[index])
+            .collect();
+        let b = self.grid.bounds(&pixels)?;
+        let mut down = vec![Vec::new(); PARTS];
+        let mut across = vec![Vec::new(); PARTS];
+        for index in pixels {
+            let (x, y) = self.grid.position(index);
+            down[(y - b.top) * PARTS / b.height()].push(index);
+            across[(x - b.left) * PARTS / b.width()].push(index);
+        }
+        let (down, down_by) = self.change_along(down, ColourChange::TopToBottom)?;
+        let (across, across_by) = self.change_along(across, ColourChange::LeftToRight)?;
+        let (colours, by) = if across_by > down_by {
+            (across, across_by)
+        } else {
+            (down, down_by)
+        };
+        (by > JUMP).then_some(colours)
+    }
+
+    /// The largest change of colour along the parts of the text, in order.
+    fn change_along(
+        &self,
+        mut parts: Vec<Vec<usize>>,
+        change: ColourChange,
+    ) -> Option<(TextColours, u8)> {
+        parts.retain(|part| part.len() >= MIN_SHAPE_PIXELS);
+        let parts: Vec<[u8; 3]> = (parts.into_iter())
+            .filter_map(|part| self.unblurred(part.into_iter()))
+            .collect();
+        let (&from, &last) = (parts.first()?, parts.last()?);
+        let farthest = *parts.iter().max_by_key(|&&part| distance(from, part))?;
+        let by = distance(from, farthest);
+        let (to, change) = if by - distance(from, last) <= STEP {
+            (last, change)
+        } else {
+            (farthest, ColourChange::Mixed)
+        };
+        let colours = TextColours {
+            from: rgb(from),
+            to: rgb(to),
+            change,
+        };
+        Some((colours, by))
+    }
+}
+
+/// Add more text to some text.
+/// How deep the strokes are in the middle.
+///
+/// Pixels as deep as all their neighbours are the middle lines of strokes. Those
+/// of letters are long and that of a solid patch is short, so a patch hardly
+/// changes the answer.
+fn usual_stroke_depth(grid: &Grid, depth: &[usize]) -> usize {
+    let mut middles: Vec<usize> = (depth.iter().enumerate())
+        .filter(|&(index, &own)| own > 0 && grid.square(index, 1).all(|near| depth[near] <= own))
+        .map(|(_, &own)| own)
+        .collect();
+    middles.sort_unstable();
+    let at = middles.len() * USUAL_STROKE_PERCENT / 100;
+    middles.get(at).copied().unwrap_or(0)
+}
+
+fn add(text: &mut [bool], more: &[bool]) {
+    for (text, &more) in text.iter_mut().zip(more) {
+        *text |= more;
+    }
+}
+
+fn count(text: &[bool]) -> usize {
+    text.iter().filter(|&&is_text| is_text).count()
+}
+
+/// A connected group of similar pixels that may be part of the text.
+struct Group {
+    pixels: Vec<usize>,
+    colour: [u8; 3],
+    bounds: Bounds,
+    /// What decided that this group does not join the text found so far.
+    looked_at: Bounds,
+}
+
+/// The text found so far, while following a colour.
+struct SoFar<'a> {
+    text: &'a [bool],
+    counts: Counts,
+    /// The group each pixel belongs to.
+    owner: &'a [usize],
+}
+
+impl Group {
+    /// Pixels belong to one group at most, so the first one names it.
+    fn id(&self) -> usize {
+        self.pixels[0]
+    }
+
+    fn is_large(&self) -> bool {
+        self.pixels.len() >= MIN_SHAPE_PIXELS
+    }
+}
+
+/// One connected shape of the text, usually a letter.
+struct Shape {
+    pixels: Vec<usize>,
+    deepest: usize,
+    bounds: Bounds,
+}
+
+/// What a shape looks like.
+enum Look {
+    Letter,
+    /// A letter, but its colour changes quickly.
+    SteepLetter,
+    Other,
+}
+
+/// What the shapes of one text have in common.
+struct Usual {
+    depth: f64,
+    shapes: usize,
+    tallest: usize,
+}
+
+impl Usual {
+    fn is_too_thick(&self, deepest: usize) -> bool {
+        let deepest = deepest as f64;
+        let than_others = (MAX_DEPTH_RATIO * self.depth).max(self.depth + MAX_EXTRA_DEPTH);
+        deepest > MAX_DEPTH_HEIGHTS * self.tallest as f64
+            || (self.shapes >= ENOUGH_SHAPES && deepest > than_others)
+    }
+}
+
+/// The median colour within `reach` of every pixel of a window. Points on a
+/// coarse grid are worked out, and each pixel takes the nearest one.
+fn surroundings(frame: &Frame, window: AreaBox, reach: u32) -> Vec<[u8; 3]> {
+    let spacing = (reach / 12).max(1);
+    let columns = window.width.div_ceil(spacing);
+    let rows = window.height.div_ceil(spacing);
+    let sampled = |at: u32, size: u32| -> Vec<u32> {
+        (at.saturating_sub(reach)..=(at + reach).min(size - 1))
+            .step_by(spacing as usize)
+            .collect()
+    };
+    let mut points: Vec<[u8; 3]> = Vec::with_capacity((columns * rows) as usize);
+    for row in 0..rows {
+        let down = sampled(window.y + row * spacing, frame.height());
+        // Neighbouring points share most of their columns, so only the columns
+        // that change are counted again.
+        let mut across: Vec<u32> = Vec::new();
+        let mut counts = ColourCounts::new();
+        for column in 0..columns {
+            let next = sampled(window.x + column * spacing, frame.width());
+            for &x in across.iter().filter(|x| next.binary_search(x).is_err()) {
+                for &y in &down {
+                    counts.remove(opaque(frame, x, y));
+                }
+            }
+            for &x in next.iter().filter(|x| across.binary_search(x).is_err()) {
+                for &y in &down {
+                    counts.add(opaque(frame, x, y));
+                }
+            }
+            across = next;
+            points.push(counts.median());
+        }
+    }
+    let nearest = |at: u32, count: u32| ((at + spacing / 2) / spacing).min(count - 1);
+    (0..window.height)
+        .flat_map(|y| (0..window.width).map(move |x| (x, y)))
+        .map(|(x, y)| points[(nearest(y, rows) * columns + nearest(x, columns)) as usize])
+        .collect()
+}
+
+/// How often each value of each channel occurs, to find a moving median.
+struct ColourCounts {
+    channels: [[u32; 256]; 3],
+    total: u32,
+}
+
+impl ColourCounts {
+    fn new() -> Self {
+        Self {
+            channels: [[0; 256]; 3],
+            total: 0,
+        }
+    }
+
+    fn add(&mut self, colour: [u8; 3]) {
+        for (counts, value) in self.channels.iter_mut().zip(colour) {
+            counts[usize::from(value)] += 1;
+        }
+        self.total += 1;
+    }
+
+    fn remove(&mut self, colour: [u8; 3]) {
+        for (counts, value) in self.channels.iter_mut().zip(colour) {
+            counts[usize::from(value)] -= 1;
+        }
+        self.total -= 1;
+    }
+
+    /// The middle value of each channel (the upper one of an even count).
+    fn median(&self) -> [u8; 3] {
+        self.channels.map(|counts| {
+            let mut up_to = 0;
+            (0..=u8::MAX)
+                .find(|&value| {
+                    up_to += counts[usize::from(value)];
+                    up_to > self.total / 2
+                })
+                .unwrap_or(0)
+        })
+    }
+}
+
+fn opaque(frame: &Frame, x: u32, y: u32) -> [u8; 3] {
+    let pixel = (frame.pixel(x, y)).expect("samples are kept inside the frame");
+    [pixel.r, pixel.g, pixel.b]
+}
+
+fn bytes(colour: Rgb8) -> [u8; 3] {
+    [colour.r, colour.g, colour.b]
+}
+
+fn rgb([r, g, b]: [u8; 3]) -> Rgb8 {
+    Rgb8::new(r, g, b)
+}
+
+/// Perceived brightness, 0 to 255 (Rec. 601 weights, as JPEG stores it).
+fn brightness([r, g, b]: [u8; 3]) -> f64 {
+    0.299 * f64::from(r) + 0.587 * f64::from(g) + 0.114 * f64::from(b)
+}
+
+/// How far from a point its text colour is read, in pixels either way. This is
+/// about one stroke, because a wider patch makes the dark end of a steep
+/// gradient look lighter than it is. Hairlines need more pixels, as nearly all
+/// of them are blurred.
+fn patch(typical_depth: f64, changes_colour: bool) -> usize {
+    if typical_depth <= 1.0 {
+        return if changes_colour { 4 } else { 5 };
+    }
+    (typical_depth as usize + 1).max(if changes_colour { 3 } else { 4 })
+}
+
+/// Whether colours in a row change mostly in one step. A gradient changes by
+/// about the same in every step.
+fn is_sudden(colours: &[[u8; 3]]) -> bool {
+    let change = distance(colours[0], colours[INNER_SPAN]);
+    let largest_step = (colours.windows(2))
+        .map(|pair| distance(pair[0], pair[1]))
+        .max()
+        .unwrap_or(0);
+    f64::from(largest_step) >= SUDDEN_SHARE * f64::from(change)
+}
+
+/// Whether a brightness is clearly outside the range between two others.
+fn outside_range(value: f64, a: f64, b: f64) -> bool {
+    value < a.min(b) - OWN_BRIGHTNESS || value > a.max(b) + OWN_BRIGHTNESS
+}
+
+/// The median of some depths, halfway between the middle two of an even count.
+fn middle(mut depths: Vec<usize>) -> f64 {
+    depths.sort_unstable();
+    let count = depths.len();
+    if count == 0 {
+        return 0.0;
+    }
+    (depths[(count - 1) / 2] + depths[count / 2]) as f64 / 2.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_letters::lift;
+
+    fn grey(v: u8) -> [u8; 3] {
+        [v, v, v]
+    }
+
+    fn frame_bytes(width: u32, height: u32, colour: impl Fn(usize, usize) -> [u8; 3]) -> Vec<u8> {
+        (0..height as usize)
+            .flat_map(|y| (0..width as usize).map(move |x| (x, y)))
+            .flat_map(|(x, y)| {
+                let [r, g, b] = colour(x, y);
+                [r, g, b, 255]
+            })
+            .collect()
+    }
+
+    /// A finder over a picture whose surroundings are one known colour, so a
+    /// test can work out every contrast by hand. The area is the whole picture.
+    fn finder(
+        (width, height): (usize, usize),
+        local: [u8; 3],
+        colour: impl Fn(usize, usize) -> [u8; 3],
+    ) -> TextFinder {
+        let bytes = frame_bytes(width as u32, height as u32, colour);
+        let frame = Frame::new(width as u32, height as u32, &bytes).expect("frame");
+        let asked = AreaBox {
+            x: 0,
+            y: 0,
+            width: width as u32,
+            height: height as u32,
+        };
+        let grid = Grid::new(&frame, asked);
+        let contrast: Vec<u8> = (grid.pixels.iter())
+            .map(|&pixel| distance(pixel, local))
+            .collect();
+        TextFinder {
+            asked,
+            area: grid.bounds_of_all(),
+            config: FinderConfig {
+                tolerance: 0,
+                edge_radius: EDGE,
+            },
+            reach: width.min(height),
+            local: vec![local; contrast.len()],
+            standing_out: (0..contrast.len())
+                .filter(|&index| contrast[index] > STANDS_OUT)
+                .collect(),
+            contrast,
+            grid,
+        }
+    }
+
+    /// Four upright strokes, 8 wide and 60 high, and a block `side` wide and high.
+    fn strokes_and_block(side: usize) -> TextFinder {
+        finder((160, 80), grey(0), move |x, y| {
+            let stroke = x < 80 && x % 20 < 8 && (10..70).contains(&y);
+            let block = (90..90 + side).contains(&x) && (10..10 + side).contains(&y);
+            grey(if stroke || block { 200 } else { 0 })
+        })
+    }
+
+    #[test]
+    fn a_solid_patch_is_far_deeper_than_the_strokes() {
+        // The strokes are 4 deep, so the limit is 2.25 * 4 + 1 = 10. A block is
+        // half as deep as it is wide, rounded up.
+        for (side, is_patch) in [(8, false), (20, false), (21, true), (40, true)] {
+            let finder = strokes_and_block(side);
+            assert_eq!(finder.has_solid_patch(rgb(grey(200))), is_patch, "{side}");
+            // Nothing has this colour.
+            assert!(!finder.has_solid_patch(rgb(grey(100))));
+        }
+    }
+
+    #[test]
+    fn a_solid_patch_outside_the_area_hides_no_letters() {
+        let mut finder = strokes_and_block(40);
+        finder.area.right = 80;
+        assert!(!finder.has_solid_patch(rgb(grey(200))));
+    }
+
+    #[test]
+    fn one_solid_shape_is_not_a_patch() {
+        // There are no strokes to compare it with.
+        let finder = finder((60, 60), grey(0), |x, y| {
+            let inside = (10..50).contains(&x) && (10..50).contains(&y);
+            grey(if inside { 200 } else { 0 })
+        });
+        assert!(!finder.has_solid_patch(rgb(grey(200))));
+    }
+
+    #[test]
+    fn the_usual_stroke_is_a_thick_one() {
+        // Upright strokes 1 and 3 wide, which are 1 and 2 deep in the middle.
+        let depths = |greys: &[u8]| {
+            let grid = stripes(40, greys).grid;
+            let inside: Vec<bool> = grid.pixels.iter().map(|&pixel| pixel != grey(0)).collect();
+            usual_stroke_depth(&grid, &grid.depth(&inside))
+        };
+        // 40 + 40 + 38 middles, 1, 1 and 2 deep: number 88 of 118 is in the last.
+        assert_eq!(depths(&[0, 1, 0, 1, 0, 1, 1, 1, 0]), 2);
+        // With one more thin stroke it is number 118 of 158, the last of the thin.
+        assert_eq!(depths(&[0, 1, 0, 1, 0, 1, 0, 1, 1, 1, 0]), 1);
+        assert_eq!(depths(&[0, 0, 0]), 0);
+    }
+
+    /// The columns of a mask that hold any of it.
+    fn columns(finder: &TextFinder, mask: &[bool]) -> Vec<usize> {
+        (0..finder.grid.width)
+            .filter(|&x| (0..finder.grid.height).any(|y| mask[y * finder.grid.width + x]))
+            .collect()
+    }
+
+    /// A picture of columns, each one grey, on a surrounding of 0.
+    fn stripes(height: usize, greys: &[u8]) -> TextFinder {
+        finder((greys.len(), height), grey(0), |x, _| grey(greys[x]))
+    }
+
+    fn followed(height: usize, greys: &[u8], from: u8) -> Vec<usize> {
+        let finder = stripes(height, greys);
+        columns(&finder, &finder.continue_from(grey(from)))
+    }
+
+    // Single steps of arithmetic.
+
+    #[test]
+    fn brightness_weighs_the_channels() {
+        let is = |colour, expected: f64| assert!((brightness(colour) - expected).abs() < 1e-9);
+        is([100, 0, 0], 29.9);
+        is([0, 100, 0], 58.7);
+        is([0, 0, 100], 11.4);
+        is([100, 100, 100], 100.0);
+    }
+
+    #[test]
+    fn outside_range_needs_more_than_the_allowance() {
+        for (a, b) in [(100.0, 150.0), (150.0, 100.0)] {
+            assert!(!outside_range(60.0, a, b));
+            assert!(outside_range(59.0, a, b));
+            assert!(!outside_range(125.0, a, b));
+            assert!(!outside_range(190.0, a, b));
+            assert!(outside_range(191.0, a, b));
+        }
+    }
+
+    #[test]
+    fn middle_averages_the_two_middle_depths() {
+        let is = |depths: &[usize], expected: f64| {
+            assert!(
+                (middle(depths.to_vec()) - expected).abs() < 1e-9,
+                "{depths:?}"
+            );
+        };
+        is(&[], 0.0);
+        is(&[3], 3.0);
+        is(&[2, 1], 1.5);
+        is(&[5, 1, 3], 3.0);
+        is(&[9, 1, 4, 2], 3.0);
+    }
+
+    #[test]
+    fn patch_is_about_a_stroke_and_wider_for_hairlines() {
+        assert_eq!(patch(1.0, false), 5);
+        assert_eq!(patch(1.0, true), 4);
+        assert_eq!(patch(1.5, false), 4);
+        assert_eq!(patch(1.5, true), 3);
+        assert_eq!(patch(4.0, false), 5);
+        assert_eq!(patch(4.0, true), 5);
+        assert_eq!(patch(6.5, true), 7);
+    }
+
+    #[test]
+    fn a_change_is_sudden_when_one_step_is_most_of_it() {
+        // 12 of 20 is the 60% limit; 11 of 20 is under it.
+        assert!(is_sudden(&[0, 0, 12, 12, 20].map(grey)));
+        assert!(!is_sudden(&[0, 0, 11, 11, 20].map(grey)));
+        assert!(!is_sudden(&[0, 5, 10, 15, 20].map(grey)));
+        assert!(is_sudden(&[20, 20, 20, 0, 0].map(grey)));
+    }
+
+    #[test]
+    fn too_thick_compares_with_the_height_and_the_other_shapes() {
+        let usual = |depth, shapes, tallest| Usual {
+            depth,
+            shapes,
+            tallest,
+        };
+        // 1.75 x 4 = 7 is more than 4 + 2.
+        assert!(!usual(4.0, 3, 100).is_too_thick(7));
+        assert!(usual(4.0, 3, 100).is_too_thick(8));
+        // 2 + 2 = 4 is more than 1.75 x 2.
+        assert!(!usual(2.0, 3, 100).is_too_thick(4));
+        assert!(usual(2.0, 3, 100).is_too_thick(5));
+        // Two shapes are too few to compare; 0.22 x 100 = 22 still holds.
+        assert!(!usual(4.0, 2, 100).is_too_thick(22));
+        assert!(usual(4.0, 2, 100).is_too_thick(23));
+    }
+
+    #[test]
+    fn colour_counts_give_the_median_of_what_is_left() {
+        let mut counts = ColourCounts::new();
+        for value in [10, 20, 30, 40] {
+            counts.add([value, value * 2, 7]);
+        }
+        assert_eq!(counts.median(), [30, 60, 7]);
+        counts.remove([40, 80, 7]);
+        assert_eq!(counts.median(), [20, 40, 7]);
+        counts.add([0, 0, 0]);
+        counts.add([255, 255, 255]);
+        assert_eq!(counts.median(), [20, 40, 7]);
+    }
+
+    // The surroundings.
+
+    /// Red is x and green is y, so a median says where it was taken.
+    fn position_frame() -> Vec<u8> {
+        frame_bytes(100, 90, |x, y| [x as u8, y as u8, 0])
+    }
+
+    #[test]
+    fn surroundings_are_the_median_within_reach() {
+        let bytes = position_frame();
+        let frame = Frame::new(100, 90, &bytes).expect("frame");
+        let window = AreaBox {
+            x: 41,
+            y: 40,
+            width: 7,
+            height: 4,
+        };
+        // Reach 24 samples every second pixel. Points are at x 41, 43, 45, 47
+        // and y 40, 42; the samples on both sides balance, so each point's
+        // median is its own position. Pixels halfway take the later point.
+        let local = surroundings(&frame, window, 24);
+        assert_eq!(local.len(), 28);
+        let reds: Vec<u8> = local[..7].iter().map(|c| c[0]).collect();
+        assert_eq!(reds, [41, 43, 43, 45, 45, 47, 47]);
+        let greens: Vec<u8> = (0..4).map(|row| local[row * 7][1]).collect();
+        assert_eq!(greens, [40, 42, 42, 42]);
+    }
+
+    #[test]
+    fn surroundings_stop_at_the_sides_of_the_frame() {
+        let bytes = position_frame();
+        let frame = Frame::new(100, 90, &bytes).expect("frame");
+        let corner = |x, y| {
+            let window = AreaBox {
+                x,
+                y,
+                width: 1,
+                height: 1,
+            };
+            surroundings(&frame, window, 24)[0]
+        };
+        // From (10, 4): x 0 to 34 in twos is 18 samples, the upper middle is
+        // the tenth, 18. y 0 to 28 is 15 samples, the eighth is 14.
+        assert_eq!(corner(10, 4), [18, 14, 0]);
+        // From (90, 80): x 66 to 98 is 17 samples, the ninth is 82. y 56 to 88
+        // is 17 samples, the ninth is 72.
+        assert_eq!(corner(90, 80), [82, 72, 0]);
+    }
+
+    #[test]
+    fn a_short_reach_still_looks_at_every_pixel() {
+        let bytes = position_frame();
+        let frame = Frame::new(100, 90, &bytes).expect("frame");
+        let window = AreaBox {
+            x: 50,
+            y: 50,
+            width: 3,
+            height: 1,
+        };
+        let local = surroundings(&frame, window, 5);
+        assert_eq!(local, [[50, 50, 0], [51, 50, 0], [52, 50, 0]]);
+    }
+
+    #[test]
+    fn a_finder_sees_a_margin_round_the_area() {
+        let bytes = position_frame();
+        let frame = Frame::new(100, 90, &bytes).expect("frame");
+        let config = FinderConfig {
+            tolerance: 0,
+            edge_radius: 2,
+        };
+        let at = |x, y, width, height| {
+            let area = AreaBox {
+                x,
+                y,
+                width,
+                height,
+            };
+            let finder = TextFinder::new(&frame, area, config);
+            let a = finder.area;
+            (
+                (finder.grid.width, finder.grid.height),
+                (a.left, a.right, a.top, a.bottom),
+                finder.grid.pixels[0],
+                finder.reach,
+            )
+        };
+        // The margin is a quarter of the shorter side, 40 / 4 = 10.
+        assert_eq!(
+            at(20, 30, 60, 40),
+            ((80, 60), (10, 69, 10, 49), [10, 20, 0], 40)
+        );
+        // At least 8, and cut off at the sides of the frame.
+        assert_eq!(at(2, 5, 20, 12), ((30, 25), (2, 21, 5, 16), [0, 0, 0], 12));
+        assert_eq!(
+            at(80, 70, 20, 20),
+            ((28, 28), (8, 27, 8, 27), [72, 62, 0], 20)
+        );
+    }
+
+    #[test]
+    fn standing_out_is_more_than_48_from_the_surroundings() {
+        // One pixel of 148 and one of 149 on 100, inside a 20x20 area.
+        let bytes = frame_bytes(60, 60, |x, y| match (x, y) {
+            (25, 30) => grey(148),
+            (30, 30) => grey(149),
+            (5, 30) => grey(255),  // Outside the area and its margin.
+            (13, 30) => grey(255), // In the margin only.
+            _ => grey(100),
+        });
+        let frame = Frame::new(60, 60, &bytes).expect("frame");
+        let area = AreaBox {
+            x: 20,
+            y: 20,
+            width: 20,
+            height: 20,
+        };
+        let config = FinderConfig {
+            tolerance: 0,
+            edge_radius: 2,
+        };
+        let finder = TextFinder::new(&frame, area, config);
+        let found: Vec<_> = (finder.standing_out.iter())
+            .map(|&index| finder.grid.position(index))
+            .collect();
+        // The window starts at (12, 12).
+        assert_eq!(found, [(18, 18)]);
+        assert_eq!(finder.contrast[18 * finder.grid.width + 13], 48);
+    }
+
+    // Following a colour.
+
+    #[test]
+    fn text_is_followed_through_small_steps() {
+        // Steps of 8 join although the far end is nothing like the start.
+        let greys = [100, 100, 100, 108, 116, 124, 132, 140, 148, 156];
+        assert_eq!(followed(4, &greys, 100), (0..10).collect::<Vec<_>>());
+        // The same change after one step of 9 is another thing: its facing side,
+        // within 8 pixels, has the median 133, and 133 - 100 = 33.
+        let greys = [100, 100, 100, 109, 117, 125, 133, 141, 149, 157];
+        assert_eq!(followed(4, &greys, 100), [0, 1, 2]);
+    }
+
+    #[test]
+    fn a_touching_group_joins_up_to_24_away() {
+        assert_eq!(followed(4, &[200, 200, 200, 224, 224], 200).len(), 5);
+        assert_eq!(followed(4, &[200, 200, 200, 225, 225], 200).len(), 3);
+    }
+
+    #[test]
+    fn a_small_group_joins_only_within_three_pixels() {
+        // Three pixels high, so a one-column group is only three pixels.
+        assert_eq!(
+            followed(3, &[200, 200, 200, 0, 0, 200 + 8], 200),
+            [0, 1, 2, 5]
+        );
+        assert_eq!(
+            followed(3, &[200, 200, 200, 0, 0, 0, 200 + 8], 200),
+            [0, 1, 2]
+        );
+    }
+
+    #[test]
+    fn a_large_group_joins_across_a_gap_up_to_the_height_of_the_area() {
+        let gap = |empty: usize, grey: u8| {
+            let mut greys = vec![200; 2];
+            greys.extend(vec![0; empty]);
+            greys.extend([grey; 2]);
+            followed(10, &greys, 200).len()
+        };
+        // Reach is the shorter side, 10, so nine empty columns are crossed.
+        assert_eq!(gap(8, 224), 4);
+        assert_eq!(gap(9, 224), 3 + 1);
+        assert_eq!(gap(10, 224), 2);
+        assert_eq!(gap(8, 225), 2);
+    }
+
+    #[test]
+    fn the_facing_sides_of_a_gap_are_compared() {
+        // The far side of the second shape is 168 away from the first, but the
+        // side that faces it continues it: 100 then 108 to 124 and so on.
+        let mut greys = vec![100; 4];
+        greys.extend([0; 5]);
+        greys.extend((0..22).map(|step| 108 + step * 6));
+        assert_eq!(followed(12, &greys, 100).len(), 26);
+        // Turned round, the side that faces it is 234 and does not.
+        let mut greys = vec![100; 4];
+        greys.extend([0; 5]);
+        greys.extend((0..22).rev().map(|step| 108 + step * 6));
+        assert_eq!(followed(12, &greys, 100).len(), 4);
+    }
+
+    #[test]
+    fn background_never_joins() {
+        // 25 differs from the surroundings; 24 is background.
+        assert_eq!(followed(4, &[33, 33, 25, 25], 33).len(), 4);
+        assert_eq!(followed(4, &[32, 32, 24, 24], 32).len(), 2);
+    }
+
+    #[test]
+    fn nothing_joins_to_a_blurred_edge_but_a_bright_row_carries_on() {
+        // A chain of one-column groups three pixels high, each 9 apart. The
+        // second is near the first; the third is only near the second.
+        let chain = |a: u8| {
+            let greys = [a, a, a, 0, 0, a + 9, 0, 0, a + 18];
+            followed(3, &greys, a)
+        };
+        // 88 + 9 = 97 is more than twice 48; 87 + 9 = 96 is not.
+        assert_eq!(chain(88), [0, 1, 2, 5, 8]);
+        assert_eq!(chain(87), [0, 1, 2, 5]);
+    }
+
+    // What stands out.
+
+    #[test]
+    fn the_commonest_colour_is_read_from_the_middle_of_strokes() {
+        // Blurred edges of 120 beat 200 in number, but not in contrast.
+        let finder = stripes(
+            3,
+            &[0, 120, 200, 120, 0, 120, 210, 120, 0, 120, 200, 120, 0],
+        );
+        assert_eq!(finder.commonest(&finder.standing_out), Some(grey(200)));
+        assert_eq!(finder.commonest(&[]), None);
+        // With no middle in the list, the pixels themselves are used.
+        assert_eq!(finder.commonest(&[1, 3]), Some(grey(120)));
+    }
+
+    #[test]
+    fn left_over_is_more_than_two_pixels_from_the_text() {
+        let finder = stripes(1, &[200, 100, 100, 100, 0, 100]);
+        let text = [true, false, false, false, false, false];
+        assert_eq!(finder.left_over(&text), [3, 5]);
+        assert_eq!(finder.left_over(&[false; 6]), [0, 1, 2, 3, 5]);
+    }
+
+    #[test]
+    fn separate_colours_are_all_found() {
+        // Two words, 100 apart, with a gap between them.
+        let finder = finder((60, 10), grey(0), |x, y| match x {
+            5..25 if (3..7).contains(&y) => grey(220),
+            35..50 if (3..7).contains(&y) => grey(120),
+            _ => grey(0),
+        });
+        let (text, colour) = finder.standing_out().everything.expect("found");
+        assert_eq!(colour, grey(220));
+        assert_eq!(text.iter().filter(|&&is_text| is_text).count(), 35 * 4);
+    }
+
+    #[test]
+    fn nothing_standing_out_is_no_answer() {
+        assert!(stripes(4, &[10; 8]).standing_out().everything.is_none());
+    }
+
+    #[test]
+    fn six_colours_are_picked_up_at_most() {
+        // Eight words of the same size, each 25 or more from the rest. Six hold
+        // 75% of what stands out, under the 80% that must be explained. Seven
+        // words hold 6/7 = 86%.
+        let words = |count: usize| {
+            finder((count * 14, 8), grey(0), move |x, y| {
+                let word = x / 14;
+                if x % 14 < 8 && (2..6).contains(&y) {
+                    grey(255 - 26 * word as u8)
+                } else {
+                    grey(0)
+                }
+            })
+            .standing_out()
+            .everything
+        };
+        assert!(words(7).is_some());
+        assert!(words(8).is_none());
+    }
+
+    #[test]
+    fn text_that_is_mostly_background_is_no_answer() {
+        // The text colour also covers pixels whose surroundings are that colour.
+        let on_background = |background: usize| {
+            let mut finder = stripes(1, &[200; 100]);
+            finder.contrast[..background].fill(JUMP);
+            finder.standing_out = (background..100).collect();
+            finder.standing_out().everything.is_some()
+        };
+        assert!(on_background(20));
+        assert!(!on_background(21));
+    }
+
+    // One colour that looks like letters, with something else behind it.
+
+    /// Upright strokes, 8 x 40 pixels each, that start at these columns.
+    fn strokes(starts: &'static [usize]) -> impl Fn(usize, usize) -> bool {
+        move |x, y| (10..50).contains(&y) && starts.iter().any(|&s| (s..s + 8).contains(&x))
+    }
+
+    /// A 40 x 40 block. It is 20 deep, far too thick for a letter 40 high.
+    fn block(left: usize) -> impl Fn(usize, usize) -> bool {
+        move |x, y| (10..50).contains(&y) && (left..left + 40).contains(&x)
+    }
+
+    fn mask(finder: &TextFinder, inside: impl Fn(usize, usize) -> bool) -> Vec<bool> {
+        (0..finder.grid.pixels.len())
+            .map(|index| {
+                let (x, y) = finder.grid.position(index);
+                inside(x, y)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn letters_are_kept_when_a_block_stands_out_too() {
+        // The letters have 1,888 pixels. With a block of 1,600 they are the
+        // commonest colour; with two blocks the block's colour is.
+        for blocks in [&[145][..], &[145, 200]] {
+            let is_block = |x: usize, y: usize| blocks.iter().any(|&left| block(left)(x, y));
+            let finder = finder((240, 60), grey(0), |x, y| {
+                match (lift(x, y), is_block(x, y)) {
+                    (true, _) => grey(250),
+                    (_, true) => grey(120),
+                    _ => grey(0),
+                }
+            });
+            let found = finder.standing_out();
+            assert!(
+                finder
+                    .letters(found.everything.expect("all of it").0)
+                    .expect("some")
+                    .rejected
+            );
+            assert_eq!(found.letters_only, Some((mask(&finder, lift), grey(250))));
+
+            let text = (finder.in_image(None, &mut AreaMemory::default())).expect("found");
+            assert_eq!(text.colour, Rgb8::new(250, 250, 250));
+            assert_eq!(text.text, mask(&finder, lift));
+            assert!(!text.rejected);
+            // The block is background, compared with the letters.
+            assert_eq!(
+                text.compare_with[30 * 240 + 160],
+                Some(Rgb8::new(250, 250, 250))
+            );
+        }
+    }
+
+    #[test]
+    fn two_colours_that_both_look_like_letters_are_not_chosen_between() {
+        let first = strokes(&[10, 40, 70, 100, 130]);
+        let second = strokes(&[25, 55, 85, 115, 145]);
+        let third = block(155);
+        let finder = finder((200, 60), grey(0), |x, y| {
+            match (first(x, y), second(x, y), third(x, y)) {
+                (true, _, _) => grey(250),
+                (_, true, _) => grey(180),
+                (_, _, true) => grey(110),
+                _ => grey(0),
+            }
+        });
+        let found = finder.standing_out();
+        assert!(found.everything.is_some());
+        assert_eq!(found.letters_only, None);
+    }
+
+    #[test]
+    fn two_colours_of_letters_that_touch_are_not_chosen_between() {
+        // Two strokes of the second colour touch strokes of the first, so
+        // together they are 8 deep where the others are 4, too thick for
+        // letters. On its own each colour is letters, so neither is background.
+        let first = strokes(&[10, 40, 70, 100, 130]);
+        let second = strokes(&[18, 48]);
+        let finder = finder((150, 60), grey(0), |x, y| {
+            match (first(x, y), second(x, y)) {
+                (true, _) => grey(250),
+                (_, true) => grey(120),
+                _ => grey(0),
+            }
+        });
+        let found = finder.standing_out();
+        assert!(
+            finder
+                .letters(found.everything.expect("all of it").0)
+                .expect("some")
+                .rejected
+        );
+        assert!(finder.is_a_line_of_letters(&mask(&finder, first)));
+        assert_eq!(found.letters_only, None);
+    }
+
+    #[test]
+    fn letters_alone_need_no_choice() {
+        let finder = finder((240, 60), grey(0), |x, y| {
+            if lift(x, y) { grey(250) } else { grey(0) }
+        });
+        let found = finder.standing_out();
+        assert!(found.everything.is_some());
+        assert_eq!(found.letters_only, None);
+    }
+
+    #[test]
+    fn a_line_has_three_shapes_over_half_of_the_area() {
+        let is_line = |width: usize, starts: &'static [usize]| {
+            let inside = strokes(starts);
+            let finder = finder((width, 60), grey(0), |x, y| {
+                if inside(x, y) { grey(250) } else { grey(0) }
+            });
+            finder.is_a_line_of_letters(&mask(&finder, inside))
+        };
+        // From 10 to 110 is 100 pixels.
+        assert!(is_line(200, &[10, 50, 102]));
+        assert!(!is_line(201, &[10, 50, 102]));
+        assert!(!is_line(200, &[10, 102]));
+    }
+
+    #[test]
+    fn only_shapes_that_reach_into_the_area_make_a_line() {
+        let inside = strokes(&[10, 50, 90]);
+        let mut finder = finder((110, 60), grey(0), |x, y| {
+            if inside(x, y) { grey(250) } else { grey(0) }
+        });
+        let text = mask(&finder, inside);
+        assert!(finder.is_a_line_of_letters(&text));
+        // The first stroke is in columns 10 to 17.
+        finder.area.left = 17;
+        assert!(finder.is_a_line_of_letters(&text));
+        finder.area.left = 18;
+        assert!(!finder.is_a_line_of_letters(&text));
+    }
+
+    #[test]
+    fn a_line_is_not_steep_rejected_or_outlined() {
+        let line =
+            |local: u8, ink: &dyn Fn(usize, usize) -> u8, text: &dyn Fn(usize, usize) -> bool| {
+                let finder = finder((200, 60), grey(local), |x, y| grey(ink(x, y)));
+                finder.is_a_line_of_letters(&mask(&finder, text))
+            };
+        assert!(line(0, &|x, y| if lift(x, y) { 250 } else { 0 }, &lift));
+        // Four levels a row, 96 to 252.
+        assert!(!line(
+            0,
+            &|x, y| if lift(x, y) {
+                (96 + 4 * (y - 10)) as u8
+            } else {
+                0
+            },
+            &lift
+        ));
+        let with_block = |x: usize, y: usize| lift(x, y) || block(145)(x, y);
+        assert!(!line(
+            0,
+            &|x, y| if with_block(x, y) { 250 } else { 0 },
+            &with_block
+        ));
+        // A black line, 2 wide, round the letters on mid grey.
+        let outlined = |x: usize, y: usize| {
+            let near = (x.saturating_sub(2)..=x + 2)
+                .any(|x| (y.saturating_sub(2)..=y + 2).any(|y| lift(x, y)));
+            match (lift(x, y), near) {
+                (true, _) => 250,
+                (_, true) => 0,
+                _ => 128,
+            }
+        };
+        assert!(!line(128, &outlined, &lift));
+    }
+
+    #[test]
+    fn the_rest_must_hold_something_that_is_not_a_letter() {
+        let both = |x: usize, y: usize| lift(x, y) || block(145)(x, y);
+        let finder = finder((200, 60), grey(0), |x, y| {
+            if both(x, y) { grey(250) } else { grey(0) }
+        });
+        assert!(!finder.has_more_than_letters(mask(&finder, lift)));
+        assert!(finder.has_more_than_letters(mask(&finder, both)));
+        assert!(finder.has_more_than_letters(mask(&finder, block(145))));
+    }
+
+    #[test]
+    fn an_estimate_must_stand_out() {
+        let finder = stripes(2, &[49, 49, 48, 48, 0]);
+        assert!(finder.colour_stands_out(grey(49)));
+        assert!(!finder.colour_stands_out(grey(48)));
+        assert!(!finder.colour_stands_out(grey(90)));
+    }
+
+    // Outlines.
+
+    #[test]
+    fn a_strong_colour_round_the_text_looks_like_an_outline() {
+        // 100 pixels of white text on grey 128. An outline pixel is black, which
+        // is 128 darker than anything between the text and its background.
+        let outlined = |black: usize| {
+            let finder = finder((110, 5), grey(128), move |x, y| match y {
+                2 if (5..105).contains(&x) => grey(255),
+                3 if (5..5 + black).contains(&x) => grey(0),
+                _ => grey(128),
+            });
+            let text: Vec<bool> = finder.grid.pixels.iter().map(|&p| p == grey(255)).collect();
+            finder.check_outline(&text)
+        };
+        assert_eq!(outlined(20), Ok(()));
+        assert_eq!(outlined(21), Err(NotFound::LooksOutlined));
+    }
+
+    #[test]
+    fn a_blurred_edge_is_not_an_outline() {
+        // 190 is between 128 and 255, however much of it there is.
+        let finder = finder((30, 5), grey(128), |_, y| match y {
+            2 => grey(255),
+            1 | 3 => grey(190),
+            _ => grey(128),
+        });
+        let text: Vec<bool> = finder.grid.pixels.iter().map(|&p| p == grey(255)).collect();
+        assert_eq!(finder.check_outline(&text), Ok(()));
+    }
+
+    #[test]
+    fn only_colours_within_three_pixels_can_be_an_outline() {
+        let at = |distance: usize| {
+            let finder = finder((30, 12), grey(128), move |_, y| {
+                if y == 2 {
+                    grey(255)
+                } else if y == 2 + distance {
+                    grey(0)
+                } else {
+                    grey(128)
+                }
+            });
+            let text: Vec<bool> = finder.grid.pixels.iter().map(|&p| p == grey(255)).collect();
+            finder.check_outline(&text)
+        };
+        assert_eq!(at(3), Err(NotFound::LooksOutlined));
+        assert_eq!(at(4), Ok(()));
+    }
+
+    /// Dots of white text ten pixels apart on grey 128, each with one black
+    /// pixel at the offset for its number.
+    fn dots(black: &[(isize, isize)]) -> Hugged {
+        let is_dot = |x: usize, y: usize| y == 5 && x % 10 == 5;
+        let finder = finder((10 * black.len(), 11), grey(128), |x, y| {
+            let (dx, dy) = black[x / 10];
+            let at = ((x / 10 * 10 + 5) as isize + dx, 5 + dy);
+            if is_dot(x, y) {
+                grey(255)
+            } else if at == (x as isize, y as isize) {
+                grey(0)
+            } else {
+                grey(128)
+            }
+        });
+        finder.hugged(&mask(&finder, is_dot))
+    }
+
+    #[test]
+    fn a_shadow_falls_on_one_side() {
+        // Of 40 arrows, 34 one way and 6 the other leave 28, which is 70%.
+        let split = |one: (isize, isize), many: usize, other: (isize, isize)| {
+            let mut black = vec![one; many];
+            black.resize(40, other);
+            dots(&black)
+        };
+        for (dx, dy) in [(0, 1), (0, -1), (1, 0), (-1, 0)] {
+            let other = (-dx, -dy);
+            assert_eq!(split((dx, dy), 40, other), Hugged::OneSide);
+            assert_eq!(split((dx, dy), 34, other), Hugged::OneSide);
+            assert_eq!(split((dx, dy), 33, other), Hugged::AllRound);
+            // How far away the colour is makes no difference.
+            assert_eq!(split((3 * dx, 3 * dy), 33, other), Hugged::AllRound);
+        }
+        // Half to the right and half down: the average arrow is 0.71 long.
+        assert_eq!(split((1, 0), 20, (0, 1)), Hugged::OneSide);
+        assert_eq!(split((2, 2), 35, (-1, -1)), Hugged::OneSide);
+        assert_eq!(split((2, 2), 33, (-1, -1)), Hugged::AllRound);
+    }
+
+    #[test]
+    fn a_shadow_still_stops_a_result() {
+        let finder = finder((240, 60), grey(128), |x, y| grey(with_shadow(lift, x, y)));
+        assert_eq!(
+            finder.check_outline(&mask(&finder, lift)),
+            Err(NotFound::LooksOutlined)
+        );
+    }
+
+    /// Near white letters on grey 128 with a black shadow two pixels down and
+    /// to the right.
+    fn with_shadow(letters: impl Fn(usize, usize) -> bool, x: usize, y: usize) -> u8 {
+        let behind = (1..=2).any(|by| x >= by && y >= by && letters(x - by, y - by));
+        match (letters(x, y), behind) {
+            (true, _) => 250,
+            (_, true) => 0,
+            _ => 128,
+        }
+    }
+
+    #[test]
+    fn the_colour_of_a_line_with_a_shadow_is_known() {
+        // Alone, and beside a block that is not a letter.
+        for is_block in [false, true] {
+            let finder = finder((240, 60), grey(128), |x, y| {
+                if is_block && block(145)(x, y) {
+                    grey(200)
+                } else {
+                    grey(with_shadow(lift, x, y))
+                }
+            });
+            let found = finder.standing_out();
+            assert_eq!(found.shadowed, Some(grey(250)));
+            assert_eq!(found.letters_only, None);
+            assert!(
+                (finder.in_image(None, &mut AreaMemory::default())).is_err(),
+                "only the colour is known"
+            );
+        }
+    }
+
+    #[test]
+    fn the_colour_of_a_line_with_an_outline_is_not_known() {
+        let finder = finder((240, 60), grey(128), |x, y| {
+            let near = (x.saturating_sub(2)..=x + 2)
+                .any(|x| (y.saturating_sub(2)..=y + 2).any(|y| lift(x, y)));
+            match (lift(x, y), near) {
+                (true, _) => grey(250),
+                (_, true) => grey(0),
+                _ if block(145)(x, y) => grey(200),
+                _ => grey(128),
+            }
+        });
+        assert_eq!(finder.standing_out().shadowed, None);
+    }
+
+    #[test]
+    fn a_line_with_a_shadow_is_only_used_when_it_is_the_only_line() {
+        let first = strokes(&[10, 50, 90, 130]);
+        let second = strokes(&[30, 70, 110, 150]);
+        let found = |second_has_shadow: bool| {
+            let finder = finder((240, 60), grey(128), |x, y| {
+                if block(180)(x, y) {
+                    grey(220)
+                } else if second(x, y) {
+                    grey(190)
+                } else if second_has_shadow && with_shadow(&second, x, y) == 0 {
+                    grey(0)
+                } else {
+                    grey(with_shadow(&first, x, y))
+                }
+            });
+            let found = finder.standing_out();
+            (found.letters_only.map(|(_, colour)| colour), found.shadowed)
+        };
+        // The line without a shadow is the text, as before.
+        assert_eq!(found(false), (Some(grey(190)), None));
+        assert_eq!(found(true), (None, None));
+    }
+
+    #[test]
+    fn a_line_with_a_shadow_must_stand_out() {
+        // Only the lowest 18 rows are 56 from the grey. The other 22 of each stroke
+        // are most of it, so their difference decides: it must be more than 48.
+        let letters = strokes(&[10, 50, 90]);
+        let found = |difference: u8| {
+            let mut finder = finder((140, 60), grey(128), |x, y| {
+                match with_shadow(&letters, x, y) {
+                    250 if y >= 32 => grey(184),
+                    250 => grey(128 + difference),
+                    other => grey(other),
+                }
+            });
+            // As in the app, so both parts of a stroke are one colour.
+            finder.config.tolerance = DEFAULT_TEXT_TOLERANCE;
+            finder.standing_out().shadowed
+        };
+        assert_eq!(found(48), None);
+        assert!(found(49).is_some());
+    }
+
+    #[test]
+    fn an_estimate_reads_text_with_a_shadow() {
+        let (width, height) = (200, 60);
+        let bytes = frame_bytes(width, height, |x, y| {
+            if block(145)(x, y) {
+                grey(200)
+            } else {
+                grey(with_shadow(lift, x, y))
+            }
+        });
+        let frame = Frame::new(width, height, &bytes).expect("frame");
+        let area = AreaBox {
+            x: 4,
+            y: 4,
+            width: 192,
+            height: 52,
+        };
+        let estimate =
+            estimate_area_colour(&frame, area, &mut AreaMemory::default()).expect("estimate");
+        assert_eq!(estimate.colour, Some(Rgb8::new(250, 250, 250)));
+        assert_eq!(estimate.confidence, TextColourConfidence::High);
+    }
+
+    // The shapes of letters.
+
+    const LIFT: (usize, usize) = (140, 60);
+
+    fn lift_mask(finder: &TextFinder) -> Vec<bool> {
+        (0..finder.grid.pixels.len())
+            .map(|index| {
+                let (x, y) = finder.grid.position(index);
+                lift(x, y)
+            })
+            .collect()
+    }
+
+    fn lift_finder(
+        extra: impl Fn(usize, usize) -> bool,
+        ink: impl Fn(usize, usize) -> [u8; 3],
+    ) -> (TextFinder, Vec<bool>) {
+        let shown = |x: usize, y: usize| lift(x, y) || extra(x, y);
+        let finder = finder(
+            LIFT,
+            grey(0),
+            |x, y| {
+                if shown(x, y) { ink(x, y) } else { grey(0) }
+            },
+        );
+        let mask = (0..finder.grid.pixels.len())
+            .map(|index| {
+                let (x, y) = finder.grid.position(index);
+                shown(x, y)
+            })
+            .collect();
+        (finder, mask)
+    }
+
+    #[test]
+    fn solid_letters_are_kept() {
+        let (finder, mask) = lift_finder(|_, _| false, |_, _| grey(250));
+        let letters = finder.letters(mask.clone()).expect("letters");
+        assert_eq!(letters.text, mask);
+        assert!(!letters.rejected && !letters.steep);
+        // An 8 pixel stroke is 4 deep; where strokes meet it is deeper, so L, F
+        // and T are at most 5.
+        assert!((4.0..=5.0).contains(&letters.typical_depth));
+    }
+
+    #[test]
+    fn a_long_line_is_dropped_and_the_letters_stay() {
+        // 1.2 x 40 = 48 pixels is the longest run a letter may have.
+        let with_line = |width: usize| {
+            let (finder, mask) = lift_finder(
+                move |x, y| (54..58).contains(&y) && (10..10 + width).contains(&x),
+                |_, _| grey(250),
+            );
+            let letters = finder.letters(mask).expect("letters");
+            (letters.rejected, letters.text[55 * LIFT.0 + 12])
+        };
+        assert_eq!(with_line(48), (false, true));
+        assert_eq!(with_line(49), (true, false));
+    }
+
+    #[test]
+    fn only_dropped_shapes_is_no_answer() {
+        let finder = stripes(8, &[200; 60]);
+        assert_eq!(
+            finder.letters(vec![true; 480]).err(),
+            Some(NotFound::NotSeparated)
+        );
+        assert_eq!(
+            finder.letters(vec![false; 480]).err(),
+            Some(NotFound::NotSeparated)
+        );
+    }
+
+    #[test]
+    fn a_shape_with_soft_edges_is_not_a_letter() {
+        // A block 10 wide and 10 high has 36 edge pixels, 80% is 28.8.
+        let sharp = |sides: &[usize]| {
+            let sides = sides.to_vec();
+            let finder = finder((20, 20), grey(0), move |x, y| {
+                if (5..15).contains(&x) && (5..15).contains(&y) {
+                    grey(100)
+                } else if sides.contains(&0) && x < 5 {
+                    grey(75)
+                } else {
+                    grey(76)
+                }
+            });
+            let mask: Vec<bool> = finder.grid.pixels.iter().map(|&p| p == grey(100)).collect();
+            let pixels: Vec<usize> = (0..400).filter(|&index| mask[index]).collect();
+            let shape = Shape {
+                bounds: finder.grid.bounds(&pixels).expect("bounds"),
+                deepest: 5,
+                pixels,
+            };
+            finder.has_sharp_edges(&shape, &mask)
+        };
+        // 24 away is soft, 25 is sharp, and one sharp side is not enough.
+        assert!(!sharp(&[]));
+        assert!(!sharp(&[0]));
+        let crisp = finder(
+            (20, 20),
+            grey(0),
+            |x, _| if x < 10 { grey(25) } else { grey(0) },
+        );
+        let mask: Vec<bool> = crisp.grid.pixels.iter().map(|&p| p == grey(25)).collect();
+        let pixels: Vec<usize> = (0..400).filter(|&index| mask[index]).collect();
+        let shape = Shape {
+            bounds: crisp.grid.bounds(&pixels).expect("bounds"),
+            deepest: 5,
+            pixels,
+        };
+        assert!(crisp.has_sharp_edges(&shape, &mask));
+    }
+
+    #[test]
+    fn a_gentle_gradient_is_a_letter_a_steep_one_is_steep() {
+        // Four pixels of 3 levels are 12, the most that is not a clear change.
+        let letters = |per_row: usize| {
+            let (finder, mask) =
+                lift_finder(|_, _| false, move |_, y| grey((50 + y * per_row) as u8));
+            let letters = finder.letters(mask).expect("letters");
+            (letters.rejected, letters.steep)
+        };
+        assert_eq!(letters(3), (false, false));
+        assert_eq!(letters(4), (false, true));
+    }
+
+    #[test]
+    fn a_steep_gradient_across_the_letters_is_steep_too() {
+        let (finder, mask) = lift_finder(
+            |_, _| false,
+            |x, _| {
+                let along = x % 50;
+                grey((60 + 4 * along.min(50 - along)) as u8)
+            },
+        );
+        let letters = finder.letters(mask).expect("letters");
+        assert!(letters.steep && !letters.rejected);
+    }
+
+    #[test]
+    fn a_colour_edge_inside_a_stroke_is_not_a_letter() {
+        // The right half of the L's foot is another colour.
+        let (finder, mask) = lift_finder(
+            |_, _| false,
+            |x, y| {
+                if lift(x, y) && (46..54).contains(&x) && y >= 30 {
+                    grey(200)
+                } else {
+                    grey(250)
+                }
+            },
+        );
+        let letters = finder.letters(mask);
+        let letters = letters.expect("letters");
+        // The I is 8 wide: 4 columns are 3 deep, and each has four places where
+        // a row of five pixels crosses the edge. 16 is 4 x 4, what is allowed.
+        assert!(!letters.rejected, "16 changes are allowed");
+    }
+
+    #[test]
+    fn runs_end_at_gaps_and_at_the_ends_of_rows() {
+        let finder = finder((8, 3), grey(0), |x, y| {
+            let shown = match y {
+                0 => x < 5,
+                1 => x != 2,
+                _ => x > 1,
+            };
+            if shown { grey(200) } else { grey(0) }
+        });
+        let mask: Vec<bool> = finder.grid.pixels.iter().map(|&p| p == grey(200)).collect();
+        let pixels: Vec<usize> = (0..24).filter(|&index| mask[index]).collect();
+        let shape = Shape {
+            bounds: finder.grid.bounds(&pixels).expect("bounds"),
+            deepest: 1,
+            pixels,
+        };
+        // Row 1 has 2 and then 5, row 2 has 6. The end of row 1 and the start of
+        // row 2 are not one run.
+        assert_eq!(finder.longest_run(&shape, &mask), 6);
+    }
+
+    // The colours of the text.
+
+    #[test]
+    fn the_unblurred_colour_is_read_from_the_strongest_quarter() {
+        let finder = stripes(1, &[250, 240, 100, 90, 80, 70, 60, 50]);
+        assert_eq!(finder.unblurred(0..8), Some(grey(250)));
+        // A quarter of five pixels is two, rounded up.
+        assert_eq!(
+            finder.unblurred([1, 2, 3, 4, 5].into_iter()),
+            Some(grey(240))
+        );
+        assert_eq!(finder.unblurred([7].into_iter()), Some(grey(50)));
+        assert_eq!(finder.unblurred(std::iter::empty()), None);
+    }
+
+    fn change(size: (usize, usize), ink: impl Fn(usize, usize) -> u8) -> Option<TextColours> {
+        let finder = finder(size, grey(0), |x, y| grey(ink(x, y)));
+        finder.text_colours(&vec![true; size.0 * size.1])
+    }
+
+    #[test]
+    fn text_colours_run_from_top_to_bottom_or_left_to_right() {
+        // Eight rows, one for each part.
+        let down = change((16, 8), |_, y| 200 - 10 * y as u8).expect("changes");
+        assert_eq!(down.from, Rgb8::new(200, 200, 200));
+        assert_eq!(down.to, Rgb8::new(130, 130, 130));
+        assert_eq!(down.change, ColourChange::TopToBottom);
+        let across = change((8, 16), |x, _| 100 + 10 * x as u8).expect("changes");
+        assert_eq!(across.from, Rgb8::new(100, 100, 100));
+        assert_eq!(across.to, Rgb8::new(170, 170, 170));
+        assert_eq!(across.change, ColourChange::LeftToRight);
+    }
+
+    #[test]
+    fn the_largest_possible_change_is_described_correctly() {
+        // White above black is a change of 255, the most there can be.
+        let colours = change((16, 8), |_, y| if y < 4 { 255 } else { 0 }).expect("changes");
+        assert_eq!((colours.from, colours.to), (Rgb8::WHITE, Rgb8::BLACK));
+        assert_eq!(colours.change, ColourChange::TopToBottom);
+    }
+
+    #[test]
+    fn nearly_one_colour_has_no_text_colours() {
+        assert_eq!(change((16, 8), |_, y| if y < 4 { 200 } else { 176 }), None);
+        assert!(change((16, 8), |_, y| if y < 4 { 200 } else { 175 }).is_some());
+    }
+
+    #[test]
+    fn colours_that_come_back_are_mixed() {
+        let mixed = change((16, 8), |_, y| if (3..5).contains(&y) { 100 } else { 200 });
+        assert_eq!(
+            mixed,
+            Some(TextColours {
+                from: Rgb8::new(200, 200, 200),
+                to: Rgb8::new(100, 100, 100),
+                change: ColourChange::Mixed,
+            })
+        );
+        // The last part within 8 of the strongest change is still end to end.
+        let last = |v: u8| {
+            change((16, 8), move |_, y| match y {
+                0..5 => 200,
+                5 | 6 => 100,
+                _ => v,
+            })
+            .expect("changes")
+        };
+        assert_eq!(last(108).change, ColourChange::TopToBottom);
+        assert_eq!(last(108).to, Rgb8::new(108, 108, 108));
+        assert_eq!(last(109).change, ColourChange::Mixed);
+    }
+
+    #[test]
+    fn each_background_pixel_is_compared_with_the_text_next_to_it() {
+        // A gentle gradient, 2 levels a row from 120 at the top of the letters.
+        let ink = |_: usize, y: usize| grey((100 + 2 * y) as u8);
+        let (finder, mask) = lift_finder(|_, _| false, ink);
+        let letters = finder.letters(mask).expect("letters");
+        let found = finder.describe(letters, Rgb8::new(120, 120, 120));
+        let at = |x: usize, y: usize| found.compare_with[y * LIFT.0 + x];
+        // Text, and the two pixels next to it, are not compared.
+        assert_eq!(at(50, 30), None);
+        assert_eq!(at(54, 30), None);
+        assert_eq!(at(55, 30), None);
+        // The third is. The text 3 pixels away is in rows 27 to 33, all equally
+        // near, and is read 5 rows up and down (4 deep, and one more). The
+        // strongest quarter of those 11 rows is the lowest three, so the middle
+        // is row 31 to 37: 100 + 2 x 31 = 162 to 174.
+        let near = at(56, 30).expect("compared");
+        assert!((162..=174).contains(&near.r), "{near:?}");
+        assert!(found.colours.is_some());
+        assert!(!found.thin && !found.rejected && !found.steep);
+        assert_eq!(found.text, lift_mask(&finder));
+    }
+
+    #[test]
+    fn a_steep_change_in_text_of_one_colour_is_rejected() {
+        let (finder, mask) = lift_finder(|_, _| false, |_, _| grey(250));
+        let letters = |steep, rejected| Letters {
+            text: mask.clone(),
+            typical_depth: 2.0,
+            rejected,
+            steep,
+        };
+        let colour = Rgb8::new(250, 250, 250);
+        let found = finder.describe(letters(true, false), colour);
+        assert!(found.rejected && found.steep && found.thin);
+        assert!(finder.describe(letters(false, true), colour).rejected);
+        assert!(!finder.describe(letters(false, false), colour).rejected);
+    }
+
+    #[test]
+    fn finds_text_from_the_image_or_from_its_colour() {
+        let (finder, mask) = lift_finder(|_, _| false, |_, y| grey((100 + 2 * y) as u8));
+        let mut memory = AreaMemory::default();
+        let found = finder.in_image(None, &mut memory).expect("found");
+        assert_eq!(found.text, mask);
+        let found = finder
+            .starting_from(Rgb8::new(150, 150, 150))
+            .expect("found");
+        assert_eq!(found.text, mask);
+        assert_eq!(found.colour, Rgb8::new(150, 150, 150));
+    }
+
+    #[test]
+    fn an_area_colour_comes_from_gradient_text() {
+        // Between #ffdd00 and #ff9e00, the colours Contrasty must read.
+        let ink = |y: usize| [255, (221 - 63 * (y - 10) / 39) as u8, 0];
+        let bytes = frame_bytes(
+            140,
+            60,
+            |x, y| {
+                if lift(x, y) { ink(y) } else { [18, 52, 63] }
+            },
+        );
+        let frame = Frame::new(140, 60, &bytes).expect("frame");
+        let area = AreaBox {
+            x: 4,
+            y: 4,
+            width: 132,
+            height: 52,
+        };
+        let estimate =
+            estimate_area_colour(&frame, area, &mut AreaMemory::default()).expect("estimate");
+        assert_eq!(estimate.confidence, TextColourConfidence::High);
+        let colour = estimate.colour.expect("a colour");
+        assert!(colour.r == 255 && colour.b == 0);
+        assert!((158..=221).contains(&colour.g), "{colour:?}");
+    }
+
+    #[test]
+    fn a_small_group_needs_text_near_its_own_pixels() {
+        // Seven pixels in an L, down the left and along the bottom. Text of the
+        // same colour near the open corner is inside the box grown by 3, but 6
+        // away from every pixel of the L.
+        let with_text_at = |text: (usize, usize)| {
+            let finder = finder((20, 20), grey(0), move |x, y| {
+                let down = x == 5 && (8..12).contains(&y);
+                let along = y == 11 && (5..9).contains(&x);
+                if down || along {
+                    grey(208)
+                } else if (x, y) == text {
+                    grey(200)
+                } else if (x, y) == (12, 5) {
+                    grey(100) // Another group, next to the first text.
+                } else {
+                    grey(0)
+                }
+            });
+            finder.continue_from(grey(200))[8 * 20 + 5]
+        };
+        assert!(!with_text_at((11, 5)));
+        assert!(with_text_at((8, 5)));
+    }
+
+    #[test]
+    fn the_commonest_colour_counts_close_shades_together() {
+        // Nine pixels of three shades, 192 to 194, beat four of exactly 100.
+        let mut finder = stripes(
+            1,
+            &[
+                192, 192, 192, 193, 193, 193, 194, 194, 194, 100, 100, 100, 100,
+            ],
+        );
+        // The same contrast everywhere, so that every pixel counts.
+        finder.contrast.fill(200);
+        let all: Vec<usize> = (0..13).collect();
+        assert_eq!(finder.commonest(&all), Some(grey(193)));
+    }
+
+    #[test]
+    fn a_left_over_of_three_percent_is_another_colour() {
+        // 100 pixels stand out. `small` of them are a dot of another colour, far
+        // from the rest.
+        let dot_is_text = |small: usize| {
+            let finder = finder((60, 10), grey(0), move |x, y| {
+                if (4..6).contains(&y) && (2..52).contains(&x) {
+                    // Drop as many pixels as the dot has, from the end.
+                    let place = (x - 2) * 2 + (y - 4);
+                    if place < 100 - small {
+                        grey(250)
+                    } else {
+                        grey(0)
+                    }
+                } else if y == 0 && (56..56 + small).contains(&x) {
+                    grey(100)
+                } else {
+                    grey(0)
+                }
+            });
+            assert_eq!(finder.standing_out.len(), 100);
+            finder.standing_out().everything.expect("found").0[56]
+        };
+        assert!(dot_is_text(3));
+        assert!(!dot_is_text(2));
+    }
+
+    #[test]
+    fn text_read_again_from_an_estimate_stays_rejected() {
+        // The line is dropped when everything is read. The letters span 120 of
+        // 250 columns, too few to be a line of letters on their own. From the
+        // estimate only the letters are found, but the picture was not clear.
+        let finder = finder((250, 60), grey(0), |x, y| {
+            if lift(x, y) {
+                grey(250)
+            } else if (54..58).contains(&y) && (10..70).contains(&x) {
+                grey(120)
+            } else {
+                grey(0)
+            }
+        });
+        let mut memory = AreaMemory::default();
+        assert_eq!(
+            finder.in_image(None, &mut memory).err(),
+            Some(NotFound::NotSeparated)
+        );
+        let found = finder
+            .in_image(Some(Rgb8::new(250, 250, 250)), &mut memory)
+            .expect("found");
+        assert_eq!(found.text, mask(&finder, lift));
+        assert!(found.rejected);
+    }
+
+    #[test]
+    fn dots_do_not_change_the_usual_stroke_depth() {
+        // Eight dots of 4x4, 2 deep, outnumber the four letters.
+        let (finder, mask) = lift_finder(
+            |x, y| (54..58).contains(&y) && x >= 10 && (x - 10) % 12 < 4 && x < 106,
+            |_, _| grey(250),
+        );
+        assert_eq!(finder.grid.shapes(&mask).len(), 12);
+        let letters = finder.letters(mask).expect("letters");
+        assert!((4.0..=5.0).contains(&letters.typical_depth));
+    }
+
+    /// The colour changes deep inside a 9x9 block with one pixel round it.
+    ///
+    /// Pixels at least 3 deep are the middle 5x5, columns and rows 3 to 7 of the
+    /// picture. A change needs five of them in a line, so one can start at each
+    /// of the 5 rows of column 3 (across) and the 5 columns of row 3 (down).
+    fn block_changes(ink: impl Fn(usize, usize) -> [u8; 3]) -> Vec<Vec<[u8; 3]>> {
+        let inside = |x: usize, y: usize| (1..10).contains(&x) && (1..10).contains(&y);
+        let finder = finder((11, 11), grey(0), |x, y| {
+            if inside(x, y) { ink(x, y) } else { grey(0) }
+        });
+        let mask: Vec<bool> = (0..121)
+            .map(|index| inside(index % 11, index / 11))
+            .collect();
+        let pixels: Vec<usize> = (0..121).filter(|&index| mask[index]).collect();
+        let shape = Shape {
+            bounds: finder.grid.bounds(&pixels).expect("bounds"),
+            deepest: 5,
+            pixels,
+        };
+        finder.inner_changes(&shape, &mask, &finder.grid.depth(&mask))
+    }
+
+    #[test]
+    fn inner_changes_are_read_from_the_middle_of_a_stroke() {
+        // Four levels a row: rows 3 to 7 are 112 to 128.
+        let down = block_changes(|_, y| grey(100 + 4 * y as u8));
+        assert_eq!(down, vec![[112, 116, 120, 124, 128].map(grey).to_vec(); 5]);
+        // Three levels a row is a change of 12, which is not a clear one.
+        assert!(block_changes(|_, y| grey(100 + 3 * y as u8)).is_empty());
+    }
+
+    #[test]
+    fn a_pixel_counts_its_more_sudden_change() {
+        let sudden = |changes: &[Vec<[u8; 3]>]| {
+            (changes.iter())
+                .filter(|colours| is_sudden(colours))
+                .count()
+        };
+        // Red changes gradually one way and green in one step the other way. The
+        // corner pixel has both changes, so there are 9, and 5 are sudden.
+        let step = |at: usize| if at > 5 { 200 } else { 100 };
+        let edge_down = block_changes(|x, y| [100 + 4 * x as u8, step(y), 0]);
+        assert_eq!((edge_down.len(), sudden(&edge_down)), (9, 5));
+        let edge_across = block_changes(|x, y| [100 + 4 * y as u8, step(x), 0]);
+        assert_eq!((edge_across.len(), sudden(&edge_across)), (9, 5));
+    }
+
+    #[test]
+    fn an_equal_change_both_ways_is_described_from_top_to_bottom() {
+        let both = change((8, 8), |x, y| (100 + 5 * x + 5 * y) as u8).expect("changes");
+        assert_eq!(both.change, ColourChange::TopToBottom);
+    }
+}

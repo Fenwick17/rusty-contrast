@@ -17,7 +17,7 @@
 
 ## Standing rules
 
-- `framecheck-core` is pure and WASM-safe: raw RGBA buffers in, findings, reports and buffers out. No filesystem, process spawning, threads, `Instant`/`SystemTime` or `image` crate. It must keep building for `wasm32-unknown-unknown`.
+- `contrasty-core` is pure and WASM-safe: raw RGBA buffers in, findings, reports and buffers out. No filesystem, process spawning, threads, `Instant`/`SystemTime` or `image` crate. It must keep building for `wasm32-unknown-unknown`.
 - Never add `#[allow]` and never weaken lints, tests, tolerances or CI config to make a check pass. Ask first.
 - Expected test values come from independent arithmetic (published WCAG references, hand calculations), never from the tool's own output.
 - Never loosen a test tolerance to make a test pass. Report the mismatch instead.
@@ -31,10 +31,10 @@ Run these in order before calling work done:
 1. `cargo fmt --all -- --check`
 2. `cargo clippy --workspace --all-targets -- -D warnings`
 3. `cargo test --workspace`
-4. `cargo build -p framecheck-core --target wasm32-unknown-unknown`
-5. `cargo build -p framecheck-wasm --target wasm32-unknown-unknown`
+4. `cargo build -p contrasty-core --target wasm32-unknown-unknown`
+5. `cargo build -p contrasty-wasm --target wasm32-unknown-unknown`
 6. `cargo web-test`
-7. The "Mutation tests" workflow on GitHub — required when `framecheck-core`
+7. The "Mutation tests" workflow on GitHub — required when `contrasty-core`
    changes. It starts with the pull request, tests every mutant in the changed
    core files, and must pass before merging. Do not run `cargo mutate` locally
    unless asked, and do not wait for the workflow: open the pull request, say
@@ -49,7 +49,7 @@ Long runs are for the end of a task, not for every edit.
   affects, for example `cargo web-test palette outlined-text`.
 - Once, when the work is finished: the list above. After a fix, repeat only
   the steps the fix can affect.
-- Once, and only when text finding or colour logic in `framecheck-core`
+- Once, and only when text finding or colour logic in `contrasty-core`
   changed: the evaluation samples in `docs/TESTING.md` "Gradient text". The
   full sets run on GitHub ("Evaluation sets", started with "Run workflow").
 - Keep the testing in proportion: a fix gets a few ordinary tests and the corpus

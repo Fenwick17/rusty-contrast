@@ -1,4 +1,4 @@
-// Runs the Frame Check core (WASM) off the main thread.
+// Runs the Contrasty core (WASM) off the main thread.
 //
 // The page sends the decoded image once, then short requests about it. The
 // pixels stay in this worker, so they are read once and never copied back, and
@@ -6,8 +6,8 @@
 // load the WASM module from this app's own origin.
 
 // Started together, so the WASM download does not wait for its bindings.
-const wasm = fetch(new URL('./pkg/framecheck_wasm_bg.wasm', import.meta.url));
-const ready = import('./pkg/framecheck_wasm.js').then(async (core) => {
+const wasm = fetch(new URL('./pkg/contrasty_wasm_bg.wasm', import.meta.url));
+const ready = import('./pkg/contrasty_wasm.js').then(async (core) => {
   await core.default({ module_or_path: wasm });
   return core;
 });

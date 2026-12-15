@@ -16,7 +16,7 @@ const fixturePath = path.join(
   'tests/fixtures/generated/flat_parity_split_400x200.png',
 );
 const screenshotDir = path.join(repoRoot, 'target/web-test');
-const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'framecheck-web-test-'));
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'contrasty-web-test-'));
 
 test.afterEach(async ({ page }, testInfo) => {
   fs.mkdirSync(screenshotDir, { recursive: true });
@@ -202,7 +202,7 @@ function runCli(area) {
       'run',
       '-q',
       '-p',
-      'framecheck-cli',
+      'contrasty-cli',
       '--',
       'contrast',
       '--image',
@@ -234,7 +234,7 @@ function runCliRaw(area) {
       'run',
       '-q',
       '-p',
-      'framecheck-cli',
+      'contrasty-cli',
       '--',
       'contrast',
       '--image',
