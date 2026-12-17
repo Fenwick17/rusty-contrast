@@ -712,9 +712,15 @@
       }
 
       .area-number,
-      .area-ratio-group,
-      .area-select .badge {
+      .area-ratio-group {
         flex: none;
+      }
+
+      /* "CAN'T CONFIRM" is wide in some fonts, so at 320 px the badge may
+         wrap onto two lines rather than push the row sideways. */
+      .area-select .badge {
+        flex: 0 1 auto;
+        text-align: center;
       }
 
       .area-ratio-group {
