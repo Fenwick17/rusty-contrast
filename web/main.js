@@ -995,6 +995,34 @@ function applySuggestion(areaId, colour) {
   item?.querySelector('[data-field="colour"]')?.focus();
 }
 
+/**
+ * Make an estimated colour the user's, as typing the same hex does, then check
+ * again. The button goes with the estimate, so focus moves to the colour field.
+ */
+function confirmColour(areaId) {
+  const area = areaById(areaId);
+  const index = state.areas.findIndex((current) => current.id === areaId);
+  if (!area || index < 0 || !hasTextColour(area)) {
+    return;
+  }
+  cancelEstimate(areaId);
+  updateArea({
+    ...area,
+    colourEstimated: false,
+    colourSuggested: false,
+    colourCandidates: [],
+  });
+  const item = areaList.querySelector(`li[data-area-id="${areaId}"]`);
+  const field = item?.querySelector('[data-field="colour"]');
+  // Move focus before the button is removed, so it is never lost.
+  field?.focus();
+  render();
+  scheduleAnalysis({ immediate: true });
+  announce(`Area ${index + 1} text colour confirmed as ${area.colour}.`, {
+    immediate: true,
+  });
+}
+
 /** The candidate hex colours from an estimate, in score order. */
 function candidateColours(estimate) {
   if (!Array.isArray(estimate?.candidates)) {
@@ -1506,10 +1534,23 @@ function rebuildList() {
     const crop = document.createElement('canvas');
     crop.className = 'area-crop';
     crop.setAttribute('aria-hidden', 'true');
+    const ratioLabel = document.createElement('span');
+    ratioLabel.className = 'area-ratio-label';
     const ratio = document.createElement('span');
     ratio.className = 'area-ratio';
+    // "typical" sits above the ratio, so the row is no wider at 320 px.
+    const ratioGroup = document.createElement('span');
+    ratioGroup.className = 'area-ratio-group';
+    ratioGroup.append(ratioLabel, ratio);
     const badge = createBadge('none');
-    select.append(number, crop, ratio, badge);
+    select.append(number, crop, ratioGroup, badge);
+    // Why the area failed: outside the button so its name stays short, and
+    // shown while the row is closed.
+    const reason = document.createElement('p');
+    reason.className = 'area-reason';
+    reason.id = `area-${area.id}-reason`;
+    reason.hidden = true;
+    select.setAttribute('aria-describedby', reason.id);
 
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -1650,7 +1691,7 @@ function rebuildList() {
     body.id = `area-${area.id}-details`;
     body.append(controls, result, position, actions);
 
-    item.append(header, body);
+    item.append(header, reason, body);
     areaList.append(item);
   });
 }
@@ -2482,6 +2523,8 @@ areaList.addEventListener('click', (event) => {
   } else if (button.dataset.action === 'estimate') {
     cancelEstimate(id);
     runEstimate(id, { explicit: true });
+  } else if (button.dataset.action === 'confirm-colour') {
+    confirmColour(id);
   }
 });
 

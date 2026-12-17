@@ -20,6 +20,7 @@
     <link rel="modulepreload" href="./detector-helpers.js" />
     <link rel="modulepreload" href="./detector-ui.js" />
     <link rel="modulepreload" href="./errors.js" />
+    <link rel="modulepreload" href="./explain.js" />
     <link rel="modulepreload" href="./find-text.js" />
     <link rel="modulepreload" href="./results.js" />
     <style>
@@ -711,9 +712,31 @@
       }
 
       .area-number,
-      .area-ratio,
+      .area-ratio-group,
       .area-select .badge {
         flex: none;
+      }
+
+      .area-ratio-group {
+        align-items: flex-end;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .area-ratio-label {
+        font-size: 0.875rem;
+        line-height: 1.2;
+      }
+
+      .area-ratio-label:empty {
+        display: none;
+      }
+
+      /* Why the area failed, under the row and shown while it is closed. */
+      .area-reason {
+        font-size: 0.875rem;
+        margin: 0;
+        padding: 0 0.75rem 0.5rem;
       }
 
       .area-crop {
@@ -961,8 +984,13 @@
         margin: 0;
       }
 
-      .area-unconfirmed {
+      .area-unconfirmed,
+      .confirm-colour {
         margin-bottom: 0.5rem;
+      }
+
+      .area-fail-reason {
+        margin: 0.5rem 0;
       }
 
       .area-warnings {
