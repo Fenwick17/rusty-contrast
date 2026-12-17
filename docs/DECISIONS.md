@@ -687,6 +687,18 @@ the outline policy are unchanged.
   typing the same hex: the estimated marker goes, `colour_estimated` is not saved, and the colour
   is trusted as a typed one is. The ticked-outline messages are unchanged.
 
+## Showing contrast ratios (2026-12-17)
+
+Evidence: `docs/RATIO-AUDIT.md` defect 1.
+
+- **Ratios are cut down, never rounded up.** Every measured ratio is shown floored to two decimals:
+  4.4985 shows 4.49:1, 4.542 shows 4.54:1, exactly 4.5 shows 4.50:1. So a ratio below a threshold
+  never reads as equal to it or above it. This covers the typical ratio, the worst point, the
+  failing-region rows, the area row's accessible name (it is the row's text) and the CLI output
+  (`formatRatio` in `web/explain.js`, `ratio` in `crates/contrasty-cli/src/output.rs`). The page
+  has no report export yet; one must use the same rule. The JSON report keeps full precision.
+- Thresholds are settings, not measurements, and are shown as set. Percentages are unchanged.
+
 ## Accessibility (WCAG 2.2 AA)
 
 - The web UI targets WCAG 2.2 AA in light, dark and forced-colors modes. The success-criterion checklist, the automated coverage split and the pending manual audit live in `docs/ACCESSIBILITY.md`. That document states "targets WCAG 2.2 AA, manual audit pending"; no conformance is claimed.

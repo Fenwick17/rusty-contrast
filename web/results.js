@@ -1,6 +1,11 @@
 // Result rendering helpers: status badges, per-area numbers and warnings.
 
-import { canConfirmColour, failReason, unconfirmedMessage } from './explain.js';
+import {
+  canConfirmColour,
+  failReason,
+  formatRatio,
+  unconfirmedMessage,
+} from './explain.js';
 import { hasColourSuggestions, hasTextColour } from './state.js';
 
 const STATUS_ICON = {
@@ -200,7 +205,7 @@ function regionsTable(area, index, areaNumber, existing = null) {
     const values = [
       String(regionIndex + 1),
       `x ${region.x}, y ${region.y}, ${region.width} wide, ${region.height} high`,
-      `${region.worst_ratio.toFixed(2)}:1`,
+      formatRatio(region.worst_ratio),
       region.severity,
     ];
     for (const value of values) {
@@ -335,7 +340,7 @@ export function renderAreaRow(row, { report, index, area }) {
   setText(row.querySelector('.area-ratio-label'), measured ? 'typical' : '');
   setText(
     row.querySelector('.area-ratio'),
-    measured ? `${areaResult.median_ratio.toFixed(2)}:1` : '',
+    measured ? formatRatio(areaResult.median_ratio) : '',
   );
   setBadge(row.querySelector('.badge'), areaStatus(area, areaResult));
   const reason = row.closest('li')?.querySelector(':scope > .area-reason');
@@ -425,8 +430,8 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
   const stats = document.createElement('dl');
   stats.className = 'area-stats';
   for (const [label, value] of [
-    ['Typical contrast (middle value)', `${areaResult.median_ratio.toFixed(2)}:1`],
-    ['Worst point', `${areaResult.worst_ratio.toFixed(2)}:1`],
+    ['Typical contrast (middle value)', formatRatio(areaResult.median_ratio)],
+    ['Worst point', formatRatio(areaResult.worst_ratio)],
     ['Failing', `${areaResult.failing_pct.toFixed(2)}%`],
   ]) {
     const group = document.createElement('div');

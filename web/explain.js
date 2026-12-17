@@ -14,6 +14,24 @@ function plainNumber(value) {
 }
 
 /**
+ * A contrast ratio as "N.NN:1", cut down (floored) to two decimals, never
+ * rounded up: WCAG 2.x ratios are not rounded, so 4.4985 must read 4.49:1 and
+ * not 4.50:1. The floor is checked against the value itself, because a product
+ * such as 4.29 x 100 is 428.99999999999994 in floating point.
+ */
+export function formatRatio(value) {
+  let hundredths = Math.floor(value * 100);
+  if ((hundredths + 1) / 100 <= value) {
+    hundredths += 1;
+  } else if (hundredths / 100 > value) {
+    hundredths -= 1;
+  }
+  const whole = Math.floor(hundredths / 100);
+  const part = String(hundredths - whole * 100).padStart(2, '0');
+  return `${whole}.${part}:1`;
+}
+
+/**
  * Why an area failed, or null when it did not fail on its failing share.
  *
  * The core fails an area when its failing share is more than the limit, so the

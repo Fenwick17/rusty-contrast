@@ -43,7 +43,9 @@ text's own gradual colour changes, as designed for a typed colour.
    has a "just over" guard; ratios do not.
    Test: `web/tests/ratio-display.spec.js`. It fails today (shows 4.5) and is
    marked `test.fail` so the suite stays green; it will report when the
-   display is fixed, and the mark must then be removed. Not fixed here.
+   display is fixed, and the mark must then be removed. Fixed on branch
+   `ratio-display-floor`: ratios are now cut down to two decimals
+   (`docs/DECISIONS.md` "Showing contrast ratios") and the mark is removed.
 
 No defect was found in the core's luminance, ratio or pass rule.
 
