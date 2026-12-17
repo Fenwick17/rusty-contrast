@@ -51,3 +51,44 @@ Only `measure_one_colour()` (line 856), the plain one-colour measurement.
   0% failing means no background pixel is that close to black.
 - H2 lines 2 to 5, all H1 lines, all 42 corpus lines: no change.
 - Net over 54 lines: 1 verdict changes, unverified to pass; 0 new fails.
+
+## Experiment: rule S (pre-registered 2026-12-17, before any run)
+
+Branch `confirm-limit-test`. One round. Evaluation tool only
+(`cargo eval-detect --confirm-limit <folder>`); `contrasty-core` is not changed.
+
+**Lines.** The 42 labelled corpus lines (labelled boxes, default settings) and
+the 12 H1/H2 lines (the model's boxes from the areas files, matched to
+`truth.md` lines as in the solid baseline, the files' own settings).
+
+**Colours typed** (`estimated: false`, a fresh memory per check):
+- truth: the line's truth colour;
+- background: the per-channel median of the estimator's ring round the box
+  (pad `max(4, round(0.3 x box height))`, clipped to the image; an even count
+  takes the upper of the two middle values' rounded mean, as in core).
+
+**Verdicts** (PASS, FAIL, CAN'T CONFIRM, from the core status):
+- current: default settings;
+- no limit: the same with `max_text_share = 1.0`;
+- rule S: the no-limit verdict, except that a PASS which the current rule does
+  not give (only the 40% limit differs) stays PASS only if the typed colour
+  passes the stroke test; otherwise the current verdict. FAIL always stands.
+
+**Stroke test.** The estimator's own `region_has_accepted_line` (8-neighbour
+components, same constants), reached through the public `estimate_text_colour`
+on a two-colour copy of the frame: every box pixel within the text tolerance of
+the typed colour becomes exactly that colour, every other pixel a far colour
+(each channel 255 if below 128, else 0). The mask, box and image height are then
+the same as on the photo, the ring is all the far colour, so the typed colour is
+among the returned candidates exactly when the test accepts it. The run stops if
+the typed tolerance differs from `TEXT_COLOUR_TOLERANCE`. Self-check: every
+candidate the estimator returns on the real photo must also pass on its copy.
+
+**Step 1 report:** for the 54 background-typed cases, the verdict under the
+current rule and with no limit; the count of false PASS (PASS with the
+background typed) with no limit.
+
+**Success, all required:** (1) H2 line 1 with the truth typed is PASS under S;
+(2) all 54 background-typed cases are FAIL or CAN'T CONFIRM under S;
+(3) no other verdict differs between current and S over the 108 checks.
+If any fails, S is rejected and nothing else is tried in this round.
