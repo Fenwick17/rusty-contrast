@@ -55,19 +55,19 @@ rule is Adam's pending decision).
 
 | Path | What |
 |---|---|
-| `crates/contrasty-core/src/` | `color.rs`, `contrast.rs`, `flat.rs`, `palette.rs`, `detect.rs` (classical text proposals), `text_model.rs` (DBNet post-process), `text_colour.rs` (colour estimator), `text_finder.rs` (finds all of the text, including gradients), `pixel_grid.rs` (its helpers), `memory.rs` (answers kept between checks), `report.rs`, `heatmap.rs` |
-| `crates/contrasty-wasm/` | JS exports: `analyse_flat`, `dominant_colours`, `propose_text_areas`, `detector_input_size`, `prepare_detector_input`, `detector_boxes`, `estimate_text_colour`, `parse_colour` |
-| `crates/contrasty-cli/` | binary and integration tests, including the colour parity and truth tests in `tests/colour_method_c.rs` and the model-box fixture `tests/fixtures/colour-method-c-boxes.json` |
-| `web/` | `index.html`, `main.js`, `state.js`, `results.js`, `canvas.js`, `areas-file.js`, `find-text.js`, `core-worker.js` and `core-client.js` (all WASM calls run in this worker), `detector*.js`, `models/` (committed PP-OCRv6 tiny model and licence), `vendor/` (gitignored, copied by xtask), `tests/` |
+| `crates/contrasty-core/src/` | `color.rs`, `frame.rs`, `contrast.rs`, `flat.rs`, `bands.rs`, `regions.rs`, `palette.rs`, `detect.rs` (classical text proposals), `text_model.rs` (DBNet post-process), `text_colour.rs` (colour estimator), `text_finder.rs` (finds all of the text, including gradients), `pixel_grid.rs` (its helpers), `rotated.rs` (turned areas), `memory.rs` (answers kept between checks), `report.rs`, `heatmap.rs`, `test_letters.rs` (test-only glyphs) |
+| `crates/contrasty-wasm/` | JS exports: `analyse_flat`, `dominant_colours`, `propose_areas`, `detector_input_size`, `prepare_detector_input`, `detector_boxes`, `estimate_text_colour`, `estimate_area_colour` (used for turned areas), `parse_colour` |
+| `crates/contrasty-cli/` | binary and integration tests, including the colour parity and truth tests in `tests/colour_method_c.rs`, the angle-0 parity tests in `tests/rotation_parity.rs` and the model-box fixture `tests/fixtures/colour-method-c-boxes.json`; `examples/` holds `cargo fixtures` and `cargo visual` |
+| `web/` | `index.html`, `main.js`, `state.js`, `results.js`, `canvas.js`, `areas-file.js`, `find-text.js`, `errors.js`, `core-worker.js` and `core-client.js` (all WASM calls run in this worker), `detector*.js`, `serve.mjs` (dev and `dist/` server), `models/` (committed PP-OCRv6 tiny model and licence), `vendor/` (gitignored, copied by xtask), `third-party/` (runtime licence), `tests/` (Playwright specs and `tests/unit/` for `node --test`) |
 | `tests/corpus/real/` | 17 of Adam's own images with `.areas.json` boxes; 42 labelled text lines |
 | `tests/corpus/colours.toml` | truth text fill colours (eyedropper-sampled, a few units off) |
 | `tests/corpus/corpus.toml` | tags per image and `scene_text` (true only if the photo itself contains real text such as signs) |
 | `tools/detector-eval/` | separate workspace; run from the root with `cargo eval-detect <flag>` or from `tools/detector-eval` with `cargo run --release -p detector-eval -- <flag>` |
-| `docs/` | `DECISIONS.md` (sources of truth), `TESTING.md`, `ACCESSIBILITY.md`, `DETECTOR-EVAL.md` (long; every experiment, method and result) |
+| `docs/` | `DECISIONS.md` (sources of truth), `TESTING.md`, `ACCESSIBILITY.md`, `DETECTOR-EVAL.md` (long; every experiment, method and result), `ROTATION-DESIGN.md`, `RUN-LOG.md` (investigations and stops) |
 
 `ROADMAP.md` has the slice status. The details are below.
 
-## State of the photo flow (as of 2026-12-12, `main`)
+## State of the photo flow (as of 2026-12-15, `main`)
 
 1. **Detection.** One "Find text" button always runs the model, and found lines
    become areas at once (overlapping ones are skipped and counted). The classical
@@ -104,6 +104,8 @@ rule is Adam's pending decision).
    pass. Hand-drawn areas start with no colour and auto-estimate after a 600 ms
    settle; typed colours are never replaced automatically. Overlapping areas are
    rejected with "Areas X and Y overlap...". "No text found" is never a pass.
+   After every search the page shows "Is any text missing?" with an "Add missing
+   text" button.
 6. **Outlined text.** The user ticks "This text has an outline, shadow or glow"
    on an area (`outlined` in code and files covers all three). Its result is then always "CAN'T CONFIRM" (core status unverified), never a pass
    or fail, with a message saying whether the fill would pass on its own. The
@@ -138,8 +140,9 @@ rule is Adam's pending decision).
    1). The areas file (still `schema_version` 1) and the CLI `--area` sixth field carry it (slice
    2). The page (slice 3) has a rotate handle, an "Angle (degrees)" field and the `[` and `]`
    keys (placeholders until Adam's NVDA and Orca test), announces key turns, and estimates and
-   checks overlap for turned areas. Drawing still makes an upright box. Detector oriented boxes
-   (slice 4) are not planned yet.
+   checks overlap for turned areas. Drawing still makes an upright box. Slices 1 to 3 are merged
+   (PR 65 to 67). Detector oriented boxes (slice 4) are deferred until real images show that
+   slanted text is common. The `[` and `]` keys still need Adam's manual NVDA and Orca test.
 
 An area still holds one colour. Text in several colours is found as a whole when
 the colour is estimated. With a typed colour, a second colour counts as text only
@@ -156,6 +159,10 @@ line 2. Gradient results are at the end of `docs/DETECTOR-EVAL.md`.
   the right colour as the top pick.
 - Added later: `cursive-overlap.jpg`, two lines of thin black script. Method C alone takes
   the sky for line 1; the finder now reads both lines right.
+- Corpus now: 17 images, 42 labelled lines. Method C alone on all 42 (recorded in
+  `docs/RUN-LOG.md`, 2026-12-15): 33 High (32 correct; the wrong one is
+  `cursive-overlap.jpg` line 1), 8 Low (5 correct), 1 None. `cargo eval-detect
+  --gradient --real`: High right 319, High wrong 5, not High 54.
 - Wrong or missing: `photo-contrast-small.jpg` lines 1 and 2 (black outline beats
   the white fill), `photo-text-cyan.jpg` line 1 (cloud colours), and
   `photo-contrast-1.jpg` line 2 (None: the model box covers only part of a huge
@@ -166,6 +173,11 @@ line 2. Gradient results are at the end of `docs/DETECTOR-EVAL.md`.
   colours at the start to 4 of 5; the script line "not to escape life," between
   two headline lines still gets no colour. The black "A very" line is Low (the
   right colour is the best guess).
+
+**Near-invisible text (accepted detection gap).** Text that blends into the picture
+can be missed by the model. This is accepted as long as the page prompts the user to add
+the box ("Is any text missing?" and "Add missing text" after every search). Do not start
+detector work for it unless that prompt is removed or a real image shows it failing.
 
 **Box sensitivity (known safety hole).** Moving the box a few percent can flip
 an answer. Over 360 perturbed boxes (`docs/DETECTOR-EVAL.md` "Box robustness") the
@@ -237,8 +249,21 @@ margin in `contrasty-core` once Adam has tested real images.
    update path for the model; the site builds for Netlify (`netlify.toml`, README
    "Publishing"), and compression of the `.wasm` still needs a check once deployed;
    report export; fix suggestions; APCA toggle; an optional PWA; the manual
-   NVDA/Orca audit; tighten the
+   NVDA/Orca audit (including the rotate keys `[` and `]`); rotated areas slice 4
+   (detector oriented boxes, deferred); tighten the
    `.cargo/mutants.toml` exclusion so it names the function or mutation.
+
+## Standing rules
+
+These apply to every task, including small chores:
+
+- Never loosen a test, tolerance, lint or CI setting, never change an expected value
+  to match the output, never add `#[allow]`, never disable an axe rule. Ask first.
+- Pre-register every experiment in `docs/DETECTOR-EVAL.md` before running it (see
+  below).
+- One slice or topic per branch, one-line commit messages, a short PR.
+- Never merge a pull request and never push to `main`. Adam merges.
+- Keep output short: at most 40 lines shown; redirect long logs to a file.
 
 ## Working agreements (lessons from this project)
 

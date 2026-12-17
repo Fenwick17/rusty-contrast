@@ -43,7 +43,7 @@ export function createBadge(status) {
 }
 
 /** Warnings that belong to the area at a zero-based index. */
-export function areaWarnings(report, index) {
+function areaWarnings(report, index) {
   if (!report || !Array.isArray(report.warnings)) {
     return [];
   }

@@ -26,7 +26,7 @@ export const DETECTOR_INPUT_CAP = 960;
  * and the model. The UI cannot know the transfer size the server will actually
  * negotiate, so it says "usually about 4 MB" rather than claiming a number.
  */
-export const COMPRESSED_ESTIMATE_BYTES = 4_000_000;
+const COMPRESSED_ESTIMATE_BYTES = 4_000_000;
 
 /** A user-readable error with a machine-readable kind. */
 export class DetectorError extends Error {
