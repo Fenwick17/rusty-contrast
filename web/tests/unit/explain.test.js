@@ -5,6 +5,7 @@ import {
   LOOKS_OUTLINED_MESSAGE,
   canConfirmColour,
   failReason,
+  formatRatio,
   unconfirmedMessage,
 } from '../../explain.js';
 
@@ -117,4 +118,25 @@ test('the confirm button shows only for an estimated colour that looks outlined'
     false,
   );
   assert.equal(canConfirmColour({ colourEstimated: true }, undefined), false);
+});
+
+// A ratio is cut down to two decimals, never rounded up, so a failing ratio
+// never reads as the threshold it misses.
+test('formatRatio cuts ratios down to two decimals', () => {
+  assert.equal(formatRatio(4.4985), '4.49:1');
+  assert.equal(formatRatio(4.4999), '4.49:1');
+  assert.equal(formatRatio(4.542), '4.54:1');
+  assert.equal(formatRatio(4.5), '4.50:1');
+  assert.equal(formatRatio(3.0), '3.00:1');
+  assert.equal(formatRatio(2.9999), '2.99:1');
+  assert.equal(formatRatio(21), '21.00:1');
+  assert.equal(formatRatio(1), '1.00:1');
+});
+
+// 4.29 x 100 is 428.99999999999994 in floating point; a plain floor would
+// show 4.28. 1.005 is stored just below 1.005, so 1.00 is right for it.
+test('formatRatio is not thrown off by floating-point products', () => {
+  assert.equal(formatRatio(4.29), '4.29:1');
+  assert.equal(formatRatio(1.005), '1.00:1');
+  assert.equal(formatRatio(4.5 - Number.EPSILON * 4), '4.49:1');
 });

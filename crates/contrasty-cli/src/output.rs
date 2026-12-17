@@ -14,6 +14,20 @@ use crate::error::CliError;
 ///
 /// The summary lines from Slice 2 are kept unchanged; the band breakdown and
 /// region list are appended after them.
+/// A contrast ratio cut down (floored) to two decimals, never rounded up:
+/// WCAG 2.x ratios are not rounded, so 4.4985 prints as 4.49, not 4.50. The
+/// floor is checked against the value, because 4.29 x 100 is just under 429.
+fn ratio(value: f64) -> String {
+    let mut hundredths = (value * 100.0).floor();
+    if (hundredths + 1.0) / 100.0 <= value {
+        hundredths += 1.0;
+    } else if hundredths / 100.0 > value {
+        hundredths -= 1.0;
+    }
+    let whole = (hundredths / 100.0).floor();
+    format!("{whole}.{:02}", hundredths - whole * 100.0)
+}
+
 pub fn print_summary(
     finding: &ContrastFinding,
     config: &ContrastConfig,
@@ -35,9 +49,9 @@ pub fn print_summary(
     println!("Contrast check: {verdict}");
     println!("  text pixels:  {count}");
     println!("  solid opacity: {:.2}", finding.solid_opacity);
-    println!("  worst ratio:  {worst:.2}:1");
-    println!("  p05 ratio:    {p05:.2}:1");
-    println!("  median:       {median:.2}:1");
+    println!("  worst ratio:  {}:1", ratio(worst));
+    println!("  p05 ratio:    {}:1", ratio(p05));
+    println!("  median:       {}:1", ratio(median));
     println!("  failing:      {failing:.2}% (threshold {threshold:.2}:1, max {max:.2}%)");
     if let Some(path) = heatmap {
         println!("  heatmap:      {}", path.display());
@@ -59,13 +73,13 @@ pub fn print_summary(
     );
     for (index, region) in regions.iter().enumerate() {
         println!(
-            "    #{} bbox ({}, {}) {}x{}, worst {:.2}:1, {}, {} pixels",
+            "    #{} bbox ({}, {}) {}x{}, worst {}:1, {}, {} pixels",
             index + 1,
             region.x,
             region.y,
             region.width,
             region.height,
-            region.worst_ratio,
+            ratio(region.worst_ratio),
             region.severity.label(),
             region.failing_pixels,
         );
@@ -161,9 +175,9 @@ fn print_area_summary(
     println!("    background pixels: {}", finding.background_pixel_count);
     println!("    text share:        {:.2}%", finding.text_share * 100.0);
     println!("    reliability:       {}", finding.reliability.label());
-    println!("    worst ratio:  {:.2}:1", finding.worst_ratio);
-    println!("    p05 ratio:    {:.2}:1", finding.p05_ratio);
-    println!("    median:       {:.2}:1", finding.median_ratio);
+    println!("    worst ratio:  {}:1", ratio(finding.worst_ratio));
+    println!("    p05 ratio:    {}:1", ratio(finding.p05_ratio));
+    println!("    median:       {}:1", ratio(finding.median_ratio));
     println!(
         "    failing:      {:.2}% (threshold {:.2}:1, max {:.2}%)",
         finding.failing_pct, config.threshold, config.max_failing_pct
@@ -182,13 +196,13 @@ fn print_area_summary(
     println!("    regions:      {shown} of {regions_total} shown");
     for (index, region) in area_result.regions[..shown].iter().enumerate() {
         println!(
-            "      #{} bbox ({}, {}) {}x{}, worst {:.2}:1, {}, {} pixels",
+            "      #{} bbox ({}, {}) {}x{}, worst {}:1, {}, {} pixels",
             index + 1,
             region.x,
             region.y,
             region.width,
             region.height,
-            region.worst_ratio,
+            ratio(region.worst_ratio),
             region.severity.label(),
             region.failing_pixels,
         );
@@ -219,4 +233,28 @@ pub fn print_json<T: Serialize>(report: &T) -> Result<(), CliError> {
     let json = serde_json::to_string(report).map_err(CliError::Json)?;
     println!("{json}");
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ratio;
+
+    // Expected strings are the hand-cut values: never rounded up.
+    #[test]
+    fn ratios_are_cut_down_to_two_decimals() {
+        assert_eq!(ratio(4.4985), "4.49");
+        assert_eq!(ratio(4.4999), "4.49");
+        assert_eq!(ratio(4.542), "4.54");
+        assert_eq!(ratio(4.5), "4.50");
+        assert_eq!(ratio(3.0), "3.00");
+        assert_eq!(ratio(2.9999), "2.99");
+        assert_eq!(ratio(21.0), "21.00");
+    }
+
+    // 4.29 x 100 is 428.99999999999994 in floating point.
+    #[test]
+    fn floating_point_products_do_not_lose_a_hundredth() {
+        assert_eq!(ratio(4.29), "4.29");
+        assert_eq!(ratio(4.5 - 4.0 * f64::EPSILON), "4.49");
+    }
 }

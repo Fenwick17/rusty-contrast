@@ -41,9 +41,11 @@ fn solid_rectangle_matches_wcag_reference_values() {
 
     let cases = [
         (BLACK, 0, 21.00),
-        ([0x77, 0x77, 0x77], 1, 4.48),
+        // 4.4781:1 by hand, shown cut down to two decimals.
+        ([0x77, 0x77, 0x77], 1, 4.47),
         ([0x76, 0x76, 0x76], 0, 4.54),
-        ([0x99, 0x99, 0x99], 1, 2.85),
+        // 2.8490:1 by hand, shown cut down to two decimals.
+        ([0x99, 0x99, 0x99], 1, 2.84),
     ];
 
     for (rgb, expected_code, expected_ratio) in cases {

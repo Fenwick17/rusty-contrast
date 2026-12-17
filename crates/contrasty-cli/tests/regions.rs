@@ -77,6 +77,8 @@ fn text_output_includes_band_breakdown_and_regions() {
     );
 
     // Two regions, worst first: severe at (12,2), then fail at (2,2).
+    // Ratios are cut down to two decimals: #999999 on white is 2.8490:1 and
+    // #777777 is 4.4781:1 (WCAG relative luminance by hand).
     assert!(
         output.stdout.contains("2 of 2 shown"),
         "stdout:\n{}",
@@ -85,14 +87,14 @@ fn text_output_includes_band_breakdown_and_regions() {
     assert!(
         output
             .stdout
-            .contains("bbox (12, 2) 2x2, worst 2.85:1, severe, 4 pixels"),
+            .contains("bbox (12, 2) 2x2, worst 2.84:1, severe, 4 pixels"),
         "stdout:\n{}",
         output.stdout
     );
     assert!(
         output
             .stdout
-            .contains("bbox (2, 2) 2x2, worst 4.48:1, fail, 4 pixels"),
+            .contains("bbox (2, 2) 2x2, worst 4.47:1, fail, 4 pixels"),
         "stdout:\n{}",
         output.stdout
     );
