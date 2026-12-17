@@ -305,3 +305,14 @@ over 336 moved boxes.
 
 Not run: the full `cargo web-test` suite and the GitHub mutation workflow (no
 core change on either branch). Nothing stopped.
+
+## 2026-12-17: rule S for the typed-colour text-share limit (stopped)
+
+Branch `confirm-limit-test` from `main`. Pre-registered in
+`docs/CONFIRM-LIMIT-NOTE.md` (commit 5183965) before the run; results there.
+New evaluation flag `cargo eval-detect --confirm-limit <folder>`; no core change.
+Ran once: 42 corpus lines and 12 H1/H2 lines, truth and background typed
+(108 checks), 54 s. With the limit off, 6 of 54 background-typed cases become a
+false PASS. Rule S turns H2 line 1 into a PASS but leaves 4 false PASS
+(the stroke test accepts the background between large letters), so it fails
+conditions 2 and 3 and is rejected. Stopped after one round as agreed.
