@@ -18,6 +18,7 @@ mod colour_method_c;
 mod colour_regions;
 mod gradient;
 mod local_box_diagnostic;
+mod ratio_audit;
 mod report;
 mod score;
 
@@ -62,6 +63,12 @@ fn main() -> Result<()> {
     // image that is not in the corpus.
     if std::env::args().any(|arg| arg == "--local-image") {
         return local_box_diagnostic_report(&repo_root);
+    }
+
+    // `--ratio-audit` measures every corpus line with its truth colour and
+    // checks edge pixels, one-pixel sensitivity and 1 to 2 px box moves.
+    if std::env::args().any(|arg| arg == "--ratio-audit") {
+        return ratio_audit::run(&repo_root).context("ratio audit");
     }
 
     if std::env::args().any(|arg| arg == "--colour-method-c") {
