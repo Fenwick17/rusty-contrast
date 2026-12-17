@@ -132,6 +132,11 @@ rule is Adam's pending decision).
    Known gap: close lines in different colours can give a **wrong pass** (178 of 800
    drawn boxes); see "Text from a neighbouring line" in `docs/DETECTOR-EVAL.md`.
 
+8b. **Explained results** (decision "Explaining results on the page"). A FAIL row says why
+   ("FAIL: 45.76% of the background next to the text is below 4.5:1 (at most 5% may be).");
+   the ratio on the row is labelled "typical" (the median). An estimated colour that looks
+   outlined offers "Confirm this colour", which makes it a typed colour.
+
 9. **Hidden letters.** With a typed or chosen colour, a pass becomes "CAN'T CONFIRM"
    (`letters_may_be_hidden`) when something of that colour is far thicker than the strokes
    of the text (decision "Letters hidden by their own colour").
@@ -166,7 +171,7 @@ line 2. Gradient results are at the end of `docs/DETECTOR-EVAL.md`.
 - Wrong or missing: `photo-contrast-small.jpg` lines 1 and 2 (black outline beats
   the white fill), `photo-text-cyan.jpg` line 1 (cloud colours), and
   `photo-contrast-1.jpg` line 2 (None: the model box covers only part of a huge
-  letter).
+  letter, because the model cannot see the low-contrast letters; see next candidate 5).
 - Of the 9 Low or None lines, the truth is the first candidate on 5, the second on
   3, absent on 1. That is why the page offers two suggestions.
 - Local-only checks: a stock lake photo with five text lines went from 2 of 5
@@ -232,8 +237,9 @@ margin in `contrasty-core` once Adam has tested real images.
    High, so a wrong confident colour is one click from fixed.
 4. Show the reason on an area result when the page cannot run ("NOT RUN: Area 2
    overlaps Area 3"). Today it says only "No result yet."
-5. Detection gaps: very large text where the model box covers part of a letter
-   (`photo-contrast-1.jpg`), low-contrast text the model does not see, script text
+5. Detection gaps: very low-contrast text the model does not see
+   (`photo-contrast-1.jpg`: recoloured red, the same large letters are found in full, so size is
+   not the cause; `docs/RUN-LOG.md` "2026-12-12: text missed on `photo-contrast-1.jpg`"), script text
    between large headline lines (the neighbouring line's letters sit inside the
    box). A contrast-enhanced second detection pass was proposed but never run.
 6. Fine-tune the interface for outlined, shadowed and glowing text. The policy is

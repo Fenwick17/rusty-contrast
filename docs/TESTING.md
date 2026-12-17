@@ -1258,6 +1258,20 @@ Checks run in a worker, so a test that says "nothing changed" must first call
 `waitForChecks`. A large check can take seconds on a busy machine, so
 the longest wait for an expectation is 60 seconds.
 
+## Explaining results
+
+`web/tests/unit/explain.test.js` checks the FAIL reason with hand-written strings: 45.76% at
+4.5:1, 18.22% at 3:1, 100%, no reason at 0% or exactly at the limit, rounding at the second
+decimal, and limits other than 5. It also checks the confirm wording and when the button shows.
+
+`web/tests/explain-results.spec.js` uses the fixture's right half, which is below 3:1 everywhere,
+so its failing share is 100% by hand. It checks the reason on the row, as the row's description
+and in the details, the 3:1 wording, and 320 px. With `photo-contrast-small.jpg` and the fill
+`#fffdff` loaded as an estimate it checks the confirm message, the button, focus, the
+announcement, that confirming gives the same report as typing the hex, and that the ticked
+outline keeps its own message. Every new state is checked with axe. Run them with
+`cargo web-test explain-results`.
+
 ## Rotated areas
 
 Design: `docs/ROTATION-DESIGN.md`. The page's geometry is pure and tested under

@@ -668,6 +668,25 @@ design does not spell out:
   copy (slice 1). Upright areas still use the old call. Find text and Add area use the
   separating-axis overlap test for turned areas.
 
+## Explaining results on the page (2026-12-17)
+
+Evidence: `docs/RUN-LOG.md` "2026-12-17: three local web images". Web only; core, thresholds and
+the outline policy are unchanged.
+
+- **A FAIL says why.** When an area fails because more of its background than the limit is below
+  the threshold, the row and its measurement details say so: "FAIL: 45.76% of the background next
+  to the text is below 4.5:1 (at most 5% may be)." The share, threshold and limit come from the
+  report (`failing_pct`, `settings.threshold`, `settings.max_failing_pct`); the share is rounded
+  to two decimals, as the Failing figure is, and the limit is shown as set.
+- **The typical ratio is the middle value.** The row labels it "typical" and the details call it
+  "Typical contrast (middle value)", so a FAIL beside a ratio above the threshold reads as
+  intended.
+- **An estimated colour that looks outlined can be confirmed.** The page replaces the report's
+  `looks_outlined` message, which asked the user to set a colour that is already shown, with one
+  that asks them to confirm it, and offers "Confirm this colour". Confirming is the same as
+  typing the same hex: the estimated marker goes, `colour_estimated` is not saved, and the colour
+  is trusted as a typed one is. The ticked-outline messages are unchanged.
+
 ## Accessibility (WCAG 2.2 AA)
 
 - The web UI targets WCAG 2.2 AA in light, dark and forced-colors modes. The success-criterion checklist, the automated coverage split and the pending manual audit live in `docs/ACCESSIBILITY.md`. That document states "targets WCAG 2.2 AA, manual audit pending"; no conformance is claimed.

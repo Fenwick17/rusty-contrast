@@ -1,5 +1,6 @@
 // Result rendering helpers: status badges, per-area numbers and warnings.
 
+import { canConfirmColour, failReason, unconfirmedMessage } from './explain.js';
 import { hasColourSuggestions, hasTextColour } from './state.js';
 
 const STATUS_ICON = {
@@ -316,17 +317,33 @@ function areaStatus(area, areaResult) {
   return areaResult?.status ?? 'none';
 }
 
-/** Fill in the always-visible row: the typical contrast and the status. */
+/** Why a measured area failed, or null. */
+function areaFailReason(report, area, areaResult) {
+  return hasTextColour(area) ? failReason(areaResult, report?.settings) : null;
+}
+
+/**
+ * Fill in the always-visible row: the typical contrast, the status and, for a
+ * fail, the reason. The typical contrast is the middle value, so it is labelled
+ * "typical" and a FAIL beside a ratio above the threshold is explained.
+ */
 export function renderAreaRow(row, { report, index, area }) {
   const areaResult = report?.areas?.[index];
   const measured =
     hasTextColour(area) && typeof areaResult?.median_ratio === 'number'
       && areaResult.reason !== 'no_text_pixels';
+  setText(row.querySelector('.area-ratio-label'), measured ? 'typical' : '');
   setText(
     row.querySelector('.area-ratio'),
     measured ? `${areaResult.median_ratio.toFixed(2)}:1` : '',
   );
   setBadge(row.querySelector('.badge'), areaStatus(area, areaResult));
+  const reason = row.closest('li')?.querySelector(':scope > .area-reason');
+  if (reason) {
+    const text = (measured && areaFailReason(report, area, areaResult)) || '';
+    setText(reason, text);
+    reason.hidden = text === '';
+  }
 }
 
 function textNode(className, text) {
@@ -334,6 +351,25 @@ function textNode(className, text) {
   paragraph.className = className;
   paragraph.textContent = text;
   return paragraph;
+}
+
+/**
+ * The "Confirm this colour" button, kept across renders so it keeps focus.
+ * Its name says which area, since each open area can have one.
+ */
+function confirmColourButton(container, number) {
+  let button = container.querySelector(':scope > .confirm-colour');
+  if (!button) {
+    button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'confirm-colour';
+    button.dataset.action = 'confirm-colour';
+  }
+  const area = document.createElement('span');
+  area.className = 'visually-hidden';
+  area.textContent = ` (Area ${number})`;
+  button.replaceChildren('Confirm this colour', area);
+  return button;
 }
 
 /** What each area result was last built from. */
@@ -389,7 +425,7 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
   const stats = document.createElement('dl');
   stats.className = 'area-stats';
   for (const [label, value] of [
-    ['Typical contrast', `${areaResult.median_ratio.toFixed(2)}:1`],
+    ['Typical contrast (middle value)', `${areaResult.median_ratio.toFixed(2)}:1`],
     ['Worst point', `${areaResult.worst_ratio.toFixed(2)}:1`],
     ['Failing', `${areaResult.failing_pct.toFixed(2)}%`],
   ]) {
@@ -397,9 +433,14 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     group.append(...definition(label, value));
     stats.append(group);
   }
-  const nodes = cannotConfirm(areaResult)
-    ? [textNode('area-unconfirmed', areaResult.message), stats]
-    : [stats];
+  const nodes = [];
+  if (cannotConfirm(areaResult)) {
+    nodes.push(textNode('area-unconfirmed', unconfirmedMessage(areaResult)));
+    if (canConfirmColour(area, areaResult)) {
+      nodes.push(confirmColourButton(container, number));
+    }
+  }
+  nodes.push(stats);
   if (areaResult.text_colours) {
     nodes.push(textColoursNote(areaResult.text_colours));
   }
@@ -421,6 +462,10 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     details.append(summary);
   }
   const content = [details.querySelector(':scope > summary')];
+  const reason = areaFailReason(report, area, areaResult);
+  if (reason) {
+    content.push(textNode('area-fail-reason', reason));
+  }
   if (area.colourEstimated) {
     content.push(textNode('area-estimated', 'Colour estimated from the image.'));
   }

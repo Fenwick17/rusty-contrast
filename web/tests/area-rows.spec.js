@@ -49,7 +49,7 @@ test('a closed row shows the area, its contrast and its status', async ({
   const { left, right } = await addLeftAndRight(page);
   await expect(left.locator('.area-ratio')).toHaveText('11.50:1');
   await expect(right.locator('.area-ratio')).toHaveText('2.01:1');
-  await expect(row(left)).toHaveAccessibleName(/^Area 1 11\.50:1 PASS$/);
+  await expect(row(left)).toHaveAccessibleName(/^Area 1 typical 11\.50:1 PASS$/);
   const box = await left.boundingBox();
   expect(box.height).toBeLessThanOrEqual(64);
 });

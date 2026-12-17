@@ -408,6 +408,12 @@ post-process or the pixel threshold. A fix that worked only for this image
 (such as switching models between lines) would be tuning, not a general
 improvement, so it is not recommended. This remains an open risk for 5c.2-2.
 
+**Correction (2026-12-17).** Size is not the main cause. With the same letters, size, position
+and photo recoloured red, the shipped model finds both lines in full; with the original
+`#f1f0f5` it finds only "Text", the one word with good contrast. The model cannot see very
+low-contrast text. Details: `docs/RUN-LOG.md` "2026-12-12: text missed on
+`photo-contrast-1.jpg`".
+
 ## Line-merge investigation (Slice 5c.2-2a)
 
 `photo-contrast-7.jpg` was described above as one box over three lines. That is
@@ -1932,7 +1938,8 @@ shadow group to report.
   held-out set. The unclip ratio was tested separately (see "Unclip ratio and
   box tightness"): 1.0 and 0.84 lose coverage against 1.5, so they do not help.
   A polygon-based post-process is untested. A model that handles large text may
-  be needed.
+  be needed. (Corrected 2026-12-17: the cause is very low contrast, not size; see
+  "Diagnosis: `photo-contrast-1.jpg`".)
 - **The merged-line failure on `photo-contrast-7.jpg`.** It was the line-merge
   rule, not the model: a tall vertical detection bridged three line boxes. The
   core now measures the horizontal gap against the shorter box, which recovers
