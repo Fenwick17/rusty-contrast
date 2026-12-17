@@ -276,3 +276,32 @@ Local-only images L1 (600x600), L2 (600x364), L3 (1920x1080); names are in Adam'
 **Outline and shadow policy (L2, L3).** The notes say 5c.2-4 was never decided. `docs/DECISIONS.md` "Outlined text (2026-12-12)" decides it: the area is measured but never passes or fails. The tick changes only the status and the message, not the numbers. The fill is compared with every non-text, non-edge pixel, shadow and outline pixels included. WCAG 2.2 Understanding 1.4.3, note 5 to "contrast ratio": a narrow border is used as the letter; a wide border that fills the inner details acts as a halo and is background. Shadows are not mentioned. Options: (a) fill against the background only (strict, ignores the effect); (b) the effect as part of the letter, for a narrow border; (c) fill against the effect where they touch, for a halo; (d) the better of (a) and (b). How often it matters: 4 of the 17 corpus images and 2 of these 3 have such effects, so it is probably common for thumbnails.
 
 **Not reproduced.** L2 "Found 4 lines" with 2 areas: `foundMessage` counts lines added plus lines skipped, and none were skipped, so 4 areas were added and 2 were removed afterwards (Adam to confirm; the model was not run). Large-text hint: the text in all three images is large, but 3:1 changes no verdict here.
+
+## 2026-12-17: solid-text baseline and ratio audit (two phases, finished)
+
+Unattended run; "master" was read as `main`. Nothing was merged or pushed.
+
+**Phase A, branch `solid-baseline`** (commit dcffeca): `docs/SOLID-BASELINE.md`
+and `cargo eval-detect --solid-baseline <folder>`. Two full-size photos, H1
+(DSC09737) and H2 (DSC09480), 12 solid lines, the model's own boxes. Ran: the
+eval tool once (10 s) and Find text once in Chromium with a temporary spec
+(not committed). Result: 12 of 12 lines found, no extra boxes; 11 High, all
+correct; 1 Low with the truth second; no wrong High, no None. With the truth
+colour typed, every verdict matches the page's, except one tight box (42.8%
+text) that gives CAN'T CONFIRM while the estimate passes. Nothing failed
+because of size (about 23 MP each; Find text 3.8 s and 4.5 s). One reading
+logged there: the first matching rule was wrong and was replaced before use.
+That branch's RUN-LOG entry has the details.
+
+**Phase B, branch `ratio-audit`** (commit e7537e1): `docs/RATIO-AUDIT.md`.
+Ran: 7 new Rust tests (all pass: luminance, ratio, 0.04045, 4.4999 below 4.5,
+3.0 large text), `cargo eval-detect --ratio-audit` over 42 corpus lines (56 s,
+one core), and one new Playwright spec. Found one defect: a failing ratio of
+4.495 to 4.4999 is shown as "4.50:1"; its test is marked `test.fail` and is
+not fixed. Risks recorded, no fix: blend pixels just outside the edge band
+flip one corpus verdict (`photo-text-black.jpg` line 3, FAIL to PASS if left
+out); the worst point is one pixel on 29 lines; no one-pixel flips; no flips
+over 336 moved boxes.
+
+Not run: the full `cargo web-test` suite and the GitHub mutation workflow (no
+core change on either branch). Nothing stopped.
