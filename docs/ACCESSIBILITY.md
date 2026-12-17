@@ -293,6 +293,13 @@ checked by the implementation, **M** = left for the manual audit.
   enabled only when the model is ready. The panel never claims a compressed
   size it cannot know: it shows the raw total computed from the manifest and
   says "usually about 4 MB with compression".
+- **Fail reasons and confirming a colour** (`web/explain.js`, `web/results.js`): the reason
+  for a FAIL is a paragraph under the row, outside the row button so its name stays short, and
+  the button points at it with `aria-describedby`. It starts with "FAIL:", so colour is not the
+  only cue. The "typical" label sits above the ratio so the row is no wider at 320 px. "Confirm
+  this colour" carries a visually hidden "(Area N)". Pressing it moves focus to the area's colour
+  field before the button is removed, and announces "Area N text colour confirmed as #rrggbb." at
+  once, as other direct actions do.
 
 ## Manual audit (project owner)
 
@@ -377,6 +384,9 @@ before making any conformance statement.
   leaves it out at 0, that the image's name says "1 rotated area", and that the
   Angle (degrees) field is read with its group "Area 1 position and size", its
   description about `[` and `]`, and, when invalid, its error.
+
+- [ ] A failing area's row reads its reason as a description; "Confirm this colour"
+  moves to the colour field and announces the confirmed colour once.
 
 ### 200% zoom
 
