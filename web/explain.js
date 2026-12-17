@@ -18,7 +18,8 @@ function plainNumber(value) {
  *
  * The core fails an area when its failing share is more than the limit, so the
  * reason uses the report's own share, threshold and limit. The share is rounded
- * as the "Failing" figure is.
+ * as the "Failing" figure is, unless that would not be above the limit: then it
+ * says "just over" the limit.
  */
 export function failReason(areaResult, settings) {
   if (
@@ -30,8 +31,15 @@ export function failReason(areaResult, settings) {
   ) {
     return null;
   }
+  // A share just over the limit can round to it, such as 5.004 to 5.00, and
+  // would then read as within the limit.
+  const rounded = areaResult.failing_pct.toFixed(2);
+  const share =
+    Number(rounded) > settings.max_failing_pct
+      ? `${rounded}%`
+      : `just over ${plainNumber(settings.max_failing_pct)}%`;
   return (
-    `FAIL: ${areaResult.failing_pct.toFixed(2)}% of the background next to the text ` +
+    `FAIL: ${share} of the background next to the text ` +
     `is below ${plainNumber(settings.threshold)}:1 ` +
     `(at most ${plainNumber(settings.max_failing_pct)}% may be).`
   );

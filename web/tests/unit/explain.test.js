@@ -48,6 +48,34 @@ test('failReason shows the limit as the user set it', () => {
   );
 });
 
+test('failReason says "just over" when the share rounds to the limit', () => {
+  // 5.004 rounds to 5.00, which is not more than 5, so the number would read
+  // as within the limit.
+  assert.equal(
+    failReason({ status: 'fail', failing_pct: 5.004 }, SETTINGS),
+    'FAIL: just over 5% of the background next to the text is below 4.5:1 (at most 5% may be).',
+  );
+});
+
+test('failReason keeps the number when it rounds above the limit', () => {
+  // 5.006 rounds to 5.01, which is more than 5.
+  assert.equal(
+    failReason({ status: 'fail', failing_pct: 5.006 }, SETTINGS),
+    'FAIL: 5.01% of the background next to the text is below 4.5:1 (at most 5% may be).',
+  );
+});
+
+test('failReason follows the same rule for a limit other than 5', () => {
+  const settings = { threshold: 4.5, max_failing_pct: 2.5 };
+  // 2.504 rounds to 2.50, not more than 2.5.
+  assert.equal(
+    failReason({ status: 'fail', failing_pct: 2.504 }, settings),
+    'FAIL: just over 2.5% of the background next to the text is below 4.5:1 (at most 2.5% may be).',
+  );
+  // 2.506 rounds to 2.51.
+  assert.match(failReason({ status: 'fail', failing_pct: 2.506 }, settings), /^FAIL: 2\.51% /);
+});
+
 test('failReason gives nothing when the share is within the limit', () => {
   assert.equal(failReason({ status: 'pass', failing_pct: 0 }, SETTINGS), null);
   assert.equal(failReason({ status: 'fail', failing_pct: 0 }, SETTINGS), null);
