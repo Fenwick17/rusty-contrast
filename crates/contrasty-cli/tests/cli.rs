@@ -354,3 +354,39 @@ fn no_heatmap_file_after_error() {
     assert_eq!(output.status.code(), Some(2));
     assert!(!heatmap.exists());
 }
+
+/// White fills 56.25% of the box, over the 40% limit, and the measured result
+/// would otherwise pass (`tests/cases.toml`, `flat_reliability_low_unverified`).
+/// The text output says CAN'T CONFIRM, the word the page uses. The `status:`
+/// line keeps the JSON status code.
+#[test]
+fn an_unreliable_pass_prints_cant_confirm() {
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/generated/flat_white_text_on_e8e8e8_400x200.png");
+    let output = run(&[
+        "contrast",
+        "--image",
+        fixture.to_str().expect("utf-8 path"),
+        "--area",
+        "0,0,400,200,#ffffff",
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    for line in [
+        "Flat contrast check: CAN'T CONFIRM",
+        "    status:       unverified",
+        "    result:       CAN'T CONFIRM",
+        "    note:         the measured result would pass, but the separation is unreliable; \
+         this area cannot be confirmed",
+        "Overall: CAN'T CONFIRM (0 failed, 1 can't confirm, 1 areas)",
+        "CAN'T CONFIRM: the measured result would pass, but the text/background separation \
+         is unreliable, so the result cannot be confirmed.",
+    ] {
+        assert!(
+            stdout.lines().any(|l| l == line),
+            "missing {line:?} in\n{stdout}"
+        );
+    }
+    assert!(!stdout.contains("UNVERIFIED"), "{stdout}");
+    assert!(!stdout.contains("Unverified"), "{stdout}");
+}

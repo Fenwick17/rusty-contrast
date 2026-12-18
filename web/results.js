@@ -113,14 +113,17 @@ function warningList(warnings) {
 export function renderOverall(elements, { report, areaCount, stale }) {
   const { badge, summary, warnings, warningsHeading } = elements;
   if (report) {
+    // The page's report says "unconfirmed" for a measured result the core
+    // could not confirm and "unverified" for an area that was not measured.
     setBadge(badge, report.status);
-    const counts = { pass: 0, fail: 0, unverified: 0 };
+    const counts = { pass: 0, fail: 0, unconfirmed: 0, unverified: 0 };
     for (const area of report.areas) {
       counts[area.status] = (counts[area.status] ?? 0) + 1;
     }
+    const unmeasured = counts.unverified > 0 ? `, ${counts.unverified} unverified` : '';
     const text =
       `${report.areas.length} area${report.areas.length === 1 ? '' : 's'}: ` +
-      `${counts.pass} pass, ${counts.fail} fail, ${counts.unverified} unverified.`;
+      `${counts.pass} pass, ${counts.fail} fail, ${counts.unconfirmed} can’t confirm${unmeasured}.`;
     const staleText = stale ? ' Showing the last valid result.' : '';
     if (summary.textContent !== text + staleText) {
       // Sighted users get the stale note under the list. Showing it here too
@@ -317,7 +320,9 @@ function areaStatus(area, areaResult) {
   if (!hasTextColour(area)) {
     return 'unverified';
   }
-  if (cannotConfirm(areaResult)) {
+  // A measured result the core could not confirm reads as one: the same
+  // words as an estimated colour that cannot be confirmed.
+  if (cannotConfirm(areaResult) || areaResult?.status === 'unverified') {
     return 'unconfirmed';
   }
   return areaResult?.status ?? 'none';

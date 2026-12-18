@@ -68,7 +68,7 @@ for (const { name, colour, before, message } of [
     await expect(item.locator('.area-unconfirmed')).toContainText(
       'cannot confirm WCAG colour contrast for text with these effects. Use your own judgement.',
     );
-    await expect(page.locator('#status-summary')).toContainText('1 unverified');
+    await expect(page.locator('#status-summary')).toContainText('1 can’t confirm');
     const report = await readReport(page);
     expect(report.areas[0].status).toBe('unverified');
     expect(report.areas[1].reason).toBeUndefined();

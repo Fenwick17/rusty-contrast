@@ -129,12 +129,12 @@ pub fn print_flat_summary(
         .filter(|area| area.finding.status == Status::Unverified)
         .count();
     println!(
-        "Overall: {verdict} ({failed} failed, {unverified} unverified, {} areas)",
+        "Overall: {verdict} ({failed} failed, {unverified} can't confirm, {} areas)",
         result.areas.len()
     );
     if result.status == Status::Unverified {
         println!(
-            "Unverified: the measured result would pass, but the text/background separation is unreliable, so the result could not be verified."
+            "CAN'T CONFIRM: the measured result would pass, but the text/background separation is unreliable, so the result cannot be confirmed."
         );
     }
     println!("Tinted pixels are background pixels that fight the text colour.");
@@ -144,7 +144,7 @@ fn status_verdict(status: Status) -> &'static str {
     match status {
         Status::Pass => "PASS",
         Status::Fail => "FAIL",
-        _ => "UNVERIFIED",
+        _ => "CAN'T CONFIRM",
     }
 }
 
@@ -219,7 +219,7 @@ fn print_area_summary(
         );
     } else if finding.status == Status::Unverified {
         println!(
-            "    note:         the measured result would pass, but the separation is unreliable; this area is unverified"
+            "    note:         the measured result would pass, but the separation is unreliable; this area cannot be confirmed"
         );
     }
 }

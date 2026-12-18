@@ -988,7 +988,7 @@ fn flat_area_block(
     let area_pixels = u64::from(area.width) * u64::from(area.height);
     let text_share = finding.text_share * 100.0;
     let note = if finding.reliability == Reliability::Low {
-        "<p class=\"warn\"><strong>Warning:</strong> the text/background separation is unreliable; this area is unverified if the measured result would otherwise pass.</p>"
+        "<p class=\"warn\"><strong>Warning:</strong> the text/background separation is unreliable; this area cannot be confirmed if the measured result would otherwise pass.</p>"
     } else {
         ""
     };
@@ -1213,7 +1213,7 @@ fn render_sweep_table(area_index: usize, rows: &[SweepRow]) -> String {
         }
         let verdict = status_verdict(row.status);
         let note = if row.reliability == Reliability::Low {
-            "Separation is unreliable; the result is unverified if it would otherwise pass."
+            "Separation is unreliable; the result cannot be confirmed if it would otherwise pass."
         } else {
             "—"
         };
@@ -1310,7 +1310,7 @@ fn status_verdict(status: Status) -> &'static str {
     match status {
         Status::Pass => "PASS",
         Status::Fail => "FAIL",
-        _ => "UNVERIFIED",
+        _ => "CAN'T CONFIRM",
     }
 }
 
@@ -1709,7 +1709,8 @@ mod tests {
         assert!(rows[0].map_path.is_some());
 
         let html = render_sweep_table(2, &rows);
-        assert!(html.contains("UNVERIFIED"), "{html}");
+        assert!(html.contains("CAN'T CONFIRM"), "{html}");
+        assert!(!html.contains("UNVERIFIED"), "{html}");
     }
 
     #[test]

@@ -223,13 +223,13 @@ const SHARE_FIXTURE = 'tests/fixtures/generated/flat_white_text_on_e8e8e8_400x20
 const SHARE_BOX = { x: 0, y: 0, width: 400, height: 200, colour: '#ffffff' };
 const SHARE_REASON =
   'This colour covers more than 40% of the box, so it may be the background, not the text. ' +
-  'Draw the box a little looser, or check the colour.';
+  'Draw the box a little larger, or check the colour.';
 
 async function addOverShareArea(page) {
   await loadImage(page, path.join(repoRoot, SHARE_FIXTURE), '400x200');
   const item = await addArea(page);
   await setAreaFields(item, SHARE_BOX);
-  await expect(item.locator('.area-select .badge')).toContainText('UNVERIFIED');
+  await expect(item.locator('.area-select .badge')).toContainText('CAN’T CONFIRM');
   return item;
 }
 
@@ -241,6 +241,17 @@ test('a typed colour over the text-share limit says why on its row', async ({ pa
   await expect(item.locator('.area-reason')).toHaveText(SHARE_REASON);
   await expect(item.locator('.area-reason')).toBeVisible();
   await expect(row).toHaveAccessibleDescription(SHARE_REASON);
+  // The same words as an estimated colour that cannot be confirmed.
+  await expect(row).toHaveAccessibleName('Area 1 typical 21.00:1 CAN’T CONFIRM');
+  await expect(page.locator('#status-badge')).toContainText('CAN’T CONFIRM');
+  await expect(page.locator('#status-summary')).toHaveText(
+    '1 area: 0 pass, 0 fail, 1 can’t confirm.',
+  );
+  await expect(page.locator('#results-panel, #area-list').getByText('UNVERIFIED')).toHaveCount(0);
+  await expect(page.locator('#interactive')).toHaveAttribute(
+    'aria-label',
+    /Overall result: can’t confirm\.$/,
+  );
   // The core's own warning is still listed.
   await expect(page.locator('#warnings li')).toHaveCount(1);
   await expectNoViolations(page, 'text-share reason');
@@ -255,6 +266,26 @@ test('a typed colour over the text-share limit says why on its row', async ({ pa
   await expect(row.locator('.badge')).toContainText('PASS');
   await expect(item.locator('.area-reason')).toBeHidden();
   await expect(row).toHaveAccessibleDescription('');
+});
+
+test('an area with no colour stays UNVERIFIED beside one that cannot be confirmed', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const item = await addOverShareArea(page);
+  const unset = await addArea(page);
+  await expect(unset.locator('.area-select .badge')).toContainText('UNVERIFIED');
+  await expect(item.locator('.area-select .badge')).toContainText('CAN’T CONFIRM');
+  // An area that was not measured outweighs one that was.
+  await expect(page.locator('#status-badge')).toContainText('UNVERIFIED');
+  await expect(page.locator('#status-summary')).toHaveText(
+    '2 areas: 0 pass, 0 fail, 1 can’t confirm, 1 unverified.',
+  );
+  await expect(page.locator('#interactive')).toHaveAttribute(
+    'aria-label',
+    /Overall result: unverified\.$/,
+  );
+  await expectNoViolations(page, 'unset and unconfirmed areas');
 });
 
 test('at 320 px the text-share reason wraps without sideways scroll', async ({ page }) => {

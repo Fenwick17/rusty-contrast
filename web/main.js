@@ -349,21 +349,32 @@ function statusForArea(area) {
  * The report to show in the overall badge and summary.
  *
  * The core report only covers areas with a text colour. Areas whose colour is
- * not set are shown as unverified here, so the overall result never claims a
- * pass for an area that was not measured.
+ * not set, or not measured yet, are shown as unverified here, so the overall
+ * result never claims a pass for an area that was not measured. A measured
+ * result the core could not confirm (its "unverified") is shown as
+ * "unconfirmed", the same words as an estimated colour that cannot be
+ * confirmed. An area that was not measured outweighs one that was.
  */
 function reportForDisplay() {
   if (state.report) {
     const statuses = state.areas.map((area) => {
+      if (!hasTextColour(area)) {
+        return 'unverified';
+      }
       const status = statusForArea(area);
+      if (status === 'unverified') {
+        return 'unconfirmed';
+      }
       // Not measured yet, so it must not count towards a pass.
       return status === 'unknown' ? 'unverified' : status;
     });
-    let status = state.report.status;
+    let status = state.report.status === 'unverified' ? 'unconfirmed' : state.report.status;
     if (statuses.includes('fail')) {
       status = 'fail';
     } else if (statuses.includes('unverified')) {
       status = 'unverified';
+    } else if (statuses.includes('unconfirmed')) {
+      status = 'unconfirmed';
     } else if (
       statuses.length > 0 &&
       statuses.every((value) => value === 'pass')
@@ -394,6 +405,14 @@ function reportForDisplay() {
  * technology. The heatmap itself is decorative; the failing-regions tables
  * carry its information as text.
  */
+/** The overall result in the canvas label, in the badge's words. */
+const OVERALL_WORDS = {
+  pass: 'pass',
+  fail: 'fail',
+  unverified: 'unverified',
+  unconfirmed: 'can’t confirm',
+};
+
 function updateCanvasLabel() {
   if (!state.image) {
     interactiveCanvas.setAttribute('aria-label', 'No image loaded.');
@@ -406,7 +425,7 @@ function updateCanvasLabel() {
   const areas = `${count} area${count === 1 ? '' : 's'}${rotated}`;
   const display = reportForDisplay();
   const overall = display
-    ? ` Overall result: ${display.status}.`
+    ? ` Overall result: ${OVERALL_WORDS[display.status] ?? display.status}.`
     : ' Results have not run yet.';
   interactiveCanvas.setAttribute(
     'aria-label',
