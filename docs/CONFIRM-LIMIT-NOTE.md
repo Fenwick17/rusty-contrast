@@ -51,3 +51,77 @@ Only `measure_one_colour()` (line 856), the plain one-colour measurement.
   0% failing means no background pixel is that close to black.
 - H2 lines 2 to 5, all H1 lines, all 42 corpus lines: no change.
 - Net over 54 lines: 1 verdict changes, unverified to pass; 0 new fails.
+
+## Experiment: rule S (pre-registered 2026-12-17, before any run)
+
+Branch `confirm-limit-test`. One round. Evaluation tool only
+(`cargo eval-detect --confirm-limit <folder>`); `contrasty-core` is not changed.
+
+**Lines.** The 42 labelled corpus lines (labelled boxes, default settings) and
+the 12 H1/H2 lines (the model's boxes from the areas files, matched to
+`truth.md` lines as in the solid baseline, the files' own settings).
+
+**Colours typed** (`estimated: false`, a fresh memory per check):
+- truth: the line's truth colour;
+- background: the per-channel median of the estimator's ring round the box
+  (pad `max(4, round(0.3 x box height))`, clipped to the image; an even count
+  takes the upper of the two middle values' rounded mean, as in core).
+
+**Verdicts** (PASS, FAIL, CAN'T CONFIRM, from the core status):
+- current: default settings;
+- no limit: the same with `max_text_share = 1.0`;
+- rule S: the no-limit verdict, except that a PASS which the current rule does
+  not give (only the 40% limit differs) stays PASS only if the typed colour
+  passes the stroke test; otherwise the current verdict. FAIL always stands.
+
+**Stroke test.** The estimator's own `region_has_accepted_line` (8-neighbour
+components, same constants), reached through the public `estimate_text_colour`
+on a two-colour copy of the frame: every box pixel within the text tolerance of
+the typed colour becomes exactly that colour, every other pixel a far colour
+(each channel 255 if below 128, else 0). The mask, box and image height are then
+the same as on the photo, the ring is all the far colour, so the typed colour is
+among the returned candidates exactly when the test accepts it. The run stops if
+the typed tolerance differs from `TEXT_COLOUR_TOLERANCE`. Self-check: every
+candidate the estimator returns on the real photo must also pass on its copy.
+
+**Step 1 report:** for the 54 background-typed cases, the verdict under the
+current rule and with no limit; the count of false PASS (PASS with the
+background typed) with no limit.
+
+**Success, all required:** (1) H2 line 1 with the truth typed is PASS under S;
+(2) all 54 background-typed cases are FAIL or CAN'T CONFIRM under S;
+(3) no other verdict differs between current and S over the 108 checks.
+If any fails, S is rejected and nothing else is tried in this round.
+
+## Result: rule S rejected (2026-12-17)
+
+`cargo eval-detect --confirm-limit <folder>`, 54 lines, 108 checks, 54 s on
+about two cores. The self-check passed on every line. JSON:
+`target/detector-eval/confirm-limit.json`.
+
+**Step 1, background typed (54 cases).**
+
+| Verdict | Current | No limit | Rule S |
+|---|---|---|---|
+| FAIL | 48 | 48 | 48 |
+| CAN'T CONFIRM | 6 | 0 | 2 |
+| PASS | 0 | **6** | **4** |
+
+With the limit off, 6 cases become a false PASS: `flat-contrast-1.jpg` line 1
+(77.5% of the box), `photo-contrast-7.jpg` lines 1 to 3 (53.7% to 55.6%),
+`photo-text-black.jpg` line 2 (71.3%) and H2 line 1 (52.1%). In each, the
+40% limit is the only thing that stops the pass.
+
+**Step 2, rule S.** The stroke test rejects 2 of the 6 (`flat-contrast-1.jpg`
+line 1, `photo-text-black.jpg` line 2) and accepts 4: the background between
+the letters of `photo-contrast-7.jpg` lines 1 to 3 and of H2 line 1 forms
+accepted lines of components.
+
+- (1) H2 line 1, truth typed: CAN'T CONFIRM to PASS. Met.
+- (2) No background-typed PASS: 4 false PASS. **Not met.**
+- (3) No other change: the 4 above change; none of the other 53 truth-typed
+  lines changes (41 FAIL, 12 PASS). **Not met.**
+
+Rule S is rejected and was not tuned. The 40% limit stays as it is. Typing the
+background colour on a tight box is exactly the case the limit catches, and the
+stroke test cannot tell the gaps between large letters from letters.

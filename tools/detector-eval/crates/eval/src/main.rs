@@ -16,6 +16,7 @@ mod colour_eval;
 mod colour_failures;
 mod colour_method_c;
 mod colour_regions;
+mod confirm_limit;
 mod gradient;
 mod local_box_diagnostic;
 mod ratio_audit;
@@ -69,6 +70,16 @@ fn main() -> Result<()> {
     // checks edge pixels, one-pixel sensitivity and 1 to 2 px box moves.
     if std::env::args().any(|arg| arg == "--ratio-audit") {
         return ratio_audit::run(&repo_root).context("ratio audit");
+    }
+
+    // `--confirm-limit <folder>` runs rule S for the typed-colour text-share
+    // limit over the corpus and the photos in the folder.
+    if let Some(index) = std::env::args().position(|arg| arg == "--confirm-limit") {
+        let dir = std::env::args()
+            .nth(index + 1)
+            .context("--confirm-limit needs a folder")?;
+        return confirm_limit::run(&repo_root, std::path::Path::new(&dir))
+            .context("confirm-limit experiment");
     }
 
     if std::env::args().any(|arg| arg == "--colour-method-c") {
