@@ -351,3 +351,4 @@ Stopped after round 1 as agreed. Nothing was tuned.
 - **Not run:** `cargo web-test` and the mutation tests, because no app code changed. Formatting, clippy and the tests of the evaluation
   workspace passed on branch A; branch B adds only scripts.
 - Both branches add lines at the end of this file, so the second one to be merged will have a small conflict here.
+2026-12-18, branch `edge-band-diagnosis`: diagnosis finished (`docs/EDGE-BAND-DIAGNOSIS.md`, flags `--edge-band` and `--edge-band-sets`); 75% of the failing pixels of `photo-text-black.jpg` line 3 are 5 px or more from any letter, so they are picture and not blur, and a 3 or 4 px band changes none of the 54 verdicts. Readings taken: the blend test is used at every distance with the ratio audit's limits; `truth.md` now holds notes for other photos, so the evaluation tool skips entries without numbered lines.
