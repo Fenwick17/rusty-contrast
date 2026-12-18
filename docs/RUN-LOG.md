@@ -353,4 +353,30 @@ Stopped after round 1 as agreed. Nothing was tuned.
 - Both branches add lines at the end of this file, so the second one to be merged will have a small conflict here.
 2026-12-18, branch `edge-band-diagnosis`: diagnosis finished (`docs/EDGE-BAND-DIAGNOSIS.md`, flags `--edge-band` and `--edge-band-sets`); 75% of the failing pixels of `photo-text-black.jpg` line 3 are 5 px or more from any letter, so they are picture and not blur, and a 3 or 4 px band changes none of the 54 verdicts. Readings taken: the blend test is used at every distance with the ratio audit's limits; `truth.md` now holds notes for other photos, so the evaluation tool skips entries without numbered lines.
 
+## 2026-12-18: a fail that rests on blurred strokes (E1 round 1, 1B, stopped)
+
+Branch `fix-defect1` from `main` (20fbf19). Pre-registered in `docs/DETECTOR-EVAL.md` before the run; full result there.
+**The rules did not all hold**, so it does not ship.
+
+- `--background-audit-sets` (1,200 checks): wrong FAIL 34 to **30, limit 24: the rule is missed by 6**. 6 correct FAILs and no correct
+  PASS lost (limit 7 each). No check became PASS; the same 4 wrong PASSes.
+- `--background-audit` (378 checks) and `--gradient --real` (378 boxes): no verdict changed.
+- `the_strokes_of_a_letter_are_not_background` held with the change. Its `should_panic` mark is back, because the defect is.
+- Not run: the three held-out sets, because rule 1 failed.
+- The code (commit `58b74fc`) is reverted, so `crates/`, `web/` and `tools/` are the same as on `main`. Formatting, clippy, `cargo test --workspace` and both WASM builds pass; `cargo web-test` was not run, because no page or core code changed.
+- Readings taken: a stroke may be joined through the margin round the box and through the 2 px edge band; if nothing is left to measure, the FAIL stays.
+- Noticed: the page's text for `too_close_to_call` says "set the text colour yourself", which is wrong advice when the colour was
+  typed. Any later version of this change needs its own wording.
+
+Stopped after round 1 as agreed. Nothing was tuned.
+
+## 2026-12-18: unattended queue, thin truth and defect 1 (summary)
+
+- **Ran, task 1:** branch `thin-truth-check`. On T1 the app is right on all three lines, at 4.5:1 and 3:1, with the typed and the estimated
+  colour; failing % is at most 0.24 points off. Its document (`docs/THIN-TRUTH-CHECK.md`), evaluation flag and log line are on that branch only.
+- **Stopped, part of task 1:** the truth for T2 and T3. Their clean photo has another scale (about 0.3%), so no whole-pixel shift lines it up.
+  Their app numbers are recorded without truth, so the thinnest strokes (T3) are still not checked.
+- **Ran and failed, task 2:** this branch. 1B missed its main rule and is reverted.
+- **Not changed:** the core, the page, the thresholds, the tests and `tests/corpus`. Nothing was merged or pushed. No mutation run.
+- Both branches add lines at the end of this file, so the second one to be merged will have a small conflict here.
 2026-12-18, branch `thin-truth-check`: measured thin text against its clean background (`docs/THIN-TRUTH-CHECK.md`, flag `--thin-truth <folder>`). T1 lines up exactly and the app is right on all three lines. T2 and T3 were skipped as the rules say: the best whole-pixel shift leaves 3.6 and 3.3 levels against T1's 0, because the clean photo has another scale. Readings taken: the three channels are joined by least squares; coverage is also worked out 8 px round the box, so a letter cut by the box makes an edge inside it; all lines were checked at both 4.5:1 and 3:1, because all three files have Large text ticked; a Low estimate is not measured, because the page leaves that colour unset.

@@ -3869,3 +3869,83 @@ Four of the 1,200 checks changed verdict, all on `sky-dev`, none of them with an
 The last one was named in the design as a possible loss. All correct FAILs on fading text are kept.
 The other two reachable wrong FAILs (`comic-small-200`, PNG, moved) did not change, so their text does not
 read as one colour.
+
+## A fail that rests on blurred strokes (pre-registered 2026-12-18)
+
+Defect 1 of `docs/BACKGROUND-AUDIT.md`; design and alternatives in `docs/BACKGROUND-FIX-DESIGN.md`
+(E1, round 1, 1B). With a typed colour, a thin stroke that never reaches that colour is measured as
+background and fails against its own colour. 2A was rejected and is not part of this.
+
+### The change
+
+Only for a typed colour (`estimated: false`, not ticked as outlined) on the one-colour route of
+`check_area`. The area is measured as today. If the result is FAIL, the failing share is worked out
+again without the **blurred stroke pixels**. If it is then at most the limit (5%), the result becomes
+CAN'T CONFIRM (`too_close_to_call`). The numbers shown stay those of today. No result becomes PASS.
+
+A blurred stroke pixel is all of:
+
+- not text, and within RGB distance 12 of the straight line from the typed colour to the local
+  background (`TextFinder::local`), at most 0.9 of the way to the background;
+- joined to a text pixel through other such pixels (8 neighbours);
+- in thin text: the usual stroke depth (`usual_stroke_depth`) is at most 2 (`THIN_DEPTH`).
+
+Constants: 12, 0.9, 8 neighbours, 2, 5%. None is tuned. Readings taken before the run: the pixels are
+looked for on the finder's own grid, so a stroke may be joined through the margin round the box; a pixel of the 2 px
+edge band can be part of a stroke, so that a stroke is joined through it; if nothing is left to
+measure without the strokes, the FAIL stays.
+
+### Baseline (`main` at 20fbf19)
+
+- Drawn design set, 600 cases as PNG and JPEG, 1,200 checks (`--background-audit-sets`): 34 wrong FAIL,
+  4 wrong PASS, 374 correct PASS, 389 correct FAIL, 399 CAN'T CONFIRM. FAIL is wrong when at most 5% of
+  the true background fails, PASS when more does.
+- Box sizes, 54 lines (42 corpus, 12 H1/H2) at 0.7 to 1.3, 378 checks (`--background-audit`).
+- Both are run again on `main` before the change, with `--gradient --real`.
+
+### Success rule, all required
+
+1. Wrong FAIL down by at least 10: at most 24.
+2. No check becomes PASS.
+3. No new wrong PASS.
+4. At most 7 of the 389 correct FAILs and 7 of the 374 correct PASSes are lost.
+5. No cell of the box-size table changes verdict (378 checks).
+6. `--gradient --real`: with the given colour, no FAIL becomes PASS and no PASS is lost (R5), and the
+   "automatic" rows are the same as on `main` (R6).
+7. The test `the_strokes_of_a_letter_are_not_background` holds.
+8. Held-out, run once and only if 1 to 7 hold (R7): `--gradient --held-out`, and the same with `--sky` and with
+   `--patch`, each a fixed sample of 200 cases (400 checks), next to `main`. With the given colour, for each set: no
+   more wrong PASSes and no more wrong FAILs than `main`, and at most 2% of correct results lost. The automatic
+   rows are the same as on `main`. The sets are not pristine (see the section above).
+
+If any rule fails, the change does not ship. Nothing is tuned. This is round 1; stop after it.
+
+### Round 1 result (2026-12-18): rule 1 missed, so it does not ship
+
+Run on commit `58b74fc`, reverted in the next commit. The baseline run on `main` gave the registered numbers.
+
+| Rule | Needed | Result |
+| --- | --- | --- |
+| 1. Wrong FAIL | at most 24 | **30: missed by 6** (34 before) |
+| 2. Checks that become PASS | 0 | 0 |
+| 3. New wrong PASS | 0 | 0 (the same 4) |
+| 4. Correct results lost | at most 7 and 7 | 6 FAILs, 0 PASSes |
+| 5. Box sizes, 378 checks | no change | no change (48 lines stable) |
+| 6. Corpus, 378 boxes | no FAIL to PASS, no PASS lost, automatic rows the same | every line is the same (100 PASS, 278 FAIL) |
+| 7. `the_strokes_of_a_letter_are_not_background` | holds | holds |
+| 8. Held-out | | not run, because rule 1 failed |
+
+Ten of the 1,200 checks changed, all on `patch-dev`, all from FAIL to CAN'T CONFIRM: 4 wrong FAILs and 6
+correct ones. All six lost are 10 px text, 4 of them with four hidden letters, so it moved more right answers than wrong ones.
+
+**Why it reached so few.** 18 of the 30 wrong FAILs left are on the one-colour route, 16 of them JPEG. A
+probe that was not committed counted their failing pixels more than 2 px from the text:
+
+- **JPEG moves the colours.** In most of these cases over half of the failing pixels are more than 12 from
+  the line between text and background. The limit of 12 came from the blend test of the ratio audit.
+- **A patch of the text's colour hides that the text is thin.** Where hidden letters make a solid patch, the usual
+  stroke depth can be 4 to 11 instead of 1 or 2, so the rule does not apply.
+- On the 3 sky cases most failing pixels are more than 0.9 of the way to the background.
+- Others lie on the line but are not joined to a full-colour pixel.
+
+The other 12 are on the followed route, which this change does not touch. These are causes, not a proposal: nothing was tuned.
