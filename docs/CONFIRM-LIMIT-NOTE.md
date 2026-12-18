@@ -128,7 +128,7 @@ stroke test cannot tell the gaps between large letters from letters.
 
 ## Checking the advice (2026-12-18)
 
-Before the page asked for a looser box, the advice was checked with the CLI (default settings).
+Before the page asked for a larger box, the advice was checked with the CLI (default settings).
 Each box was grown about its centre: width and height times 1.1, 1.2 and 1.3, rounded, clipped
 to the image.
 
@@ -140,6 +140,6 @@ to the image.
 | `photo-contrast-7.jpg` line 2, background | 55.2% unverified | 58.0% unverified | 59.7% unverified | 59.9% unverified |
 | `photo-contrast-7.jpg` line 3, background | 53.7% unverified | 56.1% unverified | 58.2% unverified | 60.1% unverified |
 
-A looser box lowers a real text colour's share and raises a background colour's, so following
+A larger box lowers a real text colour's share and raises a background colour's, so following
 the advice gave no false PASS here. The background colours are the ring medians from the
 rule S run.

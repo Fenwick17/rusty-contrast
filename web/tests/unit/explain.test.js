@@ -151,7 +151,7 @@ const OVER_LIMIT = {
 };
 const SHARE_REASON =
   'This colour covers more than 40% of the box, so it may be the background, not the text. ' +
-  'Draw the box a little looser, or check the colour.';
+  'Draw the box a little larger, or check the colour.';
 
 test('textShareReason explains a typed colour over the text-share limit', () => {
   assert.equal(textShareReason(OVER_LIMIT, SHARE_SETTINGS), SHARE_REASON);
@@ -167,7 +167,7 @@ test('textShareReason shows the limit as the user set it', () => {
   assert.equal(
     textShareReason({ ...OVER_LIMIT, text_share: 0.6 }, { max_text_share: 0.55 }),
     'This colour covers more than 55% of the box, so it may be the background, not the text. ' +
-      'Draw the box a little looser, or check the colour.',
+      'Draw the box a little larger, or check the colour.',
   );
 });
 

@@ -83,7 +83,7 @@ export function textShareReason(areaResult, settings) {
   return (
     `This colour covers more than ${plainNumber(settings.max_text_share * 100)}% of the box, ` +
     'so it may be the background, not the text. ' +
-    'Draw the box a little looser, or check the colour.'
+    'Draw the box a little larger, or check the colour.'
   );
 }
 
