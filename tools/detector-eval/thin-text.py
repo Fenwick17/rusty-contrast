@@ -248,10 +248,11 @@ def corpus():
                   f" {np.median([r[3] for r in rows]):.0f} ms", [(r[0], r[2]) for r in rows if r[2]][:6])
 
 
-if "--jobs" in sys.argv:
-    jobs(sys.argv[sys.argv.index("--jobs") + 1])
-elif "--corpus" in sys.argv:
-    corpus()
-else:
-    colours()
-    thin()
+if __name__ == "__main__":
+    if "--jobs" in sys.argv:
+        jobs(sys.argv[sys.argv.index("--jobs") + 1])
+    elif "--corpus" in sys.argv:
+        corpus()
+    else:
+        colours()
+        thin()

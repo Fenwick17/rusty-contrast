@@ -478,17 +478,9 @@ fn check_line(
 /// Returns an error if a file cannot be read, or if the primary picture does not
 /// line up with its clean photo.
 pub fn run(repo_root: &Path, dir: &Path) -> Result<()> {
-    let load = |name: &str| -> Result<Picture> {
-        let (width, height, rgba) = load_rgba(&dir.join(name))?;
-        Ok(Picture {
-            width,
-            height,
-            rgba,
-        })
-    };
     let mut results: Vec<ImageResult> = Vec::new();
     for (image, name, clean, areas, text) in IMAGES {
-        let (last, clean) = (load(name)?, load(clean)?);
+        let (last, clean) = (read(dir, name)?, read(dir, clean)?);
         let (config, boxes) = load_areas(&dir.join(areas)).context("reading the areas")?;
         let skip: Vec<AreaBox> = boxes.iter().map(|&a| grow(a, MARGIN, &last)).collect();
         let same_size = (last.width, last.height) == (clean.width, clean.height);
@@ -547,6 +539,187 @@ fn moved(clean: &Picture, (dx, dy): (i32, i32)) -> Picture {
         height: clean.height,
         rgba,
     }
+}
+
+/// The thin-text sweep (`docs/THIN-SWEEP.md`): one word at several sizes on one photo.
+const SWEEP_CLEAN: &str = "sweep.jpg";
+const SWEEP: [&str; 6] = ["250", "200", "150", "100", "60", "mont-250"];
+const SWEEP_TEXT: Rgb8 = Rgb8::new(0, 0, 0);
+/// Half covered or more is text-coloured. Very thin strokes never reach the full colour.
+const SOLID: f64 = 0.5;
+/// A hand-drawn box is this much of the text's height larger on every side.
+const HAND: f64 = 0.12;
+/// Channel levels, on average, by which a pixel must change to count as changed.
+const CHANGED: i32 = 10;
+
+/// The box round every pixel that the text covers at least half.
+fn text_box(clean: &Picture, last: &Picture, text: Rgb8) -> Option<AreaBox> {
+    let whole = AreaBox {
+        x: 0,
+        y: 0,
+        width: last.width,
+        height: last.height,
+        angle: 0.0,
+    };
+    let solid: Vec<(u32, u32)> = pixels_of(whole)
+        .filter(|&(x, y)| coverage(clean.at(x, y), last.at(x, y), text) >= SOLID)
+        .collect();
+    let (left, right) = (
+        solid.iter().map(|p| p.0).min()?,
+        solid.iter().map(|p| p.0).max()?,
+    );
+    let (top, bottom) = (
+        solid.iter().map(|p| p.1).min()?,
+        solid.iter().map(|p| p.1).max()?,
+    );
+    Some(AreaBox {
+        x: left,
+        y: top,
+        width: right - left + 1,
+        height: bottom - top + 1,
+        angle: 0.0,
+    })
+}
+
+/// A box as a person might draw it round the text.
+fn hand_box(text: AreaBox, picture: &Picture) -> AreaBox {
+    grow(
+        text,
+        (f64::from(text.height) * HAND).round() as u32,
+        picture,
+    )
+}
+
+/// How many pixels count as letters, and how many of them are not near solid ink,
+/// which may be noise.
+fn stray_letters(clean: &Picture, last: &Picture, area: AreaBox, text: Rgb8) -> (usize, usize) {
+    let covered = |x, y| coverage(clean.at(x, y), last.at(x, y), text);
+    let letters: Vec<(u32, u32)> = pixels_of(area)
+        .filter(|&(x, y)| covered(x, y) >= MIN_COVERAGE)
+        .collect();
+    let stray = (letters.iter())
+        .filter(|&&(x, y)| {
+            let near = AreaBox {
+                x,
+                y,
+                width: 1,
+                height: 1,
+                angle: 0.0,
+            };
+            !pixels_of(grow(near, EDGE, last)).any(|(x, y)| covered(x, y) >= SOLID)
+        })
+        .count();
+    (letters.len(), stray)
+}
+
+/// Of the pixels that clearly changed, the share that is lighter than the clean photo.
+fn lighter_share(clean: &Picture, last: &Picture, area: AreaBox) -> f64 {
+    let sum = |c: Rgb8| i32::from(c.r) + i32::from(c.g) + i32::from(c.b);
+    let changes: Vec<i32> = pixels_of(area)
+        .map(|(x, y)| sum(last.at(x, y)) - sum(clean.at(x, y)))
+        .filter(|change| change.abs() > 3 * CHANGED)
+        .collect();
+    changes.iter().filter(|&&change| change > 0).count() as f64 / changes.len().max(1) as f64
+}
+
+#[derive(Debug, Serialize)]
+struct SweepBox {
+    name: &'static str,
+    letters: usize,
+    stray: usize,
+    /// The truth again, with the ratios of the lettered JPEG in place of the clean photo.
+    noisy_truth: Vec<TrueLine>,
+    #[serde(flatten)]
+    line: Line,
+}
+
+#[derive(Debug, Serialize)]
+struct SweepImage {
+    image: &'static str,
+    difference: f64,
+    lighter_share: f64,
+    text_box: [u32; 4],
+    used: bool,
+    boxes: Vec<SweepBox>,
+}
+
+/// Check the sweep in `dir` and write `thin-sweep.json`.
+///
+/// # Errors
+///
+/// Returns an error if a file cannot be read, if a picture holds no text, or if its
+/// text is lighter than the clean photo.
+pub fn sweep(repo_root: &Path, dir: &Path) -> Result<()> {
+    let clean = read(dir, SWEEP_CLEAN)?;
+    let mut results = Vec::new();
+    for image in SWEEP {
+        let name = format!("sweep-{image}.jpg");
+        let last = read(dir, &name)?;
+        let same_size = (last.width, last.height) == (clean.width, clean.height);
+        ensure!(same_size, "{name} and the clean photo differ in size");
+        let text = text_box(&clean, &last, SWEEP_TEXT).context("no text")?;
+        let around = grow(text, MARGIN, &last);
+        let lighter = lighter_share(&clean, &last, around);
+        ensure!(
+            lighter < 0.5,
+            "the text of {name} is lighter than the photo"
+        );
+        let off = difference(&clean, &last, &[around], (0, 0), 1);
+        let used = off <= 1.0;
+        let (config, found) = load_areas(&dir.join(format!("{name}.areas.json")))?;
+        let mut boxes: Vec<(&'static str, AreaBox)> =
+            found.iter().map(|&area| ("model", area)).collect();
+        if boxes.is_empty() {
+            boxes.push(("tight", text));
+        }
+        boxes.push(("hand", hand_box(text, &last)));
+        println!("{name}: difference {off:.4}, lighter {lighter:.3}, truth used: {used}");
+        let boxes = (boxes.into_iter().enumerate())
+            .map(|(i, (kind, area))| {
+                let (letters, stray) = stray_letters(&clean, &last, area, SWEEP_TEXT);
+                let map = truth_map(&clean, &last, area, SWEEP_TEXT);
+                let ratios: Vec<f64> = (pixels_of(area).zip(&map))
+                    .filter(|&(_, &truth)| truth == Truth::Background)
+                    .map(|((x, y), _)| contrast_ratio(SWEEP_TEXT, last.at(x, y)))
+                    .collect();
+                let noisy_truth = (THRESHOLDS.iter())
+                    .map(|&threshold| {
+                        Ok(TrueLine {
+                            threshold,
+                            numbers: numbers(ratios.clone(), threshold)?,
+                        })
+                    })
+                    .collect::<Result<_>>()?;
+                let clean = used.then_some(&clean);
+                let line = check_line(image, i + 1, &last, clean, (area, SWEEP_TEXT, &config))?;
+                Ok(SweepBox {
+                    name: kind,
+                    letters,
+                    stray,
+                    noisy_truth,
+                    line,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        results.push(SweepImage {
+            image,
+            difference: off,
+            lighter_share: lighter,
+            text_box: [text.x, text.y, text.width, text.height],
+            used,
+            boxes,
+        });
+    }
+    write(repo_root, "thin-sweep.json", &results)
+}
+
+fn read(dir: &Path, name: &str) -> Result<Picture> {
+    let (width, height, rgba) = load_rgba(&dir.join(name))?;
+    Ok(Picture {
+        width,
+        height,
+        rgba,
+    })
 }
 
 #[cfg(test)]
@@ -635,5 +808,56 @@ mod tests {
         assert_eq!((one.worst, one.typical), (4.0, 6.0));
         ratios[0] = 3.0;
         assert_eq!(numbers(ratios, 4.5).unwrap().verdict, "fail");
+    }
+
+    /// Grey 200 with black ink: a stroke at x 10 to 11, y 5 to 29, full at x = 10
+    /// and 60 of 200 (0.3) at x = 11, and a lone faint pixel of 0.2 far away.
+    fn stroke() -> (Picture, Picture) {
+        let grey = Rgb8::new(200, 200, 200);
+        let clean = picture(40, 40, |_, _| grey);
+        let last = picture(40, 40, |x, y| match (x, y) {
+            (10, 5..30) => Rgb8::new(0, 0, 0),
+            (11, 5..30) => Rgb8::new(140, 140, 140),
+            (30, 20) => Rgb8::new(160, 160, 160),
+            _ => grey,
+        });
+        (clean, last)
+    }
+
+    #[test]
+    fn the_hand_box_is_the_text_grown_by_12_percent_of_its_height() {
+        let (clean, last) = stroke();
+        let black = Rgb8::new(0, 0, 0);
+        let tight = text_box(&clean, &last, black).unwrap();
+        assert_eq!(tight, area(10, 5, 1, 25));
+        // 12% of 25 is 3: x 7 to 13, y 2 to 32.
+        assert_eq!(hand_box(tight, &last), area(7, 2, 7, 31));
+        // At the picture's edge the box stops.
+        assert_eq!(hand_box(area(1, 0, 4, 25), &last), area(0, 0, 8, 28));
+        assert!(text_box(&clean, &clean, black).is_none());
+    }
+
+    #[test]
+    fn stray_letters_are_far_from_solid_ink() {
+        let (clean, last) = stroke();
+        let black = Rgb8::new(0, 0, 0);
+        // 25 solid and 25 faint pixels in the stroke, and the lone one is stray.
+        assert_eq!(
+            stray_letters(&clean, &last, area(0, 0, 40, 40), black),
+            (51, 1)
+        );
+        assert_eq!(
+            stray_letters(&clean, &last, area(0, 0, 20, 40), black),
+            (50, 0)
+        );
+    }
+
+    #[test]
+    fn lighter_letters_are_seen() {
+        let (clean, last) = stroke();
+        let whole = area(0, 0, 40, 40);
+        assert_eq!(lighter_share(&clean, &last, whole), 0.0);
+        // The other way round every changed pixel is lighter.
+        assert_eq!(lighter_share(&last, &clean, whole), 1.0);
     }
 }
