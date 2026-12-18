@@ -3798,3 +3798,74 @@ On the 378 corpus boxes with the given colour, all 100 passes are kept.
 **Known gap.** The check is skipped when the gradient search finds more text than the one colour.
 One development picture (light font, soft edges) still passes for that reason. The development counts
 above came from a prototype that did not model this; the held-out counts came from the shipped code.
+
+## Background compared with a blurred stroke (pre-registered 2026-12-18)
+
+Defect 2 of `docs/BACKGROUND-AUDIT.md`; design and alternatives in `docs/BACKGROUND-FIX-DESIGN.md`
+(2A). With a typed colour, background next to a faint stroke is compared with the stroke's diluted
+colour, so readable text of one colour can fail.
+
+### The change
+
+In `measure_found`, for a typed colour (`estimated: false`, not ticked as outlined): when the text
+found is one colour (`FoundText::colours` is empty), every background pixel is compared with the
+typed colour. When it is not one colour, each pixel is compared with the text next to it, as today.
+Which pixels are text, edge and background does not change. No new constant: "one colour" means that
+no part of the text (of 8) differs from the first by more than 24.
+
+### Baseline (`main` at 05e5676)
+
+- Drawn design set, 600 cases as PNG and JPEG, 1,200 checks (`--background-audit-sets`): 34 wrong FAIL,
+  4 wrong PASS, 374 correct PASS, 389 correct FAIL, 399 CAN'T CONFIRM. FAIL is wrong when at most 5% of
+  the true background fails, PASS when more does.
+- Box sizes, 54 lines (42 corpus, 12 H1/H2) at 0.7 to 1.3, 378 checks (`--background-audit`): 48
+  lines keep their verdict, 6 change.
+
+### Success rule, all required
+
+1. No new wrong PASS: no check outside today's 4 becomes one.
+2. Wrong FAIL at most 31. At most 5 can be fixed this way.
+3. At most 7 of the 389 correct FAILs and 7 of the 374 correct PASSes are lost.
+4. In the 378 box-size checks no verdict changes, except that `photo-contrast-small.jpg` line 2 may
+   go from FAIL to PASS at 0.7 and 0.8.
+5. `--gradient --real`: with the given colour, no FAIL becomes PASS and no PASS is lost.
+6. The "automatic" rows of 5 and 7 are the same as on `main`.
+7. Held-out, run once and only if 1 to 6 hold: `--gradient --held-out`, and the same with `--sky` and
+   with `--patch`, each a fixed sample of 200 cases (400 checks), next to `main` on the same sample. With the
+   given colour, for each set: no more wrong PASSes and no more wrong FAILs than `main`, and at most 2%
+   of correct results lost.
+
+**The three held-out sets are not pristine.** Each was run before for an earlier change, and
+`gradient-held-out` later served as a development set for steep gradients. They show harm; they are not
+new evidence. Adam runs the full `gradient-held-out` set on GitHub before merging.
+
+If any rule fails, the change does not ship. Nothing is tuned. This is round 1; stop after it.
+By hand, the drawn letters of the audit's test `background_is_compared_with_the_typed_colour` read as a
+gradient, so that test is expected to stay marked.
+
+### Round 1 result (2026-12-18): rule 2 missed, so it does not ship
+
+Run on commit `63eae7d`, reverted in the next commit.
+
+| Rule | Needed | Result |
+| --- | --- | --- |
+| 1. New wrong PASS | 0 | **0** (the same 4) |
+| 2. Wrong FAIL | at most 31 | **32: missed by one** |
+| 3. Correct results lost | at most 7 and 7 | 0 FAILs, 1 PASS |
+| 4. Box sizes | no other change | not run |
+| 5. Corpus, given colour | no change | 378 boxes, all the same (100 PASS, 278 FAIL) |
+| 6. Automatic rows | the same | the same on the corpus; held-out not run |
+| 7. Held-out | | not run, because rule 2 failed |
+
+Four of the 1,200 checks changed verdict, all on `sky-dev`, none of them with any true failure:
+
+| Case | Before | After |
+| --- | --- | --- |
+| `serif-large-200-1c2b55-drawn` PNG, grown | FAIL 5.78% | PASS 0.14% |
+| `serif-small-330-6b0f1a-drawn` PNG, grown | FAIL 15.34% | PASS 0.00% |
+| `serif-small-330-6b0f1a-drawn` JPEG, grown | FAIL 23.80% | PASS 0.49% |
+| `bold-small-200-6b0f1a-drawn` JPEG, moved | PASS 3.36% | **FAIL 5.77%** |
+
+The last one was named in the design as a possible loss. All correct FAILs on fading text are kept.
+The other two reachable wrong FAILs (`comic-small-200`, PNG, moved) did not change, so their text does not
+read as one colour.
