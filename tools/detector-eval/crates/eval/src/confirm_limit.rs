@@ -125,32 +125,37 @@ pub(crate) fn photo_lines(dir: &Path) -> Result<Vec<PhotoLines>> {
     for (number, (name, lines)) in parse_truth(&truth_text)?.into_iter().enumerate() {
         let label = format!("H{}", number + 1);
         let path = dir.join(format!("{name}.areas.json"));
-        let file: AreasFile = serde_json::from_str(
-            &std::fs::read_to_string(&path)
-                .with_context(|| format!("reading {}", path.display()))?,
-        )
-        .with_context(|| format!("parsing {}", path.display()))?;
+        let (config, boxes) = load_areas(&path)?;
         let image = dir.join(&name);
         let (width, height, rgba) = load_rgba(&image)?;
         let frame = Frame::new(width, height, &rgba).context("building the frame")?;
-        let boxes: Vec<AreaBox> = (file.areas.iter())
-            .map(|a| AreaBox {
-                x: a.x,
-                y: a.y,
-                width: a.width,
-                height: a.height,
-                angle: 0.0,
-            })
-            .collect();
         let matched = (lines.iter().zip(assign(&frame, &lines, &boxes)))
             .map(|(&(line, fill), chosen)| {
                 let chosen = chosen.with_context(|| format!("{label} line {line} has no box"))?;
                 Ok((line, boxes[chosen], fill))
             })
             .collect::<Result<Vec<_>>>()?;
-        photos.push((label, image, config_from(file.settings.as_ref()), matched));
+        photos.push((label, image, config, matched));
     }
     Ok(photos)
+}
+
+/// The settings and boxes of one areas file.
+pub(crate) fn load_areas(path: &Path) -> Result<(FlatConfig, Vec<AreaBox>)> {
+    let file: AreasFile = serde_json::from_str(
+        &std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?,
+    )
+    .with_context(|| format!("parsing {}", path.display()))?;
+    let boxes = (file.areas.iter())
+        .map(|a| AreaBox {
+            x: a.x,
+            y: a.y,
+            width: a.width,
+            height: a.height,
+            angle: 0.0,
+        })
+        .collect();
+    Ok((config_from(file.settings.as_ref()), boxes))
 }
 
 pub(crate) fn load_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
