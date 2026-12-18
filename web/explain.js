@@ -63,6 +63,30 @@ export function failReason(areaResult, settings) {
   );
 }
 
+/**
+ * Why a typed colour could not be confirmed because it covers more of the box
+ * than the text-share limit, or null. The core marks such a pass unverified
+ * with low reliability and no reason code; its warning gives the numbers. The
+ * limit is the one the report used, as a percentage.
+ */
+export function textShareReason(areaResult, settings) {
+  if (
+    areaResult?.status !== 'unverified' ||
+    areaResult.reliability !== 'low' ||
+    areaResult.reason != null ||
+    typeof areaResult.text_share !== 'number' ||
+    typeof settings?.max_text_share !== 'number' ||
+    !(areaResult.text_share > settings.max_text_share)
+  ) {
+    return null;
+  }
+  return (
+    `This colour covers more than ${plainNumber(settings.max_text_share * 100)}% of the box, ` +
+    'so it may be the background, not the text. ' +
+    'Draw the box a little looser, or check the colour.'
+  );
+}
+
 /** The message for a result that cannot be confirmed. */
 export function unconfirmedMessage(areaResult) {
   return areaResult?.reason === 'looks_outlined'

@@ -723,6 +723,14 @@
         text-align: center;
       }
 
+      /* "UNVERIFIED" is one word and cannot wrap, so on small screens the row
+         takes narrower gaps rather than scroll sideways in wide fonts. */
+      @media (max-width: 480px) {
+        .area-select {
+          gap: 0.5rem;
+        }
+      }
+
       .area-ratio-group {
         align-items: flex-end;
         display: flex;

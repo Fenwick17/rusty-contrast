@@ -6,6 +6,7 @@ import {
   canConfirmColour,
   failReason,
   formatRatio,
+  textShareReason,
   unconfirmedMessage,
 } from '../../explain.js';
 
@@ -139,4 +140,60 @@ test('formatRatio is not thrown off by floating-point products', () => {
   assert.equal(formatRatio(4.29), '4.29:1');
   assert.equal(formatRatio(1.005), '1.00:1');
   assert.equal(formatRatio(4.5 - Number.EPSILON * 4), '4.49:1');
+});
+
+const SHARE_SETTINGS = { max_text_share: 0.4 };
+const OVER_LIMIT = {
+  status: 'unverified',
+  reliability: 'low',
+  reason: null,
+  text_share: 0.428,
+};
+const SHARE_REASON =
+  'This colour covers more than 40% of the box, so it may be the background, not the text. ' +
+  'Draw the box a little looser, or check the colour.';
+
+test('textShareReason explains a typed colour over the text-share limit', () => {
+  assert.equal(textShareReason(OVER_LIMIT, SHARE_SETTINGS), SHARE_REASON);
+});
+
+test('textShareReason works when the report omits the reason', () => {
+  const { reason, ...withoutReason } = OVER_LIMIT;
+  assert.equal(reason, null);
+  assert.equal(textShareReason(withoutReason, SHARE_SETTINGS), SHARE_REASON);
+});
+
+test('textShareReason shows the limit as the user set it', () => {
+  assert.equal(
+    textShareReason({ ...OVER_LIMIT, text_share: 0.6 }, { max_text_share: 0.55 }),
+    'This colour covers more than 55% of the box, so it may be the background, not the text. ' +
+      'Draw the box a little looser, or check the colour.',
+  );
+});
+
+test('textShareReason gives nothing at or under the limit', () => {
+  // Low reliability here comes from the background being close to the colour.
+  assert.equal(textShareReason({ ...OVER_LIMIT, text_share: 0.4 }, SHARE_SETTINGS), null);
+  assert.equal(textShareReason({ ...OVER_LIMIT, text_share: 0.25 }, SHARE_SETTINGS), null);
+});
+
+test('textShareReason gives nothing for a pass or a fail', () => {
+  assert.equal(textShareReason({ ...OVER_LIMIT, status: 'pass' }, SHARE_SETTINGS), null);
+  assert.equal(textShareReason({ ...OVER_LIMIT, status: 'fail' }, SHARE_SETTINGS), null);
+});
+
+test('textShareReason gives nothing when reliability is ok', () => {
+  assert.equal(textShareReason({ ...OVER_LIMIT, reliability: 'ok' }, SHARE_SETTINGS), null);
+});
+
+test('textShareReason leaves results with their own reason alone', () => {
+  for (const reason of ['letters_may_be_hidden', 'text_not_separated', 'outlined_fill_passes']) {
+    assert.equal(textShareReason({ ...OVER_LIMIT, reason }, SHARE_SETTINGS), null);
+  }
+});
+
+test('textShareReason gives nothing without the settings', () => {
+  assert.equal(textShareReason(OVER_LIMIT, undefined), null);
+  assert.equal(textShareReason(OVER_LIMIT, {}), null);
+  assert.equal(textShareReason(undefined, SHARE_SETTINGS), null);
 });
