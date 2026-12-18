@@ -1,7 +1,7 @@
 # Design: fixes for the three background defects
 
-2026-12-18, branch `background-fix-design`. For Adam's approval. Design only: no code was
-changed and nothing was run. Numbers come from `docs/BACKGROUND-AUDIT.md` and its two stored
+2026-12-18, branch `background-fix-design`. Adam approved round 1 of 2A (decisions in section 5).
+Written before any code was changed or anything was run. Numbers come from `docs/BACKGROUND-AUDIT.md` and its two stored
 result files (`target/detector-eval/background-audit.json` and `background-audit-sets.json`).
 Statements marked **by hand** are worked out from the code. What is not known is called unknown.
 
@@ -12,7 +12,7 @@ Statements marked **by hand** are worked out from the code. What is not known is
 | Defect 2 | 2A: compare with the typed colour when the text found is one colour | FAIL to PASS possible | 1st |
 | Defect 1 | 1B: a FAIL that rests on blurred strokes becomes CAN'T CONFIRM | never a new PASS | 2nd |
 | Defect 3 | 3A: do not follow when the typed colour is already a whole line | both ways possible | 3rd |
-| Risk 1 | Measure only within 16 px of the letters | changes what 5% means | Adam decides |
+| Risk 1 | Measure only within 16 px of the letters | changes what 5% means | not done (section 5) |
 
 All fixes apply to typed colours only (`estimated: false`, not ticked as outlined). Estimated
 colours must give the same report as today.
@@ -205,9 +205,13 @@ measured on `main` as it is then; if an earlier fix was merged, its result is th
   stable lines stay stable.
 - **R5.** `cargo eval-detect --gradient --real`: with the given colour, no FAIL becomes PASS and no PASS is lost.
 - **R6.** Estimated colours: the "automatic" rows of R5 and R7 are identical to `main`.
-- **R7.** Held-out, once: `cargo eval-detect --gradient --held-out` (fixed sample, 200 cases, 400
-  checks). With the given colour: no more wrong PASSes and no more wrong FAILs than `main`, and at
-  most 2% of correct results lost.
+- **R7.** Held-out, once: `cargo eval-detect --gradient --held-out`, and the same with `--sky` and
+  with `--patch` (each a fixed sample of 200 cases, 400 checks). With the given colour, for each set:
+  no more wrong PASSes and no more wrong FAILs than `main`, and at most 2% of correct results lost.
+  **None of the three sets is pristine.** All were run in December 2026 for earlier changes
+  (`docs/DETECTOR-EVAL.md`), and `gradient-held-out` was then used as a development set for steep
+  gradients. No background fix has seen them. The full `gradient-held-out` set is run by Adam on GitHub
+  before merging.
 
 **Stop.** At most two rounds per idea. If R7 fails, the fix is rejected, with no second held-out run.
 
@@ -239,7 +243,7 @@ measured on `main` as it is then; if an earlier fix was merged, its result is th
 - **Extra rule:** `--gradient --steep` (`steep-dev`, 400 checks): no new wrong PASS and no more wrong FAILs than `main`.
 - **Round 2, 3B,** only if round 1 fails. The same rules, except that the H2 line 6 cells stay CAN'T CONFIRM.
 
-### E4: the near-letters option, only if Adam wants it
+### E4: the near-letters option (not to be run: Adam kept 5% as a share of the box)
 
 - **Constant:** N = 16. One round. 8 and 32 are not tried afterwards.
 - **Truth changes too:** the share of true background within 16 px of the drawn letters. It can be
@@ -260,20 +264,13 @@ wrong, the 23 "vanish" FAILs, is already in the design set.
 Then 1B: it can fix the most wrong FAILs and cannot add a PASS. Then 3A: it has the widest reach and sends more text
 down the plain route, so defect 1 should be handled before it.
 
-## 5. Open questions for Adam
+## 5. Adam's decisions (2026-12-18)
 
-1. **Near letters (risk 1).** Should 5% mean 5% of the box, or of the background within 16 px of the
-   letters? If the second, is a fixed N right, or should it follow the letter height?
-2. **Thin text.** Is CAN'T CONFIRM enough for a wrong FAIL on thin text (1B), or do you want PASS,
-   with its risk of a wrong PASS (1A)?
-3. **Thin fading text.** If round 2 of defect 2 is needed: may some correct FAILs on small fading
-   text become CAN'T CONFIRM? R3 allows 7.
-4. **The held-out set.** `gradient-held-out` is not unseen: it was run on 2026-12-12 and then used as a
-   development set for steep gradients. It also has no patches and no sky, so it can show harm but not that defect
-   1 is fixed. Should `sky-held-out` and `patch-held-out` be added to R7? Both were run once
-   before, for other changes.
-5. **Full held-out run.** The local sample is 400 of 2,520 checks. Do you want the full set, through the
-   "Evaluation sets" workflow, before merging?
-6. **`photo-text-black.jpg` line 3** (FAIL at 5.55%, 4.80% without blend pixels). Is FAIL the right
-   answer? R4 treats any change to it as a failed experiment.
-7. **2A alone** does not clear the audit's drawn test. If round 1 passes, ship it with the test still marked, or go on to 2B?
+1. **Near letters (risk 1).** No. The 5% stays a share of the box, so E4 is not run.
+2. **Thin text.** CAN'T CONFIRM is enough: 1B, not 1A.
+3. **Thin fading text.** Correct FAILs on small fading text may become CAN'T CONFIRM, up to the 7 of R3.
+4. **Held-out sets.** `sky-held-out` and `patch-held-out` are added to R7. None is pristine.
+5. **Full held-out run.** Adam runs it with the "Evaluation sets" workflow before merging.
+6. **`photo-text-black.jpg` line 3.** FAIL is acceptable: the failing pixels are real low-contrast
+   background along the dark mountain base. R4 stays strict.
+7. **If 2A passes** it ships alone, with the audit's test still marked. Then stop.
