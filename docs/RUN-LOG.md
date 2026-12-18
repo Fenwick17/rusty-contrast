@@ -337,3 +337,5 @@ Branch `one-colour-comparison`. Design in `docs/BACKGROUND-FIX-DESIGN.md` (2A), 
 - The code is reverted, so `crates/`, `web/` and `tools/` are the same as on `main`. The audit's tests stay marked.
 
 Stopped after round 1 as agreed. Nothing was tuned.
+
+2026-12-18, branch `thin-text-diagnosis`: diagnosis finished (`docs/THIN-TEXT-DIAGNOSIS.md`, scripts `node/thin_text.mjs`, `thin-text.py` and `thin-text-variants.py` in `tools/detector-eval`); lines are missed when thin letters lie on an uneven background, not by stroke width alone, and hairline colours fail because they fill under 5% of the line. Readings taken: the model ran in Chromium with the app's own WASM, because the evaluation tool shrinks pictures in another way; T1 line 1 and T2 have no hand-drawn box, so a region round their text was used; a small check with changed copies of T1 and T3 was added to separate the causes.
