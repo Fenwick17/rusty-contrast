@@ -324,3 +324,16 @@ committed before the runs. New evaluation flags `--background-audit <folder>` (3
 and `--background-audit-sets` (1,200 checks, 48 s; run
 `python3 tools/detector-eval/background-truth.py` first). No core change. Found three
 defects that push towards a wrong FAIL, each with a test marked `should_panic`; not fixed.
+
+## 2026-12-18: text of one colour against the typed colour (round 1, stopped)
+
+Branch `one-colour-comparison`. Design in `docs/BACKGROUND-FIX-DESIGN.md` (2A), pre-registered in
+`docs/DETECTOR-EVAL.md` "Background compared with a blurred stroke" before the run; full result there.
+
+- `--background-audit-sets` (1,200 checks): wrong FAIL 34 to 32 (limit 31, so the rule is missed by
+  one), wrong PASS 4 to 4, correct PASS 374 to 376, correct FAIL 389 unchanged. Three wrong FAILs fixed, one new.
+- `--gradient --real` (378 boxes), fix and `main`: every line is the same.
+- Not run: `--background-audit` (box sizes) and the three held-out sets, because the round had already failed.
+- The code is reverted, so `crates/`, `web/` and `tools/` are the same as on `main`. The audit's tests stay marked.
+
+Stopped after round 1 as agreed. Nothing was tuned.

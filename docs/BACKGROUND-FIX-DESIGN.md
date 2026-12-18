@@ -271,6 +271,10 @@ down the plain route, so defect 1 should be handled before it.
 3. **Thin fading text.** Correct FAILs on small fading text may become CAN'T CONFIRM, up to the 7 of R3.
 4. **Held-out sets.** `sky-held-out` and `patch-held-out` are added to R7. None is pristine.
 5. **Full held-out run.** Adam runs it with the "Evaluation sets" workflow before merging.
-6. **`photo-text-black.jpg` line 3.** FAIL is acceptable: the failing pixels are real low-contrast
-   background along the dark mountain base. R4 stays strict.
+6. **`photo-text-black.jpg` line 3.** Adam thinks this FAIL (5.55%) may be wrong: the failing pixels
+   sit in gaps between letter parts and above short letters. It is a different defect, with its own
+   diagnosis to follow. R4 stays strict for E2. (This replaces his first answer, that FAIL was acceptable.)
 7. **If 2A passes** it ships alone, with the audit's test still marked. Then stop.
+
+**Result of E2 round 1 (2026-12-18): failed R2, not shipped.** 32 wrong FAILs, limit 31. See
+`docs/DETECTOR-EVAL.md`, "Background compared with a blurred stroke".

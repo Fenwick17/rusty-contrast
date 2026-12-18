@@ -3842,3 +3842,30 @@ new evidence. Adam runs the full `gradient-held-out` set on GitHub before mergin
 If any rule fails, the change does not ship. Nothing is tuned. This is round 1; stop after it.
 By hand, the drawn letters of the audit's test `background_is_compared_with_the_typed_colour` read as a
 gradient, so that test is expected to stay marked.
+
+### Round 1 result (2026-12-18): rule 2 missed, so it does not ship
+
+Run on commit `63eae7d`, reverted in the next commit.
+
+| Rule | Needed | Result |
+| --- | --- | --- |
+| 1. New wrong PASS | 0 | **0** (the same 4) |
+| 2. Wrong FAIL | at most 31 | **32: missed by one** |
+| 3. Correct results lost | at most 7 and 7 | 0 FAILs, 1 PASS |
+| 4. Box sizes | no other change | not run |
+| 5. Corpus, given colour | no change | 378 boxes, all the same (100 PASS, 278 FAIL) |
+| 6. Automatic rows | the same | the same on the corpus; held-out not run |
+| 7. Held-out | | not run, because rule 2 failed |
+
+Four of the 1,200 checks changed verdict, all on `sky-dev`, none of them with any true failure:
+
+| Case | Before | After |
+| --- | --- | --- |
+| `serif-large-200-1c2b55-drawn` PNG, grown | FAIL 5.78% | PASS 0.14% |
+| `serif-small-330-6b0f1a-drawn` PNG, grown | FAIL 15.34% | PASS 0.00% |
+| `serif-small-330-6b0f1a-drawn` JPEG, grown | FAIL 23.80% | PASS 0.49% |
+| `bold-small-200-6b0f1a-drawn` JPEG, moved | PASS 3.36% | **FAIL 5.77%** |
+
+The last one was named in the design as a possible loss. All correct FAILs on fading text are kept.
+The other two reachable wrong FAILs (`comic-small-200`, PNG, moved) did not change, so their text does not
+read as one colour.
