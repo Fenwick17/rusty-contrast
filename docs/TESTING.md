@@ -468,7 +468,7 @@ left and right areas, and asserts:
 - the heatmap pixels equal the CLI heatmap PNG pixels;
 - an invalid request (overlapping areas) shows an error in the `role="alert"`
   element and keeps the last good report;
-- a no-text area is unverified in the page while the measured area still matches
+- a no-text area shows CAN'T CONFIRM in the page while the measured area still matches
   the CLI, and the CLI exits 2 with the existing message.
 
 `web/tests/interaction.spec.js` covers the interactive areas on the same

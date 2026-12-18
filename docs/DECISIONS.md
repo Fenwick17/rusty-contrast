@@ -402,7 +402,7 @@ These are standing product constraints. They apply to every slice, not only the 
 - **Additive report fields.** Per area, `reason` and `message` are added. Both are omitted when absent, so a measured area's JSON is unchanged. `schema_version` stays `1`: the change is additive, existing fields keep their names and meanings, and a reader that does not know the new fields still sees a valid report. The reason is the machine-readable value; the message is the exact user-facing text, built from the reason, the area's colour and the active tolerance so the CLI, the WASM report and the page cannot drift.
 - **CLI behaviour is unchanged.** Zero text pixels in any area still prints the existing message ("no pixels in area N match text colour #xxxxxx within tolerance N; check the colour or raise --text-tolerance") and exits 2. The CLI inspects the new reason after `analyse_flat` and returns the existing `FlatError::NoTextPixels` for the first such area in input order, before writing a heatmap or a report. The core no longer returns that error; the variant is kept for the CLI and the visual check. Every existing CLI test and manifest case is unchanged.
 - **WASM.** `analyse_flat` returns the report with the unverified area. Genuine input errors (bad colour, area outside the image, overlapping areas, no background pixels) keep their current `JsError` behaviour.
-- **Page.** The area's result shows UNVERIFIED and the report message; the other areas show their measured results; `#report-json` contains the full report. The per-area result is the primary place. Slice 5c.2-3d removed the page-level copy of the no-text message from the `role="alert"` element, which is now reserved for genuine errors; see the next section.
+- **Page.** The area's result shows CAN'T CONFIRM (UNVERIFIED before 2026-12-18) and the report message; the other areas show their measured results; `#report-json` contains the full report. The per-area result is the primary place. Slice 5c.2-3d removed the page-level copy of the no-text message from the `role="alert"` element, which is now reserved for genuine errors; see the next section.
 - **Tests.** Core unit tests cover one empty and one valid area (the valid one measured exactly), all areas empty, two empty and one valid, area order independence, the tolerance boundary (a pixel exactly at the tolerance matches), and a property test that every area gets exactly one report entry. The WASM test now expects the unverified report instead of an error. The restored `web/tests/hand-drawn-areas.spec.js` draws two areas on `photo-contrast-4.jpg`: both are unverified with the message at an explicitly typed `#ffffff`, and typing `#fe0003` on the red-text area makes it fail while the other stays unverified. The parity test covers the same case: the page shows the unverified area and the measured area, and the CLI exits 2 with the existing message.
 
 ## Hand-drawn areas estimate their colour (Slice 5c.2-3d)
@@ -690,14 +690,22 @@ the outline policy are unchanged.
 - **A typed colour over the text-share limit says why** (2026-12-18). When a pass becomes
   unverified only because the colour covers more of the box than `max_text_share`, the row
   says: "This colour covers more than 40% of the box, so it may be the background, not the
-  text. Draw the box a little looser, or check the colour." The limit is the report's
+  text. Draw the box a little larger, or check the colour." The limit is the report's
   (`settings.max_text_share`, added to the report settings for this; schema version 1, additive)
   and is shown as set. It is shown only for status `unverified`, reliability `low`, no reason
   code and a share above the limit; the core warning is unchanged. The advice was checked
-  (`docs/CONFIRM-LIMIT-NOTE.md`, "Checking the advice"): a looser box lowers the share of a real
+  (`docs/CONFIRM-LIMIT-NOTE.md`, "Checking the advice"): a larger box lowers the share of a real
   text colour and raises that of a background colour, so it cannot turn a background into a
-  pass. Narrow screens use 0.5rem gaps in the area row so the one-word "UNVERIFIED" badge fits
-  at 320 px in wide fonts.
+  pass. Narrow screens use 0.5rem gaps in the area row so the badge fits at 320 px in wide
+  fonts.
+- **CAN'T CONFIRM for every measured result that cannot be confirmed** (2026-12-18). A result
+  the core marks `unverified` (text-share limit, background too close, no matching pixels) now
+  reads CAN'T CONFIRM, as estimated colours already did: the row badge and its name, the
+  overall badge, the summary ("N can't confirm"), the canvas label, the CLI text and
+  `cargo visual`. UNVERIFIED stayed by accident, not by choice. An area whose colour is not
+  set, or not yet measured, keeps UNVERIFIED; it outweighs CAN'T CONFIRM in the overall result,
+  and the summary adds "N unverified" only when there is one. The core status and reason codes,
+  the JSON and the CLI `status:` line keep `unverified`.
 
 ## Showing contrast ratios (2026-12-17)
 

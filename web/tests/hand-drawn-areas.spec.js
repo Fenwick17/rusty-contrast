@@ -66,7 +66,7 @@ test.afterEach(async ({ page }, testInfo) => {
   );
 });
 
-test('two hand-drawn areas on photo-contrast-4 are unverified, not blank', async ({
+test('two hand-drawn areas on photo-contrast-4 cannot be confirmed, not blank', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1000, height: 900 });
@@ -77,7 +77,7 @@ test('two hand-drawn areas on photo-contrast-4 are unverified, not blank', async
   const items = page.locator('#area-list > li');
   for (let index = 0; index < 2; index += 1) {
     const result = items.nth(index).locator('[data-role="result"]');
-    await expect(items.nth(index).locator('.badge')).toContainText('UNVERIFIED');
+    await expect(items.nth(index).locator('.badge')).toContainText('CAN’T CONFIRM');
     await expect(result).toContainText(NO_TEXT_MESSAGE);
   }
 
@@ -97,7 +97,7 @@ test('two hand-drawn areas on photo-contrast-4 are unverified, not blank', async
   }
 });
 
-test('typing the red text colour measures that area and leaves the other unverified', async ({
+test('typing the red text colour measures that area and leaves the other unconfirmed', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1000, height: 900 });
@@ -114,7 +114,7 @@ test('typing the red text colour measures that area and leaves the other unverif
   ).toContainText('FAIL');
   await expect(
     items.nth(1).locator('.badge'),
-  ).toContainText('UNVERIFIED');
+  ).toContainText('CAN’T CONFIRM');
   await expect(items.nth(1).locator('[data-role="result"]')).toContainText(
     NO_TEXT_MESSAGE,
   );
