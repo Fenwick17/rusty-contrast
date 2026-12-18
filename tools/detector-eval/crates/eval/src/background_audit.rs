@@ -26,13 +26,13 @@ const EDGE: u32 = 2;
 const NEAR_LETTER: u32 = 4;
 
 /// One picture and its lines.
-struct Photo {
-    name: String,
-    width: u32,
-    height: u32,
-    rgba: Vec<u8>,
-    config: FlatConfig,
-    lines: Vec<(u32, AreaBox, Rgb8)>,
+pub(crate) struct Photo {
+    pub(crate) name: String,
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) rgba: Vec<u8>,
+    pub(crate) config: FlatConfig,
+    pub(crate) lines: Vec<(u32, AreaBox, Rgb8)>,
 }
 
 /// Failing pixels by where they come from, in the order of the document.
@@ -310,7 +310,7 @@ fn check_line(photo: &Photo, index: usize) -> Result<LineResult> {
 }
 
 /// Do every job on half of the cores and give the answers in order.
-fn share_out<J: Sync, A: Send>(
+pub(crate) fn share_out<J: Sync, A: Send>(
     jobs: &[J],
     work: impl Fn(&J) -> Result<A> + Sync,
 ) -> Result<Vec<A>> {
@@ -340,12 +340,8 @@ fn share_out<J: Sync, A: Send>(
     Ok(answers.into_iter().map(|(_, answer)| answer).collect())
 }
 
-/// Check every line at every size and write `background-audit.json`.
-///
-/// # Errors
-///
-/// Returns an error if an input cannot be read or the core rejects a box.
-pub fn run(repo_root: &Path, dir: &Path) -> Result<()> {
+/// The corpus images and the H1/H2 images in `dir`, with the box and truth colour of each line.
+pub(crate) fn load_photos(repo_root: &Path, dir: &Path) -> Result<Vec<Photo>> {
     let mut photos = Vec::new();
     for image in load_images(repo_root)? {
         let (width, height, rgba) = load_rgba(&image.path)?;
@@ -371,6 +367,16 @@ pub fn run(repo_root: &Path, dir: &Path) -> Result<()> {
             lines,
         });
     }
+    Ok(photos)
+}
+
+/// Check every line at every size and write `background-audit.json`.
+///
+/// # Errors
+///
+/// Returns an error if an input cannot be read or the core rejects a box.
+pub fn run(repo_root: &Path, dir: &Path) -> Result<()> {
+    let photos = load_photos(repo_root, dir)?;
     let mut jobs: Vec<(&Photo, usize)> = (photos.iter())
         .flat_map(|photo| (0..photo.lines.len()).map(move |line| (photo, line)))
         .collect();
@@ -385,23 +391,23 @@ pub fn run(repo_root: &Path, dir: &Path) -> Result<()> {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-struct Truth {
-    failing_pct: f64,
-    worst: f64,
-    median: f64,
+pub(crate) struct Truth {
+    pub(crate) failing_pct: f64,
+    pub(crate) worst: f64,
+    pub(crate) median: f64,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-struct Drawn {
-    set: String,
-    name: String,
-    group: String,
-    colour: String,
+pub(crate) struct Drawn {
+    pub(crate) set: String,
+    pub(crate) name: String,
+    pub(crate) group: String,
+    pub(crate) colour: String,
     #[serde(rename = "box")]
-    box_kind: String,
-    area: [u32; 4],
-    truth: Truth,
-    kinds: Option<String>,
+    pub(crate) box_kind: String,
+    pub(crate) area: [u32; 4],
+    pub(crate) truth: Truth,
+    pub(crate) kinds: Option<String>,
 }
 
 /// True kind against counted kind, in pixels.
@@ -528,7 +534,7 @@ pub fn run_sets(repo_root: &Path) -> Result<()> {
     write(repo_root, "background-audit-sets.json", &results)
 }
 
-fn write<T: Serialize>(repo_root: &Path, name: &str, results: &[T]) -> Result<()> {
+pub(crate) fn write<T: Serialize>(repo_root: &Path, name: &str, results: &[T]) -> Result<()> {
     let out = repo_root.join("target/detector-eval").join(name);
     std::fs::write(&out, serde_json::to_string_pretty(results)?)?;
     println!("{} results in {}", results.len(), out.display());

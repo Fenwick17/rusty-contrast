@@ -18,6 +18,7 @@ mod colour_failures;
 mod colour_method_c;
 mod colour_regions;
 mod confirm_limit;
+mod edge_band;
 mod gradient;
 mod local_box_diagnostic;
 mod ratio_audit;
@@ -94,6 +95,18 @@ fn main() -> Result<()> {
     }
     if std::env::args().any(|arg| arg == "--background-audit-sets") {
         return background_audit::run_sets(&repo_root).context("background audit of drawn sets");
+    }
+
+    // `--edge-band <folder>` checks the same lines, and `--edge-band-sets` the
+    // drawn pictures, with wider edge bands.
+    if let Some(index) = std::env::args().position(|arg| arg == "--edge-band") {
+        let dir = std::env::args()
+            .nth(index + 1)
+            .context("--edge-band needs a folder")?;
+        return edge_band::run(&repo_root, std::path::Path::new(&dir)).context("edge band");
+    }
+    if std::env::args().any(|arg| arg == "--edge-band-sets") {
+        return edge_band::run_sets(&repo_root).context("edge band on drawn sets");
     }
 
     if std::env::args().any(|arg| arg == "--colour-method-c") {

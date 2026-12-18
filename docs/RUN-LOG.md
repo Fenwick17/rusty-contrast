@@ -337,3 +337,5 @@ Branch `one-colour-comparison`. Design in `docs/BACKGROUND-FIX-DESIGN.md` (2A), 
 - The code is reverted, so `crates/`, `web/` and `tools/` are the same as on `main`. The audit's tests stay marked.
 
 Stopped after round 1 as agreed. Nothing was tuned.
+
+2026-12-18, branch `edge-band-diagnosis`: diagnosis finished (`docs/EDGE-BAND-DIAGNOSIS.md`, flags `--edge-band` and `--edge-band-sets`); 75% of the failing pixels of `photo-text-black.jpg` line 3 are 5 px or more from any letter, so they are picture and not blur, and a 3 or 4 px band changes none of the 54 verdicts. Readings taken: the blend test is used at every distance with the ratio audit's limits; `truth.md` now holds notes for other photos, so the evaluation tool skips entries without numbered lines.

@@ -446,6 +446,8 @@ fn parse_truth(text: &str) -> Result<Vec<TruthImage>> {
         let image = images.last_mut().context("truth line before an image")?;
         image.1.push((number, fill));
     }
+    // Entries without numbered lines are notes or other photos.
+    images.retain(|(_, lines)| !lines.is_empty());
     Ok(images)
 }
 
