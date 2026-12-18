@@ -159,6 +159,8 @@ pub struct FlatReportSettings {
     pub max_regions: usize,
     pub text_tolerance: u8,
     pub edge_radius: u32,
+    /// Share of a box above which a given colour's separation is unreliable.
+    pub max_text_share: f64,
 }
 
 /// Two colours that describe text that is not one colour, as `#rrggbb`.
@@ -282,6 +284,7 @@ pub fn build_flat_report(
             max_regions,
             text_tolerance: config.text_tolerance,
             edge_radius: config.edge_radius,
+            max_text_share: config.max_text_share,
         },
         width: result.width,
         height: result.height,
@@ -405,6 +408,7 @@ mod tests {
             region_gap: 9,
             text_tolerance: 21,
             edge_radius: 4,
+            max_text_share: 0.55,
             ..FlatConfig::default()
         };
 
@@ -427,6 +431,7 @@ mod tests {
                 max_regions: 2,
                 text_tolerance: 21,
                 edge_radius: 4,
+                max_text_share: 0.55,
             }
         );
 
