@@ -24,6 +24,7 @@ mod local_box_diagnostic;
 mod ratio_audit;
 mod report;
 mod score;
+mod thin_truth;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -107,6 +108,14 @@ fn main() -> Result<()> {
     }
     if std::env::args().any(|arg| arg == "--edge-band-sets") {
         return edge_band::run_sets(&repo_root).context("edge band on drawn sets");
+    }
+
+    // `--thin-truth <folder>` compares the app with the true background of thin text.
+    if let Some(index) = std::env::args().position(|arg| arg == "--thin-truth") {
+        let dir = std::env::args()
+            .nth(index + 1)
+            .context("--thin-truth needs a folder")?;
+        return thin_truth::run(&repo_root, std::path::Path::new(&dir)).context("thin truth");
     }
 
     if std::env::args().any(|arg| arg == "--colour-method-c") {
