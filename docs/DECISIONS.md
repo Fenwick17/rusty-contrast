@@ -171,6 +171,7 @@ These are standing product constraints. They apply to every slice, not only the 
 
 - Per area: `text_share` (fraction), `reliability` (`ok` or `low`) and `status` (`pass`, `fail` or `unverified`)
 - Top level: `status` and `warnings` (an array of strings, one per low-reliability area)
+- `settings` also carries `max_text_share` (added 2026-12-18, additive), so the page can name the limit
 - Existing fields keep their names and meanings. `failed` still means an area's measured result failed; an unverified area has `failed: false` and `status: "unverified"`
 
 ## WASM and browser (Slice 5a)
@@ -686,6 +687,17 @@ the outline policy are unchanged.
   that asks them to confirm it, and offers "Confirm this colour". Confirming is the same as
   typing the same hex: the estimated marker goes, `colour_estimated` is not saved, and the colour
   is trusted as a typed one is. The ticked-outline messages are unchanged.
+- **A typed colour over the text-share limit says why** (2026-12-18). When a pass becomes
+  unverified only because the colour covers more of the box than `max_text_share`, the row
+  says: "This colour covers more than 40% of the box, so it may be the background, not the
+  text. Draw the box a little looser, or check the colour." The limit is the report's
+  (`settings.max_text_share`, added to the report settings for this; schema version 1, additive)
+  and is shown as set. It is shown only for status `unverified`, reliability `low`, no reason
+  code and a share above the limit; the core warning is unchanged. The advice was checked
+  (`docs/CONFIRM-LIMIT-NOTE.md`, "Checking the advice"): a looser box lowers the share of a real
+  text colour and raises that of a background colour, so it cannot turn a background into a
+  pass. Narrow screens use 0.5rem gaps in the area row so the one-word "UNVERIFIED" badge fits
+  at 320 px in wide fonts.
 
 ## Showing contrast ratios (2026-12-17)
 

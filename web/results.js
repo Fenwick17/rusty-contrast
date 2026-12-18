@@ -4,6 +4,7 @@ import {
   canConfirmColour,
   failReason,
   formatRatio,
+  textShareReason,
   unconfirmedMessage,
 } from './explain.js';
 import { hasColourSuggestions, hasTextColour } from './state.js';
@@ -329,7 +330,7 @@ function areaFailReason(report, area, areaResult) {
 
 /**
  * Fill in the always-visible row: the typical contrast, the status and, for a
- * fail, the reason. The typical contrast is the middle value, so it is labelled
+ * fail or a typed colour over the text-share limit, the reason. The typical contrast is the middle value, so it is labelled
  * "typical" and a FAIL beside a ratio above the threshold is explained.
  */
 export function renderAreaRow(row, { report, index, area }) {
@@ -345,7 +346,11 @@ export function renderAreaRow(row, { report, index, area }) {
   setBadge(row.querySelector('.badge'), areaStatus(area, areaResult));
   const reason = row.closest('li')?.querySelector(':scope > .area-reason');
   if (reason) {
-    const text = (measured && areaFailReason(report, area, areaResult)) || '';
+    const text =
+      (measured &&
+        (areaFailReason(report, area, areaResult) ||
+          textShareReason(areaResult, report?.settings))) ||
+      '';
     setText(reason, text);
     reason.hidden = text === '';
   }

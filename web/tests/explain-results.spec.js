@@ -216,3 +216,51 @@ test('at 320 px the confirm button fits without sideways scroll', async ({
   await expectNoSidewaysScroll(page);
   await expectNoViolations(page, 'confirm button at 320 px');
 });
+
+// White fills 56.25% of this box, over the 40% limit, and the measured result
+// would otherwise pass (tests/cases.toml, flat_reliability_low_unverified).
+const SHARE_FIXTURE = 'tests/fixtures/generated/flat_white_text_on_e8e8e8_400x200.png';
+const SHARE_BOX = { x: 0, y: 0, width: 400, height: 200, colour: '#ffffff' };
+const SHARE_REASON =
+  'This colour covers more than 40% of the box, so it may be the background, not the text. ' +
+  'Draw the box a little looser, or check the colour.';
+
+async function addOverShareArea(page) {
+  await loadImage(page, path.join(repoRoot, SHARE_FIXTURE), '400x200');
+  const item = await addArea(page);
+  await setAreaFields(item, SHARE_BOX);
+  await expect(item.locator('.area-select .badge')).toContainText('UNVERIFIED');
+  return item;
+}
+
+test('a typed colour over the text-share limit says why on its row', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const item = await addOverShareArea(page);
+  const row = item.locator('.area-select');
+
+  await expect(item.locator('.area-reason')).toHaveText(SHARE_REASON);
+  await expect(item.locator('.area-reason')).toBeVisible();
+  await expect(row).toHaveAccessibleDescription(SHARE_REASON);
+  // The core's own warning is still listed.
+  await expect(page.locator('#warnings li')).toHaveCount(1);
+  await expectNoViolations(page, 'text-share reason');
+
+  // With the limit raised above the share the area passes and has no reason.
+  await page.locator('#more-advanced').evaluate((element) => {
+    for (let details = element; details; details = details.parentElement?.closest('details')) {
+      details.open = true;
+    }
+  });
+  await page.getByLabel('Max text share (0–1)').fill('0.9');
+  await expect(row.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.area-reason')).toBeHidden();
+  await expect(row).toHaveAccessibleDescription('');
+});
+
+test('at 320 px the text-share reason wraps without sideways scroll', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  const item = await addOverShareArea(page);
+  await expect(item.locator('.area-reason')).toHaveText(SHARE_REASON);
+  await expectNoSidewaysScroll(page);
+  await expectNoViolations(page, 'text-share reason at 320 px');
+});
