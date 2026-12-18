@@ -316,3 +316,11 @@ Ran once: 42 corpus lines and 12 H1/H2 lines, truth and background typed
 false PASS. Rule S turns H2 line 1 into a PASS but leaves 4 false PASS
 (the stroke test accepts the background between large letters), so it fails
 conditions 2 and 3 and is rejected. Stopped after one round as agreed.
+
+## 2026-12-18: background audit
+
+Branch `background-audit` from `main`. Results in `docs/BACKGROUND-AUDIT.md`; method
+committed before the runs. New evaluation flags `--background-audit <folder>` (378 checks, 27 s)
+and `--background-audit-sets` (1,200 checks, 48 s; run
+`python3 tools/detector-eval/background-truth.py` first). No core change. Found three
+defects that push towards a wrong FAIL, each with a test marked `should_panic`; not fixed.
