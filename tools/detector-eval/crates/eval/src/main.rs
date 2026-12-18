@@ -8,6 +8,7 @@
 //! This is development tooling. It is not part of the shipped app and no
 //! candidate is integrated here.
 
+mod background_audit;
 mod candidates;
 mod colour_box_robustness;
 mod colour_box_robustness_jk;
@@ -80,6 +81,19 @@ fn main() -> Result<()> {
             .context("--confirm-limit needs a folder")?;
         return confirm_limit::run(&repo_root, std::path::Path::new(&dir))
             .context("confirm-limit experiment");
+    }
+
+    // `--background-audit <folder>` checks the corpus lines and the photos in the
+    // folder at seven box sizes; `--background-audit-sets` checks drawn pictures.
+    if let Some(index) = std::env::args().position(|arg| arg == "--background-audit") {
+        let dir = std::env::args()
+            .nth(index + 1)
+            .context("--background-audit needs a folder")?;
+        return background_audit::run(&repo_root, std::path::Path::new(&dir))
+            .context("background audit");
+    }
+    if std::env::args().any(|arg| arg == "--background-audit-sets") {
+        return background_audit::run_sets(&repo_root).context("background audit of drawn sets");
     }
 
     if std::env::args().any(|arg| arg == "--colour-method-c") {

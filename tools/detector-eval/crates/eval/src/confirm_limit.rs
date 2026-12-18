@@ -9,7 +9,7 @@
 //! `estimate_text_colour` on a two-colour copy of the frame (see
 //! [`passes_stroke_test`]).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use contrasty_core::report::AreaBox;
@@ -98,31 +98,11 @@ pub fn run(repo_root: &Path, dir: &Path) -> Result<()> {
         }
     }
 
-    let truth_text = std::fs::read_to_string(dir.join("truth.md")).context("reading truth.md")?;
-    for (number, (name, lines)) in parse_truth(&truth_text)?.into_iter().enumerate() {
-        let label = format!("H{}", number + 1);
-        let path = dir.join(format!("{name}.areas.json"));
-        let file: AreasFile = serde_json::from_str(
-            &std::fs::read_to_string(&path)
-                .with_context(|| format!("reading {}", path.display()))?,
-        )
-        .with_context(|| format!("parsing {}", path.display()))?;
-        let (width, height, rgba) = load_rgba(&dir.join(&name))?;
+    for (label, path, config, lines) in photo_lines(dir)? {
+        let (width, height, rgba) = load_rgba(&path)?;
         let frame = Frame::new(width, height, &rgba).context("building the frame")?;
-        let boxes: Vec<AreaBox> = (file.areas.iter())
-            .map(|a| AreaBox {
-                x: a.x,
-                y: a.y,
-                width: a.width,
-                height: a.height,
-                angle: 0.0,
-            })
-            .collect();
-        let config = config_from(file.settings.as_ref());
-        let assignment = assign(&frame, &lines, &boxes);
-        for ((line, fill), chosen) in lines.iter().zip(assignment) {
-            let area = boxes[chosen.with_context(|| format!("{label} line {line} has no box"))?];
-            check_line(&frame, &label, *line, area, *fill, &config, &mut cases)?;
+        for (line, area, fill) in lines {
+            check_line(&frame, &label, line, area, fill, &config, &mut cases)?;
         }
     }
 
@@ -135,7 +115,45 @@ pub fn run(repo_root: &Path, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn load_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
+/// A photo's label and path, its settings, and each line's number, box and fill.
+type PhotoLines = (String, PathBuf, FlatConfig, Vec<(u32, AreaBox, Rgb8)>);
+
+/// The photos in `dir`, each line matched to its box in the areas file.
+pub(crate) fn photo_lines(dir: &Path) -> Result<Vec<PhotoLines>> {
+    let truth_text = std::fs::read_to_string(dir.join("truth.md")).context("reading truth.md")?;
+    let mut photos = Vec::new();
+    for (number, (name, lines)) in parse_truth(&truth_text)?.into_iter().enumerate() {
+        let label = format!("H{}", number + 1);
+        let path = dir.join(format!("{name}.areas.json"));
+        let file: AreasFile = serde_json::from_str(
+            &std::fs::read_to_string(&path)
+                .with_context(|| format!("reading {}", path.display()))?,
+        )
+        .with_context(|| format!("parsing {}", path.display()))?;
+        let image = dir.join(&name);
+        let (width, height, rgba) = load_rgba(&image)?;
+        let frame = Frame::new(width, height, &rgba).context("building the frame")?;
+        let boxes: Vec<AreaBox> = (file.areas.iter())
+            .map(|a| AreaBox {
+                x: a.x,
+                y: a.y,
+                width: a.width,
+                height: a.height,
+                angle: 0.0,
+            })
+            .collect();
+        let matched = (lines.iter().zip(assign(&frame, &lines, &boxes)))
+            .map(|(&(line, fill), chosen)| {
+                let chosen = chosen.with_context(|| format!("{label} line {line} has no box"))?;
+                Ok((line, boxes[chosen], fill))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        photos.push((label, image, config_from(file.settings.as_ref()), matched));
+    }
+    Ok(photos)
+}
+
+pub(crate) fn load_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>)> {
     let rgb = decode_rgb(path)?;
     let (width, height) = rgb.dimensions();
     let mut rgba = Vec::with_capacity(width as usize * height as usize * 4);
