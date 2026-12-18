@@ -832,9 +832,6 @@ impl Checked {
 }
 
 /// Measure the text found, each background pixel against the text next to it.
-///
-/// Text of one colour is measured against the given colour instead, because the
-/// text next to a pixel can be a faint stroke that shows only part of it.
 fn measure_found(
     frame: &Frame,
     mask: &AreaMask,
@@ -842,11 +839,9 @@ fn measure_found(
     found: &FoundText,
     config: &FlatConfig,
 ) -> Option<Checked> {
-    let one_given_colour = found.colours.is_none() && !area.estimated && !area.outlined;
     let pixels: Vec<Pixel> = (found.text.iter().zip(&found.compare_with))
         .map(|(&is_text, &compare_with)| match compare_with {
             _ if is_text => Pixel::Text,
-            Some(_) if one_given_colour => Pixel::Background(area.colour),
             Some(colour) => Pixel::Background(colour),
             None => Pixel::Edge,
         })
@@ -1192,7 +1187,7 @@ mod tests {
     use crate::bands::BAND_PASS;
     use crate::color::Rgba8;
     use crate::test_letters::lift;
-    use crate::text_finder::{ColourChange, TextColours};
+    use crate::text_finder::ColourChange;
     use proptest::prelude::*;
 
     fn buffer(width: u32, height: u32, pixels: &[Rgba8]) -> Vec<u8> {
@@ -3114,45 +3109,6 @@ mod tests {
         checked.result.finding.failing_pct = failing_pct;
         checked.close_pct = close_pct;
         checked
-    }
-
-    #[test]
-    fn only_text_of_one_given_colour_is_measured_against_that_colour() {
-        // Black text on white is 21:1. The stroke read next to the background
-        // is #808080, which is 3.95:1 on white.
-        let bytes = [[0, 0, 0, 255], [255; 4], [255; 4], [255; 4]].concat();
-        let image = frame(4, 1, &bytes);
-        let grey = Rgb8::new(128, 128, 128);
-        let given = FlatArea::new(0, 0, 4, 1, Rgb8::BLACK);
-        let gradient = TextColours {
-            from: Rgb8::BLACK,
-            to: grey,
-            change: ColourChange::LeftToRight,
-        };
-        for (area, colours, expected) in [
-            (given, None, 21.0),
-            (given, Some(gradient), 3.949),
-            (given.with_estimated_colour(), None, 3.949),
-            (given.with_outline(), None, 3.949),
-            (given.with_estimated_colour().with_outline(), None, 3.949),
-        ] {
-            let found = FoundText {
-                compare_with: vec![None, Some(grey), Some(grey), None],
-                colours,
-                ..found_text(false, false, false)
-            };
-            let mask = mask_of(&image, &area);
-            let checked = measure_found(&image, &mask, &area, &found, &FlatConfig::default())
-                .expect("background");
-            let finding = checked.result.finding;
-            assert_eq!(finding.background_pixel_count, 2);
-            assert!(
-                (finding.worst_ratio - expected).abs() < 0.001,
-                "{area:?}: {}",
-                finding.worst_ratio
-            );
-            assert_eq!(finding.text_colours, colours);
-        }
     }
 
     #[test]
