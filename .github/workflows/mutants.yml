@@ -1,19 +1,17 @@
 name: Mutation tests
 
-# Mutation tests, split across free runners so they do not tie up a developer's
-# machine. A pull request tests every mutant in the core files it changes. The
-# weekly run tests all of core, in case a change to one file weakened the tests
-# of another.
+# Started by hand only ("Run workflow"). It used to start on every core pull
+# request and every Monday, eight parallel parts each time. On a private
+# repository that uses billable Actions minutes, so nothing starts it
+# automatically any more (2026-12-18). Pick "full" to test every mutant in core,
+# or leave it off to test only the files changed against main.
 on:
-  pull_request:
-    paths:
-      - crates/contrasty-core/**
-      - .cargo/mutants.toml
-      - .github/workflows/mutants.yml
-      - rust-toolchain.toml
-  schedule:
-    - cron: "0 4 * * 1"
   workflow_dispatch:
+    inputs:
+      full:
+        description: "Test every mutant in core, not only the changed files"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -29,6 +27,7 @@ jobs:
   mutants:
     name: mutants (${{ matrix.shard }})
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -50,7 +49,7 @@ jobs:
         with:
           tool: cargo-mutants@27.1.0
       - name: Run mutants
-        run: cargo mutate ${{ github.event_name != 'pull_request' && '--full' || '' }} --fast --shard ${{ matrix.shard }}
+        run: cargo mutate ${{ inputs.full && '--full' || '' }} --fast --shard ${{ matrix.shard }}
         env:
           # rust-cache turns this off. Each mutant changes one line, so it
           # saves a third of the time.

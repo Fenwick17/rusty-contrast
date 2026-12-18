@@ -297,7 +297,7 @@ These apply to every task, including small chores:
   announcements for a direct user action are immediate. Focus must not be lost
   when content re-renders.
 - **Definition of done** is in `AGENTS.md`. Core changes also need
-  the mutation run on GitHub with 0 missed and no new exclusions. Use
+  the mutation run on GitHub (started by hand, see `AGENTS.md`) with 0 missed and no new exclusions when Adam runs it. Use
   `cargo check-fast` during a slice.
 - **Branches and PRs.** One slice per branch. Commit messages are one line. PR
   descriptions are two or three sentences. Check `git status` before and after
@@ -351,8 +351,8 @@ cargo web                  # build WASM (release) and serve the page
 cargo site                 # build the site for a static host into dist/
 cargo web-test             # node unit tests, then Playwright incl. axe
 cargo check-fast           # fmt, clippy, tests for crates changed vs main
-cargo mutate               # mutants in changed core files; GitHub runs this for
-                           # each core PR, so run it locally only when asked
+cargo mutate               # mutants in changed core files; the GitHub workflow is
+                           # started by hand only, so run locally only when asked
 cargo fixtures | cargo visual
 ```
 

@@ -34,11 +34,11 @@ Run these in order before calling work done:
 4. `cargo build -p contrasty-core --target wasm32-unknown-unknown`
 5. `cargo build -p contrasty-wasm --target wasm32-unknown-unknown`
 6. `cargo web-test`
-7. The "Mutation tests" workflow on GitHub — required when `contrasty-core`
-   changes. It starts with the pull request, tests every mutant in the changed
-   core files, and must pass before merging. Do not run `cargo mutate` locally
-   unless asked, and do not wait for the workflow: open the pull request, say
-   the run is still going, and fix any missed mutant afterwards.
+7. The "Mutation tests" workflow on GitHub — optional, and started by hand
+   ("Run workflow") since 2026-12-18 to keep Actions minutes free. Adam decides
+   when to run it, for example before a release or after a large core change.
+   Do not run `cargo mutate` locally unless asked, and do not add automatic
+   triggers (pull request, schedule) back to it.
 
 ### When to run what
 

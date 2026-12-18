@@ -744,10 +744,10 @@ Evidence: `docs/RATIO-AUDIT.md` defect 1.
   4. `cargo build -p contrasty-core --target wasm32-unknown-unknown`
   5. `cargo build -p contrasty-wasm --target wasm32-unknown-unknown`
   6. `cargo web-test`
-  7. The "Mutation tests" workflow on GitHub, when `contrasty-core` changes. It must pass before merging and is
-     not repeated locally (2026-12-13). It tests every mutant in the changed core files: unit tests are in the same
-     file as the code, so this also covers a weakened test. A weekly run covers all of core, because a change to one
-     file can weaken the tests of another
+  7. The "Mutation tests" workflow on GitHub is optional and started by hand (2026-12-18; before that it ran on every
+     core pull request and weekly, which used billable Actions minutes). It is not repeated locally (2026-12-13). Run
+     it with "Full" ticked before a release or after a large core change: unit tests are in the same file as the code,
+     so it also covers a weakened test, and a change to one file can weaken the tests of another
 - Work one roadmap slice at a time and stop at the end of each for review
 
 ## Agent workflow

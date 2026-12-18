@@ -1298,9 +1298,10 @@ side in `web/tests/unit/areas-file.test.js` (slice 2).
 The full command list, and when to run each part, lives in the root `AGENTS.md`. During a slice,
 `cargo check-fast` covers fmt, clippy and the tests for the crates that
 changed. Before merging, run the full list. Mutation tests run on GitHub
-(`.github/workflows/mutants.yml`, eight parallel parts) for every pull request
-that changes core, on the changed files only, and must pass before merging. All
-of core is tested every Monday, or on demand with "Run workflow". Exclusions in
+(`.github/workflows/mutants.yml`, eight parallel parts), started by hand with
+"Run workflow" since 2026-12-18 (it no longer starts with pull requests or on a
+schedule, to keep Actions minutes free). Tick "Full" to test all of core; leave
+it off to test the files changed against main. Exclusions in
 `.cargo/mutants.toml` need a written reason and must never be added to get a
 green result without asking.
 
