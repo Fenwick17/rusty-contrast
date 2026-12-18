@@ -300,6 +300,11 @@ checked by the implementation, **M** = left for the manual audit.
   this colour" carries a visually hidden "(Area N)". Pressing it moves focus to the area's colour
   field before the button is removed, and announces "Area N text colour confirmed as #rrggbb." at
   once, as other direct actions do.
+- **Text-share reason** (`textShareReason` in `web/explain.js`): a typed colour that covers
+  more of the box than the limit gets its reason in the same paragraph under the row, read as
+  the row button's description, never in its name. It is two short sentences, why and what to
+  do, next to the "UNVERIFIED" badge (icon and word). The row's gaps are 0.5rem at 480 px and
+  below so it fits at 320 px in wide fonts.
 
 ## Manual audit (project owner)
 
@@ -387,6 +392,8 @@ before making any conformance statement.
 
 - [ ] A failing area's row reads its reason as a description; "Confirm this colour"
   moves to the colour field and announces the confirmed colour once.
+- [ ] An UNVERIFIED row for a typed colour over the text-share limit reads "This colour
+  covers more than 40% of the box..." as its description, after the name.
 
 ### 200% zoom
 

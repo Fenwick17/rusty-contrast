@@ -125,3 +125,21 @@ accepted lines of components.
 Rule S is rejected and was not tuned. The 40% limit stays as it is. Typing the
 background colour on a tight box is exactly the case the limit catches, and the
 stroke test cannot tell the gaps between large letters from letters.
+
+## Checking the advice (2026-12-18)
+
+Before the page asked for a looser box, the advice was checked with the CLI (default settings).
+Each box was grown about its centre: width and height times 1.1, 1.2 and 1.3, rounded, clipped
+to the image.
+
+| Line, colour typed | +0% | +10% | +20% | +30% |
+|---|---|---|---|---|
+| H2 line 1, truth | 42.8% unverified | 35.4% pass | 29.8% pass | 25.2% pass |
+| `flat-contrast-1.jpg` line 1, background | 77.5% unverified | 81.5% unverified | 82.8% unverified | 81.5% unverified |
+| `photo-contrast-7.jpg` line 1, background | 55.6% unverified | 58.1% unverified | 60.2% unverified | 61.5% unverified |
+| `photo-contrast-7.jpg` line 2, background | 55.2% unverified | 58.0% unverified | 59.7% unverified | 59.9% unverified |
+| `photo-contrast-7.jpg` line 3, background | 53.7% unverified | 56.1% unverified | 58.2% unverified | 60.1% unverified |
+
+A looser box lowers a real text colour's share and raises a background colour's, so following
+the advice gave no false PASS here. The background colours are the ring medians from the
+rule S run.
