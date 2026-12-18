@@ -278,3 +278,6 @@ down the plain route, so defect 1 should be handled before it.
 
 **Result of E2 round 1 (2026-12-18): failed R2, not shipped.** 32 wrong FAILs, limit 31. See
 `docs/DETECTOR-EVAL.md`, "Background compared with a blurred stroke".
+
+**Result of E1 round 1 (2026-12-18): failed R2, not shipped.** 30 wrong FAILs, limit 24. See
+`docs/DETECTOR-EVAL.md`, "A fail that rests on blurred strokes".

@@ -3919,3 +3919,33 @@ measure without the strokes, the FAIL stays.
    rows are the same as on `main`. The sets are not pristine (see the section above).
 
 If any rule fails, the change does not ship. Nothing is tuned. This is round 1; stop after it.
+
+### Round 1 result (2026-12-18): rule 1 missed, so it does not ship
+
+Run on commit `58b74fc`, reverted in the next commit. The baseline run on `main` gave the registered numbers.
+
+| Rule | Needed | Result |
+| --- | --- | --- |
+| 1. Wrong FAIL | at most 24 | **30: missed by 6** (34 before) |
+| 2. Checks that become PASS | 0 | 0 |
+| 3. New wrong PASS | 0 | 0 (the same 4) |
+| 4. Correct results lost | at most 7 and 7 | 6 FAILs, 0 PASSes |
+| 5. Box sizes, 378 checks | no change | no change (48 lines stable) |
+| 6. Corpus, 378 boxes | no FAIL to PASS, no PASS lost, automatic rows the same | every line is the same (100 PASS, 278 FAIL) |
+| 7. `the_strokes_of_a_letter_are_not_background` | holds | holds |
+| 8. Held-out | | not run, because rule 1 failed |
+
+Ten of the 1,200 checks changed, all on `patch-dev`, all from FAIL to CAN'T CONFIRM: 4 wrong FAILs and 6
+correct ones. All six lost are 10 px text, 4 of them with four hidden letters, so it moved more right answers than wrong ones.
+
+**Why it reached so few.** 18 of the 30 wrong FAILs left are on the one-colour route, 16 of them JPEG. A
+probe that was not committed counted their failing pixels more than 2 px from the text:
+
+- **JPEG moves the colours.** In most of these cases over half of the failing pixels are more than 12 from
+  the line between text and background. The limit of 12 came from the blend test of the ratio audit.
+- **A patch of the text's colour hides that the text is thin.** Where hidden letters make a solid patch, the usual
+  stroke depth can be 4 to 11 instead of 1 or 2, so the rule does not apply.
+- On the 3 sky cases most failing pixels are more than 0.9 of the way to the background.
+- Others lie on the line but are not joined to a full-colour pixel.
+
+The other 12 are on the followed route, which this change does not touch. These are causes, not a proposal: nothing was tuned.
