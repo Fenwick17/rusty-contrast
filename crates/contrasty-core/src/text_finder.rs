@@ -99,6 +99,11 @@ const SHADOW_SIDE: f64 = 0.70;
 /// Strokes this shallow are so thin that blur alone changes their measurement.
 const THIN_DEPTH: f64 = 2.0;
 
+/// A blurred stroke pixel is at most this far (RGB distance) from the line of
+/// colours between the text and its background, and at most this part of the way.
+const BLEND_DISTANCE: f64 = 12.0;
+const BLEND_PART: f64 = 0.9;
+
 /// The usual stroke is this deep: the depth at this percentage of the middle
 /// lines, high enough to be a thick stroke in a font that has thin ones too.
 const USUAL_STROKE_PERCENT: usize = 75;
@@ -359,14 +364,47 @@ impl TextFinder {
     /// no strokes to compare it with is not a patch.
     pub(crate) fn has_solid_patch(&self, colour: Rgb8) -> bool {
         let grid = &self.grid;
-        let same: Vec<bool> = (0..grid.pixels.len())
-            .map(|index| self.matches(index, bytes(colour)))
-            .collect();
+        let same = self.of_colour(bytes(colour));
         let depth = grid.depth(&same);
         let usual = usual_stroke_depth(grid, &depth);
         let deepest = (grid.within(self.area).map(|index| depth[index])).max();
         // Depths are whole pixels, so one more can be rounding.
         deepest.is_some_and(|deepest| deepest as f64 > PATCH_DEPTHS * usual as f64 + 1.0)
+    }
+
+    /// The area's pixels, row by row, that are strokes of this colour so thin
+    /// that they are blurred into the background. They are joined to pixels of
+    /// the colour. Thick text has none.
+    pub(crate) fn blurred_strokes(&self, colour: Rgb8) -> Vec<bool> {
+        let grid = &self.grid;
+        let text = self.of_colour(bytes(colour));
+        let mut strokes = vec![false; text.len()];
+        if usual_stroke_depth(grid, &grid.depth(&text)) as f64 <= THIN_DEPTH {
+            let text_or_blend: Vec<bool> = (text.iter().enumerate())
+                .map(|(index, &is_text)| {
+                    is_text
+                        || (!grid.outside[index]
+                            && is_blend(grid.pixels[index], bytes(colour), self.local[index]))
+                })
+                .collect();
+            for part in grid.joined_parts(&text_or_blend) {
+                if part.iter().any(|&index| text[index]) {
+                    for index in part {
+                        strokes[index] = !text[index];
+                    }
+                }
+            }
+        }
+        (grid.within(self.area))
+            .map(|index| strokes[index])
+            .collect()
+    }
+
+    /// Every pixel of one colour.
+    fn of_colour(&self, colour: [u8; 3]) -> Vec<bool> {
+        (0..self.grid.pixels.len())
+            .map(|index| self.matches(index, colour))
+            .collect()
     }
 
     fn matches(&self, index: usize, colour: [u8; 3]) -> bool {
@@ -376,10 +414,7 @@ impl TextFinder {
 
     /// Every pixel of one colour, and everything that gradually continues it.
     fn continue_from(&self, colour: [u8; 3]) -> Vec<bool> {
-        let seed = (0..self.grid.pixels.len())
-            .map(|index| self.matches(index, colour))
-            .collect();
-        self.follow(seed)
+        self.follow(self.of_colour(colour))
     }
 
     /// Follow the text colour from group to group.
@@ -1165,6 +1200,23 @@ fn is_sudden(colours: &[[u8; 3]]) -> bool {
     f64::from(largest_step) >= SUDDEN_SHARE * f64::from(change)
 }
 
+/// Whether a colour is a mix of the text and the background: close to the
+/// straight line between them, and not nearly all background.
+fn is_blend(pixel: [u8; 3], text: [u8; 3], background: [u8; 3]) -> bool {
+    let minus = |a: [u8; 3], b: [u8; 3]| [0, 1, 2].map(|i| f64::from(a[i]) - f64::from(b[i]));
+    let times = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let way = minus(background, text);
+    let here = minus(pixel, text);
+    let length = times(way, way);
+    let part = if length == 0.0 {
+        0.0
+    } else {
+        (times(here, way) / length).max(0.0)
+    };
+    let off = [0, 1, 2].map(|i| here[i] - part * way[i]);
+    part <= BLEND_PART && times(off, off).sqrt() <= BLEND_DISTANCE
+}
+
 /// Whether a brightness is clearly outside the range between two others.
 fn outside_range(value: f64, a: f64, b: f64) -> bool {
     value < a.min(b) - OWN_BRIGHTNESS || value > a.max(b) + OWN_BRIGHTNESS
@@ -1338,6 +1390,86 @@ mod tests {
             grey(if inside { 200 } else { 0 })
         });
         assert!(!finder.has_solid_patch(rgb(grey(200))));
+    }
+
+    #[test]
+    fn a_blend_lies_on_the_line_from_the_text_to_the_background() {
+        // The line is 200 long, so 0.9 of the way is 180.
+        let (text, behind) = ([0, 0, 0], [200, 0, 0]);
+        for (pixel, expected) in [
+            ([0, 0, 0], true),
+            ([180, 0, 0], true),
+            ([181, 0, 0], false),
+            ([100, 12, 0], true),
+            ([100, 13, 0], false),
+            // 9 and 8 off the line are 12.04 together, 8 and 8 are 11.3.
+            ([100, 9, 8], false),
+            ([100, 8, 8], true),
+        ] {
+            assert_eq!(is_blend(pixel, text, behind), expected, "{pixel:?}");
+        }
+        // Before the start of the line, the distance is to the start.
+        assert!(is_blend([38, 0, 0], [50, 0, 0], [200, 0, 0]));
+        assert!(!is_blend([37, 0, 0], [50, 0, 0], [200, 0, 0]));
+        // A line that slopes, from (10, 20, 30) to (110, 220, 30): the middle is
+        // (60, 120, 30), and (80, 110, 30) is 22.4 away from it at a right angle.
+        let (text, behind) = ([10, 20, 30], [110, 220, 30]);
+        assert!(is_blend([60, 120, 30], text, behind));
+        assert!(!is_blend([80, 110, 30], text, behind));
+        // With no way to go, only the distance counts.
+        assert!(is_blend([62, 50, 50], [50; 3], [50; 3]));
+        assert!(!is_blend([63, 50, 50], [50; 3], [50; 3]));
+    }
+
+    /// Text of 200 in columns 10 to `right`, a faint stroke of 100 in column 10
+    /// below it, 3 faint pixels that only touch its corner, and one of 100 apart.
+    fn faint_strokes(right: usize) -> Vec<(usize, usize)> {
+        let finder = finder((40, 40), grey(0), move |x, y| {
+            grey(match (x, y) {
+                (_, 5..15) if (10..=right).contains(&x) => 200,
+                (10, 15..30) | (9, 30..33) | (30, 10..20) => 100,
+                // 0.925 of the way to the background.
+                (11, 20) => 15,
+                _ => 0,
+            })
+        });
+        let strokes = finder.blurred_strokes(rgb(grey(200)));
+        assert_eq!(strokes.len(), 40 * 40);
+        (0..strokes.len())
+            .filter(|&index| strokes[index])
+            .map(|index| finder.grid.position(index))
+            .collect()
+    }
+
+    #[test]
+    fn blurred_strokes_are_joined_to_thin_text() {
+        let mut expected: Vec<(usize, usize)> = (15..30).map(|y| (10, y)).collect();
+        expected.extend((30..33).map(|y| (9, y)));
+        // 4 wide is 2 deep, which is thin, and 5 wide is 3 deep.
+        assert_eq!(faint_strokes(10), expected);
+        assert_eq!(faint_strokes(13), expected);
+        assert_eq!(faint_strokes(14), []);
+    }
+
+    #[test]
+    fn blurred_strokes_are_given_for_the_area() {
+        // Text in row 2 and a faint stroke under it, in an area from (3, 3) to (6, 5).
+        let mut finder = finder((10, 8), grey(0), |x, y| {
+            grey(match (x, y) {
+                (4, 2) => 200,
+                (4, 3..5) => 100,
+                _ => 0,
+            })
+        });
+        finder.area = Bounds {
+            left: 3,
+            right: 6,
+            top: 3,
+            bottom: 5,
+        };
+        let strokes = finder.blurred_strokes(rgb(grey(200)));
+        let expected: Vec<bool> = (0..12).map(|index| index == 1 || index == 5).collect();
+        assert_eq!(strokes, expected);
     }
 
     #[test]

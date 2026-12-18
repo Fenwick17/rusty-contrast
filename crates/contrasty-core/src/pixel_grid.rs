@@ -218,10 +218,14 @@ impl Grid {
 
     /// The 8-connected parts of `inside`, without the specks.
     pub(crate) fn shapes(&self, inside: &[bool]) -> Vec<Vec<usize>> {
-        let mut shapes =
-            self.connected(inside.to_vec(), |index| self.square(index, 1), |_, _| true);
+        let mut shapes = self.joined_parts(inside);
         shapes.retain(|shape| shape.len() >= MIN_SHAPE_PIXELS);
         shapes
+    }
+
+    /// The 8-connected parts of `inside`, also the specks.
+    pub(crate) fn joined_parts(&self, inside: &[bool]) -> Vec<Vec<usize>> {
+        self.connected(inside.to_vec(), |index| self.square(index, 1), |_, _| true)
     }
 
     /// Groups of neighbouring pixels outside `taken`, where each step from one

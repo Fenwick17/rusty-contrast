@@ -142,7 +142,8 @@ pub enum AreaReason {
     /// The text has an outline, shadow or glow, and its fill colour would pass on its own.
     OutlinedFillPasses,
     /// The text colour was estimated, and the contrast is so close to the limit
-    /// that a small error in the estimate would change the answer.
+    /// that a small error in the estimate would change the answer. Or the area
+    /// fails only because thin strokes are blurred into the background.
     TooCloseToCall,
     /// The text colour was estimated, and the text could not be told apart from
     /// the picture behind it.
@@ -683,6 +684,11 @@ fn check_area(
             // Every pixel of the colour counted as text here, also any behind it.
             if plain.result.finding.status == Status::Pass && finder.has_solid_patch(area.colour) {
                 plain.unverified(AreaReason::LettersMayBeHidden)
+            } else if !area.outlined
+                && plain.result.finding.failed
+                && rests_on_blurred_strokes(frame, area, mask, &finder, &one_colour, config)
+            {
+                plain.unverified(AreaReason::TooCloseToCall)
             } else {
                 plain
             }
@@ -699,6 +705,23 @@ fn check_area(
         finding.failed = false;
     }
     Some(checked)
+}
+
+/// Whether a failing area would not fail without the thin strokes that are
+/// blurred into the background. They are part of the text, not behind it.
+fn rests_on_blurred_strokes(
+    frame: &Frame,
+    area: &FlatArea,
+    mask: &AreaMask,
+    finder: &TextFinder,
+    one_colour: &[Pixel],
+    config: &FlatConfig,
+) -> bool {
+    let strokes = finder.blurred_strokes(area.colour);
+    let rest: Vec<Pixel> = (one_colour.iter().zip(mask.copy_pixels()))
+        .map(|(&pixel, index)| if strokes[index] { Pixel::Edge } else { pixel })
+        .collect();
+    (measure(frame, mask, area, &rest, config)).is_some_and(|rest| !rest.result.finding.failed)
 }
 
 /// The text found, for the area's pixels in the order of [`AreaMask::pixels`].
@@ -2905,6 +2928,67 @@ mod tests {
             outcome(&clear, given(0x6e).with_estimated_colour()),
             (Status::Pass, None)
         );
+    }
+
+    /// Eight white Ts on #183540, as in `background_audit.rs`: a bar of 8 x 4
+    /// and a stem of 2 x 20 that covers 35% of each pixel. A strip of 8 rows
+    /// below them stops the finder, so the stems are measured as background.
+    fn faint_stems(strip: u8) -> Vec<u8> {
+        let mix = |channel: u8| (f64::from(channel) * 0.65 + 255.0 * 0.35).round() as u8;
+        let mut bytes = Vec::new();
+        for y in 0..72_u32 {
+            for x in 0..136_u32 {
+                let letter = (20..116).contains(&x) && (20..44).contains(&y);
+                let column = x.wrapping_sub(20) % 12;
+                let [r, g, b] = match y {
+                    20..24 if letter && column < 8 => [255; 3],
+                    24..44 if letter && (3..5).contains(&column) => [0x18, 0x35, 0x40].map(mix),
+                    50..58 => [strip; 3],
+                    _ => [0x18, 0x35, 0x40],
+                };
+                bytes.extend([r, g, b, 255]);
+            }
+        }
+        bytes
+    }
+
+    /// Check [`faint_stems`] in a box of 112 x 48.
+    fn check_faint_stems(strip: u8, outlined: bool) -> FlatAreaFinding {
+        let bytes = faint_stems(strip);
+        let mut area = FlatArea::new(12, 12, 112, 48, Rgb8::WHITE);
+        area.outlined = outlined;
+        let frame = frame(136, 72, &bytes);
+        let result = analyse_flat(&frame, &[area], &FlatConfig::default()).expect("checked");
+        result.areas[0].finding
+    }
+
+    #[test]
+    fn a_fail_that_rests_on_blurred_strokes_is_too_close_to_call() {
+        // The bars are 256 px and their edges 512 of the 5,376. Of the other
+        // 4,608, the 18 rows of each stem below the edge fail: 288, 6.25%.
+        let finding = check_faint_stems(0, false);
+        assert_eq!(finding.status, Status::Unverified);
+        assert_eq!(finding.reason, Some(AreaReason::TooCloseToCall));
+        assert!(!finding.failed);
+        // The numbers are still those of everything measured.
+        assert_eq!(finding.background_pixel_count, 4608);
+        assert!(approx_eq(finding.failing_pct, 6.25));
+    }
+
+    #[test]
+    fn a_fail_with_enough_failing_background_stands() {
+        // White on a strip of #c8c8c8 is 1.67:1: 896 more pixels, 20.7% of the
+        // 4,320 that are not a stem.
+        let finding = check_faint_stems(200, false);
+        assert_eq!((finding.status, finding.reason), (Status::Fail, None));
+        assert!(finding.failed);
+    }
+
+    #[test]
+    fn blurred_strokes_do_not_change_the_result_of_outlined_text() {
+        let finding = check_faint_stems(0, true);
+        assert_eq!(finding.status, Status::Unverified);
+        assert_eq!(finding.reason, Some(AreaReason::OutlinedFillFails));
     }
 
     #[test]
