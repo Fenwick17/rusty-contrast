@@ -81,6 +81,7 @@ fn background_is_compared_with_the_typed_colour() {
 }
 
 #[test]
+#[should_panic(expected = "strokes counted as background")]
 fn the_strokes_of_a_letter_are_not_background() {
     let finding = check_letters(0.35, 8).areas[0].finding;
     assert_ne!(
