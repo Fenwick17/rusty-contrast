@@ -719,6 +719,13 @@ Evidence: `docs/RATIO-AUDIT.md` defect 1.
   has no report export yet; one must use the same rule. The JSON report keeps full precision.
 - Thresholds are settings, not measurements, and are shown as set. Percentages are unchanged.
 
+## The colour of very thin text (2026-12-19)
+
+- Text with strokes at most 1 deep gets a High colour only when that colour is within 12 per channel of the strongest text colour and at least 20% of the text pixels are too. Otherwise it is Low, with suggestions and a note on the page
+- High-to-Low downgrades have their own limit, 10% of the right High results. Lost PASS and FAIL verdicts keep the 2% limit
+- A right verdict that depended on a wrong High is neither a lost verdict nor a downgrade. It is listed separately
+- Numbers: `docs/THIN-FIX-1-RESULT.md`. One wrong High on a held-out 60 px picture stays
+
 ## Accessibility (WCAG 2.2 AA)
 
 - The web UI targets WCAG 2.2 AA in light, dark and forced-colors modes. The success-criterion checklist, the automated coverage split and the pending manual audit live in `docs/ACCESSIBILITY.md`. That document states "targets WCAG 2.2 AA, manual audit pending"; no conformance is claimed.
