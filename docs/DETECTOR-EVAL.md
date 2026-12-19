@@ -3982,6 +3982,7 @@ One fix at a time, each on its own branch from `main`, in that order. A fix that
    - **Downgrades:** at most 10% of today's right estimated High results become Low. The verdict that goes with the colour is not counted again as lost. High to no colour at
      all is a lost verdict, not a downgrade.
    - *Right High* is High within 16 of the text's colour. Gradient text has no single colour, so there it is High with a right verdict.
+   - **Adam, 2026-12-19, before fix 1 runs:** "A right verdict that depended on a wrong High is neither a lost verdict nor a downgrade. It is listed separately in the results."
 4. Box-size table and corpus: nothing changes except the cells named below.
 5. The fix does what it is for (next table), on both boxes.
 6. Held-out, once per round, and only when 1 to 5 hold. `main` and the fix are scored in the same run. Rules 1 to 3 apply.

@@ -10,7 +10,7 @@ The rules, words and sets are in `docs/DETECTOR-EVAL.md`, "Fixes for thin text".
 **Yes, the drawn sets hold enough right High results: 1,007, and fix 1 needs at least 170.** 10% of them is 100 downgrades, and the forecast is about 17.
 Without the 279 gradient ones, which are right by their verdict and not by their colour, 728 are left (72 downgrades).
 
-**One rule needs Adam's decision before fix 1 runs.** See "To decide before fix 1".
+**One rule was unclear and Adam has decided it.** See "Decided before fix 1".
 
 ## Results
 
@@ -107,16 +107,16 @@ The two boxes agree in every cell. Verdicts are at 4.5:1 and 3:1. An estimated c
 | Drawn sets | 763 | 15 | 900 | 18 | 1,007 | 100 |
 | Sweep A with its copies | 42 | **0** | 30 | **0** | 12 | 1 |
 
-## To decide before fix 1
+## Decided before fix 1
 
 **Does a right verdict count as lost when its wrong High colour becomes Low?** The rules say that the verdict is not counted again when a *right* High becomes Low.
 They say nothing about a *wrong* High. Removing one is an improvement, but its verdict can still be right:
 
-- 8 estimated PASS results on the copies of sweep A: 100 px at 3:1 (4) and 150 px at quality 75 (4). The limit there is 0, so fix 1 fails rule 3 if it
-  touches a single one of them and they count as lost.
+- 8 estimated PASS results on the copies of sweep A: 100 px at 3:1 (4) and 150 px at quality 75 (4). The limit there is 0, so fix 1 would fail rule 3 if it
+  touched a single one of them and they counted as lost.
 - 52 right verdicts on the drawn sets, where the limit is 18.
 
-Nothing was assumed here. The choice is Adam's and should be registered before fix 1 runs.
+**Adam, 2026-12-19, before fix 1 runs:** "A right verdict that depended on a wrong High is neither a lost verdict nor a downgrade. It is listed separately in the results."
 
 ## Also seen
 
