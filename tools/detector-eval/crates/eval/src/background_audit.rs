@@ -11,14 +11,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use anyhow::{Context, Result};
 use contrasty_core::report::AreaBox;
 use contrasty_core::{
-    AreaMemory, BAND_PASS, CLASS_BACKGROUND, CLASS_EDGE, CLASS_OUTSIDE, CLASS_TEXT, FlatArea,
-    FlatConfig, Frame, NEAR_TEXT_TOLERANCE, Rgb8, check_flat_again, contrast_ratio, hex_colour,
+    AreaMemory, AreaReason, BAND_PASS, CLASS_BACKGROUND, CLASS_EDGE, CLASS_OUTSIDE, CLASS_TEXT,
+    FlatArea, FlatConfig, FlatResult, Frame, NEAR_TEXT_TOLERANCE, Rgb8, check_flat_again,
+    contrast_ratio, hex_colour,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::colour_eval::load_images;
 use crate::confirm_limit::{load_rgba, photo_lines};
-use crate::tally::{Estimated, Tally, WRONG_HIGH, estimated, gradient_answer, outcome};
+use crate::tally::{
+    Estimated, Tally, WRONG_HIGH, estimated, gradient_answer, hidden_letters_outcome, outcome,
+};
 
 const SIZES: [u32; 7] = [70, 80, 90, 100, 110, 120, 130];
 /// Where the unchanged box is in [`SIZES`].
@@ -431,6 +434,8 @@ pub(crate) struct Drawn {
     pub(crate) area: [u32; 4],
     pub(crate) truth: Truth,
     pub(crate) kinds: Option<String>,
+    /// The map of the patch over hidden letters. Only pictures with hidden letters have one.
+    pub(crate) cover: Option<String>,
 }
 
 impl Drawn {
@@ -476,8 +481,28 @@ struct DrawnResult {
     /// The same box without a typed colour.
     estimated: Estimated,
     estimated_outcome: Option<&'static str>,
+    /// Both outcomes with FAIL as the truth where letters are hidden.
+    outcome_hidden: &'static str,
+    estimated_outcome_hidden: Option<&'static str>,
+    /// The failing shares without the visible letters, for a FAIL where letters are hidden.
+    without_visible_pct: [Option<f64>; 2],
     /// How the colour counts. Gradient text goes by its verdict.
     colour_answer: &'static str,
+}
+
+/// The failing share when the letters outside the patch are not counted. `kinds` and
+/// `cover` are the maps of `background-truth.py`, one byte for each pixel.
+fn without_visible_letters(classes: &[u8], bands: &[u8], kinds: &[u8], cover: &[u8]) -> f64 {
+    let (mut measured, mut failing) = (0usize, 0usize);
+    for (((&class, &band), &kind), &patch) in classes.iter().zip(bands).zip(kinds).zip(cover) {
+        let visible = patch == 0;
+        if class != CLASS_BACKGROUND || (visible && kind == 0) {
+            continue;
+        }
+        measured += 1;
+        failing += usize::from(band != BAND_PASS && !(visible && kind == 128));
+    }
+    100.0 * failing as f64 / measured.max(1) as f64
 }
 
 /// Check the drawn cases and write `background-audit-sets.json`.
@@ -571,6 +596,38 @@ pub fn run_sets(repo_root: &Path) -> Result<()> {
         } else {
             estimated.answer
         };
+        let verdict = estimated.verdict.as_ref();
+        let typed_outcome = outcome(f.status.label(), case.truth.failing_pct);
+        let (mut outcome_hidden, mut estimated_outcome_hidden) = (typed_outcome, estimated_outcome);
+        let mut without_visible_pct = [None; 2];
+        if let (Some(cover), Some(kinds)) = (&case.cover, &case.kinds) {
+            let map = |name: &str| -> Result<Vec<u8>> {
+                let (map_width, map_height, rgba) = load_rgba(&maps.join(name))?;
+                anyhow::ensure!((map_width, map_height) == (width, height), "map size");
+                Ok(rgba.chunks(4).map(|p| p[0]).collect())
+            };
+            let (kinds, cover) = (map(kinds)?, map(cover)?);
+            let share = |result: &FlatResult| {
+                let classes = &result.classification_map;
+                without_visible_letters(classes, &result.band_map, &kinds, &cover)
+            };
+            let status = f.status.label();
+            let typed_share = share(&result);
+            let cautious = f.reason == Some(AreaReason::LettersMayBeHidden);
+            outcome_hidden = hidden_letters_outcome(status, typed_share, cautious);
+            without_visible_pct[0] = (status == "fail").then_some(typed_share);
+            if let (Some(verdict), Some(colour)) = (verdict, &estimated.colour) {
+                let mut again = FlatArea::new(x, y, w, h, Rgb8::from_hex(colour)?);
+                again.estimated = true;
+                let result = check_flat_again(&frame, &[again], &config, memory)?;
+                let same = result.areas[0].finding.failing_pct == verdict.failing_pct;
+                anyhow::ensure!(same, "{}: the second check differs", case.name);
+                let share = share(&result);
+                estimated_outcome_hidden =
+                    Some(hidden_letters_outcome(verdict.status, share, false));
+                without_visible_pct[1] = (verdict.status == "fail").then_some(share);
+            }
+        }
         Ok(DrawnResult {
             case: case.clone(),
             extension,
@@ -582,9 +639,12 @@ pub fn run_sets(repo_root: &Path) -> Result<()> {
             failing_pct_typed: 100.0 * failing as f64 / measured.max(1) as f64,
             followed,
             mistakes,
-            outcome: outcome(f.status.label(), case.truth.failing_pct),
+            outcome: typed_outcome,
             estimated,
             estimated_outcome,
+            outcome_hidden,
+            estimated_outcome_hidden,
+            without_visible_pct,
             colour_answer,
         })
     })?;
@@ -593,9 +653,13 @@ pub fn run_sets(repo_root: &Path) -> Result<()> {
     for result in &results {
         for set in [result.case.set.as_str(), "all"] {
             tally.add(&format!("{set} typed"), result.outcome);
+            tally.add(&format!("{set} typed, hidden"), result.outcome_hidden);
             let row = format!("{set} estimated");
             if let Some(outcome) = result.estimated_outcome {
                 tally.add(&row, outcome);
+            }
+            if let Some(outcome) = result.estimated_outcome_hidden {
+                tally.add(&format!("{row}, hidden"), outcome);
             }
             tally.add(&row, result.colour_answer);
         }
@@ -636,6 +700,22 @@ mod tests {
         assert_eq!(resize(whole, 70, 1000, 1000), area(130, 106, 140, 28));
         assert_eq!(resize(whole, 130, 1000, 1000), area(70, 94, 260, 52));
         assert_eq!(resize(whole, 130, 310, 130), area(70, 94, 240, 36));
+    }
+
+    #[test]
+    fn letters_outside_the_patch_are_left_out() {
+        let fails = BAND_PASS + 1;
+        // Letter, beside it and background outside the patch, then all three under it,
+        // then a pixel that passes and one that was not measured.
+        let kinds = [0, 128, 255, 0, 128, 255, 255, 0];
+        let cover = [0, 0, 0, 255, 255, 255, 0, 255];
+        let mut bands = [fails; 8];
+        bands[6] = BAND_PASS;
+        let mut classes = [CLASS_BACKGROUND; 8];
+        classes[7] = CLASS_TEXT;
+        // Six are left, and four of them fail: 100 x 4 / 6.
+        let share = without_visible_letters(&classes, &bands, &kinds, &cover);
+        assert!((share - 66.666_666).abs() < 0.001, "{share}");
     }
 
     #[test]
