@@ -4036,3 +4036,8 @@ The text above does not say these. They were fixed before anything was measured.
 
 Every rule holds, also on the held-out sweeps B and C: no new wrong High, no new wrong PASS, no lost verdict and 40 of 100 allowed downgrades. One wrong High on sweep C at
 60 px stays. Numbers: `docs/THIN-FIX-1-RESULT.md`.
+
+### Sweeps B and C are no longer held-out (2026-12-19)
+
+With Adam's permission, the pictures, areas files and truth blocks of sweeps B and C were opened for `docs/ESTIMATED-COLOUR-DIAGNOSIS.md`. From now on they are development
+sets: they can show harm, but a result on them is not held-out evidence. This also applies where the plan above scores fixes 2, 3 and 4 on B and C. Sweeps D, Db, E and F were not opened.
