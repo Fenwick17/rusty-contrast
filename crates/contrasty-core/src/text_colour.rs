@@ -1372,6 +1372,12 @@ mod tests {
     }
 
     #[test]
+    fn the_estimate_reason_code_is_stable() {
+        // The code the page looks for, from `docs/THIN-FIX-DESIGN.md`.
+        assert_eq!(EstimateReason::VeryThinText.label(), "very_thin_text");
+    }
+
+    #[test]
     fn ring_padding_uses_the_box_height() {
         // 200x200 white frame, area (50, 50, 20, 100). The pad is
         // max(4, round(0.3 * 100)) = 30, so the ring is x 20..100, y 20..180
