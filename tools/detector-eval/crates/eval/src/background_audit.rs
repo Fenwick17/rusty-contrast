@@ -486,6 +486,8 @@ struct DrawnResult {
     estimated_outcome_hidden: Option<&'static str>,
     /// The failing shares without the visible letters, for a FAIL where letters are hidden.
     without_visible_pct: [Option<f64>; 2],
+    /// The same when only visible letters that touch the patch are left out.
+    without_joined_pct: [Option<f64>; 2],
     /// How the colour counts. Gradient text goes by its verdict.
     colour_answer: &'static str,
 }
@@ -503,6 +505,30 @@ fn without_visible_letters(classes: &[u8], bands: &[u8], kinds: &[u8], cover: &[
         failing += usize::from(band != BAND_PASS && !(visible && kind == 128));
     }
     100.0 * failing as f64 / measured.max(1) as f64
+}
+
+/// `kinds` with every visible letter that does not touch the patch turned into background.
+/// Letters touch when their ink does, corners included, also through other letters.
+fn only_joined_letters(kinds: &[u8], cover: &[u8], width: usize) -> Vec<u8> {
+    let mut joined: Vec<bool> = (kinds.iter().zip(cover))
+        .map(|(&kind, &patch)| kind == 0 && patch != 0)
+        .collect();
+    let mut open: Vec<usize> = (0..joined.len()).filter(|&i| joined[i]).collect();
+    while let Some(i) = open.pop() {
+        let (x, y) = (i % width, i / width);
+        for next_y in y.saturating_sub(1)..(y + 2).min(kinds.len() / width) {
+            for next_x in x.saturating_sub(1)..(x + 2).min(width) {
+                let next = next_y * width + next_x;
+                if kinds[next] == 0 && !joined[next] {
+                    joined[next] = true;
+                    open.push(next);
+                }
+            }
+        }
+    }
+    (kinds.iter().zip(joined))
+        .map(|(&kind, joined)| if kind == 0 && !joined { 255 } else { kind })
+        .collect()
 }
 
 /// Check the drawn cases and write `background-audit-sets.json`.
@@ -600,6 +626,7 @@ pub fn run_sets(repo_root: &Path) -> Result<()> {
         let typed_outcome = outcome(f.status.label(), case.truth.failing_pct);
         let (mut outcome_hidden, mut estimated_outcome_hidden) = (typed_outcome, estimated_outcome);
         let mut without_visible_pct = [None; 2];
+        let mut without_joined_pct = [None; 2];
         if let (Some(cover), Some(kinds)) = (&case.cover, &case.kinds) {
             let map = |name: &str| -> Result<Vec<u8>> {
                 let (map_width, map_height, rgba) = load_rgba(&maps.join(name))?;
@@ -607,25 +634,28 @@ pub fn run_sets(repo_root: &Path) -> Result<()> {
                 Ok(rgba.chunks(4).map(|p| p[0]).collect())
             };
             let (kinds, cover) = (map(kinds)?, map(cover)?);
-            let share = |result: &FlatResult| {
-                let classes = &result.classification_map;
-                without_visible_letters(classes, &result.band_map, &kinds, &cover)
+            let joined = only_joined_letters(&kinds, &cover, width as usize);
+            let shares = |result: &FlatResult| {
+                let (classes, bands) = (&result.classification_map, &result.band_map);
+                [&kinds, &joined].map(|k| without_visible_letters(classes, bands, k, &cover))
             };
             let status = f.status.label();
-            let typed_share = share(&result);
+            let [typed_share, typed_joined] = shares(&result);
             let cautious = f.reason == Some(AreaReason::LettersMayBeHidden);
-            outcome_hidden = hidden_letters_outcome(status, typed_share, cautious);
+            outcome_hidden = hidden_letters_outcome(status, typed_joined, cautious);
             without_visible_pct[0] = (status == "fail").then_some(typed_share);
+            without_joined_pct[0] = (status == "fail").then_some(typed_joined);
             if let (Some(verdict), Some(colour)) = (verdict, &estimated.colour) {
                 let mut again = FlatArea::new(x, y, w, h, Rgb8::from_hex(colour)?);
                 again.estimated = true;
                 let result = check_flat_again(&frame, &[again], &config, memory)?;
                 let same = result.areas[0].finding.failing_pct == verdict.failing_pct;
                 anyhow::ensure!(same, "{}: the second check differs", case.name);
-                let share = share(&result);
+                let [share, joined] = shares(&result);
                 estimated_outcome_hidden =
-                    Some(hidden_letters_outcome(verdict.status, share, false));
+                    Some(hidden_letters_outcome(verdict.status, joined, false));
                 without_visible_pct[1] = (verdict.status == "fail").then_some(share);
+                without_joined_pct[1] = (verdict.status == "fail").then_some(joined);
             }
         }
         Ok(DrawnResult {
@@ -645,6 +675,7 @@ pub fn run_sets(repo_root: &Path) -> Result<()> {
             outcome_hidden,
             estimated_outcome_hidden,
             without_visible_pct,
+            without_joined_pct,
             colour_answer,
         })
     })?;
@@ -667,6 +698,13 @@ pub fn run_sets(repo_root: &Path) -> Result<()> {
             usize::from(result.case.is_gradient() && result.estimated.answer == WRONG_HIGH);
     }
     tally.print();
+    for (route, name) in ["typed", "estimated"].iter().enumerate() {
+        let apart = (results.iter())
+            .filter(|r| r.without_visible_pct[route].is_some_and(|share| share <= 5.0))
+            .filter(|r| r.without_joined_pct[route].is_some_and(|share| share > 5.0))
+            .count();
+        println!("{name}: right FAIL only through visible letters away from the patch: {apart}");
+    }
     println!("gradient text, High and over 16 from the stored colour: {far_gradients}");
     write(repo_root, "background-audit-sets.json", &results)
 }
@@ -716,6 +754,16 @@ mod tests {
         // Six are left, and four of them fail: 100 x 4 / 6.
         let share = without_visible_letters(&classes, &bands, &kinds, &cover);
         assert!((share - 66.666_666).abs() < 0.001, "{share}");
+    }
+
+    #[test]
+    fn only_letters_that_touch_the_patch_are_joined() {
+        // The patch covers the first column. The ink of columns 0 to 2 touches it by a
+        // corner; the ink of column 4 does not.
+        let kinds = [0, 0, 255, 255, 0, 255, 255, 0, 255, 0];
+        let cover = [255, 0, 0, 0, 0, 255, 0, 0, 0, 0];
+        let expected = [0, 0, 255, 255, 255, 255, 255, 0, 255, 255];
+        assert_eq!(only_joined_letters(&kinds, &cover, 5), expected);
     }
 
     #[test]

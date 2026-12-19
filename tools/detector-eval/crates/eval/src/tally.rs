@@ -54,17 +54,17 @@ pub(crate) fn outcome(status: &str, truly_failing_pct: f64) -> &'static str {
 }
 
 /// A verdict on a box where a patch hides letters, so that FAIL is the truth ("Hidden
-/// letters" in `docs/DETECTOR-EVAL.md`). `without_visible` is the failing share when the
-/// letters outside the patch are not counted. `cautious` is a typed colour with the
+/// letters" in `docs/DETECTOR-EVAL.md`). `without_joined` is the failing share when the
+/// visible letters joined to the patch are not counted. `cautious` is a typed colour with the
 /// reason that letters may be hidden.
 pub(crate) fn hidden_letters_outcome(
     status: &str,
-    without_visible: f64,
+    without_joined: f64,
     cautious: bool,
 ) -> &'static str {
     match status {
         "pass" => WRONG_PASS,
-        "fail" if without_visible > MAX_FAILING_PCT => RIGHT_FAIL,
+        "fail" if without_joined > MAX_FAILING_PCT => RIGHT_FAIL,
         "fail" => WRONG_REASON,
         _ if cautious => CAUTIOUS,
         _ => CANNOT_CONFIRM,

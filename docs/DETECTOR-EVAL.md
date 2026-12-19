@@ -4064,4 +4064,8 @@ random, so there the patch is taken at its widest, which can undercount the visi
 
 **Known before the run:** the stored results have two typed PASS results on hidden-letters boxes that counted as right, so wrong PASS will rise by two.
 
+**Corrected after the first run.** The measure above takes out every visible letter and does not ask whether it is joined to the patch, which the decision does. It gave 22
+cases with an estimated colour and 40 with a typed one. The category now takes out only letters whose ink touches the patch, also through other letters: 22 and 6. The other 34
+are right FAILs by the label and are listed apart. No verdict moves between right and wrong by this.
+
 Results: `docs/HIDDEN-LETTERS-READING.md`.
