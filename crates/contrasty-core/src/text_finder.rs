@@ -38,7 +38,8 @@ use crate::pixel_grid::{Bounds, Counts, Grid, MIN_SHAPE_PIXELS, distance, upper_
 use crate::report::AreaBox;
 use crate::rotated::{Picture, Upright};
 use crate::text_colour::{
-    TextColourConfidence, TextColourError, TextColourEstimate, estimate_text_colour,
+    EstimateReason, TextColourCandidate, TextColourConfidence, TextColourError, TextColourEstimate,
+    estimate_text_colour,
 };
 
 /// Neighbouring pixels this similar belong to one group.
@@ -99,6 +100,12 @@ const SHADOW_SIDE: f64 = 0.70;
 /// Strokes this shallow are so thin that blur alone changes their measurement.
 const THIN_DEPTH: f64 = 2.0;
 
+/// Strokes this shallow are hairlines: nearly all of their pixels are blurred.
+const HAIRLINE_DEPTH: f64 = 1.0;
+/// The colour of a hairline is clear only when at least this share of its pixels
+/// has the strongest colour.
+const MIN_STRONGEST_SHARE: f64 = 0.20;
+
 /// The usual stroke is this deep: the depth at this percentage of the middle
 /// lines, high enough to be a thick stroke in a font that has thin ones too.
 const USUAL_STROKE_PERCENT: usize = 75;
@@ -137,6 +144,11 @@ pub struct TextColours {
 /// not, the answer is that of [`estimate_text_colour`], which looks for one
 /// solid colour.
 ///
+/// The colour of a hairline that hardly reaches its strongest colour is only
+/// [`TextColourConfidence::Low`], with [`EstimateReason::VeryThinText`]: blur has
+/// mixed it with the background. The candidates are then the strongest colour
+/// and the commonest one, or the strongest alone when they are nearly the same.
+///
 /// # Errors
 ///
 /// Returns [`TextColourError`] when the area is empty or not fully inside the
@@ -153,7 +165,12 @@ pub fn estimate_area_colour(
     };
     let finder = TextFinder::new(frame, area, config);
     let colour = match finder.in_image(None, memory) {
-        Ok(found) => Some(found.colour),
+        Ok(found) => {
+            if let Some(strongest) = found.faint {
+                return Ok(very_thin_text(strongest, found.colour));
+            }
+            Some(found.colour)
+        }
         Err(_) => finder.what_stands_out(memory).shadowed.map(rgb),
     };
     if colour.is_some() {
@@ -161,6 +178,24 @@ pub fn estimate_area_colour(
         estimate.confidence = TextColourConfidence::High;
     }
     Ok(estimate)
+}
+
+/// The answer for a hairline that hardly reaches its strongest colour.
+fn very_thin_text(strongest: Rgb8, commonest: Rgb8) -> TextColourEstimate {
+    let mut colours = vec![strongest];
+    if !is_same(bytes(strongest), bytes(commonest)) {
+        colours.push(commonest);
+    }
+    TextColourEstimate {
+        colour: Some(strongest),
+        confidence: TextColourConfidence::Low,
+        score: 0.0,
+        runner_up: 0.0,
+        candidates: (colours.into_iter())
+            .map(|colour| TextColourCandidate { colour, score: 0.0 })
+            .collect(),
+        reason: Some(EstimateReason::VeryThinText),
+    }
 }
 
 /// Why the finder has no answer.
@@ -191,6 +226,9 @@ pub(crate) struct FoundText {
     /// The colour changes so quickly along the letters that something behind
     /// them could be missed.
     pub(crate) steep: bool,
+    /// The strongest text colour, when the text is a hairline that hardly
+    /// reaches it. Blur has then changed `colour` too.
+    pub(crate) faint: Option<Rgb8>,
 }
 
 /// How pixels near the text are treated. Both are settings of the check.
@@ -888,8 +926,26 @@ impl TextFinder {
             // In text of one colour, a change inside a letter is not a gradient.
             rejected: rejected || (steep && colours.is_none()),
             steep,
+            faint: (typical_depth <= HAIRLINE_DEPTH)
+                .then(|| self.unreached(&text, colour))
+                .flatten(),
             text: grid.within(self.area).map(|index| text[index]).collect(),
         }
+    }
+
+    /// The strongest colour of the text in the area, when `colour` is another one
+    /// or when few of the pixels have the strongest.
+    fn unreached(&self, text: &[bool], colour: Rgb8) -> Option<Rgb8> {
+        let pixels: Vec<usize> = (self.grid.within(self.area))
+            .filter(|&index| text[index])
+            .collect();
+        let strongest = self.unblurred(pixels.iter().copied())?;
+        let reached = (pixels.iter())
+            .filter(|&&index| is_same(self.grid.pixels[index], strongest))
+            .count() as f64;
+        let is_clear = is_same(bytes(colour), strongest)
+            && reached >= MIN_STRONGEST_SHARE * pixels.len() as f64;
+        (!is_clear).then_some(rgb(strongest))
     }
 
     /// The colour of some text. Blurred edges are dimmer than the real colour,
@@ -1130,6 +1186,11 @@ impl ColourCounts {
     }
 }
 
+/// Whether two colours are close enough to count as the same.
+fn is_same(a: [u8; 3], b: [u8; 3]) -> bool {
+    distance(a, b) <= DEFAULT_TEXT_TOLERANCE
+}
+
 fn bytes(colour: Rgb8) -> [u8; 3] {
     [colour.r, colour.g, colour.b]
 }
@@ -1148,7 +1209,7 @@ fn brightness([r, g, b]: [u8; 3]) -> f64 {
 /// gradient look lighter than it is. Hairlines need more pixels, as nearly all
 /// of them are blurred.
 fn patch(typical_depth: f64, changes_colour: bool) -> usize {
-    if typical_depth <= 1.0 {
+    if typical_depth <= HAIRLINE_DEPTH {
         return if changes_colour { 4 } else { 5 };
     }
     (typical_depth as usize + 1).max(if changes_colour { 3 } else { 4 })
@@ -2651,6 +2712,126 @@ mod tests {
     fn an_equal_change_both_ways_is_described_from_top_to_bottom() {
         let both = change((8, 8), |x, y| (100 + 5 * x + 5 * y) as u8).expect("changes");
         assert_eq!(both.change, ColourChange::TopToBottom);
+    }
+
+    // Hairlines whose colour blur may have changed (`docs/THIN-FIX-DESIGN.md`,
+    // fix 1).
+
+    /// Upright strokes of these greys on grey 200, `pitch` px apart.
+    fn hairlines(
+        (width, height, pitch): (usize, usize, usize),
+        greys: &[u8],
+    ) -> TextColourEstimate {
+        let (across, down) = (pitch * (greys.len() + 2), height + 20);
+        let bytes = frame_bytes(across as u32, down as u32, |x, y| {
+            let inside = (10..10 + height).contains(&y) && x % pitch < width;
+            match greys.get((x / pitch).wrapping_sub(1)) {
+                Some(&ink) if inside => grey(ink),
+                _ => grey(200),
+            }
+        });
+        let frame = Frame::new(across as u32, down as u32, &bytes).expect("frame");
+        let area = AreaBox {
+            x: 4,
+            y: 4,
+            width: across as u32 - 8,
+            height: down as u32 - 8,
+            angle: 0.0,
+        };
+        estimate_area_colour(&frame, area, &mut AreaMemory::default()).expect("estimate")
+    }
+
+    /// Ten strokes, 40 px high and 10 px apart.
+    fn ten_strokes(width: usize, greys: [u8; 10]) -> TextColourEstimate {
+        hairlines((width, 40, 10), &greys)
+    }
+
+    fn assert_low(estimate: &TextColourEstimate, expected: &[u8]) {
+        assert_eq!(estimate.confidence, TextColourConfidence::Low);
+        assert_eq!(estimate.reason, Some(EstimateReason::VeryThinText));
+        let colours: Vec<Rgb8> = (estimate.candidates.iter()).map(|c| c.colour).collect();
+        let expected: Vec<Rgb8> = expected.iter().map(|&v| rgb(grey(v))).collect();
+        assert_eq!(colours, expected);
+        assert_eq!(estimate.colour, expected.first().copied());
+    }
+
+    fn assert_high(estimate: &TextColourEstimate, expected: u8) {
+        assert_eq!(estimate.confidence, TextColourConfidence::High);
+        assert_eq!(estimate.reason, None);
+        assert_eq!(estimate.colour, Some(rgb(grey(expected))));
+    }
+
+    #[test]
+    fn a_hairline_colour_far_from_its_strongest_is_low() {
+        // 400 pixels, so the strongest quarter is 100, all from the 120 of grey
+        // 40. The commonest is 100, which is 60 away.
+        assert_low(
+            &ten_strokes(1, [100, 100, 40, 100, 100, 40, 100, 100, 40, 100]),
+            &[40, 100],
+        );
+    }
+
+    #[test]
+    fn a_hairline_colour_that_the_strokes_reach_is_high() {
+        // Commonest and strongest are both 0, with 240 of 400 pixels.
+        assert_high(&ten_strokes(1, [0, 0, 100, 0, 100, 0, 100, 0, 100, 0]), 0);
+    }
+
+    #[test]
+    fn a_hairline_colour_may_be_12_from_its_strongest() {
+        // 3 strokes of 40 are 30% of the pixels, so only the distance decides.
+        let with = |v: u8| ten_strokes(1, [v, v, 40, v, v, 40, v, v, 40, v]);
+        assert_high(&with(52), 52);
+        assert_low(&with(53), &[40, 53]);
+    }
+
+    #[test]
+    fn a_hairline_must_hold_its_strongest_colour_in_a_fifth_of_its_pixels() {
+        // 100 pixels: `strong` of grey 0, then grey 13 and lighter, over 12
+        // away. The strongest quarter is 25 pixels and its middle is grey 0.
+        let faint = |strong: usize, depth: f64| {
+            let finder = finder((100, 1), grey(200), |x, _| {
+                grey(if x < strong { 0 } else { 13 })
+            });
+            let letters = Letters {
+                text: vec![true; 100],
+                typical_depth: depth,
+                rejected: false,
+                steep: false,
+            };
+            finder.describe(letters, Rgb8::BLACK).faint
+        };
+        assert_eq!(faint(20, 1.0), None);
+        assert_eq!(faint(19, 1.0), Some(Rgb8::BLACK));
+        // The middle of two shapes 1 and 2 deep is not a hairline.
+        assert_eq!(faint(19, 1.5), None);
+    }
+
+    #[test]
+    fn suggestions_for_a_hairline_that_are_the_same_colour_are_given_once() {
+        // 40 strokes of 10 pixels. Six are 0 and one is 12: 70 of 400 pixels are
+        // within 12 of the strongest, 17.5%. The strongest quarter is 100
+        // pixels, 60 of them 0, so its middle is 0. The commonest shades are 0
+        // to 15 with 120 pixels: 60 of 0, 10 of 12 and 50 of 13, middle 12.
+        let greys = [
+            [0; 6].as_slice(),
+            &[12],
+            &[13; 5],
+            &[20; 10],
+            &[36; 10],
+            &[52; 8],
+        ]
+        .concat();
+        assert_low(&hairlines((1, 10, 5), &greys), &[0]);
+    }
+
+    #[test]
+    fn strokes_three_wide_are_not_hairlines() {
+        // The colours of the first case, two deep: as before, the commonest.
+        assert_high(
+            &ten_strokes(3, [100, 100, 40, 100, 100, 40, 100, 100, 40, 100]),
+            100,
+        );
     }
 
     /// Design section 5, "Thin strokes": an 80 x 80 white image with three

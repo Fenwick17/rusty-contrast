@@ -186,9 +186,7 @@ const controller = createCanvasController({
     state.preview = rect;
   },
   onUpdateArea: (area) => {
-    state.areas = state.areas.map((current) =>
-      current.id === area.id ? area : current,
-    );
+    updateArea(area);
     scheduleEstimate(area.id);
   },
   onAddArea: (rect) => {
@@ -983,11 +981,16 @@ function applySwatch(colour) {
     colourEstimated: false,
     colourSuggested: false,
     colourCandidates: [],
+    thinText: false,
   });
   render();
   scheduleAnalysis();
   announce(`Area ${index + 1} colour set to ${colour}`, { immediate: true });
 }
+
+/** The note for text so thin that blur may have changed its colour. */
+const THIN_TEXT_NOTE =
+  'This text is very thin, so the detected colour may be off. Check it or type your own.';
 
 /** Apply a low-confidence candidate the person chose, then focus the field. */
 function applySuggestion(areaId, colour) {
@@ -1030,6 +1033,7 @@ function confirmColour(areaId) {
     colourEstimated: false,
     colourSuggested: false,
     colourCandidates: [],
+    thinText: false,
   });
   const item = areaList.querySelector(`li[data-area-id="${areaId}"]`);
   const field = item?.querySelector('[data-field="colour"]');
@@ -1050,6 +1054,13 @@ function candidateColours(estimate) {
   return estimate.candidates
     .map((candidate) => candidate?.colour)
     .filter((colour) => typeof colour === 'string' && colour !== '');
+}
+
+/** True when an estimate is uncertain only because the text is so thin. */
+function isThinText(estimate) {
+  return (
+    estimate?.confidence === 'low' && estimate.reason === 'very_thin_text'
+  );
 }
 
 /** True when two candidate lists hold the same colours in the same order. */
@@ -1077,6 +1088,14 @@ async function estimateForBox({ x, y, width, height, angle }) {
   } catch {
     return { colour: null, confidence: 'none', score: 0, runner_up: 0 };
   }
+}
+
+/** True when two areas have the same box. */
+function sameBox(left, right) {
+  return (
+    ['x', 'y', 'width', 'height'].every((key) => left[key] === right[key]) &&
+    (left.angle ?? 0) === (right.angle ?? 0)
+  );
 }
 
 /** Cancel a pending automatic colour estimate for one area. */
@@ -1155,10 +1174,7 @@ async function runEstimate(areaId, { explicit = false } = {}) {
   ) {
     return;
   }
-  if (
-    ['x', 'y', 'width', 'height'].some((key) => area[key] !== before[key]) ||
-    (area.angle ?? 0) !== (before.angle ?? 0)
-  ) {
+  if (!sameBox(area, before)) {
     // A moved box has its own automatic estimate on the way. That one never
     // replaces a typed colour, so a request from the button is run again.
     if (explicit) {
@@ -1171,6 +1187,7 @@ async function runEstimate(areaId, { explicit = false } = {}) {
     estimate.confidence === 'high' && typeof estimate.colour === 'string';
   const candidates = candidateColours(estimate);
   const low = estimate.confidence === 'low' && candidates.length > 0;
+  const thinText = low && isThinText(estimate);
 
   if (high) {
     const nextColour = estimate.colour;
@@ -1186,6 +1203,7 @@ async function runEstimate(areaId, { explicit = false } = {}) {
         colourEstimated: true,
         colourSuggested: false,
         colourCandidates: [],
+        thinText: false,
       });
       render();
       scheduleAnalysis();
@@ -1207,6 +1225,10 @@ async function runEstimate(areaId, { explicit = false } = {}) {
   // Low or None. A user colour is never changed, even by the explicit button.
   if (userColour) {
     if (explicit) {
+      if (area.thinText) {
+        updateArea({ ...area, thinText: false });
+        render();
+      }
       announce(`${name}: could not estimate the text colour. Set it yourself.`, {
         immediate: true,
       });
@@ -1219,6 +1241,7 @@ async function runEstimate(areaId, { explicit = false } = {}) {
     area.colour !== null ||
     area.colourEstimated === true ||
     area.colourSuggested === true ||
+    (area.thinText === true) !== thinText ||
     !sameCandidates(area.colourCandidates, nextCandidates);
   if (changed) {
     updateArea({
@@ -1227,18 +1250,18 @@ async function runEstimate(areaId, { explicit = false } = {}) {
       colourEstimated: false,
       colourSuggested: false,
       colourCandidates: nextCandidates,
+      thinText,
     });
     render();
     scheduleAnalysis();
   }
+  const message = thinText
+    ? `${name}: ${THIN_TEXT_NOTE}`
+    : `${name}: could not estimate the text colour. Set it yourself.`;
   if (explicit) {
-    announce(`${name}: could not estimate the text colour. Set it yourself.`, {
-      immediate: true,
-    });
+    announce(message, { immediate: true });
   } else if (changed) {
-    announceEstimate(
-      `${name}: could not estimate the text colour. Set it yourself.`,
-    );
+    announceEstimate(message);
   }
 }
 
@@ -1282,6 +1305,7 @@ function addFoundLines(lines, warnings = []) {
         colourEstimated: high,
         colourCandidates:
           estimate.confidence === 'low' ? candidateColours(estimate) : [],
+        thinText: isThinText(estimate),
       }),
     );
   }
@@ -1653,6 +1677,13 @@ function rebuildList() {
         : 'colour-help',
     );
 
+    const thinNote = document.createElement('p');
+    thinNote.className = 'thin-note';
+    thinNote.dataset.role = 'thin-note';
+    thinNote.id = `area-${area.id}-thin-note`;
+    thinNote.textContent = THIN_TEXT_NOTE;
+    thinNote.hidden = true;
+
     const suggestions = document.createElement('div');
     suggestions.className = 'colour-suggestions';
     suggestions.dataset.role = 'colour-suggestions';
@@ -1672,7 +1703,14 @@ function rebuildList() {
     suggestionsButtons.setAttribute('aria-labelledby', suggestionsHeading.id);
     suggestions.append(suggestionsHeading, suggestionsHelp, suggestionsButtons);
 
-    colourWrap.append(colourLabel, colourInput, picker, marker, suggestions);
+    colourWrap.append(
+      colourLabel,
+      colourInput,
+      picker,
+      marker,
+      thinNote,
+      suggestions,
+    );
     controls.append(colourWrap);
 
     const outlined = document.createElement('label');
@@ -1852,13 +1890,20 @@ function syncList(skipInput) {
         marker.textContent = text;
       }
     }
+    const thinNote = item.querySelector('[data-role="thin-note"]');
+    const hasThinNote = Boolean(thinNote) && area.thinText === true;
+    if (thinNote) {
+      thinNote.hidden = !hasThinNote;
+    }
     if (colourInput) {
-      colourInput.setAttribute(
-        'aria-describedby',
-        (area.colourEstimated || area.colourSuggested) && marker
-          ? `colour-help ${marker.id}`
-          : 'colour-help',
-      );
+      const ids = ['colour-help'];
+      if ((area.colourEstimated || area.colourSuggested) && marker) {
+        ids.push(marker.id);
+      }
+      if (hasThinNote) {
+        ids.push(thinNote.id);
+      }
+      colourInput.setAttribute('aria-describedby', ids.join(' '));
     }
     const suggestions = item.querySelector('[data-role="colour-suggestions"]');
     if (suggestions) {
@@ -1903,6 +1948,14 @@ function syncList(skipInput) {
         });
       }
       suggestions.hidden = colours.length === 0;
+      const group = suggestions.querySelector(
+        '[data-role="colour-suggestion-buttons"]',
+      );
+      if (hasThinNote) {
+        group.setAttribute('aria-describedby', thinNote.id);
+      } else {
+        group.removeAttribute('aria-describedby');
+      }
     }
     const picker = item.querySelector('[data-field="colour-picker"]');
     if (picker && (picker !== skipInput || !hasUnrenderedEdit(picker))) {
@@ -2047,6 +2100,7 @@ function addArea(rect) {
       colourCandidates: Array.isArray(rect.colourCandidates)
         ? rect.colourCandidates
         : [],
+      thinText: rect.thinText === true,
     },
     image.width,
     image.height,
@@ -2089,7 +2143,16 @@ function deleteArea(id) {
 }
 
 function updateArea(nextArea) {
-  state.areas = state.areas.map((area) => (area.id === nextArea.id ? nextArea : area));
+  state.areas = state.areas.map((area) =>
+    area.id === nextArea.id ? withoutOldThinNote(area, nextArea) : area,
+  );
+}
+
+/** The note for thin text is about one box, so it goes when the box changes. */
+function withoutOldThinNote(area, nextArea) {
+  return nextArea.thinText && !sameBox(area, nextArea)
+    ? { ...nextArea, thinText: false }
+    : nextArea;
 }
 
 function buildRequest() {
@@ -2279,6 +2342,7 @@ function handleAreaInput(event, commit) {
         colourEstimated: false,
         colourSuggested: false,
         colourCandidates: [],
+        thinText: false,
       });
       render({ skipInput: target });
       scheduleAnalysis({ immediate: commit });
@@ -2300,6 +2364,7 @@ function handleAreaInput(event, commit) {
       colourEstimated: false,
       colourSuggested: false,
       colourCandidates: [],
+      thinText: false,
     });
     render({ skipInput: target });
     scheduleAnalysis({ immediate: commit });

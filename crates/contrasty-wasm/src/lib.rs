@@ -27,8 +27,8 @@ use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hasher};
 
 use contrasty_core::{
-    AreaBox, AreaMemory, DetectConfig, DetectorParams, FlatArea, FlatConfig, Frame, ModelBox, Rgb8,
-    boxes_from_map as core_boxes_from_map, build_flat_report, check_flat_again,
+    AreaBox, AreaMemory, DetectConfig, DetectorParams, EstimateReason, FlatArea, FlatConfig, Frame,
+    ModelBox, Rgb8, boxes_from_map as core_boxes_from_map, build_flat_report, check_flat_again,
     detector_input_size as core_detector_input_size, dominant_colours as core_dominant_colours,
     estimate_area_colour as core_estimate_area_colour, hex_colour,
     prepare_input as core_prepare_input, propose_text_areas as core_propose_text_areas,
@@ -487,6 +487,7 @@ struct TextColourJson {
     score: f64,
     runner_up: f64,
     candidates: Vec<TextColourCandidateJson>,
+    reason: Option<&'static str>,
 }
 
 /// Estimate the text colour inside one area and return it as JSON.
@@ -494,7 +495,9 @@ struct TextColourJson {
 /// `rgba` must be exactly `width * height * 4` bytes. The area is given in
 /// image pixels and must be fully inside the image. The JSON shape is
 /// `{ "colour": "#rrggbb" | null, "confidence": "high" | "low" | "none",
-/// "score", "runner_up", "candidates": [{ "colour", "score" }] }`. The
+/// "score", "runner_up", "candidates": [{ "colour", "score" }],
+/// "reason": "very_thin_text" | null }`. A `reason` says why clear text still
+/// has only a low-confidence estimate, whose candidates are not scored. The
 /// `candidates` array holds up to two of the highest-scoring candidates that
 /// survived Method C's removals, in descending score order, so a caller can
 /// offer them as suggestions when the estimate is uncertain. The estimate is
@@ -602,6 +605,7 @@ fn estimate_in_area(rgba: &[u8], width: u32, height: u32, area: AreaBox) -> Resu
                 score: candidate.score,
             })
             .collect(),
+        reason: estimate.reason.map(EstimateReason::label),
     };
     serde_json::to_string(&json)
         .map_err(|error| format!("could not serialise text colour: {error}"))
@@ -779,6 +783,35 @@ mod tests {
         assert_eq!(value["candidates"].as_array().map(Vec::len), Some(1));
         assert_eq!(value["candidates"][0]["colour"], "#000000");
         assert_eq!(value["candidates"][0]["score"], 0.5);
+    }
+
+    #[test]
+    fn text_colour_says_when_the_text_is_too_thin() {
+        // The first two hand cases of fix 1 in `docs/THIN-FIX-DESIGN.md`: ten
+        // strokes, 1 px wide and 40 px high, on grey 200.
+        let estimate = |greys: [u8; 10]| -> serde_json::Value {
+            let rgba: Vec<u8> = (0..60)
+                .flat_map(|y| (0..120).map(move |x: usize| (x, y)))
+                .flat_map(|(x, y)| {
+                    let stroke = (10..110).contains(&x) && x % 10 == 0 && (10..50).contains(&y);
+                    let v = if stroke { greys[x / 10 - 1] } else { 200 };
+                    [v, v, v, 255]
+                })
+                .collect();
+            let json =
+                estimate_text_colour_impl(&rgba, 120, 60, 4, 4, 112, 52).expect("valid estimate");
+            serde_json::from_str(&json).expect("valid JSON")
+        };
+        let thin = estimate([100, 100, 40, 100, 100, 40, 100, 100, 40, 100]);
+        assert_eq!(thin["reason"], "very_thin_text");
+        assert_eq!(thin["confidence"], "low");
+        assert_eq!(thin["colour"], "#282828");
+        assert_eq!(thin["candidates"][0]["colour"], "#282828");
+        assert_eq!(thin["candidates"][1]["colour"], "#646464");
+        let clear = estimate([0, 0, 100, 0, 100, 0, 100, 0, 100, 0]);
+        assert_eq!(clear.get("reason"), Some(&serde_json::Value::Null));
+        assert_eq!(clear["confidence"], "high");
+        assert_eq!(clear["colour"], "#000000");
     }
 
     #[test]

@@ -84,6 +84,27 @@ impl TextColourConfidence {
     }
 }
 
+/// Why an estimate is less certain than the text it comes from suggests.
+///
+/// It is about the estimate and never part of a check or a report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum EstimateReason {
+    /// The strokes are so thin that blur may have changed all of their pixels.
+    VeryThinText,
+}
+
+impl EstimateReason {
+    /// The code used in JSON output.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::VeryThinText => "very_thin_text",
+        }
+    }
+}
+
 /// Why a text colour could not be estimated.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
@@ -121,7 +142,8 @@ pub enum TextColourError {
 pub struct TextColourCandidate {
     /// The candidate colour.
     pub colour: Rgb8,
-    /// The candidate's `inside share - ring share`.
+    /// The candidate's `inside share - ring share`. It is 0 for the colours of
+    /// [`EstimateReason::VeryThinText`], which are not scored.
     pub score: f64,
 }
 
@@ -139,8 +161,11 @@ pub struct TextColourEstimate {
     pub runner_up: f64,
     /// Up to two highest-scoring candidates that survived the removals, in
     /// descending score order. Ties are broken by colour value, ascending.
-    /// Empty when no candidate remained.
+    /// Empty when no candidate remained. For [`EstimateReason::VeryThinText`]
+    /// they are the strongest and the commonest colour of the text instead.
     pub candidates: Vec<TextColourCandidate>,
+    /// Why a clear answer was lowered to [`TextColourConfidence::Low`].
+    pub reason: Option<EstimateReason>,
 }
 
 impl TextColourEstimate {
@@ -151,6 +176,7 @@ impl TextColourEstimate {
             score: 0.0,
             runner_up: 0.0,
             candidates: Vec::new(),
+            reason: None,
         }
     }
 }
@@ -281,6 +307,7 @@ fn estimate_in(picture: &impl Picture, image_height: u32, area: AreaBox) -> Text
                 score: best.score,
                 runner_up,
                 candidates,
+                reason: None,
             }
         }
     }
