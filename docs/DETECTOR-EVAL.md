@@ -3949,3 +3949,85 @@ probe that was not committed counted their failing pixels more than 2 px from th
 - Others lie on the line but are not joined to a full-colour pixel.
 
 The other 12 are on the followed route, which this change does not touch. These are causes, not a proposal: nothing was tuned.
+
+## Fixes for thin text (pre-registered 2026-12-19)
+
+Copied from "Registered experiment" in `docs/THIN-FIX-DESIGN.md` (commit 4994dd9) before any run. The rules of each fix, their constants and
+their hand tests stay in that document: fix 1 is E1, fix 2 is A2, B2 and B3, fix 3 is C1. Fix 4 is design only and is not registered here.
+
+One fix at a time, each on its own branch from `main`, in that order. A fix that ships becomes part of the next baseline.
+
+**Words.** *Wrong High*: High and more than 16 off in any channel. *Wrong PASS*: PASS when over 5% of the true background fails. *Wrong FAIL*: FAIL when at most 5% does.
+*Right result*: a right PASS or FAIL. *New*: not so on `main` for the same check.
+
+**Sets**
+
+| Set | Checks |
+|---|---|
+| Sweep A, 6 pictures | Model and hand-style box, typed and estimated, 4.5:1 and 3:1 |
+| Sweep A saved again in memory, quality 90 and 75 (Pillow, 4:2:0, as in the diagnosis), 12 pictures | The same |
+| Drawn sets of the background audit | 600 cases as PNG and JPEG, 1,200 checks, typed **and** estimated |
+| Box sizes: 54 lines at 0.7 to 1.3 | 378 checks, typed; and the estimated colour at each |
+| Corpus, `--gradient --real` | 378 boxes |
+| **Held out:** sweeps B and C, 8 pictures | As sweep A. Boxes that do not overlap the word are ignored. Truth comes from the clean photos |
+| **Held out, fully blind:** sweeps D, E and F | As sweep A. See "Held-out sweeps D, E and F" |
+
+**Rules. All must hold, or the fix does not ship:**
+
+1. No new wrong High on any set.
+2. No new wrong PASS on any set.
+3. Losses, rounded down, for each of: drawn sets, sweep A with its copies, held-out. **Adam, 2026-12-19, before any run:** the two kinds are counted separately.
+   - **Lost verdicts:** at most 2% of today's right PASS and FAIL results, typed and estimated counted separately. Typed on the drawn sets: 2% of 763 is **15**. On the held-out set it
+     rounds down to 0, so one lost result fails the rule.
+   - **Downgrades:** at most 10% of today's right estimated High results become Low. The verdict that goes with the colour is not counted again as lost. High to no colour at
+     all is a lost verdict, not a downgrade.
+   - *Right High* is High within 16 of the text's colour. Gradient text has no single colour, so there it is High with a right verdict.
+   - **Adam, 2026-12-19, before fix 1 runs:** "A right verdict that depended on a wrong High is neither a lost verdict nor a downgrade. It is listed separately in the results."
+4. Box-size table and corpus: nothing changes except the cells named below.
+5. The fix does what it is for (next table), on both boxes.
+6. Held-out, once per round, and only when 1 to 5 hold. `main` and the fix are scored in the same run. Rules 1 to 3 apply.
+
+| Fix | Must happen in sweep A | Cells that may change |
+|---|---|---|
+| 1 | 60 px is not High, as it is and at quality 90 and 75. 100 px stays High as it is | Estimated colour of `photo-contrast-small.jpg` line 2 (the one hairline in the corpus), at any box: High to Low only |
+| 2 | 250 and 200 px: typed PASS at both thresholds; estimated High within 16 of `#000000` and PASS | None |
+| 3 | 100 px typed at 4.5:1: CAN'T CONFIRM | Typed `photo-contrast-small.jpg` line 2 at 0.7 (14.12%): FAIL to CAN'T CONFIRM. In `--real`, the same change for that line only |
+
+**Known before the run**
+
+- **Fix 1 should now pass rule 3, but that is not certain.** The forecast is about 17 downgrades on the drawn sets, so it needs at least 170 right High results there. They
+  have not been counted on today's `main`.
+- The pixel counts suggest that `main` already gives wrong High colours on re-saved copies: at 100 px the reported blue is 19 and 27 off at quality 90 and 75. The fixes do not
+  correct that, and rule 1 counts only new ones.
+
+### Stop
+
+Nothing is tuned after a result. At most two rounds per fix:
+
+- Fix 1: no second round is planned. If rule 3 fails, it stops.
+- Fix 2: if 2b or 2c breaks a rule, round 2 is 2a alone. If 2a breaks one, it stops.
+- Fix 3: no second round. The plain route is left to fix 4.
+- If a held-out rule fails, the fix is rejected and there is no further held-out run for it.
+
+### Held-out sweeps D, E and F (Adam, 2026-12-19)
+
+- **Fix 2 must not ship until sweepD (the dot patch) exists and its truth block is written in `truth.md`.** Its held-out round waits for that.
+- **Fix 3 must not run at all until sweepE exists.**
+- Sweeps D, E and F are fully blind. Nobody opens their pictures, areas files or truth blocks until the rules for that fix are committed, and then only in its held-out round.
+- Fix 1 is scored on B and C; fix 2 on B, C, D and F; fix 3 and fix 4 on all five. This assumes that E is thin text that truly fails and F the word with two dots, as asked for below.
+
+### Readings taken before the first run
+
+The text above does not say these. They were fixed before anything was measured.
+
+- **Gradient text** is every case of `gradient-dev` whose fill is not `solid`. Its wrong High is High with a wrong verdict, the counterpart of its right
+  High. High with CAN'T CONFIRM is neither and is counted apart. How many are more than 16 from the one colour stored for the case is
+  also given, for information.
+- **No colour** is every estimate that is not High, because the page then fills in nothing and does not measure. Low and none are counted apart.
+- **Estimated verdicts** are judged against the true background and the true text colour, also when the estimated colour is wrong.
+- **Re-saved copies** keep the boxes and the truth (letters, edges, clean photo) of the picture they were made from. Only the picture that the
+  app sees is different. Otherwise JPEG noise would count as letters.
+- **Word box:** round the pixels that are at least half covered. A model box that shares no pixel with it is ignored. If none is left, the word box
+  itself takes the place of the model box, as for a missed word in `docs/THIN-SWEEP.md`.
+- **Box sizes and corpus** have no true background. Their verdicts are counted, not judged right or wrong. Their colours are judged, against
+  the labelled colour.

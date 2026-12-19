@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use contrasty_core::report::AreaBox;
 use contrasty_core::{
     AreaMemory, BAND_FAIL, BAND_SEVERE, CLASS_BACKGROUND, CLASS_TEXT, FlatArea, FlatConfig, Frame,
@@ -17,6 +17,7 @@ use serde::Serialize;
 use crate::background_audit::write;
 use crate::colour_estimate::box_pixels;
 use crate::confirm_limit::{load_areas, load_rgba};
+use crate::tally::{Tally, answer, outcome};
 
 /// Coverage below this is no text.
 const MIN_COVERAGE: f64 = 0.1;
@@ -222,6 +223,8 @@ struct AppLine {
     threshold: f64,
     numbers: Numbers,
     reason: Option<String>,
+    /// The verdict against the true background.
+    outcome: Option<&'static str>,
     followed: bool,
     text: usize,
     background: usize,
@@ -236,6 +239,8 @@ struct AppLine {
 struct Estimate {
     colour: Option<String>,
     confidence: &'static str,
+    /// Whether it is High and right.
+    answer: &'static str,
     suggestions: Vec<String>,
     /// Place of the true colour among the 5-bit colours of the box, by size.
     place: usize,
@@ -244,7 +249,7 @@ struct Estimate {
 
 #[derive(Debug, Serialize)]
 struct Line {
-    image: &'static str,
+    image: String,
     line: usize,
     area: [u32; 4],
     letters_pct: Option<f64>,
@@ -305,6 +310,7 @@ fn estimate(frame: &Frame, area: AreaBox, truth: Rgb8) -> Result<(Estimate, Opti
         Estimate {
             colour: found.colour.map(hex_colour),
             confidence: found.confidence.label(),
+            answer: answer(found.confidence, found.colour, truth),
             suggestions: (found.candidates.iter())
                 .map(|c| hex_colour(c.colour))
                 .collect(),
@@ -366,6 +372,7 @@ fn check(
             verdict: f.status.label(),
         },
         reason: f.reason.map(|reason| format!("{reason:?}")),
+        outcome: None,
         // The one-colour route counts exactly the pixels of the typed colour as text.
         followed: f.text_pixel_count
             != pixels_of(bounds)
@@ -387,14 +394,17 @@ fn close(frame: &Frame, x: u32, y: u32, colour: Rgb8, tolerance: u8) -> bool {
     })
 }
 
+/// Check one box. The app sees `seen`, which is `last` or a copy of it saved again. The
+/// truth always comes from `last`, because the noise of a copy would count as letters.
 fn check_line(
-    image: &'static str,
+    image: &str,
     line: usize,
+    seen: &Picture,
     last: &Picture,
     clean: Option<&Picture>,
     (area, text, config): (AreaBox, Rgb8, &FlatConfig),
 ) -> Result<Line> {
-    let frame = Frame::new(last.width, last.height, &last.rgba)?;
+    let frame = Frame::new(seen.width, seen.height, &seen.rgba)?;
     let map = clean.map(|clean| truth_map(clean, last, area, text));
     let ratios: Vec<f64> = clean.map_or_else(Vec::new, |clean| {
         pixels_of(area)
@@ -456,8 +466,13 @@ fn check_line(
             app.push(check(&frame, flat, &config, "estimated", truth)?);
         }
     }
+    for check in &mut app {
+        check.outcome = (true_lines.iter())
+            .find(|t| t.threshold == check.threshold)
+            .map(|t| outcome(check.numbers.verdict, t.numbers.failing_pct));
+    }
     Ok(Line {
-        image,
+        image: image.to_string(),
         line,
         area: [area.x, area.y, area.width, area.height],
         letters_pct: share(Truth::Letter),
@@ -504,7 +519,14 @@ pub fn run(repo_root: &Path, dir: &Path) -> Result<()> {
         let clean = used.then(|| moved(&clean, shift));
         let lines = (boxes.iter().enumerate())
             .map(|(i, &area)| {
-                check_line(image, i + 1, &last, clean.as_ref(), (area, text, &config))
+                check_line(
+                    image,
+                    i + 1,
+                    &last,
+                    &last,
+                    clean.as_ref(),
+                    (area, text, &config),
+                )
             })
             .collect::<Result<Vec<_>>>()?;
         results.push(ImageResult {
@@ -542,9 +564,80 @@ fn moved(clean: &Picture, (dx, dy): (i32, i32)) -> Picture {
 }
 
 /// The thin-text sweep (`docs/THIN-SWEEP.md`): one word at several sizes on one photo.
-const SWEEP_CLEAN: &str = "sweep.jpg";
-const SWEEP: [&str; 6] = ["250", "200", "150", "100", "60", "mont-250"];
-const SWEEP_TEXT: Rgb8 = Rgb8::new(0, 0, 0);
+/// Sweep A is `sweep.jpg` and `sweep-<size>.jpg`, sweep B is `sweepB.jpg` and so on.
+fn sweep_prefix(name: &str) -> Result<String> {
+    match name.as_bytes() {
+        b"A" => Ok("sweep".to_string()),
+        [b'B'..=b'Z'] => Ok(format!("sweep{name}")),
+        _ => bail!("a sweep is named by one capital letter, not {name:?}"),
+    }
+}
+
+/// The pictures of a sweep among the files of a folder, largest text first and then
+/// those named after a font.
+fn sweep_images(files: &[String], prefix: &str) -> Vec<String> {
+    let mut images: Vec<String> = (files.iter())
+        .filter_map(|file| {
+            let image = file.strip_prefix(prefix)?.strip_prefix('-')?;
+            Some(image.strip_suffix(".jpg")?.to_string())
+        })
+        .collect();
+    images.sort_by_key(|image| {
+        let size = std::cmp::Reverse(image.parse::<u32>().unwrap_or(0));
+        (size, image.clone())
+    });
+    images
+}
+
+/// The text colour of a sweep in `truth.md`: the one colour on the first line of its
+/// block that starts with "text colour".
+fn sweep_text(truth: &str, name: &str) -> Result<Rgb8> {
+    let heading = |line: &str| -> Option<String> {
+        let mut words = line.trim_start_matches(['#', ' ']).split_whitespace();
+        (words.next() == Some("SWEEP")).then(|| match words.next() {
+            Some(word) if sweep_prefix(word).is_ok() => word.to_string(),
+            _ => "A".to_string(),
+        })
+    };
+    let line = (truth.lines())
+        .skip_while(|line| heading(line).as_deref() != Some(name))
+        .skip(1)
+        .take_while(|line| !line.starts_with('#') && heading(line).is_none())
+        .map(|line| line.trim_start_matches(['*', '-', ' ']).to_lowercase())
+        .find(|line| line.starts_with("text colour"))
+        .with_context(|| format!("truth.md gives no text colour for sweep {name}"))?;
+    let colours: Vec<&str> = (line.match_indices('#'))
+        .filter_map(|(at, _)| line.get(at..at + 7))
+        .collect();
+    let [colour] = colours[..] else {
+        bail!("sweep {name} needs one text colour in truth.md");
+    };
+    Ok(Rgb8::from_hex(colour)?)
+}
+
+/// The JPEG qualities of the copies. Pillow saves them, with 4:2:0 colour.
+const COPIES: [u8; 2] = [90, 75];
+
+/// The picture saved again as JPEG in memory, and read back as the app reads it.
+fn saved_again(repo_root: &Path, path: &Path, quality: u8) -> Result<Picture> {
+    let output = std::process::Command::new("python3")
+        .arg(repo_root.join("tools/detector-eval/resave.py"))
+        .args([path.as_os_str(), quality.to_string().as_ref()])
+        .output()
+        .context("running python3")?;
+    ensure!(
+        output.status.success(),
+        "resave.py: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let rgb = image::load_from_memory(&output.stdout)?.to_rgb8();
+    Ok(Picture {
+        width: rgb.width(),
+        height: rgb.height(),
+        rgba: rgb.pixels().flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+    })
+}
+
 /// Half covered or more is text-coloured. Very thin strokes never reach the full colour.
 const SOLID: f64 = 0.5;
 /// A hand-drawn box is this much of the text's height larger on every side.
@@ -552,7 +645,8 @@ const HAND: f64 = 0.12;
 /// Channel levels, on average, by which a pixel must change to count as changed.
 const CHANGED: i32 = 10;
 
-/// The box round every pixel that the text covers at least half.
+/// The box round every pixel that the text covers at least half. A pixel that hardly
+/// changed is no text: on a photo as dark as the text, noise alone looks like coverage.
 fn text_box(clean: &Picture, last: &Picture, text: Rgb8) -> Option<AreaBox> {
     let whole = AreaBox {
         x: 0,
@@ -562,7 +656,10 @@ fn text_box(clean: &Picture, last: &Picture, text: Rgb8) -> Option<AreaBox> {
         angle: 0.0,
     };
     let solid: Vec<(u32, u32)> = pixels_of(whole)
-        .filter(|&(x, y)| coverage(clean.at(x, y), last.at(x, y), text) >= SOLID)
+        .filter(|&(x, y)| {
+            let (clean, last) = (clean.at(x, y), last.at(x, y));
+            distance(clean, last) > 3 * CHANGED && coverage(clean, last, text) >= SOLID
+        })
         .collect();
     let (left, right) = (
         solid.iter().map(|p| p.0).min()?,
@@ -612,14 +709,23 @@ fn stray_letters(clean: &Picture, last: &Picture, area: AreaBox, text: Rgb8) -> 
     (letters.len(), stray)
 }
 
-/// Of the pixels that clearly changed, the share that is lighter than the clean photo.
-fn lighter_share(clean: &Picture, last: &Picture, area: AreaBox) -> f64 {
-    let sum = |c: Rgb8| i32::from(c.r) + i32::from(c.g) + i32::from(c.b);
+/// The difference of the three channels, added up.
+fn distance(a: Rgb8, b: Rgb8) -> i32 {
+    i32::from(a.r.abs_diff(b.r)) + i32::from(a.g.abs_diff(b.g)) + i32::from(a.b.abs_diff(b.b))
+}
+
+/// Of the pixels that clearly changed, the share that moved away from the text colour.
+fn wrong_way_share(clean: &Picture, last: &Picture, area: AreaBox, text: Rgb8) -> f64 {
     let changes: Vec<i32> = pixels_of(area)
-        .map(|(x, y)| sum(last.at(x, y)) - sum(clean.at(x, y)))
+        .map(|(x, y)| distance(last.at(x, y), text) - distance(clean.at(x, y), text))
         .filter(|change| change.abs() > 3 * CHANGED)
         .collect();
     changes.iter().filter(|&&change| change > 0).count() as f64 / changes.len().max(1) as f64
+}
+
+/// Whether two boxes share a pixel.
+fn overlap(a: AreaBox, b: AreaBox) -> bool {
+    a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 }
 
 #[derive(Debug, Serialize)]
@@ -635,82 +741,144 @@ struct SweepBox {
 
 #[derive(Debug, Serialize)]
 struct SweepImage {
-    image: &'static str,
+    image: String,
+    /// The JPEG quality of a copy.
+    quality: Option<u8>,
     difference: f64,
-    lighter_share: f64,
+    wrong_way_share: f64,
     text_box: [u32; 4],
+    /// Boxes of the areas file that do not touch the word.
+    ignored: usize,
     used: bool,
     boxes: Vec<SweepBox>,
 }
 
-/// Check the sweep in `dir` and write `thin-sweep.json`.
+/// Check one sweep in `dir`, as it is or as copies saved again, and write
+/// `thin-sweep.json`, with the name and `copies` in it when they were asked for.
 ///
 /// # Errors
 ///
 /// Returns an error if a file cannot be read, if a picture holds no text, or if its
-/// text is lighter than the clean photo.
-pub fn sweep(repo_root: &Path, dir: &Path) -> Result<()> {
-    let clean = read(dir, SWEEP_CLEAN)?;
-    let mut results = Vec::new();
-    for image in SWEEP {
-        let name = format!("sweep-{image}.jpg");
-        let last = read(dir, &name)?;
-        let same_size = (last.width, last.height) == (clean.width, clean.height);
-        ensure!(same_size, "{name} and the clean photo differ in size");
-        let text = text_box(&clean, &last, SWEEP_TEXT).context("no text")?;
-        let around = grow(text, MARGIN, &last);
-        let lighter = lighter_share(&clean, &last, around);
-        ensure!(
-            lighter < 0.5,
-            "the text of {name} is lighter than the photo"
-        );
-        let off = difference(&clean, &last, &[around], (0, 0), 1);
-        let used = off <= 1.0;
-        let (config, found) = load_areas(&dir.join(format!("{name}.areas.json")))?;
-        let mut boxes: Vec<(&'static str, AreaBox)> =
-            found.iter().map(|&area| ("model", area)).collect();
-        if boxes.is_empty() {
-            boxes.push(("tight", text));
+/// text does not have the colour that `truth.md` gives.
+pub fn sweep(repo_root: &Path, dir: &Path, name: &str, copies: bool) -> Result<()> {
+    let prefix = sweep_prefix(name)?;
+    let truth = std::fs::read_to_string(dir.join("truth.md")).context("reading truth.md")?;
+    let text = sweep_text(&truth, name)?;
+    let files = (std::fs::read_dir(dir)?)
+        .map(|file| Ok(file?.file_name().to_string_lossy().into_owned()))
+        .collect::<Result<Vec<String>>>()?;
+    let images = sweep_images(&files, &prefix);
+    ensure!(!images.is_empty(), "no pictures of sweep {name}");
+    let clean = read(dir, &format!("{prefix}.jpg"))?;
+    let qualities = if copies {
+        COPIES.map(Some).to_vec()
+    } else {
+        vec![None]
+    };
+    let (mut results, mut tally) = (Vec::new(), Tally::default());
+    for image in &images {
+        let path = dir.join(format!("{prefix}-{image}.jpg"));
+        for &quality in &qualities {
+            let result = sweep_image(repo_root, &path, image, &clean, text, quality)?;
+            let copy = quality.map_or(String::new(), |q| format!(", quality {q}"));
+            for line in result.boxes.iter().map(|b| &b.line) {
+                tally.add(&format!("estimated{copy}"), line.estimate.answer);
+                for check in &line.app {
+                    let outcome = check.outcome.context("the truth was not worked out")?;
+                    tally.add(&format!("{}{copy}", check.colour), outcome);
+                }
+            }
+            results.push(result);
         }
-        boxes.push(("hand", hand_box(text, &last)));
-        println!("{name}: difference {off:.4}, lighter {lighter:.3}, truth used: {used}");
-        let boxes = (boxes.into_iter().enumerate())
-            .map(|(i, (kind, area))| {
-                let (letters, stray) = stray_letters(&clean, &last, area, SWEEP_TEXT);
-                let map = truth_map(&clean, &last, area, SWEEP_TEXT);
-                let ratios: Vec<f64> = (pixels_of(area).zip(&map))
-                    .filter(|&(_, &truth)| truth == Truth::Background)
-                    .map(|((x, y), _)| contrast_ratio(SWEEP_TEXT, last.at(x, y)))
-                    .collect();
-                let noisy_truth = (THRESHOLDS.iter())
-                    .map(|&threshold| {
-                        Ok(TrueLine {
-                            threshold,
-                            numbers: numbers(ratios.clone(), threshold)?,
-                        })
-                    })
-                    .collect::<Result<_>>()?;
-                let clean = used.then_some(&clean);
-                let line = check_line(image, i + 1, &last, clean, (area, SWEEP_TEXT, &config))?;
-                Ok(SweepBox {
-                    name: kind,
-                    letters,
-                    stray,
-                    noisy_truth,
-                    line,
-                })
-            })
-            .collect::<Result<Vec<_>>>()?;
-        results.push(SweepImage {
-            image,
-            difference: off,
-            lighter_share: lighter,
-            text_box: [text.x, text.y, text.width, text.height],
-            used,
-            boxes,
-        });
     }
-    write(repo_root, "thin-sweep.json", &results)
+    tally.print();
+    let file = format!(
+        "thin-sweep{}{}.json",
+        if name == "A" {
+            String::new()
+        } else {
+            format!("-{name}")
+        },
+        if copies { "-copies" } else { "" }
+    );
+    write(repo_root, &file, &results)
+}
+
+fn sweep_image(
+    repo_root: &Path,
+    path: &Path,
+    image: &str,
+    clean: &Picture,
+    text_colour: Rgb8,
+    quality: Option<u8>,
+) -> Result<SweepImage> {
+    let dir = path.parent().context("no folder")?;
+    let name = path.file_name().context("no name")?.to_string_lossy();
+    let last = read(dir, &name)?;
+    let same_size = (last.width, last.height) == (clean.width, clean.height);
+    ensure!(same_size, "{name} and the clean photo differ in size");
+    let text = text_box(clean, &last, text_colour).context("no text")?;
+    let around = grow(text, MARGIN, &last);
+    let wrong_way = wrong_way_share(clean, &last, around, text_colour);
+    ensure!(
+        wrong_way < 0.5,
+        "the text of {name} does not have the colour of truth.md"
+    );
+    let off = difference(clean, &last, &[around], (0, 0), 1);
+    let used = off <= 1.0;
+    let (config, found) = load_areas(&dir.join(format!("{name}.areas.json")))?;
+    let mut boxes: Vec<(&'static str, AreaBox)> = (found.iter())
+        .filter(|&&area| overlap(area, text))
+        .map(|&area| ("model", area))
+        .collect();
+    let ignored = found.len() - boxes.len();
+    if boxes.is_empty() {
+        boxes.push(("tight", text));
+    }
+    boxes.push(("hand", hand_box(text, &last)));
+    println!(
+        "{name}: difference {off:.4}, wrong way {wrong_way:.3}, truth used: {used}, boxes ignored: {ignored}"
+    );
+    let copy = (quality.map(|quality| saved_again(repo_root, path, quality))).transpose()?;
+    let seen = copy.as_ref().unwrap_or(&last);
+    let boxes = (boxes.into_iter().enumerate())
+        .map(|(i, (kind, area))| {
+            let (letters, stray) = stray_letters(clean, &last, area, text_colour);
+            let map = truth_map(clean, &last, area, text_colour);
+            let ratios: Vec<f64> = (pixels_of(area).zip(&map))
+                .filter(|&(_, &truth)| truth == Truth::Background)
+                .map(|((x, y), _)| contrast_ratio(text_colour, last.at(x, y)))
+                .collect();
+            let noisy_truth = (THRESHOLDS.iter())
+                .map(|&threshold| {
+                    Ok(TrueLine {
+                        threshold,
+                        numbers: numbers(ratios.clone(), threshold)?,
+                    })
+                })
+                .collect::<Result<_>>()?;
+            let clean = used.then_some(clean);
+            let settings = (area, text_colour, &config);
+            let line = check_line(image, i + 1, seen, &last, clean, settings)?;
+            Ok(SweepBox {
+                name: kind,
+                letters,
+                stray,
+                noisy_truth,
+                line,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(SweepImage {
+        image: image.to_string(),
+        quality,
+        difference: off,
+        wrong_way_share: wrong_way,
+        text_box: [text.x, text.y, text.width, text.height],
+        ignored,
+        used,
+        boxes,
+    })
 }
 
 fn read(dir: &Path, name: &str) -> Result<Picture> {
@@ -853,11 +1021,64 @@ mod tests {
     }
 
     #[test]
-    fn lighter_letters_are_seen() {
+    fn text_of_another_colour_is_seen() {
         let (clean, last) = stroke();
         let whole = area(0, 0, 40, 40);
-        assert_eq!(lighter_share(&clean, &last, whole), 0.0);
-        // The other way round every changed pixel is lighter.
-        assert_eq!(lighter_share(&last, &clean, whole), 1.0);
+        let black = Rgb8::new(0, 0, 0);
+        assert_eq!(wrong_way_share(&clean, &last, whole, black), 0.0);
+        // Dark letters move away from white.
+        assert_eq!(wrong_way_share(&clean, &last, whole, WHITE), 1.0);
+    }
+
+    #[test]
+    fn noise_on_a_photo_as_dark_as_the_text_is_not_text() {
+        // Coverage (6 - 2) / 6 = 0.67 of black, but only 4 levels a channel.
+        let clean = picture(9, 9, |_, _| Rgb8::new(6, 6, 6));
+        let last = picture(9, 9, |_, _| Rgb8::new(2, 2, 2));
+        assert!(text_box(&clean, &last, Rgb8::new(0, 0, 0)).is_none());
+    }
+
+    #[test]
+    fn a_stray_box_shares_no_pixel_with_the_word() {
+        let word = area(10, 10, 20, 5);
+        assert!(overlap(word, area(29, 14, 4, 4)));
+        // Touching sides share nothing.
+        assert!(!overlap(word, area(30, 10, 4, 4)));
+        assert!(!overlap(word, area(10, 15, 4, 4)));
+        assert!(!overlap(word, area(0, 0, 10, 40)));
+    }
+
+    #[test]
+    fn a_sweep_is_found_by_its_name() {
+        let files = [
+            "sweep.jpg",
+            "sweep-60.jpg",
+            "sweep-mont-250.jpg",
+            "sweep-250.jpg",
+            "sweep-250.jpg.areas.json",
+            "sweepB.jpg",
+            "sweepB-100.jpg",
+        ]
+        .map(String::from);
+        let images = |name| sweep_images(&files, &sweep_prefix(name).unwrap());
+        assert_eq!(images("A"), ["250", "60", "mont-250"]);
+        assert_eq!(images("B"), ["100"]);
+        assert!(images("C").is_empty());
+        assert!(sweep_prefix("a").is_err());
+        assert!(sweep_prefix("../B").is_err());
+    }
+
+    #[test]
+    fn the_text_colour_comes_from_the_block_of_the_sweep() {
+        let truth = "T1\ntext colour: #123456\nSWEEP  (10x10, one canvas)\nword: \"Thin\"\n\
+                     text colour: #000000, all sizes\n\n## SWEEP B (10x10)\n- text colour: #FFFFFF\n\
+                     result: #384454\n## SWEEP C\nresult: #384454\n## SWEEP D\n\
+                     text colour: #000000 or #ffffff\n";
+        assert_eq!(sweep_text(truth, "A").unwrap(), Rgb8::new(0, 0, 0));
+        assert_eq!(sweep_text(truth, "B").unwrap(), WHITE);
+        // No colour, two colours, no block.
+        for name in ["C", "D", "E"] {
+            assert!(sweep_text(truth, name).is_err(), "{name}");
+        }
     }
 }
