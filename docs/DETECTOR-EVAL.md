@@ -4041,3 +4041,27 @@ Every rule holds, also on the held-out sweeps B and C: no new wrong High, no new
 
 With Adam's permission, the pictures, areas files and truth blocks of sweeps B and C were opened for `docs/ESTIMATED-COLOUR-DIAGNOSIS.md`. From now on they are development
 sets: they can show harm, but a result on them is not held-out evidence. This also applies where the plan above scores fixes 2, 3 and 4 on B and C. Sweeps D, Db, E and F were not opened.
+
+### Hidden letters: what "wrong FAIL" means from now on (2026-12-19)
+
+**Adam's decision, 2026-12-19, made before any run:** when a patch of the text's own colour hides some letters, a FAIL is a right result, because the text cannot be read
+there. The drawing script's own label ("fail") is the truth for those boxes. This changes the word *wrong FAIL* above, and applies to all later fixes. Older documents keep the
+numbers they were written with.
+
+A *hidden-letters box* is a box of the patch set whose picture has 1, 2 or 4 hidden letters. No other set has a label for hidden letters, so nothing changes there. On such a box:
+
+| Verdict | Counted as |
+|---|---|
+| FAIL | *Right FAIL*, unless the next row applies |
+| FAIL that is over 5% only because visible letters joined to the patch were counted | ***Right verdict, wrong reason***. Reported separately, not counted as wrong |
+| Typed CAN'T CONFIRM with the reason `letters_may_be_hidden` | ***Cautious***. Not wrong and not lost |
+| Any other CAN'T CONFIRM | CAN'T CONFIRM, as before |
+| PASS | *Wrong PASS*. This follows from the label; it was not asked for by name |
+
+**Measured as in `docs/ESTIMATED-COLOUR-DIAGNOSIS.md`, section 4.** Taken out are the measured letter pixels outside the patch, and the failing pixels within 2 px of a letter
+outside the patch. If at most 5% of the rest fails, the reason is wrong. Every FAIL on a hidden-letters box is tested, also one that was right before. The edge of a cloud is drawn at
+random, so there the patch is taken at its widest, which can undercount the visible letters.
+
+**Known before the run:** the stored results have two typed PASS results on hidden-letters boxes that counted as right, so wrong PASS will rise by two.
+
+Results: `docs/HIDDEN-LETTERS-READING.md`.
