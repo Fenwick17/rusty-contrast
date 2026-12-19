@@ -18,7 +18,7 @@ use anyhow::{Context, Result, bail};
 use contrasty_core::report::AreaBox;
 use contrasty_core::{
     AreaMemory, FlatArea, FlatConfig, Frame, Rgb8, TextColourConfidence, check_flat_again,
-    estimate_area_colour,
+    estimate_area_colour, hex_colour,
 };
 use serde::Deserialize;
 
@@ -430,10 +430,13 @@ fn real_images(repo_root: &Path) -> Result<()> {
                 *found.colours.entry(answer).or_insert(0) += 1;
                 if std::env::args().any(|arg| arg == "--each") {
                     found.lines.push(format!(
-                        "each {} line {} {}: {alone}, given colour {given}",
+                        "each {} line {} {}: {alone}, {answer} {}, given colour {given}",
                         image.name,
                         index + 1,
-                        kind.label()
+                        kind.label(),
+                        estimate_area_colour(&frame, area, memory)?
+                            .colour
+                            .map_or("none".to_string(), hex_colour)
                     ));
                 }
                 if answer == "High, wrong" || (alone == "fail" && given == "pass") {

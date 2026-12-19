@@ -24,6 +24,7 @@ mod local_box_diagnostic;
 mod ratio_audit;
 mod report;
 mod score;
+mod tally;
 mod thin_truth;
 
 use std::collections::BTreeMap;
@@ -118,12 +119,19 @@ fn main() -> Result<()> {
         return thin_truth::run(&repo_root, std::path::Path::new(&dir)).context("thin truth");
     }
 
-    // `--thin-sweep <folder>` does the same for one word at several sizes.
+    // `--thin-sweep <folder>` does the same for one word at several sizes. `--sweep B`
+    // takes another sweep than A, and `--copies` checks copies saved again as JPEG.
     if let Some(index) = std::env::args().position(|arg| arg == "--thin-sweep") {
         let dir = std::env::args()
             .nth(index + 1)
             .context("--thin-sweep needs a folder")?;
-        return thin_truth::sweep(&repo_root, std::path::Path::new(&dir)).context("thin sweep");
+        let name = match std::env::args().position(|arg| arg == "--sweep") {
+            Some(index) => (std::env::args().nth(index + 1)).context("--sweep needs a name")?,
+            None => "A".to_string(),
+        };
+        let copies = std::env::args().any(|arg| arg == "--copies");
+        return thin_truth::sweep(&repo_root, std::path::Path::new(&dir), &name, copies)
+            .context("thin sweep");
     }
 
     if std::env::args().any(|arg| arg == "--colour-method-c") {

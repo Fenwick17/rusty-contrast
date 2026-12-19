@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::colour_eval::load_images;
 use crate::confirm_limit::{load_rgba, photo_lines};
+use crate::tally::{Estimated, Tally, WRONG_HIGH, estimated, gradient_answer, outcome};
 
 const SIZES: [u32; 7] = [70, 80, 90, 100, 110, 120, 130];
 /// Where the unchanged box is in [`SIZES`].
@@ -77,6 +78,8 @@ struct SizeResult {
     cut_letter_pixels: usize,
     failing_pct_without_cut: f64,
     change: Option<Change>,
+    /// The same box without a typed colour.
+    estimated: Estimated,
 }
 
 #[derive(Debug, Serialize)]
@@ -162,7 +165,8 @@ fn check(
     config: &FlatConfig,
 ) -> Result<Checked> {
     let flat = FlatArea::new(area.x, area.y, area.width, area.height, truth);
-    let result = check_flat_again(frame, &[flat], config, &mut AreaMemory::default())?;
+    let memory = &mut AreaMemory::default();
+    let result = check_flat_again(frame, &[flat], config, memory)?;
     let f = &result.areas[0].finding;
     let width = frame.width() as usize;
     let mut checked = Checked {
@@ -182,6 +186,7 @@ fn check(
             cut_letter_pixels: 0,
             failing_pct_without_cut: 0.0,
             change: None,
+            estimated: estimated(frame, area, truth, config, memory)?,
         },
     };
     checked.maps = (checked.positions())
@@ -387,6 +392,23 @@ pub fn run(repo_root: &Path, dir: &Path) -> Result<()> {
     });
     let mut lines = share_out(&jobs, |&(photo, line)| check_line(photo, line))?;
     lines.sort_by(|a, b| (&a.image, a.line).cmp(&(&b.image, b.line)));
+    let mut tally = Tally::default();
+    for size in lines.iter().flat_map(|line| &line.sizes) {
+        tally.add("estimated", size.estimated.answer);
+    }
+    tally.print();
+    for (route, is_estimated) in [("typed", false), ("estimated", true)] {
+        let mut counts = std::collections::BTreeMap::<&str, usize>::new();
+        for size in lines.iter().flat_map(|line| &line.sizes) {
+            let answer = if is_estimated {
+                (size.estimated.verdict.as_ref()).map_or("no colour", |v| v.status)
+            } else {
+                size.status
+            };
+            *counts.entry(answer).or_default() += 1;
+        }
+        println!("{route}: {counts:?}");
+    }
     write(repo_root, "background-audit.json", &lines)
 }
 
@@ -402,12 +424,20 @@ pub(crate) struct Drawn {
     pub(crate) set: String,
     pub(crate) name: String,
     pub(crate) group: String,
+    pub(crate) fill: String,
     pub(crate) colour: String,
     #[serde(rename = "box")]
     pub(crate) box_kind: String,
     pub(crate) area: [u32; 4],
     pub(crate) truth: Truth,
     pub(crate) kinds: Option<String>,
+}
+
+impl Drawn {
+    /// Text that has no single colour. Only `gradient-dev` has any.
+    fn is_gradient(&self) -> bool {
+        self.set == "gradient-dev" && self.fill != "solid"
+    }
 }
 
 /// True kind against counted kind, in pixels.
@@ -441,6 +471,13 @@ struct DrawnResult {
     /// Text was followed beyond the typed colour.
     followed: bool,
     mistakes: Option<Mistakes>,
+    /// The verdict against the true background.
+    outcome: &'static str,
+    /// The same box without a typed colour.
+    estimated: Estimated,
+    estimated_outcome: Option<&'static str>,
+    /// How the colour counts. Gradient text goes by its verdict.
+    colour_answer: &'static str,
 }
 
 /// Check the drawn cases and write `background-audit-sets.json`.
@@ -470,7 +507,8 @@ pub fn run_sets(repo_root: &Path) -> Result<()> {
         let [x, y, w, h] = case.area;
         let area = FlatArea::new(x, y, w, h, Rgb8::from_hex(&case.colour)?);
         let config = FlatConfig::default();
-        let result = check_flat_again(&frame, &[area], &config, &mut AreaMemory::default())?;
+        let memory = &mut AreaMemory::default();
+        let result = check_flat_again(&frame, &[area], &config, memory)?;
         let mistakes = match &case.kinds {
             None => None,
             Some(name) => {
@@ -518,6 +556,21 @@ pub fn run_sets(repo_root: &Path) -> Result<()> {
             followed |= class == CLASS_TEXT && furthest > config.text_tolerance;
         }
         let f = &result.areas[0].finding;
+        let bounds = AreaBox {
+            x,
+            y,
+            width: w,
+            height: h,
+            angle: 0.0,
+        };
+        let estimated = estimated(&frame, bounds, typed, &config, memory)?;
+        let estimated_outcome =
+            (estimated.verdict.as_ref()).map(|v| outcome(v.status, case.truth.failing_pct));
+        let colour_answer = if case.is_gradient() {
+            gradient_answer(estimated.answer, estimated_outcome)
+        } else {
+            estimated.answer
+        };
         Ok(DrawnResult {
             case: case.clone(),
             extension,
@@ -529,8 +582,28 @@ pub fn run_sets(repo_root: &Path) -> Result<()> {
             failing_pct_typed: 100.0 * failing as f64 / measured.max(1) as f64,
             followed,
             mistakes,
+            outcome: outcome(f.status.label(), case.truth.failing_pct),
+            estimated,
+            estimated_outcome,
+            colour_answer,
         })
     })?;
+    let mut tally = Tally::default();
+    let mut far_gradients = 0;
+    for result in &results {
+        for set in [result.case.set.as_str(), "all"] {
+            tally.add(&format!("{set} typed"), result.outcome);
+            let row = format!("{set} estimated");
+            if let Some(outcome) = result.estimated_outcome {
+                tally.add(&row, outcome);
+            }
+            tally.add(&row, result.colour_answer);
+        }
+        far_gradients +=
+            usize::from(result.case.is_gradient() && result.estimated.answer == WRONG_HIGH);
+    }
+    tally.print();
+    println!("gradient text, High and over 16 from the stored colour: {far_gradients}");
     write(repo_root, "background-audit-sets.json", &results)
 }
 

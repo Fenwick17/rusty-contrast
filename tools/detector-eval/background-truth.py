@@ -80,7 +80,7 @@ def main():
         cases = json.loads((OUT / name / "cases.json").read_text())
         cases = [case for case in cases if "-soft-" not in case["name"]]
         for case in random.Random(18).sample(cases, CASES):
-            entry = {key: case[key] for key in ("name", "group", "colour", "box", "area")}
+            entry = {key: case[key] for key in ("name", "group", "fill", "colour", "box", "area")}
             entry |= {"set": name, "kinds": None}
             if draw is None:
                 entry["truth"] = case["truth"]["box"]
