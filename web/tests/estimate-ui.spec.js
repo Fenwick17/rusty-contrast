@@ -3,6 +3,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import fs from 'node:fs';
 
 import { useStubDetector } from './detector-stub.js';
+import { THIN_LOW, useStubEstimate } from './estimate-stub.js';
 import {
   findStatus,
   findText,
@@ -253,6 +254,35 @@ test('the announcement handles singular and plural', async ({ page }) => {
   await findText(page);
   await expect(findStatus(page)).toHaveText(
     'Found 1 line of text. 1 needs a text colour.',
+  );
+});
+
+test('Find text adds the thin note without another announcement', async ({
+  page,
+}) => {
+  await useStubEstimate(page, THIN_LOW);
+  await useStubDetector(page, {
+    status: 'ready',
+    boxes: [HIGH_BOX, HIGH_BOX_2],
+  });
+  await page.setViewportSize({ width: 1000, height: 900 });
+  await loadImage(page, textRowsFixturePath, '400x200');
+  await findText(page);
+  await expect(findStatus(page)).toHaveText(
+    'Found 2 lines of text. 2 need a text colour.',
+  );
+
+  const areas = page.locator('#area-list > li.area-item');
+  for (const index of [0, 1]) {
+    await openArea(areas.nth(index));
+    await expect(areas.nth(index).locator('[data-role="thin-note"]')).toHaveText(
+      'This text is very thin, so the detected colour may be off. Check it or type your own.',
+    );
+  }
+  // Longer than the delay of an automatic announcement.
+  await page.waitForTimeout(3000);
+  await expect(page.locator('#area-announcements')).not.toContainText(
+    'very thin',
   );
 });
 

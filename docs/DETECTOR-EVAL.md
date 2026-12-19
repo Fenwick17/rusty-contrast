@@ -4031,3 +4031,8 @@ The text above does not say these. They were fixed before anything was measured.
   itself takes the place of the model box, as for a missed word in `docs/THIN-SWEEP.md`.
 - **Box sizes and corpus** have no true background. Their verdicts are counted, not judged right or wrong. Their colours are judged, against
   the labelled colour.
+
+### Result of fix 1 (2026-12-19)
+
+Every rule holds, also on the held-out sweeps B and C: no new wrong High, no new wrong PASS, no lost verdict and 40 of 100 allowed downgrades. One wrong High on sweep C at
+60 px stays. Numbers: `docs/THIN-FIX-1-RESULT.md`.

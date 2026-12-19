@@ -3090,6 +3090,7 @@ mod tests {
             thin,
             rejected,
             steep,
+            faint: None,
         }
     }
 
