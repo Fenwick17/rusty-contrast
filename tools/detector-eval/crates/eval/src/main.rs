@@ -118,6 +118,14 @@ fn main() -> Result<()> {
         return thin_truth::run(&repo_root, std::path::Path::new(&dir)).context("thin truth");
     }
 
+    // `--thin-sweep <folder>` does the same for one word at several sizes.
+    if let Some(index) = std::env::args().position(|arg| arg == "--thin-sweep") {
+        let dir = std::env::args()
+            .nth(index + 1)
+            .context("--thin-sweep needs a folder")?;
+        return thin_truth::sweep(&repo_root, std::path::Path::new(&dir)).context("thin sweep");
+    }
+
     if std::env::args().any(|arg| arg == "--colour-method-c") {
         return colour_method_c(&repo_root, &paths);
     }
