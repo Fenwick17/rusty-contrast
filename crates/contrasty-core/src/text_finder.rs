@@ -34,7 +34,7 @@ use crate::color::Rgb8;
 use crate::flat::DEFAULT_TEXT_TOLERANCE;
 use crate::frame::Frame;
 use crate::memory::{AreaMemory, Followed, StandingOut};
-use crate::pixel_grid::{Bounds, Counts, Grid, MIN_SHAPE_PIXELS, distance, upper_middle};
+use crate::pixel_grid::{Bounds, Counts, Grid, MIN_SHAPE_PIXELS, distance, median, upper_middle};
 use crate::report::AreaBox;
 use crate::rotated::{Picture, Upright};
 use crate::text_colour::{
@@ -255,21 +255,28 @@ enum Hugged {
 }
 
 /// The letters found, before anything is measured.
-struct Letters {
-    text: Vec<bool>,
+pub(crate) struct Letters {
+    pub(crate) text: Vec<bool>,
     typical_depth: f64,
     rejected: bool,
     steep: bool,
+}
+
+impl Letters {
+    /// Whether the strokes are so thin that blur affects the measurement.
+    pub(crate) fn is_thin(&self) -> bool {
+        self.typical_depth <= THIN_DEPTH
+    }
 }
 
 /// One area of a frame and everything known about its surroundings.
 pub(crate) struct TextFinder {
     /// The area in the frame.
     asked: AreaBox,
-    grid: Grid,
+    pub(crate) grid: Grid,
     /// The area inside the grid. The rest is a margin round it.
-    area: Bounds,
-    config: FinderConfig,
+    pub(crate) area: Bounds,
+    pub(crate) config: FinderConfig,
     /// The shorter side of the area: how far the surroundings reach.
     reach: usize,
     /// The median colour around each pixel, and how far the pixel is from it.
@@ -400,15 +407,20 @@ impl TextFinder {
     /// no strokes to compare it with is not a patch, and neither is something the
     /// size of a dot.
     pub(crate) fn has_solid_patch(&self, colour: Rgb8) -> bool {
-        let grid = &self.grid;
-        let same: Vec<bool> = (0..grid.pixels.len())
+        let same: Vec<bool> = (0..self.grid.pixels.len())
             .map(|index| self.matches(index, bytes(colour)))
             .collect();
-        let depth = grid.depth(&same);
+        self.has_patch_in(&same)
+    }
+
+    /// The same for something with the text's colours, however it was matched.
+    pub(crate) fn has_patch_in(&self, same: &[bool]) -> bool {
+        let grid = &self.grid;
+        let depth = grid.depth(same);
         let usual = usual_stroke_depth(grid, &depth);
         // Depths are whole pixels, so one more can be rounding.
         let limit = PATCH_DEPTHS * usual as f64 + 1.0;
-        let shapes: Vec<(Bounds, Vec<usize>)> = (grid.shapes(&same).into_iter())
+        let shapes: Vec<(Bounds, Vec<usize>)> = (grid.shapes(same).into_iter())
             .filter_map(|shape| Some((grid.bounds(&shape)?, shape)))
             .collect();
         let tallest = (shapes.iter().map(|(bounds, _)| bounds.height()))
@@ -428,7 +440,7 @@ impl TextFinder {
         shape.width().max(shape.height()) as f64 <= SMALL_SHAPE * tallest as f64
     }
 
-    fn matches(&self, index: usize, colour: [u8; 3]) -> bool {
+    pub(crate) fn matches(&self, index: usize, colour: [u8; 3]) -> bool {
         !self.grid.outside[index]
             && distance(self.grid.pixels[index], colour) <= self.config.tolerance
     }
@@ -777,7 +789,17 @@ impl TextFinder {
     }
 
     /// Keep the shapes that look like letters. A dropped shape is background.
-    fn letters(&self, mut text: Vec<bool>) -> Result<Letters, NotFound> {
+    fn letters(&self, text: Vec<bool>) -> Result<Letters, NotFound> {
+        self.letters_in(text, &self.grid.pixels)
+    }
+
+    /// [`Self::letters`], with colour edges inside a letter looked for in
+    /// `shades`, which has a colour for every pixel of the grid.
+    pub(crate) fn letters_in(
+        &self,
+        mut text: Vec<bool>,
+        shades: &[[u8; 3]],
+    ) -> Result<Letters, NotFound> {
         let grid = &self.grid;
         let depth = grid.depth(&text);
         let shapes: Vec<Shape> = (grid.shapes(&text).into_iter())
@@ -807,7 +829,7 @@ impl TextFinder {
         let mut rejected = false;
         let mut steep = false;
         for shape in &shapes {
-            match self.look_at(shape, &depth, &usual) {
+            match self.look_at(shape, &depth, &usual, shades) {
                 Look::Letter => {}
                 Look::SteepLetter => steep = true,
                 Look::Other => {
@@ -829,7 +851,7 @@ impl TextFinder {
         })
     }
 
-    fn look_at(&self, shape: &Shape, depth: &[usize], usual: &Usual) -> Look {
+    fn look_at(&self, shape: &Shape, depth: &[usize], usual: &Usual, shades: &[[u8; 3]]) -> Look {
         let mut inside = vec![false; depth.len()];
         for &index in &shape.pixels {
             inside[index] = true;
@@ -841,7 +863,7 @@ impl TextFinder {
             return Look::Other;
         }
         let allowed = usual.depth * usual.depth;
-        let changes = self.inner_changes(shape, &inside, depth);
+        let changes = self.inner_changes(shape, &inside, depth, shades);
         if changes.len() as f64 <= allowed {
             return Look::Letter;
         }
@@ -888,12 +910,19 @@ impl TextFinder {
     /// clearly. Two things of different colour that touch, such as a letter and
     /// a lamp behind it, have them where they meet. So does a steep gradient,
     /// nearly everywhere.
-    fn inner_changes(&self, shape: &Shape, inside: &[bool], depth: &[usize]) -> Vec<Vec<[u8; 3]>> {
+    fn inner_changes(
+        &self,
+        shape: &Shape,
+        inside: &[bool],
+        depth: &[usize],
+        shades: &[[u8; 3]],
+    ) -> Vec<Vec<[u8; 3]>> {
         let grid = &self.grid;
         let deep = |index: usize| inside[index] && depth[index] >= INNER_DEPTH;
         let mut smooth: Vec<Option<[u8; 3]>> = vec![None; grid.pixels.len()];
         for &index in shape.pixels.iter().filter(|&&index| deep(index)) {
-            smooth[index] = grid.median(grid.square(index, 2).filter(|&near| inside[near]));
+            let near = grid.square(index, 2).filter(|&near| inside[near]);
+            smooth[index] = median(near.map(|near| shades[near]));
         }
         // Pixels this deep never reach the side of the grid, so stepping past
         // the end of a row always meets one that is not deep.
@@ -919,6 +948,7 @@ impl TextFinder {
     /// Read the text colour next to every pixel that will be measured.
     fn describe(&self, letters: Letters, colour: Rgb8) -> FoundText {
         let grid = &self.grid;
+        let thin = letters.is_thin();
         let Letters {
             text,
             typical_depth,
@@ -943,7 +973,7 @@ impl TextFinder {
             compare_with,
             colour,
             colours,
-            thin: typical_depth <= THIN_DEPTH,
+            thin,
             // In text of one colour, a change inside a letter is not a gradient.
             rejected: rejected || (steep && colours.is_none()),
             steep,
@@ -1212,11 +1242,11 @@ fn is_same(a: [u8; 3], b: [u8; 3]) -> bool {
     distance(a, b) <= DEFAULT_TEXT_TOLERANCE
 }
 
-fn bytes(colour: Rgb8) -> [u8; 3] {
+pub(crate) fn bytes(colour: Rgb8) -> [u8; 3] {
     [colour.r, colour.g, colour.b]
 }
 
-fn rgb([r, g, b]: [u8; 3]) -> Rgb8 {
+pub(crate) fn rgb([r, g, b]: [u8; 3]) -> Rgb8 {
     Rgb8::new(r, g, b)
 }
 
@@ -2701,7 +2731,12 @@ mod tests {
             deepest: 5,
             pixels,
         };
-        finder.inner_changes(&shape, &mask, &finder.grid.depth(&mask))
+        finder.inner_changes(
+            &shape,
+            &mask,
+            &finder.grid.depth(&mask),
+            &finder.grid.pixels,
+        )
     }
 
     #[test]

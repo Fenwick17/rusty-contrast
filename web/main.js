@@ -216,7 +216,9 @@ let pendingLoad = null;
 async function colourParserFor(text) {
   let colours = [];
   try {
-    colours = JSON.parse(text).areas.map((area) => String(area?.colour));
+    colours = JSON.parse(text)
+      .areas.flatMap((area) => [area?.colour, area?.gradient?.from, area?.gradient?.to])
+      .map(String);
   } catch {
     // `parseAreasFile` says what is wrong with the file.
   }

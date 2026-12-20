@@ -60,3 +60,45 @@ fn a_very_steep_gradient_is_measured_but_not_confirmed() {
     let worst = area["worst_ratio"].as_f64().expect("a number");
     assert!((5.34..13.22).contains(&worst), "{worst}");
 }
+
+/// The same line with its two colours given.
+#[test]
+fn a_typed_gradient_passes_and_is_reported() {
+    let (code, area) = check("90,10,180,80", "#ffdd00:#ff9e00:down");
+    assert_eq!(code, 0);
+    assert_eq!(area["status"], "pass");
+    let worst = area["worst_ratio"].as_f64().expect("a number");
+    assert!((6.38..9.82).contains(&worst), "{worst}");
+    assert_eq!(area["gradient"]["direction"], "top_to_bottom");
+    assert!(area["gradient"]["seen_from"].is_string());
+}
+
+#[test]
+fn a_typed_gradient_the_wrong_way_round_is_not_measured() {
+    let (code, area) = check("90,10,180,80", "#ffdd00:#ff9e00:up");
+    assert_eq!(code, 1);
+    assert_eq!(area["reason"], "gradient_reversed");
+    assert_eq!(area["background_pixel_count"], 0);
+}
+
+#[test]
+fn the_summary_names_the_gradient() {
+    let image = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/generated/gradient_lines_400x300.png");
+    for (direction, words) in [
+        ("down", "top to bottom"),
+        ("up", "bottom to top"),
+        ("right", "left to right"),
+        ("left", "right to left"),
+    ] {
+        let output = run_cli(&[
+            "contrast",
+            "--image",
+            image.to_str().expect("utf-8 path"),
+            "--area",
+            &format!("90,10,180,80,#ffdd00:#ff9e00:{direction}"),
+        ]);
+        let expected = format!("text gradient #ffdd00 to #ff9e00, {words}");
+        assert!(output.stdout.contains(&expected), "{}", output.stdout);
+    }
+}
