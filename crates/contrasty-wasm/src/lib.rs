@@ -916,6 +916,40 @@ mod tests {
     }
 
     #[test]
+    fn a_small_fail_of_thin_text_has_a_note_in_the_report() {
+        // The letters L and I, 4 thick, three levels darker on each row from
+        // grey 213, on grey 60. Text needs grey 165 or lighter, so only the last
+        // rows fail.
+        let letter = |x: usize, y: usize| {
+            (5..25).contains(&y)
+                && ((5..9).contains(&x) || (5..18).contains(&x) && y >= 21 || (23..27).contains(&x))
+        };
+        let rgba: Vec<u8> = (0..30)
+            .flat_map(|y| (0..34).map(move |x| (x, y)))
+            .flat_map(|(x, y)| {
+                let v = if letter(x, y) { 213 - 3 * (y - 5) } else { 60 };
+                [v as u8, v as u8, v as u8, 255]
+            })
+            .collect();
+        let area = |limit: &str| {
+            let json = format!(
+                r##"{{"areas":[{{"x":2,"y":2,"width":30,"height":26,"colour":"#d5d5d5"}}]{limit}}}"##
+            );
+            let output = analyse_flat_impl(&rgba, 34, 30, &json).expect("analysis succeeds");
+            let report: serde_json::Value =
+                serde_json::from_str(&output.report_json).expect("valid JSON");
+            report["areas"][0].clone()
+        };
+        let noted = area("");
+        assert_eq!(noted["status"], "fail", "{noted}");
+        assert_eq!(noted["note"], "thin_text_fail", "{noted}");
+        assert_eq!(noted.get("reason"), None);
+        let clear = area(r##","max_failing_pct":0.1"##);
+        assert_eq!(clear["status"], "fail");
+        assert_eq!(clear.get("note"), None);
+    }
+
+    #[test]
     fn outlined_text_is_unverified_in_the_report() {
         // White text on black passes when it is not outlined.
         let rgba = image(10, 10, [0, 0, 0], (4, 4, 2, 2), [255, 255, 255]);

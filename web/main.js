@@ -1593,7 +1593,11 @@ function rebuildList() {
     reason.className = 'area-reason';
     reason.id = `area-${area.id}-reason`;
     reason.hidden = true;
-    select.setAttribute('aria-describedby', reason.id);
+    const failNote = document.createElement('p');
+    failNote.className = 'area-fail-note';
+    failNote.id = `area-${area.id}-fail-note`;
+    failNote.hidden = true;
+    select.setAttribute('aria-describedby', `${reason.id} ${failNote.id}`);
 
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -1748,7 +1752,7 @@ function rebuildList() {
     body.id = `area-${area.id}-details`;
     body.append(controls, result, position, actions);
 
-    item.append(header, reason, body);
+    item.append(header, reason, failNote, body);
     areaList.append(item);
   });
 }
