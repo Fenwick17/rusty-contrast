@@ -60,3 +60,116 @@ The app describes a gradient by the first and last eighth of the letters, so it 
 | 2 v | top to bottom | `#ffcc00`, `#ffffff` | `#ffcf0f`, `#fffdf1` |
 | N h, 2 h | left to right | `#ff3b30`, `#ffcc00` | `#ff402d`, `#ffc502` |
 | N s, 2 s | top to bottom | `#cfd8dc`, `#ffffff` | `#d1dadd`, `#fcfdfd` |
+
+## The app, estimated route
+
+Every picture as it is and saved again as JPEG at quality 90 and 75 (Pillow, 4:2:0). The truth always comes from the picture as it is, and the model box of the original is used on the
+copies too: text was not searched for again. As it is, with the model box, the colours are the same as in the six areas files saved from the page. The hand-style box is the text grown by 12% of its height (28 px) on every side. The words are those of `docs/DETECTOR-EVAL.md`: for
+gradient text, *right High* is High with a right verdict. The page measures nothing without a High colour, so a Low has no verdict, no numbers and no gradient.
+
+### What is wrong, and how often
+
+36 checks: 6 pictures, 2 boxes, 3 copies. Both limits give the same verdicts.
+
+| | How often | Where |
+|---|---|---|
+| **No result: the colour is only Low** | **18 of 36** | N v, N s and 2 v, every time |
+| Gradient not reported | 18 of 36 | The same 18. On every High it was reported |
+| A suggested colour that is not in the text (`#b6c3d1`) | 2 of 18 Low | N v as it is: second on the model box, first on the hand-style box |
+| **Right FAIL with a failing share about twice the truth or more** | **6 of 18 High** | 2 s, every time: 23.8 to 30.0 points too high, and typical 1.08 to 2.26 too low |
+| An end colour over 16 levels off | 5 of 18 High | 2 s, the grey-blue top: 39 to 71 levels off. The sixth was 6 off |
+| One colour also shown as the text colour | 18 of 18 High | Filled in beside the gradient, "Estimated from the image. Check it." |
+| ...and which end it is changes with the box or the copy | 1 of 3 pictures | N h: red once, yellow 5 times |
+| Wrong direction | 0 of 18 High | |
+| Wrong PASS, wrong FAIL, wrong High, CAN'T CONFIRM | 0 | 18 right FAIL at each limit |
+
+The red to yellow pictures (N h and 2 h) are right in everything measured: the failing share within 0.6 points, typical within 0.03, and end colours within 9 levels of the very ends.
+
+### High: the numbers
+
+App / truth. The worst ratio is 1.00 in both on every row.
+
+| Picture | Copy | Box | Typical | Below 4.5:1 | Below 3:1 | Verdict, both limits |
+|---|---|---|---|---|---|---|
+| N h | as it is | model | 1.31 / 1.32 | 100.00 / 100.00 | 100.00 / 100.00 | FAIL, right |
+| N h | as it is | hand | 1.32 / 1.33 | 100.00 / 100.00 | 100.00 / 100.00 | FAIL, right |
+| N h | 90 | model | 1.30 / 1.32 | 100.00 / 100.00 | 100.00 / 100.00 | FAIL, right |
+| N h | 90 | hand | 1.32 / 1.33 | 100.00 / 100.00 | 100.00 / 100.00 | FAIL, right |
+| N h | 75 | model | 1.30 / 1.32 | 100.00 / 100.00 | 100.00 / 100.00 | FAIL, right |
+| N h | 75 | hand | 1.32 / 1.33 | 100.00 / 100.00 | 100.00 / 100.00 | FAIL, right |
+| 2 h | as it is | model | 3.30 / 3.29 | 72.07 / 71.75 | 44.74 / 44.88 | FAIL, right |
+| 2 h | as it is | hand | 3.22 / 3.23 | 72.44 / 72.69 | 45.66 / 45.73 | FAIL, right |
+| 2 h | 90 | model | 3.32 / 3.29 | 71.30 / 71.75 | 44.33 / 44.88 | FAIL, right |
+| 2 h | 90 | hand | 3.23 / 3.23 | 72.39 / 72.69 | 45.46 / 45.73 | FAIL, right |
+| 2 h | 75 | model | 3.32 / 3.29 | 71.62 / 71.75 | 44.51 / 44.88 | FAIL, right |
+| 2 h | 75 | hand | 3.22 / 3.23 | 72.55 / 72.69 | 45.60 / 45.73 | FAIL, right |
+| 2 s | as it is | model | 4.64 / 5.82 | 48.65 / 23.31 | 39.62 / 15.82 | FAIL, right |
+| 2 s | as it is | hand | 3.37 / 5.56 | 57.51 / 28.92 | 47.03 / 20.75 | FAIL, right |
+| 2 s | 90 | model | 4.49 / 5.82 | 50.10 / 23.31 | 40.71 / 15.82 | FAIL, right |
+| 2 s | 90 | hand | 3.30 / 5.56 | 58.97 / 28.92 | 47.99 / 20.75 | FAIL, right |
+| 2 s | 75 | model | 4.74 / 5.82 | 48.47 / 23.31 | 40.28 / 15.82 | FAIL, right |
+| 2 s | 75 | hand | 3.44 / 5.56 | 56.98 / 28.92 | 47.75 / 20.75 | FAIL, right |
+
+### High: the colours
+
+The error is red, green, blue in levels, found minus true, against the very ends of the gradient. The direction is right on every row.
+
+| Picture | Copy | Box | Found, start to end | Error at the start | Error at the end | Largest error against the outer eighths | One colour also shown |
+|---|---|---|---|---|---|---|---|
+| N h | as it is | model | `#ff432d`, `#ffc800` | 0, +8, -3 | 0, -4, 0 | 3 | `#ffc502` |
+| N h | as it is | hand | `#ff432c`, `#ffc800` | 0, +8, -4 | 0, -4, 0 | 3 | `#ffc502` |
+| N h | 90 | model | `#ff402c`, `#ffc801` | 0, +5, -4 | 0, -4, +1 | 3 | `#ff452b` |
+| N h | 90 | hand | `#ff432c`, `#ffc800` | 0, +8, -4 | 0, -4, 0 | 3 | `#ffc601` |
+| N h | 75 | model | `#ff422c`, `#ffc700` | 0, +7, -4 | 0, -5, 0 | 2 | `#ffc602` |
+| N h | 75 | hand | `#ff442c`, `#ffc700` | 0, +9, -4 | 0, -5, 0 | 4 | `#ffc602` |
+| 2 h | as it is | model | `#ff3f2d`, `#ffc701` | 0, +4, -3 | 0, -5, +1 | 2 | `#ff452c` |
+| 2 h | as it is | hand | `#ff3e2d`, `#ffc702` | 0, +3, -3 | 0, -5, +2 | 2 | `#ff452c` |
+| 2 h | 90 | model | `#ff3f2e`, `#ffc702` | 0, +4, -2 | 0, -5, +2 | 2 | `#ff5427` |
+| 2 h | 90 | hand | `#ff3e2e`, `#ffc702` | 0, +3, -2 | 0, -5, +2 | 2 | `#ff5427` |
+| 2 h | 75 | model | `#ff3e2e`, `#ffc703` | 0, +3, -2 | 0, -5, +3 | 2 | `#ff452c` |
+| 2 h | 75 | hand | `#ff3e2e`, `#ffc703` | 0, +3, -2 | 0, -5, +3 | 2 | `#ff452c` |
+| 2 s | as it is | model | `#acb1dc`, `#fefefe` | -35, -39, 0 | -1, -1, -1 | 41 | `#eef1f3` |
+| 2 s | as it is | hand | `#b0aac4`, `#fcfdfd` | -31, -46, -24 | -3, -2, -2 | 48 | `#eef1f3` |
+| 2 s | 90 | model | `#d5dde0`, `#fdfdfd` | +6, +5, +4 | -2, -2, -2 | 4 | `#eff1f3` |
+| 2 s | 90 | hand | `#acac99`, `#fdfdfd` | -35, -44, -67 | -2, -2, -2 | 68 | `#eff1f3` |
+| 2 s | 75 | model | `#b4a395`, `#fefdfd` | -27, -53, -71 | -1, -2, -2 | 72 | `#eff1f3` |
+| 2 s | 75 | hand | `#b4a395`, `#fdfdfd` | -27, -53, -71 | -2, -2, -2 | 72 | `#eff1f3` |
+
+### Low: the two suggestions
+
+| Picture | Copy | Model box | Hand-style box |
+|---|---|---|---|
+| N v | as it is | `#ffd530`, `#b6c3d1` | `#b6c3d1`, `#ffd530` |
+| N v | 90 | `#fdf4ce`, `#fed52f` | `#fdf4ce`, `#fed52f` |
+| N v | 75 | `#fdf4cf`, `#fed52f` | `#fdf4cf`, `#fed52f` |
+| N s | as it is | `#dbe2e5`, `#eef1f2` | `#dbe2e5`, `#eff1f2` |
+| N s | 90 | `#dbe2e7`, `#eef1f3` | `#dbe2e7`, `#eff1f2` |
+| N s | 75 | `#dbe2e7`, `#eef1f2` | `#dbe2e7`, `#eff1f2` |
+| 2 v | as it is | `#fef4d0`, `#ffdb4f` | `#fef4d0`, `#ffdb4f` |
+| 2 v | 90 | `#fef4d0`, `#fed531` | `#fef4d0`, `#fed531` |
+| 2 v | 75 | `#fef4d0`, `#fed531` | `#fef4d0`, `#fed531` |
+
+### The model box against the text
+
+The text is 614 x 230 px on every picture. No box cuts it.
+
+| Picture | Box | Width, of the text | Height, of the text | Beyond the text: left, top, right, bottom (px) |
+|---|---|---|---|---|
+| N v | 639 x 283 | 104% | 123% | 18, 33, 7, 20 |
+| N h | 632 x 276 | 103% | 120% | 16, 27, 2, 19 |
+| N s | 635 x 263 | 103% | 114% | 11, 24, 10, 9 |
+| 2 v | 779 x 269 | 127% | 117% | 34, 18, 131, 21 |
+| 2 h | 688 x 258 | 112% | 112% | 39, 14, 35, 14 |
+| 2 s | 810 x 270 | 132% | 117% | 43, 20, 153, 20 |
+| All, hand-style | 670 x 286 | 109% | 124% | 28, 28, 28, 28 |
+
+## How to run it
+
+From the repository root, with the pictures in `<folder>`. About 30 seconds once it is built.
+
+```
+python3 tools/detector-eval/gradient-truth.py <folder>
+cargo eval-detect --gradient-baseline <folder>
+```
+
+Every number is in `target/detector-eval/gradient-baseline/truth.json` and `target/detector-eval/gradient-baseline.json`.
