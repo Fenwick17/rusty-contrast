@@ -21,6 +21,7 @@ mod confirm_limit;
 mod edge_band;
 mod gradient;
 mod gradient_baseline;
+mod gradient_typed;
 mod local_box_diagnostic;
 mod ratio_audit;
 mod report;
@@ -119,6 +120,28 @@ fn main() -> Result<()> {
             .context("--gradient-baseline needs a folder")?;
         return gradient_baseline::run(&repo_root, std::path::Path::new(&dir))
             .context("gradient baseline");
+    }
+
+    // `--gradient-typed <folder>` scores typed gradients on the same pictures, and
+    // with `--held-out` those of gradient-truth.py `held-out`; `--gradient-typed-sets`
+    // the drawn gradients of two colours.
+    if let Some(index) = std::env::args().position(|arg| arg == "--gradient-typed") {
+        let dir = std::env::args()
+            .nth(index + 1)
+            .context("--gradient-typed needs a folder")?;
+        let (truth, name) = if std::env::args().any(|arg| arg == "--held-out") {
+            ("truth-held-out.json", "gradient-typed-held-out.json")
+        } else {
+            ("truth.json", "gradient-typed.json")
+        };
+        let truth = repo_root
+            .join("target/detector-eval/gradient-baseline")
+            .join(truth);
+        return gradient_typed::run(&repo_root, std::path::Path::new(&dir), &truth, name)
+            .context("typed gradients");
+    }
+    if std::env::args().any(|arg| arg == "--gradient-typed-sets") {
+        return gradient_typed::run_sets(&repo_root).context("typed gradients on drawn sets");
     }
 
     // `--thin-truth <folder>` compares the app with the true background of thin text.
