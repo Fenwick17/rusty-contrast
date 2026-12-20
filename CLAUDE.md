@@ -122,8 +122,9 @@ rule is Adam's pending decision).
    found, and is otherwise "CAN'T CONFIRM" with a reason (`too_close_to_call`,
    `text_not_separated`, `steep_gradient`, `looks_outlined`), except that a plain
    fail stands when the text was not found. Steep gradients (more than 12 levels
-   over 4 px) are never confirmed. Gradients are only read: the colour field stays
-   one colour and there is no gradient picker (Adam's decision).
+   over 4 px) are never confirmed. The page has no gradient picker yet. Adam reversed
+   the decision against one on 2026-12-20 (decision "Typed gradients"): the core comes
+   first and the page follows only if its registered rules hold.
    When clouds or other things stand out too, the one colour that forms a clean line
    of letters is the text and the rest is background (decision "Text on a sky").
    When the only line of letters has a drop shadow, its colour is still the estimate, but the

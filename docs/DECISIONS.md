@@ -542,7 +542,7 @@ Method, experiments and results: "Gradient text from the image alone" and both "
 
 - **The bug.** Only pixels close to one colour counted as text. In a gradient or fading text the rest of the letters were measured as background, so the text was compared with itself and clearly readable text failed at about 1.1:1.
 - **The text is found as a whole.** `text_finder` starts from what stands out from its surroundings and follows the colour along the letters and across the gaps between them. Each background pixel is then compared with the text next to it, so each part of a gradient is compared with its own background.
-- **Reading only.** The page reads gradients. It does not let the user enter one: an area keeps one colour, which for a gradient is the commonest one. The result lists the first and last colour (`text_colours` in the report, additive, left out for text of one colour).
+- **Reading only (reversed on 2026-12-20, see "Typed gradients").** The page reads gradients. It does not let the user enter one: an area keeps one colour, which for a gradient is the commonest one. The result lists the first and last colour (`text_colours` in the report, additive, left out for text of one colour).
 - **An estimated colour must be backed by the image.** `FlatArea::estimated` is set when the page estimated the colour. Pass and fail are confirmed only when the text was clearly found. Otherwise the area is unverified with a reason: `too_close_to_call`, `text_not_separated`, `steep_gradient` or `looks_outlined`. When the text was not found, a plain fail still counts but a plain pass does not.
 - **A given colour is trusted.** The found text is used only when it is clean, holds that colour and adds at least 8 pixels to it. In every other case the result is the same as before.
 - **Steep gradients are never confirmed.** When the colour changes by more than 12 levels over 4 pixels, a patch of background behind a letter cannot be told from the gradient. Both registered rounds gave a few false passes, so the registered fallback ships: the numbers are shown and the result is "CAN'T CONFIRM". In practice this is a strong gradient on small text; the same colours on large text are gentle enough.
@@ -735,6 +735,15 @@ Evidence: `docs/RATIO-AUDIT.md` defect 1.
 - High-to-Low downgrades have their own limit, 10% of the right High results. Lost PASS and FAIL verdicts keep the 2% limit
 - A right verdict that depended on a wrong High is neither a lost verdict nor a downgrade. It is listed separately
 - Numbers: `docs/THIN-FIX-1-RESULT.md`. One wrong High on a held-out 60 px picture stays
+
+## Typed gradients (2026-12-20)
+
+Design: `docs/GRADIENT-TYPED-DESIGN.md`. Rules and results: "Typed gradients (G1)" in `docs/DETECTOR-EVAL.md`.
+
+- **Reversed by Adam, 2026-12-20, before any code or run.** "Gradient text" above said that an area keeps one colour and the user cannot enter a gradient. The user will be able to give two colours and a direction.
+- **Why.** 18 of 36 checks in `docs/GRADIENT-BASELINE.md` had no result, because the colour was only Low. Typing the gradient is the way round that.
+- **What does not change.** The photo flow stays automatic, and a gradient that the app finds is still followed without any typing. An area with one colour works as before.
+- **Order.** The core, WASM and command line first, scored by the registered rules. The page only if every rule holds. If one fails, the code is taken out again.
 
 ## Accessibility (WCAG 2.2 AA)
 
