@@ -4150,3 +4150,22 @@ Fix 3 (C1) is built exactly as in `docs/THIN-FIX-DESIGN.md`: typed colour, follo
 Rules 1 to 5 hold: no new wrong High or wrong PASS, 3 of 15 allowed lost verdicts on the drawn sets, and sweep A at 100 px typed is CAN'T CONFIRM at 4.5:1. On sweep E the truth is a FAIL
 (12.74% below 4.5:1 and 9.65% below 3:1). `main` says so, and fix 3 turns both into CAN'T CONFIRM: two lost verdicts, none allowed. The code is reverted and fix 3 stops. Sweep E has now
 been opened and is no longer held-out. Sweep F is still blind. Numbers: `docs/THIN-FIX-3-RESULT.md`.
+
+### A note on small fails of thin typed text (Adam, 2026-12-20, before any code or run)
+
+Fix 3 is not coming back: the verdict stays FAIL. The page only adds a note. `main` is b76fe2d.
+
+> This text is very thin. Blurred strokes can make the failing share look higher than it is, so check it by eye.
+
+- **When:** the colour is typed, the text is not ticked as outlined, the finder followed the text and it is thin, and the verdict is FAIL with a failing share over the limit and at most
+  3 times the limit (5 to 15% at the default). This is the condition of fix 3. Steep gradients are already CAN'T CONFIRM and get no note.
+- **Code:** `thin_text_fail` in a new optional field, `note`, of the area's finding and report. It is not a `reason`: reasons explain results that cannot be confirmed. The field is left out
+  of the JSON when there is no note, and the schema version stays 1. As with `very_thin_text`, the words are in the page.
+- **Where:** its own paragraph directly under the "FAIL: ..." line of the area, shown with the row open or closed.
+- **Screen readers:** ordinary text, not a live region, and never announced. Its id comes after the fail reason's in the `aria-describedby` of the area's row button. It is empty and hidden
+  when it does not apply, so it then adds nothing to the description.
+- **Tests:** core: both ends of the range, another limit, thick text, estimated, outlined, steep and not-followed text. Page: exact words, place, description, no announcement, going away
+  when the result changes, axe, 320 px with wide fonts.
+
+**Rules, on sweep A and its copies, B, C, D, Db and E, the drawn sets, the box sizes and the corpus:** no cell changes, and no number changes at full precision. Sweep F is not opened. If a
+rule fails, the code is wrong and is fixed, because the note has nothing to tune.
