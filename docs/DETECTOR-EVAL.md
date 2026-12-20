@@ -4116,3 +4116,9 @@ round, nothing tuned. `main` is c47bb9b.
 - The median of an even number of stroke amounts is halfway between the middle two.
 - "The text is two colours" is dropped only when every compared pixel was compared with the typed colour and none of them fails.
 - An area ticked as outlined, or with an estimated colour, never reaches the rule.
+
+### Result of fix 4c (2026-12-20): two rules missed, so it does not ship
+
+Sweep A at 100 px becomes a right PASS on both boxes, but its worst point is 4.52 and the truth is 5.20 (0.05 allowed): the level strokes of the font are thinner than the upright ones and are
+taken for faded. There is also one new wrong FAIL on the sky set (3.36% to 5.29%). No new wrong High or wrong PASS, and estimates are identical. The row of 34 does not change. The code is
+reverted and all of fix 4 stops. Sweeps E and F were not opened. Numbers: `docs/THIN-FIX-4C-RESULT.md`.

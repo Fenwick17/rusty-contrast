@@ -189,6 +189,8 @@ new constant.
 
 ## Fix 4 (design only): measure thin text against the typed colour
 
+**2026-12-20:** 4c was built, broke two rules in its one round and was reverted, so all of fix 4 stops. See `docs/THIN-FIX-4C-RESULT.md`.
+
 Separate from fixes 1 to 3: its own branch, baseline and result. It must not be built or run without Adam's approval. It applies only to a typed colour that is not ticked as outlined. Estimated
 colours do not change. 4c and 4d are scored one after the other, 4c first.
 
