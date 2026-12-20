@@ -125,6 +125,8 @@ rule is Adam's pending decision).
    over 4 px) are never confirmed. There is no gradient picker. Adam reversed the
    decision against one on 2026-12-20 (decision "Typed gradients"), but the first version
    missed two registered rules and was reverted (`docs/GRADIENT-G1-RESULT.md`).
+   A gradient found from an estimate is shown as two colours and a "weakest part" sentence, never
+   as one colour; "Not a gradient: use one colour" changes only the display (`docs/GRADIENT-G2-RESULT.md`).
    When clouds or other things stand out too, the one colour that forms a clean line
    of letters is the text and the rest is background (decision "Text on a sky").
    When the only line of letters has a drop shadow, its colour is still the estimate, but the

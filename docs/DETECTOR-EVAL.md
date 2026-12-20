@@ -4262,3 +4262,7 @@ grad2 with copies at quality 90 and 75 and both boxes. If one differs, the code 
   of the design are therefore tested on given text pixels and colours, and the whole route with bounds.
 - **The thirds** are of the text inside the area. Text just outside it counts as the first or the last third.
 - **A part fails** when it has a pixel below the limit. The sentence does not use the 5% that decides the result.
+
+### Result of G2 (2026-12-20): the rule holds
+
+All 11 result files are byte for byte the same as on `main` without the new fields. Numbers: `docs/GRADIENT-G2-RESULT.md`.

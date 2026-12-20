@@ -746,6 +746,13 @@ Design: `docs/GRADIENT-TYPED-DESIGN.md`. Rules and results: "Typed gradients (G1
 - **Order.** The core, WASM and command line first, scored by the registered rules. The page only if every rule holds. If one fails, the code is taken out again.
 - **Not built (2026-12-20).** The first version missed two of its rules, on small text in JPEGs, and was taken out again: `docs/GRADIENT-G1-RESULT.md`. The decision itself still stands; what comes next waits for Adam.
 
+## Showing a found gradient (2026-12-20)
+
+- A gradient found from an estimated colour is shown as two colours with their places, not as one. The result names its weakest third. Nothing about the verdict or its numbers changed (`docs/GRADIENT-G2-RESULT.md`)
+- The report has `gradient_parts` and the estimate has `text_colours`. Both are additive; `schema_version` stays 1
+- "Not a gradient: use one colour" only changes what the page shows. The check still follows the gradient and the result says so
+- An estimated colour is announced after its check, because the check can find a gradient that the estimate missed
+
 ## Accessibility (WCAG 2.2 AA)
 
 - The web UI targets WCAG 2.2 AA in light, dark and forced-colors modes. The success-criterion checklist, the automated coverage split and the pending manual audit live in `docs/ACCESSIBILITY.md`. That document states "targets WCAG 2.2 AA, manual audit pending"; no conformance is claimed.
