@@ -4127,3 +4127,20 @@ reverted and all of fix 4 stops. Sweeps E and F were not opened. Numbers: `docs/
 
 Find text found nothing on sweep E, so `sweepE-100.jpg.areas.json` has no boxes. Its box is the one drawn by hand in `sweepE-100.hand-boxes.areas.json`, and only the typed colour is scored.
 This was decided while fix 4c was being worked on, and sweep E was not opened for it, so it is still blind apart from this fact.
+
+### Fix 3 (Adam, 2026-12-20, before any code or run)
+
+Fix 3 (C1) is built exactly as in `docs/THIN-FIX-DESIGN.md`: typed colour, followed text only, outlined areas left out first. One round, nothing tuned. `main` is 454cf0d. Fix 4 stays stopped.
+
+- Rules 1 to 4 and 6 above and the fix 3 row of rule 5, with the hidden-letters reading in force.
+- Sweeps B, C, D and Db are design data. Rules 1 to 3 are applied to them, but they are not held-out evidence.
+- **Rule 6 is sweep E**, once, `main` and the fix in the same run, typed colour only, only if rules 1 to 5 hold. The true verdict and failing share are written down first, from the clean photo
+  and the known text colour. If the right answer is a FAIL that fix 3 turns into CAN'T CONFIRM, that is a lost verdict, and rule 3 fails, because the limit there rounds down to 0.
+- Sweep E is never used to choose anything. Sweep F is not opened.
+- If any rule fails, the code is reverted and the work stops. There is no second round.
+
+**Read before the run, where the text does not say:**
+
+- The box of sweep E is not a model box, and the evaluation tool reads only `<picture>.areas.json`. So it now takes `<picture>.hand-boxes.areas.json` instead when that file exists. Then the
+  boxes in it are the only ones scored. No other sweep has such a file. This change is in both `main` and the fix.
+- Text that changes colour too quickly is already CAN'T CONFIRM (`steep_gradient`) and keeps that reason.
