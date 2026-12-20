@@ -4144,3 +4144,9 @@ Fix 3 (C1) is built exactly as in `docs/THIN-FIX-DESIGN.md`: typed colour, follo
 - The box of sweep E is not a model box, and the evaluation tool reads only `<picture>.areas.json`. So it now takes `<picture>.hand-boxes.areas.json` instead when that file exists. Then the
   boxes in it are the only ones scored. No other sweep has such a file. This change is in both `main` and the fix.
 - Text that changes colour too quickly is already CAN'T CONFIRM (`steep_gradient`) and keeps that reason.
+
+### Result of fix 3 (2026-12-20): the held-out rule missed, so it does not ship
+
+Rules 1 to 5 hold: no new wrong High or wrong PASS, 3 of 15 allowed lost verdicts on the drawn sets, and sweep A at 100 px typed is CAN'T CONFIRM at 4.5:1. On sweep E the truth is a FAIL
+(12.74% below 4.5:1 and 9.65% below 3:1). `main` says so, and fix 3 turns both into CAN'T CONFIRM: two lost verdicts, none allowed. The code is reverted and fix 3 stops. Sweep E has now
+been opened and is no longer held-out. Sweep F is still blind. Numbers: `docs/THIN-FIX-3-RESULT.md`.
