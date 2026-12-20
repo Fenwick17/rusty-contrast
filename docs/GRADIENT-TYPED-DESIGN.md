@@ -11,7 +11,8 @@ The pictures of gradP1, gradP2, gradP3 and sweep F were not opened. Numbers mark
 | G2 | A found gradient is shown as two colours, with the weakest part | No single colour beside a gradient | The colours read from the image can be wrong (5 of 18 in the baseline), so they say "about" |
 | G3 | Why pale gradients give Low | Options only | Not diagnosed yet |
 
-**This reverses a decision.** `docs/DECISIONS.md` "Gradient text" says the page does not let the user enter a gradient. If this design is approved, the first branch records the change there and in `CLAUDE.md`.
+**This reverses a decision.** `docs/DECISIONS.md` "Gradient text" says the page does not let the user enter a gradient. Adam approved the
+reversal on 2026-12-20. The first build branch records it there and in `CLAUDE.md`.
 
 ## G1: a typed gradient
 
@@ -125,8 +126,8 @@ End colour (bottom)  [#ffcc00] [picker]
 - **Nothing changes until "Use these colours"** is pressed, so opening the fields never turns an estimate into a typed colour. The button then goes, and later edits apply as you type, like the one
   colour field.
 - **Direction** is a native select: "Top to bottom", "Left to right", "Bottom to top", "Right to left". The place in the labels follows it: "Start colour (left)".
-- **"Not a gradient: use one colour"** brings back the one colour field with the colour and marker it had before, or empty. It changes only what is typed. If the image still shows a gradient, the result
-  still says so.
+- **"Not a gradient: use one colour"** brings back the one colour field with the colour and marker it had before, or empty. It changes only what is typed, and the app still follows
+  a gradient it sees. The result then says: "You chose one colour, but the picture shows a gradient, so each part is compared with its own colour."
 - **A wrong hex** gets `aria-invalid` and the text "Enter a hex colour, such as #ffcc00." Until both are valid the area is UNVERIFIED: "Set both gradient colours for Area 1 to check it."
 - **`gradient_reversed`** shows a button "Swap the two colours".
 - **When the letters show only part of it** (`seen_from` or `seen_to` more than 12 from what was typed): "The letters show only part of this gradient, from #… to #…. That part was measured."
@@ -269,8 +270,8 @@ verdicts. Sweep F is not used at all.
 
 - **P3 v was added because it may be a true PASS**, which no other picture here is sure to have. The truth step decides.
 - The direction is checked against the pixels in the truth step, as for gradN and grad2, and the colours are typed as drawn. A picture that differs from the table is reported.
-- If the clean photo does not line up with the one under the text (over 1.0 level off on average outside the word), the letters are found by comparing v with s. P3 has only one picture, so it would then
-  be left out and reported.
+- If a clean photo does not line up with the one under the text (over 1.0 level off on average outside the word), that is reported and worked around as for grad2: the letters are the pixels that
+  differ between pictures of the same photo. For P1 and P2 that is v against s. For P3 v it is P3 v against P1 v, which shows both words. If the two words overlap, P3 is left out and reported.
 - **What this set does not cover:** left to right, any font but Anton, small text, and a pale gradient (s) that passes. P1 and P3 share a photo, so they are not fully independent.
 
 **Constants, fixed now:** tolerance 12 (the setting), 10% (finder or search), 2 times (direction), one half (letters), eighths, half a box beyond the box, 2 px (steep), thirds.
@@ -278,7 +279,7 @@ verdicts. Sweep F is not used at all.
 **Stop.** Nothing is tuned after a result. At most two rounds, the second registered before it runs. If rule 6 fails, G1 is rejected and there is no further held-out run. G2 has only rule 2 and its own
 tests, so it can ship without G1 (then without "Set gradient colours").
 
-**Limits.** Samples only on this computer, with `nice -n 19`, under two minutes each. The full drawn sets run on GitHub.
+**Running it.** Heavy jobs run with `nice -n 19`, with no core or time limit (Adam, 2026-12-20).
 
 **Likeliest to fail:** rule 3 on N s. Its haze is close to the text colours, so letters can run into it and be rejected, which can give CAN'T CONFIRM where the truth is FAIL.
 
@@ -288,14 +289,18 @@ tests, so it can ship without G1 (then without "Set gradient colours").
 2. G1 page, only if every rule held.
 3. G2, core and page.
 
-Each is its own branch and pull request, with the mutation run on GitHub for 1 and 3.
+Each is its own branch and pull request, with the mutation run on GitHub, which starts by itself.
 
-## Needed from Adam
+## Adam's decisions, 2026-12-20
 
-1. **Approval of the rules and constants above**, and of reversing the "no gradient picker" decision.
-2. **The folder** with gradP1, gradP2 and gradP3. The descriptions arrived on 2026-12-20.
-3. **How the clean photos were saved:** the same document with the text hidden, at the same size and quality? The clean `grad2.jpg` was softer than the photo under its text, and P3 cannot be scored
-   if that happens again.
-4. **Rule 5 uses drawn sets that you did not list as design data.** Is that all right? Without it, nothing before the held-out round can show a right PASS.
-5. **"Not a gradient: use one colour"** only changes what is typed; the app still follows a gradient it sees. The alternative, measuring strictly one colour, compares gradient text with itself and fails it wrongly.
-   I recommend the first.
+Made before any code or run.
+
+1. **Approved:** the registered rules and constants, and reversing the "no gradient picker" decision in `docs/DECISIONS.md`.
+2. **Held-out pictures:** gradP1, gradP2 and gradP3, in Adam's local folder of high-quality images, with their clean photos, areas files and blocks in `truth.md`. They stay out of the repository and blind
+   until rule 6.
+3. **Clean photos:** `gradP1.jpg` and `gradP2.jpg` come from the same document as the text pictures, with only the text hidden. `gradP3.jpg` is an exact copy of `gradP1.jpg`, with the word moved onto dark
+   forest in the text picture. If one differs from the photo under its text, it is reported and worked around as for grad2.
+4. **Design data:** typed gradients may also be tested on `gradient-dev` and `steep-dev`.
+5. **"Not a gradient: use one colour"** only changes what is typed, and the app still follows a gradient it sees. The wording must say what is happening, as in "The page" above.
+6. **Heavy jobs** run with `nice -n 19` with no core or time limit. This replaces the two-minute limit.
+7. **Mutation runs** happen automatically on each pull request.
