@@ -229,6 +229,13 @@ checked by the implementation, **M** = left for the manual audit.
   a gradient are given as hex text with a decorative chip each, and the text
   says which end is which. "CAN'T CONFIRM" is a word with an icon, and the
   reason follows as normal text, never colour alone.
+- **Found gradient** (`web/main.js`, `web/explain.js`): a group named "Area 1 text
+  colours, estimated from the image" takes the place of the colour field. No
+  single colour is shown or announced beside it: the announcement, after the
+  check, is "gradient text found, about ... to about ...". When the field had
+  focus, focus moves to "Not a gradient: use one colour"; that button moves it
+  back to the field. The sentence about the weakest part is ordinary text. The
+  manual NVDA and Orca check of this group is still to do.
 - **Estimated text colour** (`web/main.js`, `web/results.js`): a High estimate
   from `estimate_text_colour` pre-fills the area's colour and sets
   `colourEstimated`. The area shows a visible text marker, "Estimated from the

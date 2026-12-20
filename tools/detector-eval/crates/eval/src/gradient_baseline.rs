@@ -6,8 +6,8 @@ use std::path::Path;
 use anyhow::{Context, Result, ensure};
 use contrasty_core::report::{AreaBox, TextColoursReport};
 use contrasty_core::{
-    AreaMemory, FlatArea, FlatConfig, Frame, Rgb8, TextColourConfidence, check_flat_again,
-    estimate_area_colour, hex_colour,
+    AreaMemory, FlatArea, FlatConfig, Frame, GradientPart, Rgb8, TextColourConfidence,
+    check_flat_again, estimate_area_colour, hex_colour,
 };
 use serde::{Deserialize, Serialize};
 
@@ -73,6 +73,8 @@ struct Check {
     failing_pct: f64,
     /// `None` when the page shows one colour only.
     colours: Option<Colours>,
+    /// The background next to each third of the gradient.
+    gradient_parts: Vec<GradientPart>,
 }
 
 #[derive(Debug, Serialize)]
@@ -87,6 +89,8 @@ struct Scored {
     /// The one colour the page fills in when it is High.
     colour: Option<String>,
     suggestions: Vec<String>,
+    /// The colours of a gradient that come with the estimate.
+    text_colours: Option<TextColoursReport>,
     /// Empty when the colour is not High: the page then has nothing to measure.
     checks: Vec<Check>,
 }
@@ -162,6 +166,7 @@ fn score(
             colours: (f.text_colours)
                 .map(|colours| compare(colours.into(), case))
                 .transpose()?,
+            gradient_parts: f.gradient_parts.into_iter().flatten().collect(),
         });
     }
     Ok(Scored {
@@ -175,6 +180,7 @@ fn score(
         suggestions: (found.candidates.iter())
             .map(|c| hex_colour(c.colour))
             .collect(),
+        text_colours: found.text_colours.map(TextColoursReport::from),
         checks,
     })
 }

@@ -27,12 +27,9 @@ test('gradient text is read from the image and passes', async ({ page }) => {
   await setAreaFields(item, READABLE);
 
   await expect(item.locator('.badge')).toHaveText(/PASS/);
-  await expect(
-    item.locator('[data-role="colour-estimated"]'),
-  ).toHaveText('Estimated from the image. Check it.');
-  const note = item.locator('.area-text-colours');
-  await expect(note).toHaveText(
-    /^The text colour changes from about #[0-9a-f]{6} at the top to about #[0-9a-f]{6} at the bottom\. Each part is compared with the background next to it\.$/,
+  // Shown as two colours; see gradient-found.spec.js.
+  await expect(item.locator('[data-role="gradient-found"]')).toContainText(
+    'Gradient found in the image',
   );
 
   const [area] = (await readReport(page)).areas;
@@ -63,7 +60,9 @@ test('one colour of the gradient, set by hand, finds all of it', async ({
   await setAreaFields(item, { ...READABLE, colour: '#ffdd00' });
 
   await expect(item.locator('.badge')).toHaveText(/PASS/);
-  await expect(item.locator('.area-text-colours')).toBeVisible();
+  await expect(item.locator('.area-text-colours')).toHaveText(
+    /^The text colour changes from about #[0-9a-f]{6} at the top to about #[0-9a-f]{6} at the bottom\. Each part is compared with the background next to it\.$/,
+  );
   await expect(item.locator('[data-role="colour-estimated"]')).toBeHidden();
 });
 
@@ -77,7 +76,7 @@ test('a very steep gradient is measured but says why it is not confirmed', async
   await expect(item.locator('.area-unconfirmed')).toContainText(
     'The text colour changes very quickly, so this cannot be confirmed.',
   );
-  await expect(item.locator('.area-text-colours')).toBeVisible();
+  await expect(item.locator('[data-role="gradient-found"]')).toBeVisible();
   await saveScreenshot(page, 'gradient-text-steep');
 
   const { violations } = await new AxeBuilder({ page }).analyze();
@@ -92,7 +91,7 @@ test('gradient results keep keyboard focus in the field being edited', async ({
   const height = item.locator('[data-field="height"]');
   await height.focus();
   await page.keyboard.press('ArrowUp');
-  await expect(item.locator('.area-text-colours')).toBeVisible();
+  await expect(item.locator('[data-role="gradient-found"]')).toBeVisible();
   await waitForChecks(page);
   await expect(height).toBeFocused();
 });

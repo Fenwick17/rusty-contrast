@@ -44,7 +44,9 @@ use crate::palette::{count_colours, pack, unpack};
 use crate::regions::{FailingPixel, Region, group_regions};
 use crate::report::{AreaBox, BandCounts};
 use crate::rotated::{AreaMask, boxes_overlap};
-use crate::text_finder::{FinderConfig, FoundText, NotFound, TextColours, TextFinder};
+use crate::text_finder::{
+    FinderConfig, FoundText, GradientPlace, NotFound, TextColours, TextFinder,
+};
 
 /// Default per-channel text tolerance, chosen from the JPEG tolerance sweep.
 ///
@@ -385,6 +387,20 @@ pub enum FlatConfigError {
     RegionGap,
 }
 
+/// The background next to one third of text that changes colour from end to end.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct GradientPart {
+    /// Which third of the text.
+    pub part: GradientPlace,
+    /// Median ratio of the background next to it.
+    pub median_ratio: f64,
+    /// Percentage of that background below the threshold.
+    pub failing_pct: f64,
+    /// Number of background pixels next to it.
+    pub background_pixel_count: usize,
+}
+
 /// Summary statistics for one area.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
@@ -419,6 +435,9 @@ pub struct FlatAreaFinding {
     pub note: Option<AreaNote>,
     /// The colours of the text, when it is not one colour.
     pub text_colours: Option<TextColours>,
+    /// The thirds of text that changes colour from end to end, in order. A third
+    /// without background next to it is `None`, and so are all for other text.
+    pub gradient_parts: [Option<GradientPart>; 3],
 }
 
 /// One area's finding plus its regions and band counts.
@@ -616,6 +635,7 @@ fn not_measured(area: FlatArea) -> FlatAreaResult {
             reason: Some(AreaReason::NoTextPixels),
             note: None,
             text_colours: None,
+            gradient_parts: [None; 3],
         },
         regions: Vec::new(),
         bands: BandCounts::from_counts(0, 0, 0, 0),
@@ -742,6 +762,8 @@ fn on_area(found: FoundText, mask: &AreaMask) -> FoundText {
             .iter()
             .map(|&index| found.compare_with[index])
             .collect(),
+        thirds: (found.thirds.as_ref())
+            .map(|thirds| copy.iter().map(|&index| thirds[index]).collect()),
         ..found
     }
 }
@@ -881,8 +903,47 @@ fn measure_found(
         })
         .collect();
     let mut checked = measure(frame, mask, area, &pixels, config)?;
-    checked.result.finding.text_colours = found.colours;
+    let finding = &mut checked.result.finding;
+    finding.text_colours = found.colours;
+    if let Some(thirds) = &found.thirds {
+        finding.gradient_parts = gradient_parts(frame, mask, &pixels, thirds, config.threshold);
+    }
     Some(checked)
+}
+
+/// Measure the background next to each third of the text on its own. It only
+/// describes the result, which [`measure`] gives for the whole area.
+fn gradient_parts(
+    frame: &Frame,
+    mask: &AreaMask,
+    pixels: &[Pixel],
+    thirds: &[GradientPlace],
+    threshold: f64,
+) -> [Option<GradientPart>; 3] {
+    GradientPlace::ALL.map(|part| {
+        let mut ratios: Vec<f64> = (mask.pixels().zip(pixels).zip(thirds))
+            .filter(|&(_, &third)| third == part)
+            .filter_map(|(((x, y), &pixel), _)| match pixel {
+                Pixel::Background(colour) => {
+                    Some(contrast_ratio(colour, opaque_pixel(frame, x, y)))
+                }
+                Pixel::Text | Pixel::Edge => None,
+            })
+            .collect();
+        if ratios.is_empty() {
+            return None;
+        }
+        ratios.sort_unstable_by(f64::total_cmp);
+        let failing = (ratios.iter())
+            .filter(|&&ratio| classify(ratio, threshold) != Severity::Pass)
+            .count();
+        Some(GradientPart {
+            part,
+            median_ratio: percentile(&ratios, 0.5),
+            failing_pct: 100.0 * failing as f64 / ratios.len() as f64,
+            background_pixel_count: ratios.len(),
+        })
+    })
 }
 
 /// Measure the pixels that match one colour. The separation is only as good as
@@ -980,6 +1041,7 @@ fn measure(
                 reason: None,
                 note: None,
                 text_colours: None,
+                gradient_parts: [None; 3],
             },
             regions: group_regions(&failing_pixels, config.region_gap, config.threshold),
             bands: BandCounts::from_counts(pass, fail, severe, background_pixel_count),
@@ -3122,11 +3184,175 @@ mod tests {
             compare_with: vec![None, Some(Rgb8::WHITE), Some(Rgb8::WHITE), None],
             colour: Rgb8::WHITE,
             colours: None,
+            thirds: None,
             thin,
             rejected,
             steep,
             faint: None,
         }
+    }
+
+    // Bars of text that get lighter, on white: ten bars 4 wide and 100 high with 8
+    // between them. Row `y` is grey 2y + 1. On white, grey 117 is 4.61:1 and 119
+    // is 4.48:1, so rows 59 to 99 are below 4.5:1.
+
+    fn bar(x: usize) -> bool {
+        x % 12 < 4
+    }
+
+    fn bars() -> Vec<u8> {
+        (0..100)
+            .flat_map(|y| (0..112).map(move |x| if bar(x) { 2 * y as u8 + 1 } else { 255 }))
+            .flat_map(|v| [v, v, v, 255])
+            .collect()
+    }
+
+    /// The bars as given text: every row of the background is compared with the
+    /// colour of its own row.
+    fn given_bars(thirds: impl Fn(usize) -> GradientPlace) -> FoundText {
+        let pixels = || (0..100usize).flat_map(|y| (0..112usize).map(move |x| (x, y)));
+        FoundText {
+            text: pixels().map(|(x, _)| bar(x)).collect(),
+            // Two pixels on each side of a bar are its edges.
+            compare_with: pixels()
+                .map(|(x, y)| {
+                    let v = 2 * y as u8 + 1;
+                    (6..10).contains(&(x % 12)).then_some(Rgb8::new(v, v, v))
+                })
+                .collect(),
+            colour: Rgb8::new(1, 1, 1),
+            colours: None,
+            thirds: Some(pixels().map(|(_, y)| thirds(y)).collect()),
+            thin: false,
+            rejected: false,
+            steep: false,
+            faint: None,
+        }
+    }
+
+    fn measure_bars(found: &FoundText) -> FlatAreaFinding {
+        let bytes = bars();
+        let image = frame(112, 100, &bytes);
+        let area = FlatArea::new(0, 0, 112, 100, Rgb8::new(1, 1, 1));
+        let mask = mask_of(&image, &area);
+        measure_found(&image, &mask, &area, found, &FlatConfig::default())
+            .expect("background")
+            .result
+            .finding
+    }
+
+    #[test]
+    fn each_third_of_a_gradient_is_measured_on_its_own() {
+        let finding = measure_bars(&given_bars(|y| match y {
+            0..34 => GradientPlace::Start,
+            34..67 => GradientPlace::Middle,
+            _ => GradientPlace::End,
+        }));
+        // 41 of the 100 rows fail, with 9 x 4 background pixels in each.
+        assert!((finding.failing_pct - 41.0).abs() < 1e-9);
+        // Failing rows: none of 34, 59 to 66 of 33, and all of 33. The middle
+        // rows are 16 and 17, 50 and 83: greys 33 and 35, 101 and 167.
+        let expected = [
+            (GradientPlace::Start, 15.91, 0.0, 34 * 36),
+            (GradientPlace::Middle, 5.83, 800.0 / 33.0, 33 * 36),
+            (GradientPlace::End, 2.41, 100.0, 33 * 36),
+        ];
+        for (part, (place, typical, failing, pixels)) in
+            finding.gradient_parts.into_iter().zip(expected)
+        {
+            let part = part.expect("background next to it");
+            assert_eq!(part.part, place);
+            assert!((part.median_ratio - typical).abs() < 0.005, "{part:?}");
+            assert!((part.failing_pct - failing).abs() < 1e-9, "{part:?}");
+            assert_eq!(part.background_pixel_count, pixels);
+        }
+    }
+
+    #[test]
+    fn a_third_without_background_is_left_out() {
+        let finding = measure_bars(&given_bars(|y| match y {
+            0..50 => GradientPlace::Start,
+            _ => GradientPlace::End,
+        }));
+        let [start, middle, end] = finding.gradient_parts;
+        assert_eq!(start.expect("start").background_pixel_count, 50 * 36);
+        assert_eq!(middle, None);
+        assert_eq!(end.expect("end").background_pixel_count, 50 * 36);
+        // Text of one colour, or of several without an order, has no thirds.
+        let mut found = given_bars(|_| GradientPlace::Start);
+        found.thirds = None;
+        assert_eq!(measure_bars(&found).gradient_parts, [None; 3]);
+    }
+
+    /// The bars are found in the picture. The colour next to the background is
+    /// read up to a few rows higher, where it is darker, so a part can only have a
+    /// lower failing share than by hand.
+    #[test]
+    fn the_thirds_of_a_found_gradient() {
+        let upright = bars();
+        // The same picture turned a quarter clockwise: (x, y) goes to (99 - y, x).
+        let mut turned = vec![0; upright.len()];
+        for (from, pixel) in upright.chunks(4).enumerate() {
+            let (x, y) = (from % 112, from / 112);
+            let to = 4 * (x * 100 + 99 - y);
+            turned[to..to + 4].copy_from_slice(pixel);
+        }
+        let check = |image: &Frame, area: FlatArea| {
+            let result = analyse_flat(image, &[area], &FlatConfig::default()).expect("analysis");
+            result.areas[0].finding
+        };
+        let black = Rgb8::new(1, 1, 1);
+        // The upright box about the same centre would reach past the turned
+        // picture, so both leave out the same 12 columns.
+        let typed = FlatArea::new(6, 0, 100, 100, black);
+        let found = check(&frame(112, 100, &upright), typed);
+        assert_eq!(found.status, Status::Fail);
+        assert_eq!(
+            found.text_colours.expect("a gradient").change,
+            ColourChange::TopToBottom
+        );
+        let [start, middle, end] = found.gradient_parts.map(|part| part.expect("background"));
+        assert_eq!(start.failing_pct, 0.0);
+        assert!(middle.failing_pct <= 800.0 / 33.0, "{middle:?}");
+        assert!(end.failing_pct > 90.0, "{end:?}");
+        assert!(start.median_ratio > middle.median_ratio && middle.median_ratio > end.median_ratio);
+        let all = [start, middle, end].map(|part| part.background_pixel_count);
+        assert_eq!(all.iter().sum::<usize>(), found.background_pixel_count);
+
+        let sideways = FlatArea::new(0, 6, 100, 100, black);
+        let on_its_side = check(&frame(100, 112, &turned), sideways.with_angle(90.0));
+        assert_eq!(on_its_side.gradient_parts, found.gradient_parts);
+    }
+
+    #[test]
+    fn the_thirds_of_a_gradient_from_left_to_right() {
+        // One level darker on each column, from 250 at x = 10. On grey 60 the
+        // limit of 4.5:1 is grey 165, so only columns from 96 on are below it.
+        let bytes = picture(|x, _| 250 - (x - 10) as u8, 60);
+        for area in [given(250), given(200).with_estimated_colour()] {
+            let finding = check(&bytes, area);
+            assert_eq!(finding.status, Status::Fail, "{area:?}");
+            assert_eq!(
+                finding.text_colours.expect("a gradient").change,
+                ColourChange::LeftToRight
+            );
+            let [left, middle, right] = finding.gradient_parts.map(|part| part.expect("part"));
+            assert_eq!((left.part, left.failing_pct), (GradientPlace::Start, 0.0));
+            assert_eq!(
+                (middle.part, middle.failing_pct),
+                (GradientPlace::Middle, 0.0)
+            );
+            assert_eq!(right.part, GradientPlace::End);
+            assert!(right.failing_pct > 50.0, "{right:?}");
+        }
+    }
+
+    #[test]
+    fn solid_text_has_no_parts() {
+        let solid = picture(|_, _| 250, 0);
+        assert_eq!(check(&solid, given(250)).gradient_parts, [None; 3]);
+        let estimated = given(250).with_estimated_colour();
+        assert_eq!(check(&solid, estimated).gradient_parts, [None; 3]);
     }
 
     fn measured(failing_pct: f64, close_pct: f64) -> Checked {

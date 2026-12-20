@@ -32,6 +32,7 @@ Images only: video, animated text and flash detection are out of scope. APCA com
 - [x] Slice 5c.2: photos with a detector: 5c.2-1 detector evaluation spike, 5c.2-2 opt-in local model, 5c.2-3 colour estimation on photos, 5c.2-4 outline and shadow policy; then a better colour method (5c.2-5), better boxes (5c.2-6) and low-confidence suggestions (5c.2-7)
 - [ ] Slice 5c.2-2d: fix the flat-versus-photo check, which calls every real photo in the corpus a flat graphic
 - [x] Gradient text: text whose colour changes is found as a whole and compared only with the background next to it; steep gradients are measured but not confirmed
+- [x] A found gradient is shown as two colours with its weakest part
 - [x] Text on a sky, text with a drop shadow, and letters hidden by their own colour
 - [x] Page performance: the checks run in a worker, so the page never freezes
 - [x] Rotated areas, slices 1 to 3: core and WASM take an angle, the areas file and CLI carry it, and the page turns a box with a handle, an angle field or the `[` and `]` keys (see `docs/ROTATION-DESIGN.md`). The keys still need the manual NVDA and Orca test

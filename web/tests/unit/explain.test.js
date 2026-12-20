@@ -3,10 +3,14 @@ import assert from 'node:assert/strict';
 
 import {
   LOOKS_OUTLINED_MESSAGE,
+  ONE_COLOUR_NOTE,
   canConfirmColour,
   failNote,
   failReason,
   formatRatio,
+  foundGradient,
+  gradientRange,
+  gradientWords,
   textShareReason,
   unconfirmedMessage,
 } from '../../explain.js';
@@ -208,4 +212,122 @@ test('failNote is only for a fail with the thin text code', () => {
   assert.equal(failNote({ status: 'fail', note: 'something_else' }), null);
   assert.equal(failNote({ status: 'unverified', note: 'thin_text_fail' }), null);
   assert.equal(failNote(undefined), null);
+});
+
+// Gradients. The numbers are the tight bars worked out by hand in
+// docs/GRADIENT-TYPED-DESIGN.md: 0 of 34, 8 of 33 and 33 of 33 rows fail.
+
+const DOWN = { from: '#010101', to: '#c7c7c7', change: 'top_to_bottom' };
+const ACROSS = { from: '#ff3f2d', to: '#ffc701', change: 'left_to_right' };
+
+function part(name, median_ratio, failing_pct) {
+  return { part: name, median_ratio, failing_pct, background_pixel_count: 100 };
+}
+
+test('gradientRange gives the typical range and the weakest part', () => {
+  const gradient_parts = [
+    part('start', 15.906, 0),
+    part('middle', 5.828, 800 / 33),
+    part('end', 2.409, 100),
+  ];
+  assert.equal(
+    gradientRange({ text_colours: DOWN, gradient_parts }, SETTINGS),
+    'Typical contrast runs from 2.40:1 to 15.90:1 along the text. The weakest part is the bottom: 100.00% of the background next to it is below 4.5:1.',
+  );
+});
+
+test('gradientRange leaves the share out when nothing fails', () => {
+  const gradient_parts = [
+    part('start', 18.8099, 0),
+    part('middle', 12, 0),
+    part('end', 7.5799, 0),
+  ];
+  assert.equal(
+    gradientRange({ text_colours: DOWN, gradient_parts }, SETTINGS),
+    'Typical contrast runs from 7.57:1 to 18.80:1 along the text. The weakest part is the bottom.',
+  );
+});
+
+test('the weakest part has the largest share, then the lowest typical ratio, then comes first', () => {
+  const weakest = (text_colours, ...gradient_parts) =>
+    gradientRange({ text_colours, gradient_parts }, SETTINGS).match(
+      /The weakest part is the (\w+)/,
+    )[1];
+  // The largest share wins over a lower typical ratio.
+  assert.equal(weakest(DOWN, part('start', 6, 30), part('middle', 5, 20)), 'top');
+  assert.equal(weakest(DOWN, part('start', 6, 20), part('middle', 5, 20)), 'middle');
+  assert.equal(weakest(ACROSS, part('start', 5, 20), part('end', 5, 20)), 'left');
+  assert.equal(weakest(ACROSS, part('middle', 5, 20), part('end', 4, 20)), 'right');
+});
+
+test('a share too small for two decimals is not shown as none', () => {
+  assert.match(
+    gradientRange(
+      { text_colours: DOWN, gradient_parts: [part('start', 6, 0.004)] },
+      { threshold: 3 },
+    ),
+    /the top: under 0\.01% of the background next to it is below 3:1\.$/,
+  );
+});
+
+test('gradientRange says nothing without thirds', () => {
+  assert.equal(gradientRange({}, SETTINGS), null);
+  assert.equal(gradientRange(undefined, SETTINGS), null);
+  assert.equal(gradientRange({ text_colours: DOWN, gradient_parts: [] }, SETTINGS), null);
+  const mixed = { ...DOWN, change: 'mixed' };
+  assert.equal(gradientRange({ text_colours: mixed }, SETTINGS), null);
+});
+
+test('gradientWords names both places', () => {
+  assert.equal(
+    gradientWords(ACROSS),
+    'about #ff3f2d on the left to about #ffc701 on the right',
+  );
+  assert.equal(
+    gradientWords(DOWN),
+    'about #010101 at the top to about #c7c7c7 at the bottom',
+  );
+  assert.equal(gradientWords({ ...DOWN, change: 'mixed' }), null);
+  assert.equal(gradientWords(undefined), null);
+});
+
+test('a found gradient replaces an estimated colour only', () => {
+  const box = { x: 1, y: 2, width: 30, height: 10 };
+  const area = { ...box, colour: '#ff9000', colourEstimated: true };
+  const result = { area: box, colour: '#ff9000', text_colours: ACROSS };
+  assert.equal(foundGradient(area, result), ACROSS);
+  assert.equal(foundGradient({ ...area, colourEstimated: false }, result), null);
+  assert.equal(foundGradient({ ...area, oneColour: true }, result), null);
+  assert.equal(
+    foundGradient(area, { ...result, text_colours: { ...ACROSS, change: 'mixed' } }),
+    null,
+  );
+  // Before the area is measured, the estimate's own colours are used.
+  const estimated = { ...area, textColours: DOWN };
+  assert.equal(foundGradient(estimated, undefined), DOWN);
+  assert.equal(foundGradient(area, undefined), null);
+  // The report decides, but only when it is about this box and colour.
+  const plain = { area: box, colour: '#ff9000' };
+  assert.equal(foundGradient(estimated, plain), null);
+  for (const change of [{ x: 2 }, { colour: '#ff9001' }, { angle: 5 }]) {
+    assert.equal(foundGradient({ ...estimated, ...change }, plain), DOWN);
+  }
+  // A moved area keeps the last colours until it has new ones.
+  assert.equal(foundGradient({ ...area, x: 2 }, result), ACROSS);
+});
+
+test('a message about one colour says "the gradient" beside a gradient', () => {
+  const areaResult = {
+    reason: 'outlined_fill_passes',
+    message: 'On its own, the text colour #ff9000 has enough contrast.',
+  };
+  assert.equal(
+    unconfirmedMessage(areaResult, { gradient: true }),
+    'On its own, the gradient has enough contrast.',
+  );
+  assert.equal(unconfirmedMessage(areaResult), areaResult.message);
+});
+
+test('the one-colour note says what the app does', () => {
+  assert.match(ONE_COLOUR_NOTE, /each part is compared with its own colour\.$/);
 });

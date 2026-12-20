@@ -98,11 +98,104 @@ export function textShareReason(areaResult, settings) {
   );
 }
 
-/** The message for a result that cannot be confirmed. */
-export function unconfirmedMessage(areaResult) {
-  return areaResult?.reason === 'looks_outlined'
-    ? LOOKS_OUTLINED_MESSAGE
+/**
+ * The message for a result that cannot be confirmed. The report names the one
+ * colour it was given; beside a gradient that would be a second, wrong answer.
+ */
+export function unconfirmedMessage(areaResult, { gradient = false } = {}) {
+  if (areaResult?.reason === 'looks_outlined') {
+    return LOOKS_OUTLINED_MESSAGE;
+  }
+  return gradient
+    ? areaResult?.message?.replace(/the text colour #[0-9a-f]{6}/, 'the gradient')
     : areaResult?.message;
+}
+
+/** Where the two colours of text that changes colour from end to end are. */
+const COLOUR_PLACES = {
+  top_to_bottom: ['at the top', 'at the bottom'],
+  left_to_right: ['on the left', 'on the right'],
+};
+
+/** The thirds of that text, as the report names them. */
+const PART_NAMES = {
+  top_to_bottom: { start: 'top', middle: 'middle', end: 'bottom' },
+  left_to_right: { start: 'left', middle: 'middle', end: 'right' },
+};
+
+/** The places of the two colours, or null for one colour or a mix. */
+export function colourPlaces(textColours) {
+  return COLOUR_PLACES[textColours?.change] ?? null;
+}
+
+/** "about #ff3f2d on the left to about #ffc701 on the right", or null. */
+export function gradientWords(textColours) {
+  const places = colourPlaces(textColours);
+  return places
+    ? `about ${textColours.from} ${places[0]} to about ${textColours.to} ${places[1]}`
+    : null;
+}
+
+/** True when the result is about the area as it is now. */
+function isAbout(areaResult, area) {
+  const box = areaResult?.area;
+  return (
+    Boolean(box) &&
+    areaResult.colour === area.colour &&
+    ['x', 'y', 'width', 'height'].every((key) => box[key] === area[key]) &&
+    (box.angle ?? 0) === (area.angle ?? 0)
+  );
+}
+
+/**
+ * The two colours to show for an area in place of its one estimated colour, or
+ * null. The report decides. Until there is one for the area as it is now, the
+ * estimate's own colours are used, so one colour never shows up in between.
+ */
+export function foundGradient(area, areaResult) {
+  if (area?.colourEstimated !== true || !area.colour || area.oneColour === true) {
+    return null;
+  }
+  const colours = isAbout(areaResult, area)
+    ? areaResult.text_colours
+    : (area.textColours ?? areaResult?.text_colours);
+  return colourPlaces(colours) ? colours : null;
+}
+
+/** Shown when the person chose one colour for text that has a gradient. */
+export const ONE_COLOUR_NOTE =
+  'You chose one colour, but the picture shows a gradient, so each part is compared with its own colour.';
+
+/**
+ * How the contrast runs along a gradient and which third is the weakest: the
+ * one with the largest failing share, then the lowest typical ratio, then the
+ * first. Null when the report has no thirds.
+ */
+export function gradientRange(areaResult, settings) {
+  const names = PART_NAMES[areaResult?.text_colours?.change];
+  const parts = areaResult?.gradient_parts;
+  if (!names || !parts?.length || typeof settings?.threshold !== 'number') {
+    return null;
+  }
+  const typical = parts.map((part) => part.median_ratio);
+  const weakest = parts.reduce((worst, part) =>
+    part.failing_pct > worst.failing_pct ||
+    (part.failing_pct === worst.failing_pct && part.median_ratio < worst.median_ratio)
+      ? part
+      : worst,
+  );
+  const range =
+    `Typical contrast runs from ${formatRatio(Math.min(...typical))} ` +
+    `to ${formatRatio(Math.max(...typical))} along the text. ` +
+    `The weakest part is the ${names[weakest.part]}`;
+  if (weakest.failing_pct === 0) {
+    return `${range}.`;
+  }
+  const share = weakest.failing_pct.toFixed(2);
+  return (
+    `${range}: ${share === '0.00' ? 'under 0.01' : share}% of the background next to it ` +
+    `is below ${plainNumber(settings.threshold)}:1.`
+  );
 }
 
 /** True when the page should offer "Confirm this colour" for the area. */

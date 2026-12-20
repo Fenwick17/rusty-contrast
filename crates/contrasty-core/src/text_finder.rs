@@ -140,12 +140,37 @@ pub struct TextColours {
     pub change: ColourChange,
 }
 
+/// One third of the text, along a change of colour from end to end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum GradientPlace {
+    /// The top or the left.
+    Start,
+    Middle,
+    /// The bottom or the right.
+    End,
+}
+
+impl GradientPlace {
+    pub(crate) const ALL: [Self; 3] = [Self::Start, Self::Middle, Self::End];
+
+    /// The third that a row or column of the text is in, for text from `first`
+    /// that is `length` long. Text just outside counts with the nearest third.
+    fn of(at: usize, first: usize, length: usize) -> Self {
+        Self::ALL[(at.saturating_sub(first) * 3 / length).min(2)]
+    }
+}
+
 /// Estimate the text colour of an area, including text that changes colour.
 ///
 /// The text is first read from what stands out in the area. When that is clear,
 /// its commonest colour is a [`TextColourConfidence::High`] answer. When it is
 /// not, the answer is that of [`estimate_text_colour`], which looks for one
 /// solid colour.
+///
+/// For text that is found and is not one colour, `text_colours` has two colours
+/// that describe it.
 ///
 /// The colour of a hairline that hardly reaches its strongest colour is only
 /// [`TextColourConfidence::Low`], with [`EstimateReason::VeryThinText`]: blur has
@@ -172,6 +197,7 @@ pub fn estimate_area_colour(
             if let Some(strongest) = found.faint {
                 return Ok(very_thin_text(strongest, found.colour));
             }
+            estimate.text_colours = found.colours;
             Some(found.colour)
         }
         Err(_) => finder.what_stands_out(memory).shadowed.map(rgb),
@@ -198,6 +224,7 @@ fn very_thin_text(strongest: Rgb8, commonest: Rgb8) -> TextColourEstimate {
             .map(|colour| TextColourCandidate { colour, score: 0.0 })
             .collect(),
         reason: Some(EstimateReason::VeryThinText),
+        text_colours: None,
     }
 }
 
@@ -222,6 +249,9 @@ pub(crate) struct FoundText {
     pub(crate) colour: Rgb8,
     /// The colours of text that is not one colour.
     pub(crate) colours: Option<TextColours>,
+    /// For each area pixel, the third of the text that its nearest text pixel is
+    /// in. `None` unless the text changes colour from end to end.
+    pub(crate) thirds: Option<Vec<GradientPlace>>,
     /// The strokes are very thin, so blur affects the measurement.
     pub(crate) thin: bool,
     /// Part of what was followed does not look like letters and was dropped.
@@ -943,6 +973,7 @@ impl TextFinder {
             compare_with,
             colour,
             colours,
+            thirds: colours.and_then(|colours| self.thirds(&text, &nearest, colours.change)),
             thin: typical_depth <= THIN_DEPTH,
             // In text of one colour, a change inside a letter is not a gradient.
             rejected: rejected || (steep && colours.is_none()),
@@ -952,6 +983,31 @@ impl TextFinder {
                 .flatten(),
             text: grid.within(self.area).map(|index| text[index]).collect(),
         }
+    }
+
+    /// The third of the text in the area that each pixel of the area is nearest
+    /// to, along the change of colour.
+    fn thirds(
+        &self,
+        text: &[bool],
+        nearest: &[Option<(usize, usize)>],
+        change: ColourChange,
+    ) -> Option<Vec<GradientPlace>> {
+        let pixels: Vec<usize> = (self.grid.within(self.area))
+            .filter(|&index| text[index])
+            .collect();
+        let b = self.grid.bounds(&pixels)?;
+        let place = |index: usize| {
+            let (x, y) = self.grid.position(index);
+            match change {
+                ColourChange::TopToBottom => Some(GradientPlace::of(y, b.top, b.height())),
+                ColourChange::LeftToRight => Some(GradientPlace::of(x, b.left, b.width())),
+                ColourChange::Mixed => None,
+            }
+        };
+        (self.grid.within(self.area))
+            .map(|index| nearest[index].and_then(|(source, _)| place(source)))
+            .collect()
     }
 
     /// The strongest colour of the text in the area, when `colour` is another one
@@ -2244,6 +2300,32 @@ mod tests {
         assert_eq!(estimate.confidence, TextColourConfidence::High);
     }
 
+    #[test]
+    fn an_estimate_has_the_colours_of_a_gradient() {
+        let estimate = |ink: fn(usize) -> u8| {
+            let bytes = frame_bytes(LIFT.0 as u32, LIFT.1 as u32, |x, y| {
+                grey(if lift(x, y) { ink(y) } else { 0 })
+            });
+            let frame = Frame::new(LIFT.0 as u32, LIFT.1 as u32, &bytes).expect("frame");
+            let area = AreaBox {
+                x: 4,
+                y: 4,
+                width: 132,
+                height: 52,
+                angle: 0.0,
+            };
+            estimate_area_colour(&frame, area, &mut AreaMemory::default()).expect("estimate")
+        };
+        // From 255 at the top to 177 at the bottom. Each end is read from an eighth
+        // of the 40 rows, so it is at most 8 levels off.
+        let gradient = estimate(|y| (255 - 2 * (y - 10)) as u8);
+        assert_eq!(gradient.confidence, TextColourConfidence::High);
+        let colours = gradient.text_colours.expect("a gradient");
+        assert_eq!(colours.change, ColourChange::TopToBottom);
+        assert!(colours.from.r >= 247 && (177..=185).contains(&colours.to.r));
+        assert_eq!(estimate(|_| 250).text_colours, None);
+    }
+
     // The shapes of letters.
 
     const LIFT: (usize, usize) = (140, 60);
@@ -2465,6 +2547,42 @@ mod tests {
         let colours = change((16, 8), |_, y| if y < 4 { 255 } else { 0 }).expect("changes");
         assert_eq!((colours.from, colours.to), (Rgb8::WHITE, Rgb8::BLACK));
         assert_eq!(colours.change, ColourChange::TopToBottom);
+    }
+
+    #[test]
+    fn the_thirds_of_100_rows_have_34_33_and_33() {
+        let count = |place| {
+            (0..100)
+                .filter(|&row| GradientPlace::of(row + 7, 7, 100) == place)
+                .count()
+        };
+        assert_eq!(GradientPlace::ALL.map(count), [34, 33, 33]);
+        // Just outside the text.
+        assert_eq!(GradientPlace::of(5, 7, 100), GradientPlace::Start);
+        assert_eq!(GradientPlace::of(110, 7, 100), GradientPlace::End);
+    }
+
+    #[test]
+    fn thirds_follow_the_nearest_text_along_the_change() {
+        // Text in columns 2 to 10 of rows 1 to 6, in a picture of 14 by 9.
+        let finder = finder((14, 9), grey(0), |_, _| grey(0));
+        let text = mask(&finder, |x, y| (2..11).contains(&x) && (1..7).contains(&y));
+        let nearest = finder.grid.nearest(&text);
+        let row = |change, y: usize| -> Vec<GradientPlace> {
+            let all = finder.thirds(&text, &nearest, change).expect("a change");
+            assert_eq!(all.len(), 14 * 9);
+            all[y * 14..(y + 1) * 14].to_vec()
+        };
+        use GradientPlace::{End, Middle, Start};
+        // The nearest text of a pixel beside the text can be a row higher up.
+        let rows = [Start, Start, Start, Middle, Middle, End, End, End, End];
+        for (y, third) in rows.into_iter().enumerate() {
+            assert_eq!(row(ColourChange::TopToBottom, y)[2..11], [third; 9], "{y}");
+        }
+        let across = [[Start; 5].as_slice(), &[Middle; 3], &[End; 6]].concat();
+        assert_eq!(row(ColourChange::LeftToRight, 1), across);
+        assert_eq!(row(ColourChange::LeftToRight, 6), across);
+        assert_eq!(finder.thirds(&text, &nearest, ColourChange::Mixed), None);
     }
 
     #[test]
