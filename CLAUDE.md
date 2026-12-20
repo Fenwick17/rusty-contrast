@@ -122,9 +122,9 @@ rule is Adam's pending decision).
    found, and is otherwise "CAN'T CONFIRM" with a reason (`too_close_to_call`,
    `text_not_separated`, `steep_gradient`, `looks_outlined`), except that a plain
    fail stands when the text was not found. Steep gradients (more than 12 levels
-   over 4 px) are never confirmed. The page has no gradient picker yet. Adam reversed
-   the decision against one on 2026-12-20 (decision "Typed gradients"): the core comes
-   first and the page follows only if its registered rules hold.
+   over 4 px) are never confirmed. There is no gradient picker. Adam reversed the
+   decision against one on 2026-12-20 (decision "Typed gradients"), but the first version
+   missed two registered rules and was reverted (`docs/GRADIENT-G1-RESULT.md`).
    When clouds or other things stand out too, the one colour that forms a clean line
    of letters is the text and the rest is background (decision "Text on a sky").
    When the only line of letters has a drop shadow, its colour is still the estimate, but the
@@ -211,6 +211,8 @@ None of these is in the shipped code.
   wins consistently.
 - Confirming steep gradients (two registered rounds, 4 false passes each). The
   fallback ships: never a pass or a fail.
+- Typed gradients, first version (G1): small text in JPEGs does not match within 12
+  levels. No wrong PASS, but 72.5% of readable boxes pass (90% needed). Last in 9433e50.
 - Method J (raise the High bar) and K (outward walk to detect outlines): see
   below.
 

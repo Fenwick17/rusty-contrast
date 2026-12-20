@@ -4239,3 +4239,9 @@ tests, so it can ship without G1 (then without "Set gradient colours").
 - **Both colours the same** scores the same both ways, so it is `gradient_not_matched`.
 - **Rule 5** takes every case of the named fills in all groups, as PNG and JPEG, at 4.5:1, against the stored truth of its box. *Readable* is the group `readable`.
 - **Rule 3 and 4, model box on the copies:** the box and the truth of the picture as it is, as in the baseline.
+
+### Result of G1 (2026-12-20): rules 3 and 5 missed, so it does not ship
+
+No wrong PASS in 2,388 typed checks, the existing sets are byte for byte the same, and the wrong way round is always caught. All 72 photo verdicts are right, but 7 failing shares are 2.1 to 2.9
+points off (2.0 allowed), all at quality 75. On `gradient-dev` 72.5% of the readable neat boxes pass (90% needed) and 3.6% of the readable boxes are wrong FAILs (2% allowed): in small letters, JPEG moves
+the colour more than 12 levels from the typed gradient. The code is reverted (last in 9433e50). The held-out pictures were not run or opened. Numbers: `docs/GRADIENT-G1-RESULT.md`.
