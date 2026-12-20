@@ -42,9 +42,9 @@ pub use detect::{
 pub use flat::{
     AreaNote, AreaReason, CLASS_BACKGROUND, CLASS_EDGE, CLASS_OUTSIDE, CLASS_TEXT,
     DEFAULT_MAX_TEXT_SHARE, DEFAULT_TEXT_TOLERANCE, FlatArea, FlatAreaFinding, FlatAreaResult,
-    FlatConfig, FlatConfigError, FlatError, FlatResult, NEAR_TEXT_TOLERANCE, Reliability, Status,
-    analyse_flat, area_status, check_flat_again, hex_colour, overall_status, reliability,
-    text_share,
+    FlatConfig, FlatConfigError, FlatError, FlatResult, GradientPart, NEAR_TEXT_TOLERANCE,
+    Reliability, Status, analyse_flat, area_status, check_flat_again, hex_colour, overall_status,
+    reliability, text_share,
 };
 pub use frame::{Frame, FrameError};
 pub use heatmap::{HEATMAP_STRENGTH, HeatmapError, render_flat_heatmap, render_heatmap};
@@ -66,7 +66,7 @@ pub use text_colour::{
     TextColourCandidate, TextColourConfidence, TextColourError, TextColourEstimate,
     estimate_text_colour,
 };
-pub use text_finder::{ColourChange, TextColours, estimate_area_colour};
+pub use text_finder::{ColourChange, GradientPlace, TextColours, estimate_area_colour};
 pub use text_model::{
     DEFAULT_BOX_THRESHOLD, DEFAULT_INPUT_CAP, DEFAULT_PIXEL_THRESHOLD, DEFAULT_UNCLIP_RATIO,
     DetectorParams, IMAGENET_MEAN_RGB, IMAGENET_STD_RGB, INPUT_MULTIPLE, MAX_BOX_AREA_SHARE,

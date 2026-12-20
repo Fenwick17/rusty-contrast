@@ -28,10 +28,10 @@ use std::hash::{DefaultHasher, Hasher};
 
 use contrasty_core::{
     AreaBox, AreaMemory, DetectConfig, DetectorParams, EstimateReason, FlatArea, FlatConfig, Frame,
-    ModelBox, Rgb8, boxes_from_map as core_boxes_from_map, build_flat_report, check_flat_again,
-    detector_input_size as core_detector_input_size, dominant_colours as core_dominant_colours,
-    estimate_area_colour as core_estimate_area_colour, hex_colour,
-    prepare_input as core_prepare_input, propose_text_areas as core_propose_text_areas,
+    ModelBox, Rgb8, TextColoursReport, boxes_from_map as core_boxes_from_map, build_flat_report,
+    check_flat_again, detector_input_size as core_detector_input_size,
+    dominant_colours as core_dominant_colours, estimate_area_colour as core_estimate_area_colour,
+    hex_colour, prepare_input as core_prepare_input, propose_text_areas as core_propose_text_areas,
     render_flat_heatmap as core_render_flat_heatmap,
 };
 use serde::{Deserialize, Serialize};
@@ -488,6 +488,8 @@ struct TextColourJson {
     runner_up: f64,
     candidates: Vec<TextColourCandidateJson>,
     reason: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text_colours: Option<TextColoursReport>,
 }
 
 /// Estimate the text colour inside one area and return it as JSON.
@@ -496,7 +498,9 @@ struct TextColourJson {
 /// image pixels and must be fully inside the image. The JSON shape is
 /// `{ "colour": "#rrggbb" | null, "confidence": "high" | "low" | "none",
 /// "score", "runner_up", "candidates": [{ "colour", "score" }],
-/// "reason": "very_thin_text" | null }`. A `reason` says why clear text still
+/// "reason": "very_thin_text" | null, "text_colours": { "from", "to",
+/// "change" } }`. `text_colours` is there only for text that was found and is
+/// not one colour, as in the report of [`analyse_flat`]. A `reason` says why clear text still
 /// has only a low-confidence estimate, whose candidates are not scored. The
 /// `candidates` array holds up to two of the highest-scoring candidates that
 /// survived Method C's removals, in descending score order, so a caller can
@@ -606,6 +610,7 @@ fn estimate_in_area(rgba: &[u8], width: u32, height: u32, area: AreaBox) -> Resu
             })
             .collect(),
         reason: estimate.reason.map(EstimateReason::label),
+        text_colours: estimate.text_colours.map(TextColoursReport::from),
     };
     serde_json::to_string(&json)
         .map_err(|error| format!("could not serialise text colour: {error}"))
@@ -783,6 +788,34 @@ mod tests {
         assert_eq!(value["candidates"].as_array().map(Vec::len), Some(1));
         assert_eq!(value["candidates"][0]["colour"], "#000000");
         assert_eq!(value["candidates"][0]["score"], 0.5);
+    }
+
+    #[test]
+    fn text_colour_gives_the_two_colours_of_a_gradient() {
+        // Ten strokes, 4 px wide and 40 px high, black at the top to grey 78, on white.
+        let estimate = |step: usize| -> serde_json::Value {
+            let rgba: Vec<u8> = (0..60)
+                .flat_map(|y| (0..120).map(move |x: usize| (x, y)))
+                .flat_map(|(x, y): (usize, usize)| {
+                    let stroke = (10..110).contains(&x) && x % 10 < 4 && (10..50).contains(&y);
+                    let v = if stroke { (step * (y - 10)) as u8 } else { 255 };
+                    [v, v, v, 255]
+                })
+                .collect();
+            let json =
+                estimate_text_colour_impl(&rgba, 120, 60, 4, 4, 112, 52).expect("valid estimate");
+            serde_json::from_str(&json).expect("valid JSON")
+        };
+        let gradient = estimate(2);
+        assert_eq!(gradient["confidence"], "high");
+        assert_eq!(gradient["text_colours"]["change"], "top_to_bottom");
+        // Each end is read from an eighth of the rows, so it is at most 8 off.
+        let level = |end: &str| {
+            let hex = gradient["text_colours"][end].as_str().expect("a colour");
+            Rgb8::from_hex(hex).expect("a hex colour").r
+        };
+        assert!(level("from") <= 8 && (70..=78).contains(&level("to")));
+        assert_eq!(estimate(0).get("text_colours"), None);
     }
 
     #[test]

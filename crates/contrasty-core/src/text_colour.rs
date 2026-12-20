@@ -24,6 +24,7 @@ use crate::flat::{ANGLES, DEFAULT_TEXT_TOLERANCE};
 use crate::frame::Frame;
 use crate::report::AreaBox;
 use crate::rotated::{Picture, Upright};
+use crate::text_finder::TextColours;
 
 /// Per-channel tolerance for a pixel to match a candidate colour.
 pub const TEXT_COLOUR_TOLERANCE: u8 = DEFAULT_TEXT_TOLERANCE;
@@ -166,6 +167,9 @@ pub struct TextColourEstimate {
     pub candidates: Vec<TextColourCandidate>,
     /// Why a clear answer was lowered to [`TextColourConfidence::Low`].
     pub reason: Option<EstimateReason>,
+    /// Two colours that describe the text, when it was found and is not one
+    /// colour. Only [`crate::estimate_area_colour`] gives them.
+    pub text_colours: Option<TextColours>,
 }
 
 impl TextColourEstimate {
@@ -177,6 +181,7 @@ impl TextColourEstimate {
             runner_up: 0.0,
             candidates: Vec::new(),
             reason: None,
+            text_colours: None,
         }
     }
 }
@@ -308,6 +313,7 @@ fn estimate_in(picture: &impl Picture, image_height: u32, area: AreaBox) -> Text
                 runner_up,
                 candidates,
                 reason: None,
+                text_colours: None,
             }
         }
     }

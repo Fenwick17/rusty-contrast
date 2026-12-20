@@ -8,7 +8,9 @@
 use serde::Serialize;
 
 use crate::bands::{BAND_FAIL, BAND_PASS, BAND_SEVERE};
-use crate::flat::{AreaNote, AreaReason, FlatConfig, FlatResult, Reliability, Status, hex_colour};
+use crate::flat::{
+    AreaNote, AreaReason, FlatConfig, FlatResult, GradientPart, Reliability, Status, hex_colour,
+};
 use crate::regions::Region;
 use crate::text_finder::{ColourChange, TextColours};
 
@@ -211,6 +213,10 @@ pub struct FlatAreaReport {
     /// for text of one colour.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text_colours: Option<TextColoursReport>,
+    /// The background next to each third of text that changes colour from end to
+    /// end. Omitted for other text; a third without background is left out.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub gradient_parts: Vec<GradientPart>,
     pub bands: BandCounts,
     pub regions: Vec<Region>,
     pub regions_total: usize,
@@ -270,6 +276,7 @@ pub fn build_flat_report(
                     .map(|reason| reason.message(finding.area.colour, config.text_tolerance)),
                 note: finding.note,
                 text_colours: finding.text_colours.map(TextColoursReport::from),
+                gradient_parts: finding.gradient_parts.into_iter().flatten().collect(),
                 bands: area_result.bands,
                 regions: area_result.regions[..shown].to_vec(),
                 regions_total: total,
@@ -310,6 +317,7 @@ mod tests {
         Reliability, Status,
     };
     use crate::regions::Region;
+    use crate::text_finder::GradientPlace;
 
     #[test]
     fn band_counts_ignore_non_text_pixels() {
@@ -380,6 +388,7 @@ mod tests {
                 reason: None,
                 note: None,
                 text_colours: None,
+                gradient_parts: [None; 3],
             },
             regions,
             bands: BandCounts::from_counts(1, 2, 3, 6),
@@ -494,6 +503,7 @@ mod tests {
                 reason: Some(AreaReason::NoTextPixels),
                 note: None,
                 text_colours: None,
+                gradient_parts: [None; 3],
             },
             regions: Vec::new(),
             bands: BandCounts::from_counts(0, 0, 0, 0),
@@ -602,6 +612,32 @@ mod tests {
         assert_eq!(report.from, "#ffdd00");
         assert_eq!(report.to, "#ff9e00");
         assert_eq!(report.change, ColourChange::TopToBottom);
+    }
+
+    #[test]
+    fn gradient_parts_are_reported_in_order_and_left_out_when_there_are_none() {
+        let part = |part| GradientPart {
+            part,
+            median_ratio: 2.5,
+            failing_pct: 75.0,
+            background_pixel_count: 12,
+        };
+        let area = FlatArea::new(0, 0, 1, 1, Rgb8::WHITE);
+        let mut gradient = area_result(area, Status::Fail, true, Vec::new());
+        gradient.finding.gradient_parts = [
+            Some(part(GradientPlace::Start)),
+            None,
+            Some(part(GradientPlace::End)),
+        ];
+        let plain = area_result(area, Status::Fail, true, Vec::new());
+        let result = flat_result(vec![gradient, plain]);
+        let report = build_flat_report(&result, &FlatConfig::default(), 5);
+        assert_eq!(
+            report.areas[0].gradient_parts,
+            [part(GradientPlace::Start), part(GradientPlace::End)]
+        );
+        assert_eq!(report.areas[1].gradient_parts, []);
+        assert_eq!(report.schema_version, 1);
     }
 
     #[test]

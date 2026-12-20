@@ -38,6 +38,15 @@ fn a_readable_gradient_passes_from_either_end() {
         let worst = area["worst_ratio"].as_f64().expect("a number");
         assert!((6.38..9.82).contains(&worst), "{colour}: {worst}");
         assert_eq!(area["text_colours"]["change"], "top_to_bottom");
+        // The background is one colour, so the contrast falls along the text.
+        let parts = area["gradient_parts"].as_array().expect("three parts");
+        let names: Vec<&Value> = parts.iter().map(|part| &part["part"]).collect();
+        assert_eq!(names, ["start", "middle", "end"]);
+        let typical = |index: usize| parts[index]["median_ratio"].as_f64().expect("a number");
+        assert!(typical(0) > typical(1) && typical(1) > typical(2));
+        let count = |value: &Value| value["background_pixel_count"].as_u64().expect("a count");
+        assert_eq!(parts.iter().map(count).sum::<u64>(), count(&area));
+        assert!(parts.iter().all(|part| part["failing_pct"] == 0.0));
     }
 }
 
