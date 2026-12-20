@@ -4245,3 +4245,20 @@ tests, so it can ship without G1 (then without "Set gradient colours").
 No wrong PASS in 2,388 typed checks, the existing sets are byte for byte the same, and the wrong way round is always caught. All 72 photo verdicts are right, but 7 failing shares are 2.1 to 2.9
 points off (2.0 allowed), all at quality 75. On `gradient-dev` 72.5% of the readable neat boxes pass (90% needed) and 3.6% of the readable boxes are wrong FAILs (2% allowed): in small letters, JPEG moves
 the colour more than 12 levels from the typed gradient. The code is reverted (last in 9433e50). The held-out pictures were not run or opened. Numbers: `docs/GRADIENT-G1-RESULT.md`.
+
+## Showing a found gradient (G2) (pre-registered 2026-12-20)
+
+From "G2: showing a gradient that was found" in `docs/GRADIENT-TYPED-DESIGN.md`. G1 did not ship, so there is no typed gradient and no "Set gradient colours". `main` is 9e0ad0a. One round, no tuning.
+
+**The only rule (rule 2 of the design).** Every existing result file is byte for byte the same as on `main` except for the new fields, `gradient_parts` in the report and `text_colours` on the estimate.
+No verdict, number or status changes anywhere. The files: the corpus, the drawn sets, the sweeps opened so far (A to E, Db) with copies of A, the box sizes, and the estimated route on gradN and
+grad2 with copies at quality 90 and 75 and both boxes. If one differs, the code is reverted.
+
+`gradient-baseline.json` also records the new fields, so they can be reported. They are taken out before the comparison. gradP1, gradP2, gradP3 and sweep F are not opened.
+
+**Read before the run, where the design does not say:**
+
+- **The nearest text pixel** is the one whose colour the background pixel is already compared with (`Grid::nearest`). The exact distance of the design was for typed gradients only. The hand values
+  of the design are therefore tested on given text pixels and colours, and the whole route with bounds.
+- **The thirds** are of the text inside the area. Text just outside it counts as the first or the last third.
+- **A part fails** when it has a pixel below the limit. The sentence does not use the 5% that decides the result.
