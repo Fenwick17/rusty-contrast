@@ -111,6 +111,9 @@ const MIN_STRONGEST_SHARE: f64 = 0.20;
 const USUAL_STROKE_PERCENT: usize = 75;
 /// Something this many times deeper than the usual stroke is not a stroke.
 const PATCH_DEPTHS: f64 = 2.25;
+/// A shape no wider and no higher than this, against the tallest, is the size of
+/// a dot. A dot is much thicker than thin strokes but hides no letters.
+const SMALL_SHAPE: f64 = 0.10;
 
 /// How many parts the text is split into to describe its colours.
 const PARTS: usize = 8;
@@ -394,7 +397,8 @@ impl TextFinder {
     ///
     /// Only the strokes of the same text are used as a measure, so the size of
     /// the image and the weight of the font do not matter. One solid shape with
-    /// no strokes to compare it with is not a patch.
+    /// no strokes to compare it with is not a patch, and neither is something the
+    /// size of a dot.
     pub(crate) fn has_solid_patch(&self, colour: Rgb8) -> bool {
         let grid = &self.grid;
         let same: Vec<bool> = (0..grid.pixels.len())
@@ -402,9 +406,26 @@ impl TextFinder {
             .collect();
         let depth = grid.depth(&same);
         let usual = usual_stroke_depth(grid, &depth);
-        let deepest = (grid.within(self.area).map(|index| depth[index])).max();
         // Depths are whole pixels, so one more can be rounding.
-        deepest.is_some_and(|deepest| deepest as f64 > PATCH_DEPTHS * usual as f64 + 1.0)
+        let limit = PATCH_DEPTHS * usual as f64 + 1.0;
+        let shapes: Vec<(Bounds, Vec<usize>)> = (grid.shapes(&same).into_iter())
+            .filter_map(|shape| Some((grid.bounds(&shape)?, shape)))
+            .collect();
+        let tallest = (shapes.iter().map(|(bounds, _)| bounds.height()))
+            .max()
+            .unwrap_or(0);
+        (shapes.iter())
+            .filter(|&&(bounds, _)| !self.is_small(bounds, tallest))
+            .flat_map(|(_, shape)| shape)
+            .any(|&index| depth[index] as f64 > limit && self.area.contains(grid.position(index)))
+    }
+
+    /// Whether a shape is at most the size of a dot. The tallest shape counts as
+    /// no taller than the area, so that a long thin thing in the picture does not
+    /// make everything else small.
+    fn is_small(&self, shape: Bounds, tallest: usize) -> bool {
+        let tallest = tallest.min(self.area.height());
+        shape.width().max(shape.height()) as f64 <= SMALL_SHAPE * tallest as f64
     }
 
     fn matches(&self, index: usize, colour: [u8; 3]) -> bool {
@@ -2880,5 +2901,67 @@ mod tests {
             let found = estimate_area_colour(&frame, area, &mut memory).expect("valid area");
             assert_eq!(found.colour, Some(stroke), "the finder at {angle} degrees");
         }
+    }
+
+    // A dot is not a patch (`docs/THIN-FIX-DESIGN.md`, fix 2a).
+    // Strokes are 100 px high in an area 120 px high, so small is at most 10 px.
+
+    /// Boxes as (left, top, width, height, grey).
+    type Boxes<'a> = &'a [(usize, usize, usize, usize, u8)];
+
+    /// The grey at a place: that of the first box there, or 200.
+    fn boxes(list: Boxes<'_>, x: usize, y: usize) -> u8 {
+        (list.iter())
+            .find(|&&(left, top, w, h, _)| {
+                (left..left + w).contains(&x) && (top..top + h).contains(&y)
+            })
+            .map_or(200, |&(.., ink)| ink)
+    }
+
+    /// Four black strokes, 2 px wide.
+    const FOUR_OF_TWO: [(usize, usize, usize, usize, u8); 4] = [
+        (10, 10, 2, 100, 0),
+        (30, 10, 2, 100, 0),
+        (50, 10, 2, 100, 0),
+        (70, 10, 2, 100, 0),
+    ];
+
+    fn has_patch(extra: Boxes<'_>) -> bool {
+        let list = [&FOUR_OF_TWO, extra].concat();
+        let finder = finder((140, 120), grey(200), |x, y| grey(boxes(&list, x, y)));
+        finder.has_solid_patch(Rgb8::BLACK)
+    }
+
+    #[test]
+    fn a_separate_dot_is_not_a_patch() {
+        // The strokes are 1 deep, so the limit is 2.25 * 1 + 1 = 3.25. A block of
+        // 10 is 5 deep and 10% of the tallest; a block of 11 is 6 deep and 11%.
+        assert!(!has_patch(&[(90, 50, 10, 10, 0)]));
+        assert!(has_patch(&[(90, 50, 11, 11, 0)]));
+        // Both sides count.
+        assert!(has_patch(&[(90, 50, 10, 11, 0)]));
+        assert!(has_patch(&[(90, 50, 11, 10, 0)]));
+        // A dot does not excuse a patch.
+        assert!(has_patch(&[(90, 50, 10, 10, 0), (110, 50, 11, 11, 0)]));
+    }
+
+    #[test]
+    fn a_small_patch_that_touches_a_stroke_is_a_patch() {
+        // Together they are one shape 100 px high.
+        assert!(has_patch(&[(72, 50, 10, 10, 0)]));
+    }
+
+    #[test]
+    fn a_long_thing_beyond_the_area_does_not_make_a_patch_small() {
+        // The line is 300 px high, and 20 is 6.7% of that. It counts as no
+        // taller than the area, 120 px, and 20 is 16.7% of that.
+        let list = [
+            FOUR_OF_TWO.as_slice(),
+            &[(90, 50, 20, 20, 0), (130, 5, 1, 300, 0)],
+        ]
+        .concat();
+        let mut finder = finder((140, 310), grey(200), |x, y| grey(boxes(&list, x, y)));
+        finder.area.bottom = 119;
+        assert!(finder.has_solid_patch(Rgb8::BLACK));
     }
 }
