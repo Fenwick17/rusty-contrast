@@ -4069,3 +4069,8 @@ cases with an estimated colour and 40 with a typed one. The category now takes o
 are right FAILs by the label and are listed apart. No verdict moves between right and wrong by this.
 
 Results: `docs/HIDDEN-LETTERS-READING.md`.
+
+### Result of fix 2 (2026-12-20): rule 1 missed, so it does not ship
+
+Two new wrong High, both boxes of sweep A at 200 px saved again at quality 75: `#000214`, 20 off in blue, where `main` has no colour. They come from 2b. Rules 2 to 5 hold and typed wrong
+PASS on the drawn sets stays 6. The code is reverted. Sweeps D and Db were not run or opened, so they are still blind. Numbers: `docs/THIN-FIX-2-RESULT.md`.
