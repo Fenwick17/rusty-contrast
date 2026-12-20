@@ -29,10 +29,12 @@ import { detectText, detectorSupport, modelStatus } from './detector.js';
 import { mapDownloadError } from './detector-helpers.js';
 import { initDetectorUi } from './detector-ui.js';
 import { friendlyError } from './errors.js';
+import { foundGradient, gradientWords } from './explain.js';
 import { foundMessage, freeRect, overlapFor, splitFound } from './find-text.js';
 import {
   createBadge,
   renderAreaResult,
+  renderGradientColours,
   renderAreaRow,
   renderOverall,
   renderReportJson,
@@ -1046,6 +1048,26 @@ function confirmColour(areaId) {
   });
 }
 
+/**
+ * Show the one estimated colour instead of the gradient that was found. Only
+ * what the page shows changes: the colour stays an estimate and the check still
+ * follows the gradient, which the result then says. The button goes, so focus
+ * moves to the colour field.
+ */
+function useOneColour(areaId) {
+  const area = areaById(areaId);
+  if (!area) {
+    return;
+  }
+  updateArea({ ...area, oneColour: true });
+  render();
+  areaList
+    .querySelector(`li[data-area-id="${areaId}"] [data-field="colour"]`)
+    ?.focus();
+  const index = state.areas.findIndex((current) => current.id === areaId);
+  announce(`Area ${index + 1} now uses one text colour.`, { immediate: true });
+}
+
 /** The candidate hex colours from an estimate, in score order. */
 function candidateColours(estimate) {
   if (!Array.isArray(estimate?.candidates)) {
@@ -1191,8 +1213,13 @@ async function runEstimate(areaId, { explicit = false } = {}) {
 
   if (high) {
     const nextColour = estimate.colour;
+    const textColours = estimate.text_colours ?? null;
+    // The button asks for a new answer, so it also takes back "use one colour".
+    const oneColour = !explicit && area.oneColour === true;
     const changed =
       area.colour !== nextColour ||
+      JSON.stringify(area.textColours ?? null) !== JSON.stringify(textColours) ||
+      (area.oneColour === true) !== oneColour ||
       area.colourEstimated !== true ||
       area.colourSuggested === true ||
       (area.colourCandidates?.length ?? 0) > 0;
@@ -1204,20 +1231,19 @@ async function runEstimate(areaId, { explicit = false } = {}) {
         colourSuggested: false,
         colourCandidates: [],
         thinText: false,
+        textColours,
+        oneColour,
       });
       render();
       scheduleAnalysis();
     }
-    if (explicit && userColour) {
-      announce(`${name}: replaced ${area.colour} with estimated ${nextColour}.`, {
-        immediate: true,
-      });
-    } else if (explicit) {
-      announce(`${name}: text colour estimated ${nextColour}.`, {
-        immediate: true,
-      });
-    } else if (changed) {
-      announceEstimate(`${name}: text colour estimated ${nextColour}.`);
+    const replaced = explicit && userColour ? area.colour : null;
+    // An earlier answer may have been dropped because the box moved.
+    const unsaid = unsaidColours.delete(areaId);
+    if (explicit || changed || unsaid) {
+      whenChecked(() =>
+        announceColour(areaId, { ...before, colour: nextColour }, { explicit, replaced }),
+      );
     }
     return;
   }
@@ -1265,6 +1291,46 @@ async function runEstimate(areaId, { explicit = false } = {}) {
   }
 }
 
+/** Areas whose estimated colour was not announced because the box moved. */
+const unsaidColours = new Set();
+
+/**
+ * Say which colour was estimated, or which two for a gradient. The check can
+ * find a gradient that the estimate did not, so this is said after the check,
+ * and no single colour is ever named beside a gradient.
+ *
+ * `estimated` is the box and the colour the message is about. When the box has
+ * moved since, its own estimate is on the way, and that one speaks instead.
+ */
+function announceColour(areaId, estimated, { explicit, replaced }) {
+  const area = areaById(areaId);
+  const { colour } = estimated;
+  if (!area?.colourEstimated || area.colour !== colour) {
+    return;
+  }
+  if (!sameBox(area, estimated)) {
+    unsaidColours.add(areaId);
+    return;
+  }
+  const name = `Area ${state.areas.indexOf(area) + 1}`;
+  const gradient = gradientWords(
+    foundGradient(area, state.report?.areas?.[reportIndexFor(area)]),
+  );
+  let message;
+  if (gradient) {
+    message = `${replaced ? 'text colour replaced, ' : ''}gradient text found, ${gradient}`;
+  } else {
+    message = replaced
+      ? `replaced ${replaced} with estimated ${colour}`
+      : `text colour estimated ${colour}`;
+  }
+  if (explicit) {
+    announce(`${name}: ${message}.`, { immediate: true });
+  } else {
+    announceEstimate(`${name}: ${message}.`);
+  }
+}
+
 function setFindTextModelStatus(text) {
   if (findTextModelStatus.textContent !== text) {
     findTextModelStatus.textContent = text;
@@ -1306,6 +1372,7 @@ function addFoundLines(lines, warnings = []) {
         colourCandidates:
           estimate.confidence === 'low' ? candidateColours(estimate) : [],
         thinText: isThinText(estimate),
+        textColours: estimate.text_colours,
       }),
     );
   }
@@ -1681,6 +1748,40 @@ function rebuildList() {
         : 'colour-help',
     );
 
+    const gradient = document.createElement('div');
+    gradient.className = 'gradient-found';
+    gradient.dataset.role = 'gradient-found';
+    gradient.setAttribute('role', 'group');
+    gradient.setAttribute(
+      'aria-label',
+      `Area ${index + 1} text colours, estimated from the image`,
+    );
+    gradient.hidden = true;
+    const gradientLabel = document.createElement('p');
+    gradientLabel.className = 'gradient-found-label';
+    gradientLabel.textContent = 'Text colour';
+    const gradientHeading = document.createElement('p');
+    gradientHeading.textContent = 'Gradient found in the image';
+    const gradientColours = document.createElement('div');
+    gradientColours.dataset.role = 'gradient-colours';
+    const gradientMarker = document.createElement('p');
+    gradientMarker.className = 'colour-estimated-marker';
+    gradientMarker.textContent = 'Estimated from the image. Check them.';
+    const oneColour = document.createElement('button');
+    oneColour.type = 'button';
+    oneColour.dataset.action = 'one-colour';
+    const oneColourArea = document.createElement('span');
+    oneColourArea.className = 'visually-hidden';
+    oneColourArea.textContent = ` (Area ${index + 1})`;
+    oneColour.append('Not a gradient: use one colour', oneColourArea);
+    gradient.append(
+      gradientLabel,
+      gradientHeading,
+      gradientColours,
+      gradientMarker,
+      oneColour,
+    );
+
     const thinNote = document.createElement('p');
     thinNote.className = 'thin-note';
     thinNote.dataset.role = 'thin-note';
@@ -1712,6 +1813,7 @@ function rebuildList() {
       colourInput,
       picker,
       marker,
+      gradient,
       thinNote,
       suggestions,
     );
@@ -1977,6 +2079,8 @@ function syncList(skipInput) {
       );
     }
 
+    syncGradient(item, area);
+
     const result = item.querySelector('[data-role="result"]');
     if (result) {
       result.classList.toggle('stale', state.stale);
@@ -2003,6 +2107,48 @@ function syncList(skipInput) {
       }
     }
   });
+}
+
+/**
+ * Show the two colours of a found gradient in place of the one colour field, or
+ * the field again. A colour the user is typing is left alone, and focus moves to
+ * what replaces a focused control.
+ */
+function syncGradient(item, area) {
+  const group = item.querySelector('[data-role="gradient-found"]');
+  const field = item.querySelector('[data-field="colour"]');
+  const picker = item.querySelector('[data-field="colour-picker"]');
+  const active = document.activeElement;
+  const inField = active === field || active === picker;
+  const colours =
+    inField && hasUnrenderedEdit(active)
+      ? null
+      : foundGradient(area, state.report?.areas?.[reportIndexFor(area)]);
+  const single = [field.labels[0], field, picker];
+  // What takes over is shown before the focus moves to it, and only then is the
+  // focused control hidden.
+  if (colours) {
+    renderGradientColours(
+      group.querySelector('[data-role="gradient-colours"]'),
+      colours,
+    );
+    group.hidden = false;
+    if (inField) {
+      group.querySelector('button').focus();
+    }
+    const marker = item.querySelector('[data-role="colour-estimated"]');
+    for (const element of [...single, marker]) {
+      element.hidden = true;
+    }
+    return;
+  }
+  for (const element of single) {
+    element.hidden = false;
+  }
+  if (group.contains(active)) {
+    field.focus();
+  }
+  group.hidden = true;
 }
 
 /**
@@ -2105,6 +2251,9 @@ function addArea(rect) {
         ? rect.colourCandidates
         : [],
       thinText: rect.thinText === true,
+      // The two colours of a gradient. Like the suggestions, they are only for
+      // the page: never sent to the analysis and never saved.
+      textColours: rect.textColours ?? null,
     },
     image.width,
     image.height,
@@ -2187,6 +2336,26 @@ function buildRequest() {
   return request;
 }
 
+/** What waits for the check that is due or running. */
+let afterCheck = [];
+
+/** Run `callback` when no check is due or running, which can be now. */
+function whenChecked(callback) {
+  afterCheck.push(callback);
+  runAfterCheck();
+}
+
+function runAfterCheck() {
+  if (analysisTimer !== null || analysisRunning) {
+    return;
+  }
+  const waiting = afterCheck;
+  afterCheck = [];
+  for (const callback of waiting) {
+    callback();
+  }
+}
+
 function scheduleAnalysis({ immediate = false } = {}) {
   if (state.dragging || !state.image) {
     return;
@@ -2195,9 +2364,10 @@ function scheduleAnalysis({ immediate = false } = {}) {
     clearTimeout(analysisTimer);
   }
   analysisTimer = setTimeout(
-    () => {
+    async () => {
       analysisTimer = null;
-      runAnalysis();
+      await runAnalysis();
+      runAfterCheck();
     },
     immediate ? 0 : ANALYSIS_DEBOUNCE_MS,
   );
@@ -2613,6 +2783,8 @@ areaList.addEventListener('click', (event) => {
     runEstimate(id, { explicit: true });
   } else if (button.dataset.action === 'confirm-colour') {
     confirmColour(id);
+  } else if (button.dataset.action === 'one-colour') {
+    useOneColour(id);
   }
 });
 

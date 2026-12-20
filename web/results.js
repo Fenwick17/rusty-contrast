@@ -1,10 +1,14 @@
 // Result rendering helpers: status badges, per-area numbers and warnings.
 
 import {
+  ONE_COLOUR_NOTE,
   canConfirmColour,
+  colourPlaces,
   failNote,
   failReason,
   formatRatio,
+  foundGradient,
+  gradientRange,
   textShareReason,
   unconfirmedMessage,
 } from './explain.js';
@@ -273,28 +277,42 @@ function cannotConfirm(areaResult) {
   return CANNOT_CONFIRM.has(areaResult?.reason);
 }
 
-/** Where the two colours of text that changes colour are. */
-const COLOUR_PLACES = {
-  top_to_bottom: ['at the top', 'at the bottom'],
-  left_to_right: ['on the left', 'on the right'],
-};
-
-function colourWithChip(colour) {
+function colourChip(colour) {
   const chip = document.createElement('span');
   chip.className = 'text-colour-chip';
   chip.style.backgroundColor = colour;
   chip.setAttribute('aria-hidden', 'true');
+  return chip;
+}
+
+function colourWithChip(colour) {
   const pair = document.createElement('span');
   pair.className = 'text-colour';
-  pair.append(chip, colour);
+  pair.append(colourChip(colour), colour);
   return pair;
+}
+
+/** The two colours of a found gradient, each with its place, one per line. */
+export function renderGradientColours(container, textColours) {
+  const signature = JSON.stringify(textColours);
+  if (container.dataset.signature === signature) {
+    return;
+  }
+  container.dataset.signature = signature;
+  const places = colourPlaces(textColours);
+  const lines = [textColours.from, textColours.to].map((colour, i) => {
+    const line = textNode('gradient-colour', ` about ${colour} ${places[i]}`);
+    line.prepend(colourChip(colour));
+    return line;
+  });
+  container.replaceChildren(...lines);
 }
 
 /** Say which colours were measured when the text is not one colour. */
 function textColoursNote({ from, to, change }) {
   const note = document.createElement('p');
   note.className = 'area-text-colours';
-  const places = COLOUR_PLACES[change];
+  const places = colourPlaces({ change });
   if (places) {
     note.append(
       'The text colour changes from about ',
@@ -416,6 +434,8 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     hasTextColour(area),
     hasColourSuggestions(area),
     area.colourEstimated,
+    area.oneColour,
+    foundGradient(area, report?.areas?.[index]) !== null,
   ];
   if (renderedResults.get(container)?.every((value, i) => value === inputs[i])) {
     return;
@@ -460,15 +480,26 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     group.append(...definition(label, value));
     stats.append(group);
   }
+  // The colours of a found gradient are shown in place of the colour field.
+  const gradient = foundGradient(area, areaResult) !== null;
   const nodes = [];
   if (cannotConfirm(areaResult)) {
-    nodes.push(textNode('area-unconfirmed', unconfirmedMessage(areaResult)));
+    nodes.push(
+      textNode('area-unconfirmed', unconfirmedMessage(areaResult, { gradient })),
+    );
     if (canConfirmColour(area, areaResult)) {
       nodes.push(confirmColourButton(container, number));
     }
   }
   nodes.push(stats);
-  if (areaResult.text_colours) {
+  const range = gradientRange(areaResult, report.settings);
+  if (range) {
+    nodes.push(textNode('area-gradient-range', range));
+  }
+  if (area.oneColour && colourPlaces(areaResult.text_colours)) {
+    nodes.push(textNode('area-one-colour', ONE_COLOUR_NOTE));
+  }
+  if (areaResult.text_colours && !gradient) {
     nodes.push(textColoursNote(areaResult.text_colours));
   }
 
