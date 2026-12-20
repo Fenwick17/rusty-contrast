@@ -4093,3 +4093,26 @@ commit ec857e8, with the same 10% limit. One round, nothing tuned.
 No new wrong High, no new wrong PASS and no lost verdict on any set. Typed wrong PASS on the drawn sets stays 6. Sweep A as it is, 250 and 200 px, is typed PASS at both thresholds. On the
 held-out sweeps, D goes from typed CAN'T CONFIRM to a right PASS, and Db, with the big blob, stays CAN'T CONFIRM. D and Db have now been opened and are no longer held-out; E and F are still
 blind. Numbers: `docs/THIN-FIX-2A-RESULT.md`.
+
+### Fix 4c (Adam, 2026-12-20, before the run)
+
+**Adam's decision, 2026-12-20, made before any code or run:** build part 4c of fix 4 only, not 4d. The rule, its constants and its hand tests are in `docs/THIN-FIX-DESIGN.md`, "Fix 4". One
+round, nothing tuned. `main` is c47bb9b.
+
+- Rules 1 to 4 and 6 above, with the hidden-letters reading in force. Also:
+  - Estimated results are identical to the baseline.
+  - No more wrong FAILs than the baseline on any set.
+  - **Rule 5:** sweep A as it is, 100 px typed, both boxes: PASS at both thresholds, typical and worst point within 0.05 of the truth in `docs/THIN-SWEEP.md`, at most 0.5% failing.
+- Cells that may change: typed `photo-contrast-small.jpg` line 2 at 0.7, a wrong FAIL, to PASS or CAN'T CONFIRM; and that line only in `--real`.
+- Sweeps B, C, D and Db are design data. Rules 1 to 3 are applied to them, but they are not held-out evidence.
+- The row of 34 in `docs/HIDDEN-LETTERS-READING.md` (FAIL only because thin strokes were measured as background) is scored and reported. It has no rule.
+- **Rule 6 is sweep E**, once, `main` and the fix in the same run, only if rules 1 to 5 hold, with the true verdict written down first. If its files are not there, the work stops after
+  rule 5. Sweep F is not opened.
+- If any rule fails, the code is reverted and all of fix 4 stops.
+
+**Read before the run, where the design does not say:**
+
+- Pixels of the typed colour are text pixels inside the area within the text tolerance. Both the count of 8 and the full amount use these.
+- The median of an even number of stroke amounts is halfway between the middle two.
+- "The text is two colours" is dropped only when every compared pixel was compared with the typed colour and none of them fails.
+- An area ticked as outlined, or with an estimated colour, never reaches the rule.
