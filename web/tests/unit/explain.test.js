@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   LOOKS_OUTLINED_MESSAGE,
   canConfirmColour,
+  failNote,
   failReason,
   formatRatio,
   textShareReason,
@@ -196,4 +197,15 @@ test('textShareReason gives nothing without the settings', () => {
   assert.equal(textShareReason(OVER_LIMIT, undefined), null);
   assert.equal(textShareReason(OVER_LIMIT, {}), null);
   assert.equal(textShareReason(undefined, SHARE_SETTINGS), null);
+});
+
+test('failNote is only for a fail with the thin text code', () => {
+  assert.equal(
+    failNote({ status: 'fail', note: 'thin_text_fail' }),
+    'This text is very thin. Blurred strokes can make the failing share look higher than it is, so check it by eye.',
+  );
+  assert.equal(failNote({ status: 'fail' }), null);
+  assert.equal(failNote({ status: 'fail', note: 'something_else' }), null);
+  assert.equal(failNote({ status: 'unverified', note: 'thin_text_fail' }), null);
+  assert.equal(failNote(undefined), null);
 });

@@ -2,6 +2,7 @@
 
 import {
   canConfirmColour,
+  failNote,
   failReason,
   formatRatio,
   textShareReason,
@@ -335,8 +336,9 @@ function areaFailReason(report, area, areaResult) {
 
 /**
  * Fill in the always-visible row: the typical contrast, the status and, for a
- * fail or a typed colour over the text-share limit, the reason. The typical contrast is the middle value, so it is labelled
- * "typical" and a FAIL beside a ratio above the threshold is explained.
+ * fail or a typed colour over the text-share limit, the reason. A fail can have
+ * a note under its reason. The typical contrast is the middle value, so it is
+ * labelled "typical" and a FAIL beside a ratio above the threshold is explained.
  */
 export function renderAreaRow(row, { report, index, area }) {
   const areaResult = report?.areas?.[index];
@@ -349,15 +351,25 @@ export function renderAreaRow(row, { report, index, area }) {
     measured ? formatRatio(areaResult.median_ratio) : '',
   );
   setBadge(row.querySelector('.badge'), areaStatus(area, areaResult));
-  const reason = row.closest('li')?.querySelector(':scope > .area-reason');
-  if (reason) {
-    const text =
-      (measured &&
-        (areaFailReason(report, area, areaResult) ||
-          textShareReason(areaResult, report?.settings))) ||
-      '';
-    setText(reason, text);
-    reason.hidden = text === '';
+  setRowText(
+    row,
+    '.area-reason',
+    measured &&
+      (areaFailReason(report, area, areaResult) ||
+        textShareReason(areaResult, report?.settings)),
+  );
+  setRowText(row, '.area-fail-note', measured && failNote(areaResult));
+}
+
+/**
+ * Set or hide a paragraph under an area's row. It describes the row's button
+ * even while hidden, so it is emptied as well.
+ */
+function setRowText(row, selector, text) {
+  const paragraph = row.closest('li')?.querySelector(`:scope > ${selector}`);
+  if (paragraph) {
+    setText(paragraph, text || '');
+    paragraph.hidden = !text;
   }
 }
 

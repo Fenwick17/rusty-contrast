@@ -8,7 +8,7 @@
 use serde::Serialize;
 
 use crate::bands::{BAND_FAIL, BAND_PASS, BAND_SEVERE};
-use crate::flat::{AreaReason, FlatConfig, FlatResult, Reliability, Status, hex_colour};
+use crate::flat::{AreaNote, AreaReason, FlatConfig, FlatResult, Reliability, Status, hex_colour};
 use crate::regions::Region;
 use crate::text_finder::{ColourChange, TextColours};
 
@@ -203,6 +203,10 @@ pub struct FlatAreaReport {
     /// Human-readable message for `reason`. Omitted for a measured area.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// Machine-readable note on a confirmed result. It never changes the result.
+    /// Omitted when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub note: Option<AreaNote>,
     /// The colours of text that is not one colour, such as a gradient. Omitted
     /// for text of one colour.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -264,6 +268,7 @@ pub fn build_flat_report(
                 message: finding
                     .reason
                     .map(|reason| reason.message(finding.area.colour, config.text_tolerance)),
+                note: finding.note,
                 text_colours: finding.text_colours.map(TextColoursReport::from),
                 bands: area_result.bands,
                 regions: area_result.regions[..shown].to_vec(),
@@ -301,8 +306,8 @@ mod tests {
     use crate::bands::{BAND_FAIL, BAND_SEVERE, Severity};
     use crate::color::Rgb8;
     use crate::flat::{
-        AreaReason, FlatArea, FlatAreaFinding, FlatAreaResult, FlatConfig, FlatResult, Reliability,
-        Status,
+        AreaNote, AreaReason, FlatArea, FlatAreaFinding, FlatAreaResult, FlatConfig, FlatResult,
+        Reliability, Status,
     };
     use crate::regions::Region;
 
@@ -373,6 +378,7 @@ mod tests {
                 status,
                 failed,
                 reason: None,
+                note: None,
                 text_colours: None,
             },
             regions,
@@ -486,6 +492,7 @@ mod tests {
                 status: Status::Unverified,
                 failed: false,
                 reason: Some(AreaReason::NoTextPixels),
+                note: None,
                 text_colours: None,
             },
             regions: Vec::new(),
@@ -510,6 +517,21 @@ mod tests {
         assert_eq!(area_report.text_pixel_count, 0);
         assert_eq!(area_report.background_pixel_count, 0);
         assert!(!area_report.failed);
+    }
+
+    #[test]
+    fn build_flat_report_carries_the_note_on_a_fail() {
+        let area = FlatArea::new(0, 0, 1, 1, Rgb8::WHITE);
+        let mut noted = area_result(area, Status::Fail, true, Vec::new());
+        noted.finding.note = Some(AreaNote::ThinTextFail);
+        let plain = area_result(area, Status::Fail, true, Vec::new());
+
+        let report = build_flat_report(&flat_result(vec![noted, plain]), &FlatConfig::default(), 5);
+
+        assert_eq!(report.areas[0].note, Some(AreaNote::ThinTextFail));
+        assert_eq!(report.areas[0].reason, None);
+        assert_eq!(report.areas[0].message, None);
+        assert_eq!(report.areas[1].note, None);
     }
 
     #[test]

@@ -198,6 +198,18 @@ impl AreaReason {
     }
 }
 
+/// Machine-readable note on a confirmed result.
+///
+/// A note never changes the result or its numbers. The page has the words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum AreaNote {
+    /// The area fails by a little and its text is very thin, so blurred strokes
+    /// may make the failing share look higher than it is.
+    ThinTextFail,
+}
+
 /// A user-supplied area and the colour of the text inside it.
 ///
 /// Coordinates are in pixels, top-left origin. `width` and `height` must be
@@ -403,6 +415,8 @@ pub struct FlatAreaFinding {
     /// Why this area could not be verified, when it was not measured, its text
     /// has an outline or its estimated colour is not certain enough.
     pub reason: Option<AreaReason>,
+    /// What to know about a confirmed result, when there is something.
+    pub note: Option<AreaNote>,
     /// The colours of the text, when it is not one colour.
     pub text_colours: Option<TextColours>,
 }
@@ -600,6 +614,7 @@ fn not_measured(area: FlatArea) -> FlatAreaResult {
             status: Status::Unverified,
             failed: false,
             reason: Some(AreaReason::NoTextPixels),
+            note: None,
             text_colours: None,
         },
         regions: Vec::new(),
@@ -670,11 +685,7 @@ fn check_area(
         })
         .and_then(|found| {
             let checked = measure_found(frame, mask, area, &found, config)?;
-            Some(if found.steep {
-                checked.unverified(AreaReason::SteepGradient)
-            } else {
-                checked
-            })
+            Some(about_given(&found, checked, area, config))
         });
     let mut checked = match found {
         Some(checked) => checked,
@@ -699,6 +710,22 @@ fn check_area(
         finding.failed = false;
     }
     Some(checked)
+}
+
+/// What the text found says about a result for a given colour.
+fn about_given(
+    found: &FoundText,
+    mut checked: Checked,
+    area: &FlatArea,
+    config: &FlatConfig,
+) -> Checked {
+    if found.steep {
+        return checked.unverified(AreaReason::SteepGradient);
+    }
+    if !area.outlined && blur_may_fail(found, &checked, config) {
+        checked.result.finding.note = Some(AreaNote::ThinTextFail);
+    }
+    checked
 }
 
 /// The text found, for the area's pixels in the order of [`AreaMask::pixels`].
@@ -799,6 +826,13 @@ const THICK_PASS_FACTOR: f64 = 0.6;
 /// A clear pass also holds with this much more contrast than the threshold.
 const CLOSE_FACTOR: f64 = 1.1;
 
+/// Whether thin text fails by so little that blur alone could be the cause.
+fn blur_may_fail(found: &FoundText, checked: &Checked, config: &FlatConfig) -> bool {
+    let limit = config.max_failing_pct;
+    let failing = checked.result.finding.failing_pct;
+    found.thin && failing > limit && failing <= THIN_FAIL_FACTOR * limit
+}
+
 fn trust(found: &FoundText, checked: &Checked, config: &FlatConfig) -> Trust {
     if found.steep && !found.rejected {
         return Trust::Steep;
@@ -806,7 +840,7 @@ fn trust(found: &FoundText, checked: &Checked, config: &FlatConfig) -> Trust {
     let limit = config.max_failing_pct;
     let failing = checked.result.finding.failing_pct;
     if failing > limit {
-        return if found.thin && failing <= THIN_FAIL_FACTOR * limit {
+        return if blur_may_fail(found, checked, config) {
             Trust::TooClose
         } else {
             Trust::Clear
@@ -944,6 +978,7 @@ fn measure(
                 status: area_status(failed, Reliability::Ok),
                 failed,
                 reason: None,
+                note: None,
                 text_colours: None,
             },
             regions: group_regions(&failing_pixels, config.region_gap, config.threshold),
@@ -3130,6 +3165,132 @@ mod tests {
         is(false, 3.0, 5.0, Trust::Clear);
         is(false, 3.1, 5.0, Trust::TooClose);
         is(false, 0.0, 5.1, Trust::TooClose);
+    }
+
+    /// `measured`, with the verdict that its share gives at `limit`.
+    fn measured_at(failing_pct: f64, limit: f64) -> Checked {
+        let mut checked = measured(failing_pct, failing_pct);
+        let finding = &mut checked.result.finding;
+        finding.failed = failing_pct > limit;
+        finding.status = area_status(finding.failed, Reliability::Ok);
+        checked
+    }
+
+    #[test]
+    fn thin_text_that_fails_up_to_three_times_the_limit_gets_a_note() {
+        // 3 x 5 = 15% and 3 x 2 = 6%.
+        let is = |thin, limit, failing, status, note| {
+            let found = found_text(thin, false, false);
+            for threshold in [4.5, 3.0] {
+                let config = FlatConfig {
+                    threshold,
+                    max_failing_pct: limit,
+                    ..FlatConfig::default()
+                };
+                let before = measured_at(failing, limit).result.finding;
+                let after = about_given(&found, measured_at(failing, limit), &given(255), &config);
+                let finding = after.result.finding;
+                assert_eq!(finding.note, note, "thin {thin}, {failing}% of {limit}%");
+                assert_eq!((finding.status, finding.reason), (status, None));
+                // The note is all that changes.
+                assert_eq!(
+                    FlatAreaFinding {
+                        note: None,
+                        ..finding
+                    },
+                    before
+                );
+            }
+        };
+        let note = Some(AreaNote::ThinTextFail);
+        is(true, 5.0, 5.0, Status::Pass, None);
+        is(true, 5.0, 5.01, Status::Fail, note);
+        is(true, 5.0, 15.0, Status::Fail, note);
+        is(true, 5.0, 15.01, Status::Fail, None);
+        is(true, 2.0, 6.0, Status::Fail, note);
+        is(true, 2.0, 6.01, Status::Fail, None);
+        is(false, 5.0, 5.01, Status::Fail, None);
+    }
+
+    #[test]
+    fn a_steep_gradient_in_thin_text_has_a_reason_and_no_note() {
+        let found = found_text(true, false, true);
+        let config = FlatConfig::default();
+        let checked = about_given(&found, measured_at(10.0, 5.0), &given(255), &config);
+        let finding = checked.result.finding;
+        assert_eq!(finding.reason, Some(AreaReason::SteepGradient));
+        assert_eq!(finding.note, None);
+    }
+
+    /// The block letters at half their size, so 4 thick and 20 high from row 5,
+    /// three levels darker on each row from grey 213, on grey 60.
+    ///
+    /// The luminance of grey 60 is 0.045, so text needs 4.5 x 0.095 - 0.05 =
+    /// 0.378, which is grey 165. Only the last rows of the letters are darker.
+    fn thin_gradient() -> Vec<u8> {
+        draw(|x, y| {
+            if lift(2 * x, 2 * y) {
+                (213 - 3 * (y - 5)) as u8
+            } else {
+                60
+            }
+        })
+    }
+
+    fn round_thin_letters(v: u8) -> FlatArea {
+        FlatArea::new(2, 2, 66, 26, Rgb8::new(v, v, v))
+    }
+
+    #[test]
+    fn a_small_fail_of_thin_text_that_was_followed_gets_a_note() {
+        let finding = check(&thin_gradient(), round_thin_letters(213));
+        assert!(finding.text_colours.is_some(), "the text was followed");
+        let failing = finding.failing_pct;
+        assert!(failing > 5.0 && failing <= 15.0, "{failing}");
+        assert_eq!((finding.status, finding.reason), (Status::Fail, None));
+        assert!(finding.failed);
+        assert_eq!(finding.note, Some(AreaNote::ThinTextFail));
+    }
+
+    #[test]
+    fn thin_text_that_is_outlined_or_estimated_gets_no_note() {
+        for (area, reason) in [
+            (
+                round_thin_letters(213).with_outline(),
+                AreaReason::OutlinedFillFails,
+            ),
+            (
+                round_thin_letters(213).with_estimated_colour(),
+                AreaReason::TooCloseToCall,
+            ),
+        ] {
+            let finding = check(&thin_gradient(), area);
+            assert!(finding.text_colours.is_some(), "the text was followed");
+            assert!(finding.failing_pct > 5.0 && finding.failing_pct <= 15.0);
+            assert_eq!(finding.status, Status::Unverified);
+            assert_eq!(finding.reason, Some(reason));
+            assert_eq!(finding.note, None);
+        }
+    }
+
+    #[test]
+    fn a_small_fail_of_thin_text_that_was_not_followed_gets_no_note() {
+        // Letters of one colour, so there is nothing to follow. The grey strip
+        // is 11 x 10 of the 66 x 26 area, 6.4%, and more of the background alone.
+        // #fafafa is 2.8:1 on #969696.
+        let bytes = draw(|x, y| {
+            if lift(2 * x, 2 * y) {
+                250
+            } else if (57..68).contains(&x) && (18..28).contains(&y) {
+                0x96
+            } else {
+                0
+            }
+        });
+        let finding = check(&bytes, round_thin_letters(250));
+        let failing = finding.failing_pct;
+        assert!(failing > 5.0 && failing <= 15.0, "{failing}");
+        assert_eq!((finding.status, finding.note), (Status::Fail, None));
     }
 
     #[test]

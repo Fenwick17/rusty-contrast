@@ -63,6 +63,17 @@ export function failReason(areaResult, settings) {
   );
 }
 
+/** Shown under the reason when very thin text fails by a little. */
+export const THIN_FAIL_NOTE =
+  'This text is very thin. Blurred strokes can make the failing share look higher than it is, so check it by eye.';
+
+/** The note that goes with a fail, or null. The core decides when there is one. */
+export function failNote(areaResult) {
+  return areaResult?.status === 'fail' && areaResult.note === 'thin_text_fail'
+    ? THIN_FAIL_NOTE
+    : null;
+}
+
 /**
  * Why a typed colour could not be confirmed because it covers more of the box
  * than the text-share limit, or null. The core marks such a pass unverified

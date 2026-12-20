@@ -710,6 +710,13 @@ the outline policy are unchanged.
   and the summary adds "N unverified" only when there is one. The core status and reason codes,
   the JSON and the CLI `status:` line keep `unverified`.
 
+- **A small fail of very thin typed text has a note** (2026-12-20). The verdict stays FAIL and no
+  number changes; a line under the reason asks the user to check it by eye. It shows for a typed
+  colour, text that was followed and is thin, and a failing share of up to 3 times the limit. Its
+  code is `note: "thin_text_fail"` in the report (additive, omitted when there is none). It also
+  shows on right FAILs, which the failing share cannot tell apart from blur
+  (`docs/THIN-FAIL-NOTE-RESULT.md`).
+
 ## Showing contrast ratios (2026-12-17)
 
 Evidence: `docs/RATIO-AUDIT.md` defect 1.
