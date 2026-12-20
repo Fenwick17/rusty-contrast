@@ -30,7 +30,7 @@ const MARGIN: u32 = 24;
 const MAX_SHIFT: i32 = 64;
 /// Every shift is tried on one pixel in this many, each way; the best ones on all.
 const STEP: usize = 5;
-const THRESHOLDS: [f64; 2] = [4.5, 3.0];
+pub(crate) const THRESHOLDS: [f64; 2] = [4.5, 3.0];
 
 /// Label, picture, clean photo, areas file, text colour.
 const IMAGES: [(&str, &str, &str, &str, Rgb8); 3] = [
@@ -57,10 +57,10 @@ const IMAGES: [(&str, &str, &str, &str, Rgb8); 3] = [
     ),
 ];
 
-struct Picture {
-    width: u32,
-    height: u32,
-    rgba: Vec<u8>,
+pub(crate) struct Picture {
+    pub(crate) width: u32,
+    pub(crate) height: u32,
+    pub(crate) rgba: Vec<u8>,
 }
 
 impl Picture {
@@ -616,10 +616,10 @@ fn sweep_text(truth: &str, name: &str) -> Result<Rgb8> {
 }
 
 /// The JPEG qualities of the copies. Pillow saves them, with 4:2:0 colour.
-const COPIES: [u8; 2] = [90, 75];
+pub(crate) const COPIES: [u8; 2] = [90, 75];
 
 /// The picture saved again as JPEG in memory, and read back as the app reads it.
-fn saved_again(repo_root: &Path, path: &Path, quality: u8) -> Result<Picture> {
+pub(crate) fn saved_again(repo_root: &Path, path: &Path, quality: u8) -> Result<Picture> {
     let output = std::process::Command::new("python3")
         .arg(repo_root.join("tools/detector-eval/resave.py"))
         .args([path.as_os_str(), quality.to_string().as_ref()])
@@ -894,7 +894,7 @@ fn sweep_image(
     })
 }
 
-fn read(dir: &Path, name: &str) -> Result<Picture> {
+pub(crate) fn read(dir: &Path, name: &str) -> Result<Picture> {
     let (width, height, rgba) = load_rgba(&dir.join(name))?;
     Ok(Picture {
         width,
