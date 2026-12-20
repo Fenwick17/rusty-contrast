@@ -1,16 +1,14 @@
-//! Parsing of flattened-mode `--area x,y,w,h,colour[,angle]` arguments, where
-//! the colour may be a gradient.
+//! Parsing of flattened-mode `--area x,y,w,h,colour[,angle]` arguments.
 //!
 //! Kept in its own module with no clap dependency so the visual-check example
 //! can share it via a path import.
 
-use contrasty_core::{FlatArea, Gradient, GradientDirection, Rgb8};
+use contrasty_core::{FlatArea, Rgb8};
 
 /// Parse `x,y,w,h,colour` or `x,y,w,h,colour,angle` into a flattened-mode
 /// area.
 ///
-/// The colour is 3 or 6 hex digits, with or without a leading '#'. In its place
-/// a gradient may be given as `from:to:down`, or `up`, `right` or `left`. The
+/// The colour is 3 or 6 hex digits, with or without a leading '#'. The
 /// optional angle is in degrees, clockwise about the box centre, from -180 to
 /// 180; -180 is the same turn as 180 and is read as 180. A missing angle is 0.
 ///
@@ -36,37 +34,9 @@ pub fn parse_area(value: &str) -> Result<FlatArea, String> {
             "w and h must be positive, got {width}x{height} in {value:?}"
         ));
     }
+    let colour = Rgb8::from_hex(parts[4]).map_err(|error| error.to_string())?;
     let angle = parts.get(5).map_or(Ok(0.0), |text| parse_angle(text))?;
-    let at = |colour| FlatArea::new(x, y, width, height, colour).with_angle(angle);
-    if parts[4].contains(':') {
-        let gradient = parse_gradient(parts[4])?;
-        return Ok(at(gradient.from).with_gradient(gradient));
-    }
-    Ok(at(parse_colour(parts[4])?))
-}
-
-fn parse_colour(value: &str) -> Result<Rgb8, String> {
-    Rgb8::from_hex(value).map_err(|error| error.to_string())
-}
-
-fn parse_gradient(value: &str) -> Result<Gradient, String> {
-    let wrong = || format!("a gradient must be from:to:down, or up, right or left, got {value:?}");
-    let parts: Vec<&str> = value.split(':').map(str::trim).collect();
-    let &[from, to, direction] = parts.as_slice() else {
-        return Err(wrong());
-    };
-    let direction = match direction {
-        "down" => GradientDirection::TopToBottom,
-        "up" => GradientDirection::BottomToTop,
-        "right" => GradientDirection::LeftToRight,
-        "left" => GradientDirection::RightToLeft,
-        _ => return Err(wrong()),
-    };
-    Ok(Gradient {
-        from: parse_colour(from)?,
-        to: parse_colour(to)?,
-        direction,
-    })
+    Ok(FlatArea::new(x, y, width, height, colour).with_angle(angle))
 }
 
 fn parse_angle(value: &str) -> Result<f64, String> {
@@ -97,38 +67,6 @@ mod tests {
             area,
             FlatArea::new(10, 20, 30, 40, Rgb8::new(0x12, 0xab, 0x00))
         );
-    }
-
-    #[test]
-    fn parses_a_gradient_in_place_of_a_colour() {
-        for (name, direction) in [
-            ("down", GradientDirection::TopToBottom),
-            ("up", GradientDirection::BottomToTop),
-            ("right", GradientDirection::LeftToRight),
-            ("left", GradientDirection::RightToLeft),
-        ] {
-            let area = parse_area(&format!("10,20,30,40,#fff:ffcc00:{name},30")).expect("valid");
-            let white = Rgb8::new(255, 255, 255);
-            let gradient = Gradient {
-                from: white,
-                to: Rgb8::new(255, 204, 0),
-                direction,
-            };
-            let expected = FlatArea::new(10, 20, 30, 40, white)
-                .with_gradient(gradient)
-                .with_angle(30.0);
-            assert_eq!(area, expected);
-        }
-    }
-
-    #[test]
-    fn rejects_a_gradient_without_two_colours_and_a_direction() {
-        for gradient in ["#fff:#000", "#fff:#000:across", "#fff:#000:down:up", ":"] {
-            let error = parse_area(&format!("0,0,1,1,{gradient}")).unwrap_err();
-            assert!(error.contains("from:to:down"), "{gradient}: {error}");
-        }
-        let error = parse_area("0,0,1,1,#fff:#ggg:down").unwrap_err();
-        assert!(error.contains("hex"), "{error}");
     }
 
     #[test]

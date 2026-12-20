@@ -11,13 +11,6 @@
 
 export const AREAS_SCHEMA_VERSION = 1;
 
-const GRADIENT_DIRECTIONS = [
-  'top_to_bottom',
-  'left_to_right',
-  'bottom_to_top',
-  'right_to_left',
-];
-
 function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -50,9 +43,7 @@ export function areasFileName(imageName) {
  * `colour_estimated: true`. An area whose colour was chosen from a
  * low-confidence suggestion carries `colourSuggested: true`, written as the
  * optional additive `colour_suggested: true`. An area the user marked as
- * outlined text carries `outlined: true`. An area whose colour is `null` may
- * carry the gradient of its text, `gradient: { from, to, direction }`; a
- * reader that does not know it sees an area with no colour. A rotated area carries `angle`
+ * outlined text carries `outlined: true`. A rotated area carries `angle`
  * in degrees, written only when it is not 0. `settings` is the analysis
  * request without the areas; only finite numbers are kept, so the file stays
  * small and deterministic.
@@ -87,7 +78,6 @@ export function buildAreasFile({
         colourEstimated,
         colourSuggested,
         outlined,
-        gradient,
         angle,
       }) => {
         const area = {
@@ -108,10 +98,6 @@ export function buildAreasFile({
         if (outlined === true) {
           area.outlined = true;
         }
-        if (gradient && colour === null) {
-          const { from, to, direction } = gradient;
-          area.gradient = { from, to, direction };
-        }
         // A rotated area saves its angle; an upright one leaves it out, so
         // files with no rotation are unchanged.
         if (typeof angle === 'number' && angle !== 0) {
@@ -122,23 +108,6 @@ export function buildAreasFile({
     ),
     settings: cleanSettings,
   };
-}
-
-/** A gradient with normalised colours, or `null` when it is not valid. */
-function parseGradient(raw, parseColour) {
-  if (!isPlainObject(raw) || !GRADIENT_DIRECTIONS.includes(raw.direction)) {
-    return null;
-  }
-  try {
-    const from = parseColour(raw.from);
-    const to = parseColour(raw.to);
-    if (typeof from !== 'string' || typeof to !== 'string') {
-      return null;
-    }
-    return { from, to, direction: raw.direction };
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -306,28 +275,6 @@ export function parseAreasFile(text, { imageWidth, imageHeight, parseColour }) {
       };
     }
 
-    // The gradient is optional and additive, and takes the place of a colour.
-    let gradient = null;
-    if (raw.gradient !== undefined) {
-      if (normalised !== null) {
-        return {
-          ok: false,
-          error: `${label} has both a colour and a gradient. Use one of them.`,
-        };
-      }
-      const parsed = parseGradient(raw.gradient, parseColour);
-      if (parsed === null) {
-        return {
-          ok: false,
-          error:
-            `${label} has an invalid gradient ${JSON.stringify(raw.gradient)}. ` +
-            'Use two hex colours, "from" and "to", and a "direction": ' +
-            `${GRADIENT_DIRECTIONS.join(', ')}.`,
-        };
-      }
-      gradient = parsed;
-    }
-
     // The angle is optional and additive: degrees clockwise about the box
     // centre, with x, y, width and height the unrotated box. A missing angle
     // is 0. -180 and 180 are the same turn and load as 180.
@@ -368,9 +315,6 @@ export function parseAreasFile(text, { imageWidth, imageHeight, parseColour }) {
     }
     if (raw.outlined) {
       area.outlined = true;
-    }
-    if (gradient !== null) {
-      area.gradient = gradient;
     }
     if (angle !== 0) {
       area.angle = angle;
