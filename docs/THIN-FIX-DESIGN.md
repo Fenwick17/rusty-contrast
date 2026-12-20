@@ -118,6 +118,10 @@ The tests for sharp edges, long runs and colour changes inside still apply to th
 
 An answer that exists today is never replaced.
 
+**Round 2 (Adam, 2026-12-20, before the run): 2a alone.** 2b broke rule 1 in round 1 (`docs/THIN-FIX-2-RESULT.md`), so 2b and 2c are left out. The estimated High that the
+experiment asked for at 250 and 200 px is dropped for this round, because 2a only removes a typed warning and cannot give a colour. What is left of rule 5 is the typed PASS at both
+thresholds, in sweep A as it is. The full registration is in `docs/DETECTOR-EVAL.md`, "Fix 2, round 2".
+
 **Why 10%.** The dot is the only thing that trips either test in sweep A. Its size against the tallest letter is 7.2%, 7.6%, 7.4% and 6.9% at 250, 200, 150 and 100 px.
 A patch of the same colour that touches a stroke joins that letter and is no longer small, so 2a can only excuse something that stands alone and is the size of a dot.
 

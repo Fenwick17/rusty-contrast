@@ -4074,3 +4074,22 @@ Results: `docs/HIDDEN-LETTERS-READING.md`.
 
 Two new wrong High, both boxes of sweep A at 200 px saved again at quality 75: `#000214`, 20 off in blue, where `main` has no colour. They come from 2b. Rules 2 to 5 hold and typed wrong
 PASS on the drawn sets stays 6. The code is reverted. Sweeps D and Db were not run or opened, so they are still blind. Numbers: `docs/THIN-FIX-2-RESULT.md`.
+
+### Fix 2, round 2: 2a alone (Adam, 2026-12-20, before the run)
+
+**Adam's decision, 2026-12-20, made before this run:** round 2 is 2a alone, the patch test that ignores small shapes. 2b and 2c are not included. The code and its tests are the 2a part of
+commit ec857e8, with the same 10% limit. One round, nothing tuned.
+
+- **Rule 5 for this round is only:** sweep A as it is, 250 and 200 px, both boxes, typed PASS at both thresholds. The estimated-High part is dropped, because 2a only removes a typed
+  warning and cannot give a colour. This was decided before the run, not because of its result.
+- Rules 1 to 4 are unchanged, on all sets, against today's `main` (d847cbc), with the hidden-letters reading in force. Typed wrong PASS on the drawn sets is 6 on `main` and must not rise.
+- **Rule 6 is sweeps D and Db**, once, `main` and the fix in the same run, and only if rules 1 to 5 hold. Before scoring, the true verdict of each is written down from its clean photo and
+  the known text colour, with what the fix must do: the small blob must not stop a right PASS, and the big blob must not give a wrong PASS. D and Db are never used to choose anything.
+- Sweep F is not part of this round.
+- If any rule fails, the code is reverted and fix 2 stops.
+
+### Result of fix 2, round 2 (2026-12-20): every rule holds
+
+No new wrong High, no new wrong PASS and no lost verdict on any set. Typed wrong PASS on the drawn sets stays 6. Sweep A as it is, 250 and 200 px, is typed PASS at both thresholds. On the
+held-out sweeps, D goes from typed CAN'T CONFIRM to a right PASS, and Db, with the big blob, stays CAN'T CONFIRM. D and Db have now been opened and are no longer held-out; E and F are still
+blind. Numbers: `docs/THIN-FIX-2A-RESULT.md`.

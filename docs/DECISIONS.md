@@ -588,6 +588,9 @@ Method, experiment and results: "Letters hidden by their own colour" in `docs/DE
   letters (3.6%, limit 2%) and for a thin script font (88% kept, limit 95%).
 - **Not fixed.** Hairline text and text about 10 px high, where there is too little stroke to
   compare, and a box with one solid shape and no letters.
+- **A dot is not a patch (2026-12-20).** A shape that stands alone and is at most 10% of the height of the
+  tallest letter, both ways, is ignored, because the dot of an "i" in thin text is far thicker than its
+  strokes. A patch that small is no longer reported. `docs/THIN-FIX-2A-RESULT.md`.
 
 ## Page performance (2026-12-13)
 
