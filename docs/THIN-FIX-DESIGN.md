@@ -150,6 +150,8 @@ dropped; `estimate_area_colour` for 2c. `StandingOut` (`memory.rs`) gains the Lo
 
 ## Fix 3: C1, thin typed text needs more to fail
 
+**2026-12-20:** built, held rules 1 to 5, lost two right FAILs on sweep E and was reverted, so fix 3 stops. See `docs/THIN-FIX-3-RESULT.md`.
+
 **Rule.** In `check_area`, for a typed colour that is not ticked as outlined, when the finder's text was used and is thin (`found.thin`, depth at most 2): a FAIL with at most
 **15%** failing (`THIN_FAIL_FACTOR`, 3 x the 5% limit) becomes CAN'T CONFIRM (new reason `thin_text_too_close`). The numbers shown do not change. It is the rule
 `trust` has for estimated colours. It never makes a PASS, and it applies at 4.5:1 and at 3:1.

@@ -826,16 +826,29 @@ fn sweep_image(
     );
     let off = difference(clean, &last, &[around], (0, 0), 1);
     let used = off <= 1.0;
-    let (config, found) = load_areas(&dir.join(format!("{name}.areas.json")))?;
+    // Boxes drawn by hand take the place of all others.
+    let drawn = path.with_extension("hand-boxes.areas.json");
+    let by_hand = drawn.exists();
+    let file = if by_hand {
+        drawn
+    } else {
+        dir.join(format!("{name}.areas.json"))
+    };
+    let (config, found) = load_areas(&file)?;
+    let source = if by_hand { "drawn" } else { "model" };
     let mut boxes: Vec<(&'static str, AreaBox)> = (found.iter())
         .filter(|&&area| overlap(area, text))
-        .map(|&area| ("model", area))
+        .map(|&area| (source, area))
         .collect();
     let ignored = found.len() - boxes.len();
-    if boxes.is_empty() {
-        boxes.push(("tight", text));
+    if by_hand {
+        ensure!(!boxes.is_empty(), "no drawn box of {name} touches its text");
+    } else {
+        if boxes.is_empty() {
+            boxes.push(("tight", text));
+        }
+        boxes.push(("hand", hand_box(text, &last)));
     }
-    boxes.push(("hand", hand_box(text, &last)));
     println!(
         "{name}: difference {off:.4}, wrong way {wrong_way:.3}, truth used: {used}, boxes ignored: {ignored}"
     );
