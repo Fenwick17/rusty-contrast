@@ -111,9 +111,6 @@ const MIN_STRONGEST_SHARE: f64 = 0.20;
 const USUAL_STROKE_PERCENT: usize = 75;
 /// Something this many times deeper than the usual stroke is not a stroke.
 const PATCH_DEPTHS: f64 = 2.25;
-/// A shape no wider and no higher than this, against the tallest, is the size of
-/// a dot. A dot is much thicker than thin strokes but hides no letters.
-const SMALL_SHAPE: f64 = 0.10;
 
 /// How many parts the text is split into to describe its colours.
 const PARTS: usize = 8;
@@ -152,10 +149,6 @@ pub struct TextColours {
 /// mixed it with the background. The candidates are then the strongest colour
 /// and the commonest one, or the strongest alone when they are nearly the same.
 ///
-/// When neither way gives a colour, but only a little of what stands out does not
-/// look like letters and the rest is a line of them, its commonest colour is a
-/// [`TextColourConfidence::Low`] answer.
-///
 /// # Errors
 ///
 /// Returns [`TextColourError`] when the area is empty or not fully inside the
@@ -178,13 +171,7 @@ pub fn estimate_area_colour(
             }
             Some(found.colour)
         }
-        Err(_) => {
-            let standing_out = finder.what_stands_out(memory);
-            if let (None, Some(colour)) = (estimate.colour, standing_out.mostly_letters) {
-                return Ok(low(&[rgb(colour)], None));
-            }
-            standing_out.shadowed.map(rgb)
-        }
+        Err(_) => finder.what_stands_out(memory).shadowed.map(rgb),
     };
     if colour.is_some() {
         estimate.colour = colour;
@@ -195,25 +182,19 @@ pub fn estimate_area_colour(
 
 /// The answer for a hairline that hardly reaches its strongest colour.
 fn very_thin_text(strongest: Rgb8, commonest: Rgb8) -> TextColourEstimate {
-    let reason = Some(EstimateReason::VeryThinText);
-    if is_same(bytes(strongest), bytes(commonest)) {
-        low(&[strongest], reason)
-    } else {
-        low(&[strongest, commonest], reason)
+    let mut colours = vec![strongest];
+    if !is_same(bytes(strongest), bytes(commonest)) {
+        colours.push(commonest);
     }
-}
-
-/// An uncertain answer of the finder, the best colour first.
-fn low(colours: &[Rgb8], reason: Option<EstimateReason>) -> TextColourEstimate {
     TextColourEstimate {
-        colour: colours.first().copied(),
+        colour: Some(strongest),
         confidence: TextColourConfidence::Low,
         score: 0.0,
         runner_up: 0.0,
-        candidates: (colours.iter())
-            .map(|&colour| TextColourCandidate { colour, score: 0.0 })
+        candidates: (colours.into_iter())
+            .map(|colour| TextColourCandidate { colour, score: 0.0 })
             .collect(),
-        reason,
+        reason: Some(EstimateReason::VeryThinText),
     }
 }
 
@@ -275,8 +256,6 @@ struct Letters {
     text: Vec<bool>,
     typical_depth: f64,
     rejected: bool,
-    /// How many pixels were dropped.
-    dropped: usize,
     steep: bool,
 }
 
@@ -415,8 +394,7 @@ impl TextFinder {
     ///
     /// Only the strokes of the same text are used as a measure, so the size of
     /// the image and the weight of the font do not matter. One solid shape with
-    /// no strokes to compare it with is not a patch, and neither is something the
-    /// size of a dot.
+    /// no strokes to compare it with is not a patch.
     pub(crate) fn has_solid_patch(&self, colour: Rgb8) -> bool {
         let grid = &self.grid;
         let same: Vec<bool> = (0..grid.pixels.len())
@@ -424,26 +402,9 @@ impl TextFinder {
             .collect();
         let depth = grid.depth(&same);
         let usual = usual_stroke_depth(grid, &depth);
+        let deepest = (grid.within(self.area).map(|index| depth[index])).max();
         // Depths are whole pixels, so one more can be rounding.
-        let limit = PATCH_DEPTHS * usual as f64 + 1.0;
-        let shapes: Vec<(Bounds, Vec<usize>)> = (grid.shapes(&same).into_iter())
-            .filter_map(|shape| Some((grid.bounds(&shape)?, shape)))
-            .collect();
-        let tallest = (shapes.iter().map(|(bounds, _)| bounds.height()))
-            .max()
-            .unwrap_or(0);
-        (shapes.iter())
-            .filter(|&&(bounds, _)| !self.is_small(bounds, tallest))
-            .flat_map(|(_, shape)| shape)
-            .any(|&index| depth[index] as f64 > limit && self.area.contains(grid.position(index)))
-    }
-
-    /// Whether a shape is at most the size of a dot. The tallest shape counts as
-    /// no taller than the area, so that a long thin thing in the picture does not
-    /// make everything else small.
-    fn is_small(&self, shape: Bounds, tallest: usize) -> bool {
-        let tallest = tallest.min(self.area.height());
-        shape.width().max(shape.height()) as f64 <= SMALL_SHAPE * tallest as f64
+        deepest.is_some_and(|deepest| deepest as f64 > PATCH_DEPTHS * usual as f64 + 1.0)
     }
 
     fn matches(&self, index: usize, colour: [u8; 3]) -> bool {
@@ -629,28 +590,11 @@ impl TextFinder {
             }
             _ => None,
         };
-        let mostly_letters = (everything.as_ref())
-            .filter(|_| letters_only.is_none() && shadowed.is_none())
-            .and_then(|(text, colour)| self.mostly_letters(text, *colour));
         StandingOut {
             everything,
             letters_only,
             shadowed,
-            mostly_letters,
         }
-    }
-
-    /// The commonest `colour` of everything that stands out, when a little of it
-    /// is dropped and the rest holds that colour and is a line of letters.
-    fn mostly_letters(&self, text: &[bool], colour: [u8; 3]) -> Option<[u8; 3]> {
-        let found = self.letters(text.to_vec()).ok()?;
-        let is_kept = found.rejected
-            && is_small_part(found.dropped, count(text))
-            && (self.grid.within(self.area))
-                .any(|index| found.text[index] && self.matches(index, colour))
-            && self.check_outline(text).is_ok()
-            && self.is_a_line_of_letters(&found.text);
-        is_kept.then_some(colour)
     }
 
     /// Follow the commonest colour that stands out, then further colours while
@@ -828,50 +772,29 @@ impl TextFinder {
             .max()
             .unwrap_or(0);
         // Specks and dots say nothing about the stroke, so only tall shapes count.
-        let tall: Vec<&Shape> = (shapes.iter())
-            .filter(|shape| shape.bounds.height() as f64 >= TALL_SHARE * tallest as f64)
-            .collect();
-        let typical_depth = middle(tall.iter().map(|shape| shape.deepest).collect());
+        let typical_depth = middle(
+            (shapes.iter())
+                .filter(|shape| shape.bounds.height() as f64 >= TALL_SHARE * tallest as f64)
+                .map(|shape| shape.deepest)
+                .collect(),
+        );
         let usual = Usual {
             depth: typical_depth,
             shapes: shapes.len(),
             tallest,
         };
-        // The dots of thin text are far thicker than its strokes.
-        let dot_colour = (typical_depth <= THIN_DEPTH)
-            .then(|| grid.median(tall.iter().flat_map(|shape| shape.pixels.iter().copied())))
-            .flatten();
-        let is_dot = |shape: &Shape| {
-            self.is_small(shape.bounds, tallest)
-                && (dot_colour.zip(grid.median(shape.pixels.iter().copied())))
-                    .is_some_and(|(strokes, own)| distance(strokes, own) <= JUMP)
-        };
-        let looks: Vec<(&Shape, bool, Look)> = (shapes.iter())
-            .map(|shape| {
-                let is_thick = usual.is_too_thick(shape.deepest);
-                let look = if is_thick && !is_dot(shape) {
-                    Look::Other
-                } else {
-                    self.look_at(shape, &depth, &usual)
-                };
-                (shape, is_thick, look)
-            })
-            .collect();
-        let in_dots = (looks.iter())
-            .filter(|(_, is_thick, look)| *is_thick && *look != Look::Other)
-            .map(|(shape, ..)| shape.pixels.len())
-            .sum();
-        let keep_dots = is_small_part(in_dots, count(&text));
-        let mut dropped = 0;
+        let mut rejected = false;
         let mut steep = false;
-        for (shape, is_thick, look) in looks {
-            if look == Look::Other || (is_thick && !keep_dots) {
-                dropped += shape.pixels.len();
-                for &index in &shape.pixels {
-                    text[index] = false;
+        for shape in &shapes {
+            match self.look_at(shape, &depth, &usual) {
+                Look::Letter => {}
+                Look::SteepLetter => steep = true,
+                Look::Other => {
+                    rejected = true;
+                    for &index in &shape.pixels {
+                        text[index] = false;
+                    }
                 }
-            } else {
-                steep |= look == Look::SteepLetter;
             }
         }
         if !text.contains(&true) {
@@ -880,19 +803,18 @@ impl TextFinder {
         Ok(Letters {
             text,
             typical_depth,
-            rejected: dropped > 0,
-            dropped,
+            rejected,
             steep,
         })
     }
 
-    /// What a shape looks like, apart from how thick it is.
     fn look_at(&self, shape: &Shape, depth: &[usize], usual: &Usual) -> Look {
         let mut inside = vec![false; depth.len()];
         for &index in &shape.pixels {
             inside[index] = true;
         }
         let looks_like_letter = self.has_sharp_edges(shape, &inside)
+            && !usual.is_too_thick(shape.deepest)
             && self.longest_run(shape, &inside) as f64 <= MAX_RUN_HEIGHTS * usual.tallest as f64;
         if !looks_like_letter {
             return Look::Other;
@@ -981,7 +903,6 @@ impl TextFinder {
             typical_depth,
             rejected,
             steep,
-            ..
         } = letters;
         let colours = self.text_colours(&text);
         let half_side = patch(typical_depth, colours.is_some());
@@ -1114,11 +1035,6 @@ fn add(text: &mut [bool], more: &[bool]) {
     }
 }
 
-/// Whether the rest, without this part, still explains the whole.
-fn is_small_part(part: usize, whole: usize) -> bool {
-    (whole - part) as f64 >= EXPLAINED_SHARE * whole as f64
-}
-
 fn count(text: &[bool]) -> usize {
     text.iter().filter(|&&is_text| is_text).count()
 }
@@ -1159,7 +1075,6 @@ struct Shape {
 }
 
 /// What a shape looks like.
-#[derive(Clone, Copy, PartialEq, Eq)]
 enum Look {
     Letter,
     /// A letter, but its colour changes quickly.
@@ -2592,7 +2507,6 @@ mod tests {
             text: mask.clone(),
             typical_depth: 2.0,
             rejected,
-            dropped: 0,
             steep,
         };
         let colour = Rgb8::new(250, 250, 250);
@@ -2883,7 +2797,6 @@ mod tests {
                 text: vec![true; 100],
                 typical_depth: depth,
                 rejected: false,
-                dropped: 0,
                 steep: false,
             };
             finder.describe(letters, Rgb8::BLACK).faint
@@ -2967,228 +2880,5 @@ mod tests {
             let found = estimate_area_colour(&frame, area, &mut memory).expect("valid area");
             assert_eq!(found.colour, Some(stroke), "the finder at {angle} degrees");
         }
-    }
-
-    // A dot is not a patch and not a stranger (`docs/THIN-FIX-DESIGN.md`, fix 2).
-    // Strokes are 100 px high in an area 120 px high, so small is at most 10 px.
-
-    /// Boxes as (left, top, width, height, grey).
-    type Boxes<'a> = &'a [(usize, usize, usize, usize, u8)];
-
-    /// The grey at a place: that of the first box there, or 200.
-    fn boxes(list: Boxes<'_>, x: usize, y: usize) -> u8 {
-        (list.iter())
-            .find(|&&(left, top, w, h, _)| {
-                (left..left + w).contains(&x) && (top..top + h).contains(&y)
-            })
-            .map_or(200, |&(.., ink)| ink)
-    }
-
-    /// Four black strokes, 2 px wide.
-    const FOUR_OF_TWO: [(usize, usize, usize, usize, u8); 4] = [
-        (10, 10, 2, 100, 0),
-        (30, 10, 2, 100, 0),
-        (50, 10, 2, 100, 0),
-        (70, 10, 2, 100, 0),
-    ];
-
-    fn has_patch(extra: Boxes<'_>) -> bool {
-        let list = [&FOUR_OF_TWO, extra].concat();
-        let finder = finder((140, 120), grey(200), |x, y| grey(boxes(&list, x, y)));
-        finder.has_solid_patch(Rgb8::BLACK)
-    }
-
-    #[test]
-    fn a_separate_dot_is_not_a_patch() {
-        // The strokes are 1 deep, so the limit is 2.25 * 1 + 1 = 3.25. A block of
-        // 10 is 5 deep and 10% of the tallest; a block of 11 is 6 deep and 11%.
-        assert!(!has_patch(&[(90, 50, 10, 10, 0)]));
-        assert!(has_patch(&[(90, 50, 11, 11, 0)]));
-        // Both sides count.
-        assert!(has_patch(&[(90, 50, 10, 11, 0)]));
-        assert!(has_patch(&[(90, 50, 11, 10, 0)]));
-        // A dot does not excuse a patch.
-        assert!(has_patch(&[(90, 50, 10, 10, 0), (110, 50, 11, 11, 0)]));
-    }
-
-    #[test]
-    fn a_small_patch_that_touches_a_stroke_is_a_patch() {
-        // Together they are one shape 100 px high.
-        assert!(has_patch(&[(72, 50, 10, 10, 0)]));
-    }
-
-    #[test]
-    fn a_long_thing_beyond_the_area_does_not_make_a_patch_small() {
-        // The line is 300 px high, and 20 is 6.7% of that. It counts as no
-        // taller than the area, 120 px, and 20 is 16.7% of that.
-        let list = [
-            FOUR_OF_TWO.as_slice(),
-            &[(90, 50, 20, 20, 0), (130, 5, 1, 300, 0)],
-        ]
-        .concat();
-        let mut finder = finder((140, 310), grey(200), |x, y| grey(boxes(&list, x, y)));
-        finder.area.bottom = 119;
-        assert!(finder.has_solid_patch(Rgb8::BLACK));
-    }
-
-    /// Whether blocks stay part of the text of four upright strokes: `(width,
-    /// height)` of the strokes and the blocks' side and grey.
-    fn keeps(stroke: (usize, usize), blocks: usize, side: usize, ink: u8) -> bool {
-        let (width, height) = stroke;
-        let strokes = (0..4).map(|i| (10 + 20 * i, 10, width, height, 0));
-        let dots = (0..blocks).map(|i| (100 + 20 * i, 50, side, side, ink));
-        let list: Vec<_> = strokes.clone().chain(dots).collect();
-        let size = (200, height + 20);
-        let finder = finder(size, grey(200), |x, y| grey(boxes(&list, x, y)));
-        let all = mask(&finder, |x, y| boxes(&list, x, y) != 200);
-        let alone: Vec<_> = strokes.collect();
-        let only_strokes = mask(&finder, |x, y| boxes(&alone, x, y) != 200);
-        let letters = finder.letters(all.clone()).expect("letters");
-        // All of the blocks are kept or none is.
-        let expected = if letters.rejected { only_strokes } else { all };
-        assert_eq!(letters.text, expected);
-        !letters.rejected
-    }
-
-    #[test]
-    fn a_dot_of_thin_text_is_a_letter() {
-        // Strokes 3 wide are 2 deep, so the limit is max(1.75 * 2, 2 + 2) = 4. A
-        // block of 10 is 5 deep, with 100 of 1,300 pixels. A block of 11 is 11%.
-        assert!(keeps((3, 100), 1, 10, 0));
-        assert!(!keeps((3, 100), 1, 11, 0));
-    }
-
-    #[test]
-    fn dots_are_at_most_a_fifth_of_the_text() {
-        // 300 of 1,500 pixels are 20%, and 400 of 1,600 are 25%.
-        assert!(keeps((3, 100), 3, 10, 0));
-        assert!(!keeps((3, 100), 4, 10, 0));
-    }
-
-    #[test]
-    fn a_dot_has_the_colour_of_the_strokes() {
-        assert!(keeps((3, 100), 1, 10, 24));
-        assert!(!keeps((3, 100), 1, 10, 25));
-    }
-
-    #[test]
-    fn a_dot_of_thicker_text_is_still_dropped() {
-        // 5 wide is 3 deep, so the limit is max(5.25, 5). A block of 14, 10% of
-        // 140, is 7 deep.
-        assert!(!keeps((5, 140), 1, 14, 0));
-    }
-
-    /// The estimate for black strokes 3 px wide and 100 high with other boxes, in
-    /// an area 120 px high. Method C alone has no colour for it.
-    fn thin_line_with(starts: &[usize], other: Boxes<'_>) -> TextColourEstimate {
-        let strokes: Vec<_> = starts.iter().map(|&x| (x, 30, 3, 100, 0)).collect();
-        let list = [strokes.as_slice(), other].concat();
-        let width = starts.iter().max().expect("strokes") + 30;
-        let bytes = frame_bytes(width as u32, 160, |x, y| grey(boxes(&list, x, y)));
-        let frame = Frame::new(width as u32, 160, &bytes).expect("frame");
-        let area = AreaBox {
-            x: 10,
-            y: 20,
-            width: width as u32 - 20,
-            height: 120,
-            angle: 0.0,
-        };
-        let plain = estimate_text_colour(&frame, area).expect("estimate");
-        assert_eq!(plain.colour, None, "Method C");
-        estimate_area_colour(&frame, area, &mut AreaMemory::default()).expect("estimate")
-    }
-
-    fn assert_low_without_a_reason(estimate: &TextColourEstimate, expected: u8) {
-        assert_eq!(estimate.confidence, TextColourConfidence::Low);
-        assert_eq!(estimate.colour, Some(rgb(grey(expected))));
-        assert_eq!(estimate.reason, None);
-        let colours: Vec<Rgb8> = (estimate.candidates.iter()).map(|c| c.colour).collect();
-        assert_eq!(colours, [rgb(grey(expected))]);
-    }
-
-    #[test]
-    fn thin_text_with_something_dropped_gives_a_low_colour() {
-        // The block is 11% of the strokes' height, so it is dropped: 121 of 1,321
-        // pixels, 9.2%. The strokes span 273 x 100, and 1,321 is 4.8% of that,
-        // under the 5% that Method C needs.
-        let estimate = thin_line_with(&[20, 110, 200, 290], &[(60, 30, 11, 11, 0)]);
-        assert_low_without_a_reason(&estimate, 0);
-    }
-
-    #[test]
-    fn a_fifth_of_the_text_may_be_dropped() {
-        let starts = [20, 140, 260, 380];
-        // 12 x 25 is 300 of 1,500 pixels, 20.0%.
-        let estimate = thin_line_with(&starts, &[(60, 30, 12, 25, 0)]);
-        assert_low_without_a_reason(&estimate, 0);
-        // One pixel more at its side is 301 of 1,501, 20.05%.
-        let estimate = thin_line_with(&starts, &[(60, 30, 12, 25, 0), (72, 40, 1, 1, 0)]);
-        assert_eq!(estimate.colour, None);
-        assert_eq!(estimate.confidence, TextColourConfidence::None);
-    }
-
-    #[test]
-    fn what_is_kept_must_be_a_line_of_letters() {
-        // Two strokes are not a line: 600 pixels, and a dropped block of 121.
-        let estimate = thin_line_with(&[20, 290], &[(60, 30, 11, 11, 0)]);
-        assert_eq!(estimate.colour, None);
-    }
-
-    #[test]
-    fn what_is_kept_must_hold_the_commonest_colour() {
-        // Greys 0 and 20 join, and 50 and 70, so no one colour has three shapes.
-        // All five colours have 300 pixels, and the largest of equal ones is the
-        // commonest: the dropped block, 20% of the pixels.
-        let strokes: Boxes<'_> = &[
-            (20, 30, 3, 100, 0),
-            (140, 30, 3, 100, 20),
-            (260, 30, 3, 100, 50),
-            (380, 30, 3, 100, 70),
-        ];
-        let with = |ink: u8| {
-            let list = [strokes, &[(60, 30, 12, 25, ink)]].concat();
-            let finder = finder((410, 160), grey(200), |x, y| grey(boxes(&list, x, y)));
-            finder.standing_out()
-        };
-        let found = with(100);
-        assert_eq!(found.letters_only, None);
-        assert_eq!(found.everything.expect("all of it").1, grey(100));
-        assert_eq!(found.mostly_letters, None);
-        // With the block in the grey of the last stroke, that grey is kept.
-        assert_eq!(with(70).mostly_letters, Some(grey(70)));
-    }
-
-    #[test]
-    fn a_low_colour_is_only_for_text_without_an_answer() {
-        let starts: Boxes<'_> = &[
-            (20, 30, 3, 100, 0),
-            (110, 30, 3, 100, 0),
-            (200, 30, 3, 100, 0),
-            (290, 30, 3, 100, 0),
-        ];
-        let with = |extra: Boxes<'_>| {
-            let list = [starts, extra].concat();
-            let finder = finder((320, 160), grey(128), |x, y| {
-                grey(match boxes(&list, x, y) {
-                    200 => 128,
-                    ink => ink,
-                })
-            });
-            finder.standing_out()
-        };
-        // Nothing is dropped.
-        assert_eq!(with(&[]).mostly_letters, None);
-        assert_eq!(with(&[(60, 30, 11, 11, 0)]).mostly_letters, Some(grey(0)));
-        // The block has its own colour, so the strokes are the only line.
-        let found = with(&[(60, 30, 11, 11, 250)]);
-        assert!(found.letters_only.is_some());
-        assert_eq!(found.mostly_letters, None);
-        // A white line on both sides of every stroke is an outline.
-        let outline: Vec<_> = [20, 110, 200, 290]
-            .into_iter()
-            .flat_map(|x| [(x - 1, 30, 1, 100, 250), (x + 3, 30, 1, 100, 250)])
-            .chain([(60, 30, 11, 11, 0)])
-            .collect();
-        assert_eq!(with(&outline).mostly_letters, None);
     }
 }
