@@ -568,8 +568,8 @@ fn moved(clean: &Picture, (dx, dy): (i32, i32)) -> Picture {
 fn sweep_prefix(name: &str) -> Result<String> {
     match name.as_bytes() {
         b"A" => Ok("sweep".to_string()),
-        [b'B'..=b'Z'] => Ok(format!("sweep{name}")),
-        _ => bail!("a sweep is named by one capital letter, not {name:?}"),
+        [b'B'..=b'Z'] | [b'B'..=b'Z', b'a'..=b'z'] => Ok(format!("sweep{name}")),
+        _ => bail!("a sweep is named like B or Db, not {name:?}"),
     }
 }
 
@@ -1058,14 +1058,17 @@ mod tests {
             "sweep-250.jpg.areas.json",
             "sweepB.jpg",
             "sweepB-100.jpg",
+            "sweepBb-250.jpg",
         ]
         .map(String::from);
         let images = |name| sweep_images(&files, &sweep_prefix(name).unwrap());
         assert_eq!(images("A"), ["250", "60", "mont-250"]);
         assert_eq!(images("B"), ["100"]);
+        assert_eq!(images("Bb"), ["250"]);
         assert!(images("C").is_empty());
         assert!(sweep_prefix("a").is_err());
         assert!(sweep_prefix("../B").is_err());
+        assert!(sweep_prefix("BB").is_err());
     }
 
     #[test]
@@ -1073,9 +1076,13 @@ mod tests {
         let truth = "T1\ntext colour: #123456\nSWEEP  (10x10, one canvas)\nword: \"Thin\"\n\
                      text colour: #000000, all sizes\n\n## SWEEP B (10x10)\n- text colour: #FFFFFF\n\
                      result: #384454\n## SWEEP C\nresult: #384454\n## SWEEP D\n\
-                     text colour: #000000 or #ffffff\n";
+                     text colour: #000000 or #ffffff\n## SWEEP Db\ntext colour: #123456\n";
         assert_eq!(sweep_text(truth, "A").unwrap(), Rgb8::new(0, 0, 0));
         assert_eq!(sweep_text(truth, "B").unwrap(), WHITE);
+        assert_eq!(
+            sweep_text(truth, "Db").unwrap(),
+            Rgb8::new(0x12, 0x34, 0x56)
+        );
         // No colour, two colours, no block.
         for name in ["C", "D", "E"] {
             assert!(sweep_text(truth, name).is_err(), "{name}");
