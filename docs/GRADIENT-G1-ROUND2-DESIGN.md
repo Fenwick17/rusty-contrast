@@ -1,6 +1,6 @@
 # Design: typed gradients, round 2
 
-2026-12-20, branch `gradient-typed-design-2`. **Design only, waiting for approval.** No product code was changed. gradP1, gradP2, gradP3 and sweep F were not opened or run.
+2026-12-20, branch `gradient-typed-design-2`. **Design only. Option A approved by Adam on 2026-12-20.** No product code was changed. gradP1, gradP2, gradP3 and sweep F were not opened or run.
 It changes only how letter pixels are matched. Everything else stays as in `docs/GRADIENT-TYPED-DESIGN.md`. Why round 1 failed: `docs/GRADIENT-G1-RESULT.md`.
 
 **Forecasts** come from a throwaway copy of the G1 code outside the repository, run on gradN, grad2, `gradient-dev` and `steep-dev` only. With the G1 rule, its result files are byte for byte those of G1.
@@ -68,7 +68,7 @@ Start from the G1 code in 9433e50 (bring back a916f8b and 9433e50), then:
 | `core/typed_gradient.rs` | New `lost_colour_off(pixel, expected, surroundings)`, in whole numbers. `scores` uses it. `with_gradient` is split: place the span once, then `text_from(mask)` for step 2 and, if needed, step 3 |
 | `core/text_finder.rs` | `local`, the surroundings, becomes visible inside the crate |
 | `core/flat.rs` | `check_gradient`: the 3% limit. `message_for`: two new texts (below) |
-| `eval/gradient_typed.rs` | Not changed, except for the optional set under "What I need from you" |
+| `eval/gradient_typed.rs` | Can also run `gradient-held-out`, for rule 6 only |
 | Not touched | The estimated route, the one-colour route, the WASM and file formats of G1 |
 
 ### Hand-worked tests, written first
@@ -163,16 +163,18 @@ Only for an area with a typed gradient. One colour keeps today's words. "Set the
 
 | Reason | Message |
 |---|---|
-| `text_not_separated` | "Something behind the text has the same colours as the gradient, so this cannot be confirmed. Draw the box closer to the text. If that does not help, look at the image: where the text is hard to tell apart from what is behind it, the contrast fails." |
-| `too_close_to_call` | "The contrast is very close to the limit, too close to call for text with a gradient. Increase the contrast a little to get a clear result." |
+| `text_not_separated` | "Some of the letters could not be told apart from the picture, so this can't be confirmed. Check the two gradient colours and the direction, or draw the box closer to the text." |
+| `too_close_to_call` | "The contrast is close to the limit, so this can't be confirmed. Check the two gradient colours and the direction, or look at it by eye." |
 
-Test: neither contains "yourself", "estimated" or a hex colour, and the messages for one colour are unchanged.
+Test: both have exactly these words, neither tells the person to set the text colour, and the messages for one colour are unchanged.
 
 ## Registered rules
 
 Copied to `docs/DETECTOR-EVAL.md` after approval, before any product code. **Rules 1 to 5 and their thresholds are those of "Typed gradients (G1)", word for word.** Nothing is loosened.
 
 - **Rule 6, held-out, once, only if 1 to 5 hold:** gradP1, gradP2 and gradP3, 5 pictures and 60 verdicts, with rules 1 and 3. The truth is written down and committed first.
+  The drawn set `gradient-held-out` is run in the same single look, with the limits of rule 5: no wrong PASS, PASS on at least 90% of the readable neat boxes, at most 2% wrong FAIL on all readable boxes.
+  As in rule 5, only its fills of two colours that run down or across are used, as PNG and JPEG, typed with the colours they were drawn with.
 - **The one method registered is A.** B and C are not run.
 - **This is the second and last round.** If any rule fails, the code is reverted, typed gradients stop, and there is no third round.
 - **Likeliest to fail:** rule 5 on neat boxes, then rule 6 on P2, whose light grey cloud is close to the text in brightness.
@@ -194,13 +196,13 @@ results in view. Rules 3 and 5 are therefore no longer an independent test of A:
 | A without the 3% limit | 72 | 109 | 7 | 7 |
 | **A** | **72** | **109** | **7** | **0** |
 
-**A gap in rule 6:** all of its pictures have large letters, at quality 100 with copies at 90 and 75. Small text in a JPEG, the thing this round is meant to fix, has no unseen picture.
+**A gap in rule 6:** all of its pictures have large letters, at quality 100 with copies at 90 and 75. Small text in a JPEG, the thing this round is meant to fix, has no unseen photo.
+The drawn set `gradient-held-out` (other fonts, colours and words, quality 75, never run with a typed gradient) closes this gap.
 
-## What I need from you
+## Adam's decisions, 2026-12-20
 
-1. **Approve A,** with its constants and rules, or say what to change.
-2. **May rule 6 also use the drawn set `gradient-held-out`?** It is already on your machine, has other fonts, colours and words, is saved at quality 75, and was never run with a typed gradient. The same
-   limits as rule 5, looked at once, together with the photos. I recommend it: it closes the gap above, and it can only make the rules stricter.
-3. **The two messages:** approve or change the words.
+Made before any product code or registered run.
 
-Nothing else is missing. The gradP3 pictures that were absent in round 1 are now in the folder; I saw only the file names.
+1. **Option A is approved,** with its constants and rules.
+2. **Rule 6 also uses `gradient-held-out`,** once, with the limits of rule 5.
+3. **The two messages** are the ones above. They never tell the person to set the text colour, and each says what to try next.
