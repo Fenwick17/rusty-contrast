@@ -3,8 +3,8 @@
 2026-12-20, branch `thin-fix-4c`. One round, nothing tuned. Rules and sets: `docs/DETECTOR-EVAL.md`, "Fix 4c", with the hidden-letters reading in force. The rule:
 `docs/THIN-FIX-DESIGN.md`, 4c. `main` is c47bb9b. It was run again on every set, and gave the stored results of fix 2a exactly. The fix was commit f00a3f4.
 
-**Two rules fail: the worst point in sweep A is 0.68 off, and there is one new wrong FAIL. The code is reverted and all of fix 4 stops. Sweeps E and F were not opened** (the files of
-sweep E are not in the folder yet).
+**Two rules fail: the worst point in sweep A is 0.68 off, and there is one new wrong FAIL. The code is reverted and all of fix 4 stops. Sweeps E and F were not opened**, because
+the held-out round is only for a fix that holds rules 1 to 5.
 
 ## Rules 1 to 5
 
@@ -65,5 +65,5 @@ and only that one has another number. The others go by the plain route, which 4c
 
 ## What is left
 
-- The wrong FAIL at 100 px stays in the app. Fix 3 (C1) would make it CAN'T CONFIRM. It is approved but may not run until sweep E exists.
+- The wrong FAIL at 100 px stays in the app. Fix 3 (C1) would make it CAN'T CONFIRM. It is approved, and the files of sweep E that it waited for now exist.
 - 4d is not built. The design says that all of fix 4 stops when 4c fails.
