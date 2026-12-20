@@ -22,6 +22,9 @@ pub(crate) struct StandingOut {
     pub(crate) letters_only: Followed,
     /// The colour of the one line of letters, when it has a drop shadow.
     pub(crate) shadowed: Option<[u8; 3]>,
+    /// The commonest colour, when a little was dropped and the rest is a line of
+    /// letters. Not a clear answer, and `None` when one of the others is.
+    pub(crate) mostly_letters: Option<[u8; 3]>,
 }
 
 /// Answers about the areas of one image.
