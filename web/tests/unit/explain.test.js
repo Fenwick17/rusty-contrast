@@ -187,12 +187,7 @@ test('textShareReason gives nothing when reliability is ok', () => {
 });
 
 test('textShareReason leaves results with their own reason alone', () => {
-  for (const reason of [
-    'letters_may_be_hidden',
-    'text_not_separated',
-    'thin_text_too_close',
-    'outlined_fill_passes',
-  ]) {
+  for (const reason of ['letters_may_be_hidden', 'text_not_separated', 'outlined_fill_passes']) {
     assert.equal(textShareReason({ ...OVER_LIMIT, reason }, SHARE_SETTINGS), null);
   }
 });

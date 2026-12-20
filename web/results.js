@@ -265,7 +265,6 @@ const CANNOT_CONFIRM = new Set([
   'text_not_separated',
   'looks_outlined',
   'letters_may_be_hidden',
-  'thin_text_too_close',
 ]);
 
 /** True when the area was measured but the result cannot be confirmed. */
