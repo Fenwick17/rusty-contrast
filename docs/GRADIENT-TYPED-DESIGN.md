@@ -1,7 +1,7 @@
 # Design: gradients the person types, and showing the ones that are found
 
 2026-12-20, branch `gradient-typed-design`. **Design only.** No product code was changed and the app was not run on any image. It follows `docs/GRADIENT-BASELINE.md`.
-The pictures of gradP1, gradP2 and sweep F were not opened. Numbers marked **forecast** are reasoned from the baseline and can be wrong.
+The pictures of gradP1, gradP2, gradP3 and sweep F were not opened. Numbers marked **forecast** are reasoned from the baseline and can be wrong.
 
 ## Summary
 
@@ -235,7 +235,8 @@ These are copied to `docs/DETECTOR-EVAL.md` when they are approved, before the f
 `main` has no typed gradient, so there **any** wrong PASS is a new one.
 
 **Design data:** gradN and grad2, all pictures, with copies at quality 90 and 75 and both boxes: 36 checks at two limits, so 72 verdicts. The typed colours are the stated ends **as drawn**
-(`turned` in `truth.json`). **Held out and blind:** gradP1 and gradP2, the same way. Sweep F is not used at all.
+(`turned` in `truth.json`). **Held out and blind:** gradP1, gradP2 and gradP3, the same way: 5 pictures, so 60
+verdicts. Sweep F is not used at all.
 
 1. **No new wrong High and no new wrong PASS on any set**, estimated or typed, held-out included.
 2. **Existing sets unchanged.** The corpus, the drawn sets, the sweeps opened so far (A to E, Db), the box sizes, and the estimated route on gradN and grad2: no cell and no number changes at full
@@ -254,7 +255,23 @@ These are copied to `docs/DETECTOR-EVAL.md` when they are approved, before the f
 5. **A right PASS survives.** Every true verdict on gradN and grad2 is FAIL, so they cannot show this. The typed route therefore also runs on the existing gradients of two colours, down and
    across, in `gradient-dev` (fills `subtle`, `vertical`, `sideways`, `vanish`) and `steep-dev` (`steep`, `sink`), with the colours they were drawn with: no wrong PASS on either; on
    `gradient-dev`, PASS on at least 90% of the readable neat boxes and at most 2% wrong FAIL on all readable boxes. `steep-dev` is otherwise only reported.
-6. **Held-out, once, only if 1 to 5 hold.** The truth of gradP1 and gradP2 is written down and committed first. Rules 1 and 3 apply. The estimated route is reported and has no rule.
+6. **Held-out, once, only if 1 to 5 hold.** The truth of the five pictures is written down and committed first. Rules 1 and 3 apply, with all 60 verdicts. The estimated route is reported and has no rule.
+
+**The held-out pictures** (Adam, 2026-12-20, before any code or run). All are "Victory" in Anton, 220 px, no effects, gradient from top to bottom over the bounds of the letters, quality 100.
+
+| Picture | Ends, top and bottom | Where the word is |
+|---|---|---|
+| P1 v | `#ffffff`, `#ffcc00` | Left edge over a pale gap in the clouds, the rest over dark forest |
+| P1 s | `#ffffff`, `#cfd8dc` | The same |
+| P2 v | `#ffffff`, `#ffcc00` | Over light grey cloud |
+| P2 s | `#ffffff`, `#cfd8dc` | The same |
+| P3 v | `#ffffff`, `#ffcc00` | The photo of P1, but all over dark forest |
+
+- **P3 v was added because it may be a true PASS**, which no other picture here is sure to have. The truth step decides.
+- The direction is checked against the pixels in the truth step, as for gradN and grad2, and the colours are typed as drawn. A picture that differs from the table is reported.
+- If the clean photo does not line up with the one under the text (over 1.0 level off on average outside the word), the letters are found by comparing v with s. P3 has only one picture, so it would then
+  be left out and reported.
+- **What this set does not cover:** left to right, any font but Anton, small text, and a pale gradient (s) that passes. P1 and P3 share a photo, so they are not fully independent.
 
 **Constants, fixed now:** tolerance 12 (the setting), 10% (finder or search), 2 times (direction), one half (letters), eighths, half a box beyond the box, 2 px (steep), thirds.
 
@@ -276,9 +293,9 @@ Each is its own branch and pull request, with the mutation run on GitHub for 1 a
 ## Needed from Adam
 
 1. **Approval of the rules and constants above**, and of reversing the "no gradient picker" decision.
-2. **gradP1 and gradP2:** the folder; for every picture the two end colours and the direction **as drawn** (three were upside down in `truth.md`); the clean photo saved the same way as the one
-   under the text (the clean `grad2.jpg` is softer); and the areas files from Find text. If Find text found nothing, a hand-drawn box.
-3. **Is at least one of them a true PASS?** A yes or no is enough. If not, the held-out round cannot show that a right PASS survives.
+2. **The folder** with gradP1, gradP2 and gradP3. The descriptions arrived on 2026-12-20.
+3. **How the clean photos were saved:** the same document with the text hidden, at the same size and quality? The clean `grad2.jpg` was softer than the photo under its text, and P3 cannot be scored
+   if that happens again.
 4. **Rule 5 uses drawn sets that you did not list as design data.** Is that all right? Without it, nothing before the held-out round can show a right PASS.
 5. **"Not a gradient: use one colour"** only changes what is typed; the app still follows a gradient it sees. The alternative, measuring strictly one colour, compares gradient text with itself and fails it wrongly.
    I recommend the first.
