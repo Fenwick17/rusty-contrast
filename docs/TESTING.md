@@ -1272,6 +1272,10 @@ announcement, that confirming gives the same report as typing the hex, and that 
 outline keeps its own message. Every new state is checked with axe. Run them with
 `cargo web-test explain-results`.
 
+`web/tests/thin-fail-note.spec.js` draws thin letters that darken from top to bottom, so only the
+last rows fail, and checks the note under the FAIL reason: its words, the row's description, that
+it is never announced, when it goes, axe and 320 px.
+
 ## Rotated areas
 
 Design: `docs/ROTATION-DESIGN.md`. The page's geometry is pure and tested under

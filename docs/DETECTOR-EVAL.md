@@ -4169,3 +4169,7 @@ Fix 3 is not coming back: the verdict stays FAIL. The page only adds a note. `ma
 
 **Rules, on sweep A and its copies, B, C, D, Db and E, the drawn sets, the box sizes and the corpus:** no cell changes, and no number changes at full precision. Sweep F is not opened. If a
 rule fails, the code is wrong and is fixed, because the note has nothing to tune.
+
+### Result of the note (2026-12-20): both rules hold
+
+Every stored result is byte for byte the same as on `main`: no changed cell and no changed number. Details: `docs/THIN-FAIL-NOTE-RESULT.md`.
