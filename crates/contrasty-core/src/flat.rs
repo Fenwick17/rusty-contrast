@@ -649,6 +649,11 @@ fn check_area(
             edge_radius: config.edge_radius as usize,
         },
     );
+    let finder = if area.estimated || area.outlined {
+        finder
+    } else {
+        finder.with_typed_colour(area.colour)
+    };
     // The user has said what an outlined text is, so its fill is measured like a
     // given colour; the result is never confirmed either way.
     if area.estimated && !area.outlined {
@@ -847,7 +852,10 @@ fn measure_found(
         })
         .collect();
     let mut checked = measure(frame, mask, area, &pixels, config)?;
-    checked.result.finding.text_colours = found.colours;
+    let finding = &mut checked.result.finding;
+    // Blur alone can make thin text look like two colours.
+    let is_typed = found.as_typed && finding.failing_pct == 0.0;
+    finding.text_colours = found.colours.filter(|_| !is_typed);
     Some(checked)
 }
 
@@ -2920,6 +2928,66 @@ mod tests {
         }
     }
 
+    // Thin text with a typed colour, black on grey 130, which is 5.46:1. Ink of
+    // 0.2, 0.5, 0.7 and 1.0 is grey 104, 65, 39 and 0. Grey 39 is 3.89:1.
+
+    /// Eight stems, 40 high and 15 apart, whose columns are the greys of `even`
+    /// and `odd` in turn, on 130. The last columns, from 125 on, are `side`.
+    fn stems(even: &[u8], odd: &[u8], side: u8) -> Vec<u8> {
+        draw(|x, y| {
+            let greys = if x / 15 % 2 == 0 { even } else { odd };
+            let ink = greys
+                .get(x % 15)
+                .filter(|_| (10..50).contains(&y) && x < 120);
+            ink.copied().unwrap_or(if x >= 125 { side } else { 130 })
+        })
+    }
+
+    #[test]
+    fn blurred_thin_text_is_compared_with_the_typed_colour() {
+        // Every stem holds 1.2 pixels of ink: 0.2 + 1.0 and 0.5 + 0.7.
+        let finding = check(&stems(&[104, 0], &[65, 39], 130), given(0));
+        assert_eq!((finding.status, finding.reason), (Status::Pass, None));
+        assert!((finding.worst_ratio - 5.46).abs() < 0.01);
+        assert_eq!(finding.failing_pct, 0.0);
+        // It is one colour, so the page must not say that it is two.
+        assert_eq!(finding.text_colours, None);
+    }
+
+    #[test]
+    fn faded_thin_text_is_compared_with_the_colour_it_has() {
+        // The odd stems hold 0.2 + 0.8 = 1.0 of 1.2, which is 83%. Grey 26 is 4.53:1.
+        let finding = check(&stems(&[104, 0], &[104, 26], 130), given(0));
+        assert!((finding.worst_ratio - 4.53).abs() < 0.01, "{finding:?}");
+        assert!(finding.median_ratio > 4.52);
+        assert!(finding.text_colours.is_some());
+    }
+
+    #[test]
+    fn thin_text_that_still_fails_keeps_its_two_colours() {
+        // Black on 100 is 3.55:1, in 11 of the 132 columns of the area.
+        let finding = check(&stems(&[104, 0], &[65, 39], 100), given(0));
+        assert_eq!(finding.status, Status::Fail);
+        assert!((finding.worst_ratio - 3.55).abs() < 0.01);
+        assert!((finding.median_ratio - 5.46).abs() < 0.01);
+        assert!(finding.text_colours.is_some());
+    }
+
+    #[test]
+    fn only_thin_text_with_a_typed_colour_is_compared_with_that_colour() {
+        // An estimate and an outlined text are compared as they were: 39 fails.
+        let thin = stems(&[104, 0], &[65, 39], 130);
+        let estimated = check(&thin, given(0).with_estimated_colour());
+        assert!((estimated.worst_ratio - 3.89).abs() < 0.01, "{estimated:?}");
+        let outlined = check(&thin, given(0).with_outline());
+        assert!((outlined.worst_ratio - 3.89).abs() < 0.01, "{outlined:?}");
+        assert_eq!(outlined.reason, Some(AreaReason::OutlinedFillFails));
+        // Strokes 5 wide, 3 deep. Six columns of ink 0.85 hold as much as five of
+        // 1.0, but grey 20 stays the colour to compare with: 4.79:1.
+        let thick = check(&stems(&[0; 5], &[20; 6], 130), given(0));
+        assert!((thick.worst_ratio - 4.79).abs() < 0.01, "{thick:?}");
+    }
+
     /// The block letters, with a 30x40 patch of `patch` from x = 98 over the last one.
     fn hidden_letter(ink: u8, patch: u8, background: u8) -> Vec<u8> {
         draw(move |x, y| {
@@ -3087,6 +3155,7 @@ mod tests {
             compare_with: vec![None, Some(Rgb8::WHITE), Some(Rgb8::WHITE), None],
             colour: Rgb8::WHITE,
             colours: None,
+            as_typed: false,
             thin,
             rejected,
             steep,
