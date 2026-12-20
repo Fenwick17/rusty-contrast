@@ -4173,3 +4173,75 @@ rule fails, the code is wrong and is fixed, because the note has nothing to tune
 ### Result of the note (2026-12-20): both rules hold
 
 Every stored result is byte for byte the same as on `main`: no changed cell and no changed number. Details: `docs/THIN-FAIL-NOTE-RESULT.md`.
+
+## Typed gradients (G1) (pre-registered 2026-12-20)
+
+Copied from "Registered rules" in `docs/GRADIENT-TYPED-DESIGN.md` (commit a3d756a) before any run. The method, the checks, their constants and the hand tests stay in that document. This
+branch builds G1 without the page. G2 is not part of it, so there is no `gradient_parts` and nothing is left out of the comparison in rule 2. Words as in "Fixes for thin text": *wrong High*,
+*wrong PASS*, *wrong FAIL*, *new*. `main` is ca46f53. It has no typed gradient, so there **any** wrong PASS is a new one.
+
+**Design data:** gradN and grad2, all pictures, with copies at quality 90 and 75 and both boxes: 36 checks at two limits, so 72 verdicts. The typed colours are the stated ends **as drawn**
+(`turned` in `truth.json`). **Held out and blind:** gradP1, gradP2 and gradP3, the same way: 5 pictures, so 60
+verdicts. Sweep F is not used at all.
+
+1. **No new wrong High and no new wrong PASS on any set**, estimated or typed, held-out included.
+2. **Existing sets unchanged.** The corpus, the drawn sets, the sweeps opened so far (A to E, Db), the box sizes, and the estimated route on gradN and grad2: no cell and no number changes at full
+   precision. Only the new fields (`gradient_parts`, and `text_colours` of the estimate) are left out of the comparison.
+3. **Typed gradients match the truth on gradN and grad2.** All of:
+
+   | | Allowed |
+   |---|---|
+   | Verdict | The true one in all 72. CAN'T CONFIRM is a miss |
+   | Failing share | Within 2.0 points |
+   | Typical ratio | Within 5% of the truth, or 0.05 if that is more |
+   | Worst ratio | Within 0.05 |
+
+   Already known: a straight line between the typed ends is up to 0.84 points from the drawn truth (2 h), before the app does anything.
+4. **The wrong way round.** N s, 2 v and 2 s typed as `truth.md` states them (36 verdicts): never PASS or FAIL.
+5. **A right PASS survives.** Every true verdict on gradN and grad2 is FAIL, so they cannot show this. The typed route therefore also runs on the existing gradients of two colours, down and
+   across, in `gradient-dev` (fills `subtle`, `vertical`, `sideways`, `vanish`) and `steep-dev` (`steep`, `sink`), with the colours they were drawn with: no wrong PASS on either; on
+   `gradient-dev`, PASS on at least 90% of the readable neat boxes and at most 2% wrong FAIL on all readable boxes. `steep-dev` is otherwise only reported.
+6. **Held-out, once, only if 1 to 5 hold.** The truth of the five pictures is written down and committed first. Rules 1 and 3 apply, with all 60 verdicts. The estimated route is reported and has no rule.
+
+**The held-out pictures** (Adam, 2026-12-20, before any code or run). All are "Victory" in Anton, 220 px, no effects, gradient from top to bottom over the bounds of the letters, quality 100.
+
+| Picture | Ends, top and bottom | Where the word is |
+|---|---|---|
+| P1 v | `#ffffff`, `#ffcc00` | Left edge over a pale gap in the clouds, the rest over dark forest |
+| P1 s | `#ffffff`, `#cfd8dc` | The same |
+| P2 v | `#ffffff`, `#ffcc00` | Over light grey cloud |
+| P2 s | `#ffffff`, `#cfd8dc` | The same |
+| P3 v | `#ffffff`, `#ffcc00` | The photo of P1, but all over dark forest |
+
+- **P3 v was added because it may be a true PASS**, which no other picture here is sure to have. The truth step decides.
+- The direction is checked against the pixels in the truth step, as for gradN and grad2, and the colours are typed as drawn. A picture that differs from the table is reported.
+- If a clean photo does not line up with the one under the text (over 1.0 level off on average outside the word), that is reported and worked around as for grad2: the letters are the pixels that
+  differ between pictures of the same photo. For P1 and P2 that is v against s. For P3 v it is P3 v against P1 v, which shows both words. If the two words overlap, P3 is left out and reported.
+- **What this set does not cover:** left to right, any font but Anton, small text, and a pale gradient (s) that passes. P1 and P3 share a photo, so they are not fully independent.
+
+**Constants, fixed now:** tolerance 12 (the setting), 10% (finder or search), 2 times (direction), one half (letters), eighths, half a box beyond the box, 2 px (steep), thirds.
+
+**Stop.** Nothing is tuned after a result. At most two rounds, the second registered before it runs. If rule 6 fails, G1 is rejected and there is no further held-out run. G2 has only rule 2 and its own
+tests, so it can ship without G1 (then without "Set gradient colours").
+
+**Running it.** Heavy jobs run with `nice -n 19`, with no core or time limit (Adam, 2026-12-20).
+
+**Likeliest to fail:** rule 3 on N s. Its haze is close to the text colours, so letters can run into it and be rejected, which can give CAN'T CONFIRM where the truth is FAIL.
+
+**Read before the run, where the design does not say:**
+
+- **Letters outside the box.** As in the finder, matching also looks at the margin round the box, so a letter that the box cuts keeps its edge. The scores, the eighths and the half are
+  counted inside the box only, and a shape that does not look like a letter counts as rejected only when part of it is inside the box.
+- **Matched pixels** in the eighths are all pixels within the tolerance inside the box, before the letter checks. In the half, only shapes of at least 8 pixels can look like letters.
+- **The typed direction's score** is that of the span that was chosen. With no match at all in either direction, the reason is `gradient_not_matched`.
+- **A letter whose difference from the expected colour drifts** (not in one step) is a letter. Steepness has its own rule.
+- **Order of reasons** when a result cannot be confirmed: no match, outlined, steep, not separated, hidden letters.
+- **Both colours the same** scores the same both ways, so it is `gradient_not_matched`.
+- **Rule 5** takes every case of the named fills in all groups, as PNG and JPEG, at 4.5:1, against the stored truth of its box. *Readable* is the group `readable`.
+- **Rule 3 and 4, model box on the copies:** the box and the truth of the picture as it is, as in the baseline.
+
+### Result of G1 (2026-12-20): rules 3 and 5 missed, so it does not ship
+
+No wrong PASS in 2,388 typed checks, the existing sets are byte for byte the same, and the wrong way round is always caught. All 72 photo verdicts are right, but 7 failing shares are 2.1 to 2.9
+points off (2.0 allowed), all at quality 75. On `gradient-dev` 72.5% of the readable neat boxes pass (90% needed) and 3.6% of the readable boxes are wrong FAILs (2% allowed): in small letters, JPEG moves
+the colour more than 12 levels from the typed gradient. The code is reverted (last in 9433e50). The held-out pictures were not run or opened. Numbers: `docs/GRADIENT-G1-RESULT.md`.
