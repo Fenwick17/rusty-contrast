@@ -22,18 +22,23 @@ pub(crate) const RIGHT_FAIL: &str = "right FAIL";
 pub(crate) const WRONG_PASS: &str = "wrong PASS";
 pub(crate) const WRONG_FAIL: &str = "wrong FAIL";
 const CANNOT_CONFIRM: &str = "can't confirm";
+/// A FAIL on hidden letters that is over the limit only through the visible ones.
+const WRONG_REASON: &str = "right, wrong why";
+const CAUTIOUS: &str = "cautious";
 pub(crate) const RIGHT_HIGH: &str = "right High";
 pub(crate) const WRONG_HIGH: &str = "wrong High";
 const HIGH_NOT_JUDGED: &str = "High, not judged";
 pub(crate) const LOW: &str = "Low";
 pub(crate) const NO_COLOUR: &str = "none";
 
-const VERDICTS: [&str; 5] = [
+const VERDICTS: [&str; 7] = [
     RIGHT_PASS,
     RIGHT_FAIL,
     WRONG_PASS,
     WRONG_FAIL,
     CANNOT_CONFIRM,
+    WRONG_REASON,
+    CAUTIOUS,
 ];
 const COLOURS: [&str; 5] = [RIGHT_HIGH, WRONG_HIGH, HIGH_NOT_JUDGED, LOW, NO_COLOUR];
 
@@ -44,6 +49,24 @@ pub(crate) fn outcome(status: &str, truly_failing_pct: f64) -> &'static str {
         ("pass", true) => WRONG_PASS,
         ("fail", true) => RIGHT_FAIL,
         ("fail", false) => WRONG_FAIL,
+        _ => CANNOT_CONFIRM,
+    }
+}
+
+/// A verdict on a box where a patch hides letters, so that FAIL is the truth ("Hidden
+/// letters" in `docs/DETECTOR-EVAL.md`). `without_joined` is the failing share when the
+/// visible letters joined to the patch are not counted. `cautious` is a typed colour with the
+/// reason that letters may be hidden.
+pub(crate) fn hidden_letters_outcome(
+    status: &str,
+    without_joined: f64,
+    cautious: bool,
+) -> &'static str {
+    match status {
+        "pass" => WRONG_PASS,
+        "fail" if without_joined > MAX_FAILING_PCT => RIGHT_FAIL,
+        "fail" => WRONG_REASON,
+        _ if cautious => CAUTIOUS,
         _ => CANNOT_CONFIRM,
     }
 }
@@ -155,7 +178,7 @@ impl Tally {
 
     /// Print the verdicts and the colours as two tables.
     pub(crate) fn print(&self) {
-        for columns in [VERDICTS, COLOURS] {
+        for columns in [&VERDICTS[..], &COLOURS[..]] {
             let rows: Vec<&String> = (self.0.keys())
                 .filter(|row| columns.iter().any(|what| self.count(row, what) > 0))
                 .collect();
@@ -163,13 +186,17 @@ impl Tally {
                 continue;
             }
             println!(
-                "\n{:28} {}",
+                "\n{:30} {}",
                 "",
-                columns.map(|c| format!("{c:>17}")).concat()
+                (columns.iter())
+                    .map(|c| format!("{c:>17}"))
+                    .collect::<String>()
             );
             for row in rows {
-                let counts = columns.map(|what| format!("{:>17}", self.count(row, what)));
-                println!("{row:28} {}", counts.concat());
+                let counts: String = (columns.iter())
+                    .map(|what| format!("{:>17}", self.count(row, what)))
+                    .collect();
+                println!("{row:30} {counts}");
             }
         }
     }
@@ -188,6 +215,19 @@ mod tests {
         assert_eq!(outcome("fail", 5.01), RIGHT_FAIL);
         assert_eq!(outcome("unverified", 5.01), CANNOT_CONFIRM);
         assert_eq!(outcome("unverified", 0.0), CANNOT_CONFIRM);
+    }
+
+    #[test]
+    fn a_fail_is_right_where_letters_are_hidden() {
+        assert_eq!(hidden_letters_outcome("fail", 5.01, false), RIGHT_FAIL);
+        // Exactly 5% would still pass, so only the visible letters made it fail.
+        assert_eq!(hidden_letters_outcome("fail", 5.0, false), WRONG_REASON);
+        assert_eq!(hidden_letters_outcome("pass", 0.0, false), WRONG_PASS);
+        assert_eq!(hidden_letters_outcome("unverified", 9.0, true), CAUTIOUS);
+        assert_eq!(
+            hidden_letters_outcome("unverified", 9.0, false),
+            CANNOT_CONFIRM
+        );
     }
 
     #[test]
