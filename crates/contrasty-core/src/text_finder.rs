@@ -115,14 +115,6 @@ const PATCH_DEPTHS: f64 = 2.25;
 /// a dot. A dot is much thicker than thin strokes but hides no letters.
 const SMALL_SHAPE: f64 = 0.10;
 
-/// A pixel with less ink than this is not part of a stroke.
-const MIN_INK: f64 = 0.1;
-/// Strokes with this share of the ink of a full stroke are blurred, not faded.
-const FULL_SHARE: f64 = 0.90;
-/// Fewer pixels of a typed colour than this do not show how much ink a full
-/// stroke has.
-const MIN_TYPED_PIXELS: usize = 8;
-
 /// How many parts the text is split into to describe its colours.
 const PARTS: usize = 8;
 
@@ -230,8 +222,6 @@ pub(crate) struct FoundText {
     pub(crate) colour: Rgb8,
     /// The colours of text that is not one colour.
     pub(crate) colours: Option<TextColours>,
-    /// Every pixel is compared with the typed colour.
-    pub(crate) as_typed: bool,
     /// The strokes are very thin, so blur affects the measurement.
     pub(crate) thin: bool,
     /// Part of what was followed does not look like letters and was dropped.
@@ -264,30 +254,6 @@ enum Hugged {
     AllRound,
 }
 
-/// How much ink the strokes of thin text hold, for text with a typed colour.
-///
-/// Blur shares the ink of a stroke between its pixels and keeps the sum, while
-/// fading lowers it. So a stroke with all of its ink has the typed colour, also
-/// when no pixel of it reaches that colour.
-struct Strokes {
-    typed: Rgb8,
-    /// The ink across the stroke that each pixel is in.
-    amounts: Vec<f64>,
-    /// The usual amount where the text has the typed colour.
-    full: f64,
-}
-
-impl Strokes {
-    /// Whether some text is blurred and not faded.
-    fn are_full(&self, text: &[usize]) -> bool {
-        is_full(middle(self.of(text)), self.full)
-    }
-
-    fn of(&self, text: &[usize]) -> Vec<f64> {
-        text.iter().map(|&index| self.amounts[index]).collect()
-    }
-}
-
 /// The letters found, before anything is measured.
 struct Letters {
     text: Vec<bool>,
@@ -304,8 +270,6 @@ pub(crate) struct TextFinder {
     /// The area inside the grid. The rest is a margin round it.
     area: Bounds,
     config: FinderConfig,
-    /// The colour that thin text is compared with where it is only blurred.
-    typed: Option<Rgb8>,
     /// The shorter side of the area: how far the surroundings reach.
     reach: usize,
     /// The median colour around each pixel, and how far the pixel is from it.
@@ -364,19 +328,11 @@ impl TextFinder {
             grid,
             area,
             config,
-            typed: None,
             reach: reach as usize,
             local,
             contrast,
             standing_out,
         }
-    }
-
-    /// Compare thin text with the colour the user typed where blur alone makes
-    /// it look like another one.
-    pub(crate) fn with_typed_colour(mut self, colour: Rgb8) -> Self {
-        self.typed = Some(colour);
-        self
     }
 
     /// Find the text from its known colour. Only that colour and its gradual
@@ -840,7 +796,7 @@ impl TextFinder {
         let typical_depth = middle(
             (shapes.iter())
                 .filter(|shape| shape.bounds.height() as f64 >= TALL_SHARE * tallest as f64)
-                .map(|shape| shape.deepest as f64)
+                .map(|shape| shape.deepest)
                 .collect(),
         );
         let usual = Usual {
@@ -972,25 +928,14 @@ impl TextFinder {
         let colours = self.text_colours(&text);
         let half_side = patch(typical_depth, colours.is_some());
         let nearest = grid.nearest(&text);
-        let thin = typical_depth <= THIN_DEPTH;
-        let strokes = (self.typed)
-            .filter(|_| thin && !steep)
-            .and_then(|typed| self.strokes(&text, typed));
-        let mut as_typed = strokes.is_some();
         let mut nearby: BTreeMap<usize, Option<Rgb8>> = BTreeMap::new();
         let compare_with = (grid.within(self.area))
             .map(|index| {
                 let (source, _) =
                     nearest[index].filter(|&(_, far)| far > self.config.edge_radius)?;
                 *nearby.entry(source).or_insert_with(|| {
-                    let near: Vec<usize> = (grid.square(source, half_side))
-                        .filter(|&near| text[near])
-                        .collect();
-                    if let Some(strokes) = strokes.as_ref().filter(|found| found.are_full(&near)) {
-                        return Some(strokes.typed);
-                    }
-                    as_typed = false;
-                    self.unblurred(near.into_iter()).map(rgb)
+                    let near = grid.square(source, half_side).filter(|&near| text[near]);
+                    self.unblurred(near).map(rgb)
                 })
             })
             .collect();
@@ -998,8 +943,7 @@ impl TextFinder {
             compare_with,
             colour,
             colours,
-            as_typed,
-            thin,
+            thin: typical_depth <= THIN_DEPTH,
             // In text of one colour, a change inside a letter is not a gradient.
             rejected: rejected || (steep && colours.is_none()),
             steep,
@@ -1008,50 +952,6 @@ impl TextFinder {
                 .flatten(),
             text: grid.within(self.area).map(|index| text[index]).collect(),
         }
-    }
-
-    /// The ink in the strokes of the text, when enough of it has the typed colour.
-    fn strokes(&self, text: &[bool], typed: Rgb8) -> Option<Strokes> {
-        let has_colour: Vec<usize> = (self.grid.within(self.area))
-            .filter(|&index| text[index] && self.matches(index, bytes(typed)))
-            .collect();
-        if has_colour.len() < MIN_TYPED_PIXELS {
-            return None;
-        }
-        let mut strokes = Strokes {
-            typed,
-            amounts: self.stroke_amounts(typed),
-            full: 0.0,
-        };
-        strokes.full = middle(strokes.of(&has_colour));
-        Some(strokes)
-    }
-
-    /// For every pixel, the ink in the unbroken row and in the unbroken column of
-    /// ink through it, whichever is less. In a straight stroke of full ink this
-    /// is its width, however it lies on the pixels.
-    fn stroke_amounts(&self, typed: Rgb8) -> Vec<f64> {
-        let Grid { width, height, .. } = self.grid;
-        let ink: Vec<f64> = (0..self.grid.pixels.len())
-            .map(|index| {
-                if self.grid.outside[index] {
-                    0.0
-                } else {
-                    ink(self.grid.pixels[index], self.local[index], bytes(typed))
-                }
-            })
-            .collect();
-        let mut across = vec![0.0; ink.len()];
-        for y in 0..height {
-            add_up_runs(&ink, (0..width).map(|x| y * width + x), &mut across);
-        }
-        let mut down = vec![0.0; ink.len()];
-        for x in 0..width {
-            add_up_runs(&ink, (0..height).map(|y| y * width + x), &mut down);
-        }
-        (across.iter().zip(&down))
-            .map(|(&across, &down)| across.min(down))
-            .collect()
     }
 
     /// The strongest colour of the text in the area, when `colour` is another one
@@ -1352,45 +1252,14 @@ fn outside_range(value: f64, a: f64, b: f64) -> bool {
     value < a.min(b) - OWN_BRIGHTNESS || value > a.max(b) + OWN_BRIGHTNESS
 }
 
-/// How far a pixel is from its background towards the text colour, along the
-/// straight line between them: 0 is the background and 1 the text colour.
-fn ink(pixel: [u8; 3], background: [u8; 3], typed: [u8; 3]) -> f64 {
-    let from_background = |colour: [u8; 3]| -> [f64; 3] {
-        std::array::from_fn(|channel| f64::from(colour[channel]) - f64::from(background[channel]))
-    };
-    let whole = from_background(typed);
-    let product = |a: [f64; 3]| -> f64 { a.iter().zip(whole).map(|(a, b)| a * b).sum() };
-    let length = product(whole);
-    if length == 0.0 {
-        return 0.0;
-    }
-    (product(from_background(pixel)) / length).clamp(0.0, 1.0)
-}
-
-/// Give every pixel of each unbroken run of ink in a line the sum of that run.
-fn add_up_runs(ink: &[f64], line: impl Iterator<Item = usize>, sums: &mut [f64]) {
-    let line: Vec<usize> = line.collect();
-    for run in line.split(|&index| ink[index] < MIN_INK) {
-        let sum: f64 = run.iter().map(|&index| ink[index]).sum();
-        for &index in run {
-            sums[index] = sum;
-        }
-    }
-}
-
-/// Whether strokes with this much ink are full ones that are only blurred.
-fn is_full(amount: f64, full: f64) -> bool {
-    amount >= FULL_SHARE * full
-}
-
-/// The median, halfway between the middle two of an even count.
-fn middle(mut values: Vec<f64>) -> f64 {
-    values.sort_unstable_by(f64::total_cmp);
-    let count = values.len();
+/// The median of some depths, halfway between the middle two of an even count.
+fn middle(mut depths: Vec<usize>) -> f64 {
+    depths.sort_unstable();
+    let count = depths.len();
     if count == 0 {
         return 0.0;
     }
-    (values[(count - 1) / 2] + values[count / 2]) / 2.0
+    (depths[(count - 1) / 2] + depths[count / 2]) as f64 / 2.0
 }
 
 #[cfg(test)]
@@ -1439,7 +1308,6 @@ mod tests {
                 tolerance: 0,
                 edge_radius: EDGE,
             },
-            typed: None,
             reach: width.min(height),
             local: vec![local; contrast.len()],
             standing_out: (0..contrast.len())
@@ -1610,127 +1478,17 @@ mod tests {
 
     #[test]
     fn middle_averages_the_two_middle_depths() {
-        let is = |depths: &[f64], expected: f64| {
+        let is = |depths: &[usize], expected: f64| {
             assert!(
                 (middle(depths.to_vec()) - expected).abs() < 1e-9,
                 "{depths:?}"
             );
         };
         is(&[], 0.0);
-        is(&[3.0], 3.0);
-        is(&[2.0, 1.0], 1.5);
-        is(&[5.0, 1.0, 3.0], 3.0);
-        is(&[9.0, 1.0, 4.0, 2.0], 3.0);
-    }
-
-    #[test]
-    fn ink_is_the_share_of_the_way_to_the_text_colour() {
-        let is = |pixel, background, typed, expected: f64| {
-            let found = ink(pixel, background, typed);
-            assert!((found - expected).abs() < 1e-9, "{found} for {expected}");
-        };
-        // Grey 130 to black: 26, 65 and 91 of 130 levels.
-        is(grey(104), grey(130), grey(0), 0.2);
-        is(grey(65), grey(130), grey(0), 0.5);
-        is(grey(39), grey(130), grey(0), 0.7);
-        is(grey(130), grey(130), grey(0), 0.0);
-        is(grey(0), grey(130), grey(0), 1.0);
-        // Lighter than the background is none, and past the text colour is all.
-        is(grey(200), grey(130), grey(0), 0.0);
-        is(grey(50), grey(100), grey(60), 1.0);
-        // Only the way along the line counts: (30, 40, 0) is 50 long, and 30 of
-        // red is 30 * 30 = 900 of 2500.
-        is([40, 10, 10], [10, 10, 10], [40, 50, 10], 0.36);
-        // Text of the background's colour has no ink.
-        is(grey(130), grey(130), grey(130), 0.0);
-    }
-
-    #[test]
-    fn a_run_of_ink_ends_where_there_is_hardly_any() {
-        let ink = [0.5, 0.1, 0.4, 0.09, 1.0, 0.0, 0.0, 0.25, 0.5];
-        let mut sums = [0.0; 9];
-        add_up_runs(&ink, 0..9, &mut sums);
-        let expected = [1.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.75, 0.75];
-        for (found, expected) in sums.iter().zip(expected) {
-            assert!((found - expected).abs() < 1e-9, "{sums:?}");
-        }
-    }
-
-    #[test]
-    fn the_stroke_amount_is_the_width_of_a_stroke() {
-        // A stem 3 wide and 40 high, and apart from it a bar 20 wide and 2 high.
-        let finder = finder((40, 50), grey(130), |x, y| {
-            let stem = (3..6).contains(&x) && (5..45).contains(&y);
-            let bar = (15..35).contains(&x) && (20..22).contains(&y);
-            grey(if stem || bar { 0 } else { 130 })
-        });
-        let amounts = finder.stroke_amounts(Rgb8::BLACK);
-        for (index, amount) in amounts.into_iter().enumerate() {
-            let expected = match finder.grid.position(index) {
-                (3..6, 5..45) => 3.0,
-                (15..35, 20..22) => 2.0,
-                _ => 0.0,
-            };
-            assert!((amount - expected).abs() < 1e-9, "{index}: {amount}");
-        }
-    }
-
-    #[test]
-    fn pixels_from_outside_the_image_hold_no_ink() {
-        let mut finder = finder((5, 5), grey(130), |_, _| grey(0));
-        finder.grid.outside[12] = true;
-        let amounts = finder.stroke_amounts(Rgb8::BLACK);
-        // The middle pixel splits its row and its column into runs of 2.
-        assert_eq!([amounts[12], amounts[10], amounts[2]], [0.0, 2.0, 2.0]);
-        assert_eq!(amounts[0], 5.0);
-    }
-
-    #[test]
-    fn a_stroke_is_full_from_90_percent_of_the_usual_ink() {
-        // 90% of 1.2 is 1.08.
-        assert!(is_full(1.2, 1.2));
-        assert!(is_full(1.08, 1.2));
-        assert!(!is_full(1.07, 1.2));
-        assert!(is_full(1.3, 1.2));
-        // The middle of 1.0, 1.1 and 1.2 counts, not the least or the most.
-        let strokes = |full| Strokes {
-            typed: Rgb8::BLACK,
-            amounts: vec![1.0, 9.0, 1.2, 1.1],
-            full,
-        };
-        assert!(strokes(1.2).are_full(&[0, 2, 3]));
-        assert!(!strokes(1.25).are_full(&[0, 2, 3]));
-    }
-
-    #[test]
-    fn eight_pixels_of_the_typed_colour_show_a_full_stroke() {
-        // One stem 2 wide, 0.2 + 1.0 in its top rows and 0.5 + 0.7 below, so
-        // every pixel holds 1.2.
-        let black_rows = |rows: usize| {
-            finder((12, 30), grey(130), move |x, y| match (x, y < rows) {
-                (4, true) => grey(104),
-                (5, true) => grey(0),
-                (4, false) => grey(65),
-                (5, false) => grey(39),
-                _ => grey(130),
-            })
-        };
-        let text = |finder: &TextFinder| -> Vec<bool> {
-            (0..finder.grid.pixels.len())
-                .map(|index| (4..=5).contains(&finder.grid.position(index).0))
-                .collect()
-        };
-        let eight = black_rows(8);
-        let found = (eight.strokes(&text(&eight), Rgb8::BLACK)).expect("eight pixels");
-        assert!((found.full - 1.2).abs() < 1e-9);
-        assert!(found.are_full(&[4, 5, 29 * 12 + 4, 29 * 12 + 5]));
-        let seven = black_rows(7);
-        assert!(seven.strokes(&text(&seven), Rgb8::BLACK).is_none());
-        // Only text counts, and only inside the area.
-        assert!((eight.strokes(&vec![false; eight.grid.pixels.len()], Rgb8::BLACK)).is_none());
-        let mut cut = black_rows(8);
-        cut.area.top = 1;
-        assert!(cut.strokes(&text(&cut), Rgb8::BLACK).is_none());
+        is(&[3], 3.0);
+        is(&[2, 1], 1.5);
+        is(&[5, 1, 3], 3.0);
+        is(&[9, 1, 4, 2], 3.0);
     }
 
     #[test]
