@@ -4087,3 +4087,9 @@ commit ec857e8, with the same 10% limit. One round, nothing tuned.
   the known text colour, with what the fix must do: the small blob must not stop a right PASS, and the big blob must not give a wrong PASS. D and Db are never used to choose anything.
 - Sweep F is not part of this round.
 - If any rule fails, the code is reverted and fix 2 stops.
+
+### Result of fix 2, round 2 (2026-12-20): every rule holds
+
+No new wrong High, no new wrong PASS and no lost verdict on any set. Typed wrong PASS on the drawn sets stays 6. Sweep A as it is, 250 and 200 px, is typed PASS at both thresholds. On the
+held-out sweeps, D goes from typed CAN'T CONFIRM to a right PASS, and Db, with the big blob, stays CAN'T CONFIRM. D and Db have now been opened and are no longer held-out; E and F are still
+blind. Numbers: `docs/THIN-FIX-2A-RESULT.md`.

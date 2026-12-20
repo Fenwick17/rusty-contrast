@@ -12,7 +12,7 @@ force. The rule: `docs/THIN-FIX-DESIGN.md`, 2a. `main` is d847cbc. It was run ag
 | 2. New wrong PASS | 0 | 0 | 0 | 0 | 0 | 0 |
 | 3. Lost verdicts, typed (limit) | 0 (0) | 0 (15) | | | 0 | 0 |
 | 3. Lost verdicts, estimated (limit) | 0 (0) | 0 (18) | | | 0 | 0 |
-| 3. Downgrades (limit) | 0 (0) | 0 (96) | | | 0 | 0 |
+| 3. Downgrades (limit) | 0 (1) | 0 (96) | | | 0 | 0 |
 | New wrong FAIL (no rule) | 0 | 0 | 0 | 0 | 0 | 0 |
 | 4. Cells changed | | | 0 | 0 | | |
 
@@ -26,6 +26,7 @@ force. The rule: `docs/THIN-FIX-DESIGN.md`, 2a. `main` is d847cbc. It was run ag
 
 - Everything that changed is typed CAN'T CONFIRM to right PASS: 8 in sweep A as it is, 4 at 250 px and quality 90, 4 at 250 px in sweep B. No estimated colour or verdict changed.
 - Sweeps B and C are design data now, not held-out evidence.
+- The samples in `docs/TESTING.md`, "Gradient text" (plain, steep, sky, shadow, close lines, patch) are the same on `main` and with 2a.
 
 ## Rule 6: sweeps D and Db
 
@@ -48,3 +49,26 @@ a black blob in the photo where the dot of the "i" goes. True background is ever
 
 - No label for hidden letters exists outside the patch set. Reading Db this way is the stricter choice, and is what Adam's instruction asks for ("the big blob must not give a wrong PASS").
 - Estimated colours: 2a cannot change them, so nothing may differ from `main`.
+
+### The result: holds on both
+
+`main` and the fix in the same run, once.
+
+| Typed, both boxes, 4.5:1 and 3:1 | `main` | 2a | |
+|---|---|---|---|
+| D (4 checks) | CAN'T CONFIRM | **PASS** | Right, as needed. Typical 17.80, worst 17.16 |
+| Db (4 checks) | CAN'T CONFIRM | **CAN'T CONFIRM** (`letters_may_be_hidden`) | Cautious, never a PASS, as needed |
+
+- New wrong High, new wrong PASS, lost verdicts, downgrades: 0 on both.
+- Estimated colours are the same as on `main`: none on D, Low `#020202` on Db. Neither is High, so nothing is measured.
+- The evaluation tool puts the failing background of D at 0.02% on both boxes, not 0.05% and 0.12%. The script above counted more of the blob's own pixels as background. Both are far below
+  5%, so the verdict is the same. On Db the two agree.
+
+**Every rule holds, so 2a can ship.**
+
+## What it does not do
+
+- Thin text at 250 and 200 px still gets no estimated colour. That was 2b, which is rejected.
+- On D the blob hides the dot of the "i" and the answer is PASS. That is the trade the rule makes: something of the text's colour that stands alone and is at most 10% of the tallest letter
+  is no longer reported, also when it covers a dot, a comma or much smaller text in the same box.
+- D and Db are one photo, one font and one size. They are opened now, so they are no longer held-out sets.
