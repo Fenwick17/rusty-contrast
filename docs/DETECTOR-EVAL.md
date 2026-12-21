@@ -4424,3 +4424,58 @@ held-out data; there is no third. Heavy jobs run with `nice -n 19`, one long run
   fills `subtle`, `vertical`, `sideways` and `vanish` in every group (readable, low, trap), as PNG and JPEG, with the colours they were drawn with; and every readable neat box of those fills, PNG
   and JPEG, typed with the two colours swapped. Wrong FAIL counts every box of the large and near readable pictures. The true verdicts are written down and committed before scoring.
 - **Trap shapes** at 72, 96 and 128 px are G1's shapes with every length times capital / 80, rounded; the glow's grow filter is the nearest odd size.
+
+### The truth of the copies, written down before any method code (2026-12-21)
+
+From `gradient-truth.py <folder> copies` and `gradient-truth.py <folder> held-out copies`, without the app; labels only, the pictures stay on Adam's machine. The copies are made as `resave.py` makes
+them. The letters and their colours are those of the picture as it is; the background is the copy's own. The boxes are those of the pictures as they are. The pictures as they are keep their committed
+truth: worked out again now it is the same to the last digit, except grad2, whose clean photo changed (at most 0.011 points of failing share, 0.0015 of typical, nothing of worst; no verdict changes).
+
+| Picture | Saved at | Box | Background px | Typical | Worst | 4.5:1 failing | Verdict | 3:1 failing | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| N v | 90 | model | 99,311 | 1.95 | 1.00 | 99.91% | FAIL | 94.35% | FAIL |
+| N v | 75 | model | 99,311 | 1.95 | 1.00 | 99.90% | FAIL | 94.34% | FAIL |
+| N v | 90 | hand | 110,094 | 1.93 | 1.00 | 99.78% | FAIL | 93.21% | FAIL |
+| N v | 75 | hand | 110,094 | 1.94 | 1.00 | 99.77% | FAIL | 93.19% | FAIL |
+| N h | 90 | model | 92,906 | 1.32 | 1.00 | 100.00% | FAIL | 100.00% | FAIL |
+| N h | 75 | model | 92,906 | 1.31 | 1.00 | 100.00% | FAIL | 100.00% | FAIL |
+| N h | 90 | hand | 110,094 | 1.33 | 1.00 | 100.00% | FAIL | 100.00% | FAIL |
+| N h | 75 | hand | 110,094 | 1.33 | 1.00 | 100.00% | FAIL | 100.00% | FAIL |
+| N s | 90 | model | 85,479 | 1.54 | 1.01 | 96.49% | FAIL | 90.31% | FAIL |
+| N s | 75 | model | 85,479 | 1.54 | 1.00 | 96.52% | FAIL | 90.24% | FAIL |
+| N s | 90 | hand | 110,094 | 1.54 | 1.00 | 94.28% | FAIL | 87.19% | FAIL |
+| N s | 75 | hand | 110,094 | 1.54 | 1.00 | 94.30% | FAIL | 87.10% | FAIL |
+| 2 v | 90 | model | 128,028 | 5.55 | 1.00 | 24.69% | FAIL | 16.68% | FAIL |
+| 2 v | 75 | model | 128,028 | 5.53 | 1.00 | 24.46% | FAIL | 16.65% | FAIL |
+| 2 v | 90 | hand | 110,097 | 5.33 | 1.00 | 29.81% | FAIL | 21.28% | FAIL |
+| 2 v | 75 | hand | 110,097 | 5.32 | 1.00 | 29.51% | FAIL | 21.24% | FAIL |
+| 2 h | 90 | model | 95,981 | 3.30 | 1.00 | 71.55% | FAIL | 44.71% | FAIL |
+| 2 h | 75 | model | 95,981 | 3.30 | 1.00 | 71.52% | FAIL | 44.77% | FAIL |
+| 2 h | 90 | hand | 110,097 | 3.23 | 1.00 | 72.49% | FAIL | 45.54% | FAIL |
+| 2 h | 75 | hand | 110,097 | 3.23 | 1.00 | 72.41% | FAIL | 45.60% | FAIL |
+| 2 s | 90 | model | 137,177 | 5.83 | 1.00 | 23.26% | FAIL | 15.85% | FAIL |
+| 2 s | 75 | model | 137,177 | 5.81 | 1.00 | 23.21% | FAIL | 15.77% | FAIL |
+| 2 s | 90 | hand | 110,097 | 5.58 | 1.00 | 28.87% | FAIL | 20.79% | FAIL |
+| 2 s | 75 | hand | 110,097 | 5.57 | 1.00 | 28.82% | FAIL | 20.70% | FAIL |
+| P1 v | 90 | model | 101,856 | 9.43 | 1.00 | 20.99% | FAIL | 16.59% | FAIL |
+| P1 v | 75 | model | 101,856 | 9.42 | 1.00 | 20.95% | FAIL | 16.54% | FAIL |
+| P1 v | 90 | hand | 110,100 | 9.37 | 1.00 | 21.06% | FAIL | 16.64% | FAIL |
+| P1 v | 75 | hand | 110,100 | 9.37 | 1.00 | 21.01% | FAIL | 16.63% | FAIL |
+| P1 s | 90 | model | 105,552 | 9.81 | 1.00 | 20.76% | FAIL | 16.33% | FAIL |
+| P1 s | 75 | model | 105,552 | 9.81 | 1.00 | 20.71% | FAIL | 16.29% | FAIL |
+| P1 s | 90 | hand | 110,100 | 9.77 | 1.00 | 20.81% | FAIL | 16.36% | FAIL |
+| P1 s | 75 | hand | 110,100 | 9.77 | 1.00 | 20.76% | FAIL | 16.35% | FAIL |
+| P2 v | 90 | model | 90,886 | 1.48 | 1.00 | 99.23% | FAIL | 97.44% | FAIL |
+| P2 v | 75 | model | 90,886 | 1.48 | 1.00 | 99.24% | FAIL | 97.46% | FAIL |
+| P2 v | 90 | hand | 97,626 | 1.48 | 1.00 | 96.64% | FAIL | 93.35% | FAIL |
+| P2 v | 75 | hand | 97,626 | 1.48 | 1.00 | 96.62% | FAIL | 93.38% | FAIL |
+| P2 s | 90 | model | 96,159 | 1.51 | 1.00 | 97.84% | FAIL | 96.39% | FAIL |
+| P2 s | 75 | model | 96,159 | 1.51 | 1.00 | 97.85% | FAIL | 96.42% | FAIL |
+| P2 s | 90 | hand | 97,626 | 1.52 | 1.00 | 95.39% | FAIL | 93.32% | FAIL |
+| P2 s | 75 | hand | 97,626 | 1.52 | 1.00 | 95.38% | FAIL | 93.34% | FAIL |
+| P3 v | 90 | model | 105,297 | 11.55 | 5.41 | 0.00% | PASS | 0.00% | PASS |
+| P3 v | 75 | model | 105,297 | 11.56 | 5.46 | 0.00% | PASS | 0.00% | PASS |
+| P3 v | 90 | hand | 110,080 | 11.43 | 5.41 | 0.00% | PASS | 0.00% | PASS |
+| P3 v | 75 | hand | 110,080 | 11.43 | 5.46 | 0.00% | PASS | 0.00% | PASS |
+
+- **True verdicts of the copies:** P3 v PASS at both limits (8 verdicts); every other copy FAIL at both (80). With the pictures as they are (44 verdicts, P3 v PASS on 4), 132 in all: 12 PASS and 120 FAIL.
