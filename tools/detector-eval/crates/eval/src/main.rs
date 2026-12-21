@@ -113,12 +113,14 @@ fn main() -> Result<()> {
         return edge_band::run_sets(&repo_root).context("edge band on drawn sets");
     }
 
-    // `--gradient-baseline <folder>` scores gradient text on photos, after gradient-truth.py.
+    // `--gradient-baseline <folder>` scores gradient text on photos, after gradient-truth.py,
+    // and with `--held-out` the pictures of gradient-truth.py `held-out`.
     if let Some(index) = std::env::args().position(|arg| arg == "--gradient-baseline") {
         let dir = std::env::args()
             .nth(index + 1)
             .context("--gradient-baseline needs a folder")?;
-        return gradient_baseline::run(&repo_root, std::path::Path::new(&dir))
+        let held_out = std::env::args().any(|arg| arg == "--held-out");
+        return gradient_baseline::run(&repo_root, std::path::Path::new(&dir), held_out)
             .context("gradient baseline");
     }
 
