@@ -4365,3 +4365,62 @@ Rules 1 to 5 hold, as forecast: no wrong PASS, the existing sets byte for byte t
 readable neat boxes with 7 of 720 wrong FAILs. Rule 6 fails twice. On the photos every verdict is right and there is no wrong PASS, but P3 v saved again at 90 and 75 has a worst ratio 0.14 to 0.17
 off (8 checks). On `gradient-held-out` only 84 of 120 readable neat boxes pass (70.0%): small letters drop to 14 of 30 as PNG and 11 of 30 as JPEG. The code is reverted (last in 6ba2c71). This was
 the last round, so typed gradients stop. Numbers: `docs/GRADIENT-G1B-RESULT.md`.
+
+## Typed gradients on large letters (pre-registered 2026-12-21)
+
+Copied before any code or run, from section 4 of `docs/GRADIENT-TYPED-LARGE-DESIGN.md`, approved by Adam on 2026-12-21 (decisions 1 to 6 there). A new feature with new rules and new held-out data, not a
+third round of G1. The method is option A of `docs/GRADIENT-G1-ROUND2-DESIGN.md` as it is (code from 56aa3fe, last in 6ba2c71), with one addition: a typed gradient is measured only when the tallest
+letter is at least **H = 64 px** tall in the image; otherwise the result is CAN'T CONFIRM, `gradient_text_too_small`, with no numbers. No page. Words as in "Fixes for thin text": *wrong High*,
+*wrong PASS*, *wrong FAIL*, *new*. `main` has no typed gradient, so any wrong PASS is a new one. Numbers on a limit are within it (`rule_limits.rs`). Shares of counts are worked out in whole numbers.
+A share of an empty set never meets a rule.
+
+**The size check** (design section 1). If the area's own height (before any turn) is under 64 px, the result is `gradient_text_too_small` at once. Otherwise option A finds the text; if it is not
+matched or runs the wrong way, those reasons stand. The letters are the 8-connected shapes of that text that pass the letter checks; the height of a letter is the number of rows it covers inside the
+box, in the area's own frame; the tallest decides, in whole pixels (64 is large enough, 63 is not). The report gets an additive `tallest_letter_px`. **Order of reasons:** box too small, not matched or
+reversed, letters too small, outlined, steep, not separated, hidden letters, too close to call.
+
+**Size classes,** by the true tallest letter: **small** under 60 px, **near** 60 to 67, **large** 68 and over. In `gradient-dev`, `steep-dev` and `gradient-held-out`, size `large` (80 px capitals) is
+large and `small` (20 px capitals) is small. In the new set they come from the drawn mask.
+
+**Design data,** none of it blind any more: gradN, grad2, gradP1 to gradP3 (11 pictures, each as it is and saved again at 90 and 75, with the model and hand box: 66 checks, 132 verdicts); the fills
+`subtle`, `vertical`, `sideways` and `vanish` of `gradient-dev` and `gradient-held-out`, and `steep` and `sink` of `steep-dev`, as PNG and JPEG, typed with the colours they were drawn with.
+
+1. **No new wrong High and no new wrong PASS on any set,** estimated or typed, held-out included.
+2. **Existing sets unchanged.** The corpus, the drawn sets, the sweeps opened so far (A to E, Db), the box sizes, and the estimated route on gradN, grad2 and gradP: no cell and no number changes
+   at full precision. Sweep F stays blind and unused.
+3. **Typed gradients match the truth on all 132 photo verdicts.** Verdict the true one (CAN'T CONFIRM is a miss); failing share within 2.0 points; typical within 5% of the truth, or 0.05 if that is
+   more; worst within 0.05. The truth of a re-saved copy is worked out from the copy's own background pixels, with the letters of the clean picture (decision 2), for every photo, and committed
+   before any method code.
+4. **The wrong way round.** Every photo check typed with its two colours swapped (66 checks, 132 verdicts, including the 36 of G1): never a PASS or a FAIL.
+5. **A right PASS survives on large letters, and small ones are never judged.** On the drawn design sets:
+   - no wrong PASS;
+   - in each of `gradient-dev` and `gradient-held-out`: PASS on at least 90% of the large readable neat boxes (54 of 60), and wrong FAIL on at most 2% of the large readable boxes (7 of 360);
+   - **every small check,** in every group, box and set, is CAN'T CONFIRM;
+   - `steep-dev` large is otherwise only reported.
+6. **Held-out, once, only if 1 to 5 hold.** The new drawn set `gradient-large-held-out` alone (no real pictures: decision 4):
+   - no wrong PASS in any check;
+   - PASS on at least 90% of the large readable neat boxes;
+   - wrong FAIL on at most 2% of the large and near readable boxes together;
+   - every small check is CAN'T CONFIRM;
+   - every readable neat box typed backwards is never a PASS or a FAIL.
+
+**Constants fixed now:** H = 64; the evaluation's near band of 4 px either side; all of option A and G1 (design section 2).
+
+**Stop.** One registered run. Nothing is tuned after a result. If any rule fails, the code is reverted and the result written down. A second round needs Adam's decision, its own registration and new
+held-out data; there is no third. Heavy jobs run with `nice -n 19`, one long run at a time.
+
+**Likeliest to fail** (design forecast): rule 6 on the 72 px capitals in JPEG at quality 70, then rule 3, because the new truth of the copies is not yet known.
+
+**Read before the run, where the design does not say** (G1's and G1b's notes above still apply):
+
+- **The truth of the copies.** `gradient-truth.py` makes each copy exactly as `resave.py` does (Pillow, the quality, 4:2:0) and decodes it with Pillow. The letters, the nearest-letter map and the true
+  colour of each letter pixel are those of the picture as it is; the background pixels are the copy's own. The pictures as they are keep the truth already committed (`truth.json` of 258c75c for gradN
+  and grad2, the table of "Rule 6 truth" above for gradP). The copies' truth is worked out with the files as they are now, so for grad2 the letters come from the new clean photo; this is reported.
+- **Rule 2** compares with `main` at 711ee77, run again now with the same inputs. Only the new field `tallest_letter_px` is left out, and it is only in typed results.
+- **Rules 3 and 4** run on the 11 pictures in one look: as drawn (the stated ends, turned where `truth.json` says so) and with the two colours swapped. For the 36 of G1 the swapped colours are the order
+  `truth.md` states.
+- **Rule 5** uses the readable, low and trap groups as drawn, the six boxes, PNG and JPEG; "readable" and "neat" as in G1b. Wrong FAIL counts every box of the large readable pictures.
+- **Rule 6.** The true tallest letter of each picture is the tallest 8-connected shape of the mask where coverage is at least one half, before JPEG, recorded in `cases.json`. The typed checks are the
+  fills `subtle`, `vertical`, `sideways` and `vanish` in every group (readable, low, trap), as PNG and JPEG, with the colours they were drawn with; and every readable neat box of those fills, PNG
+  and JPEG, typed with the two colours swapped. Wrong FAIL counts every box of the large and near readable pictures. The true verdicts are written down and committed before scoring.
+- **Trap shapes** at 72, 96 and 128 px are G1's shapes with every length times capital / 80, rounded; the glow's grow filter is the nearest odd size.
