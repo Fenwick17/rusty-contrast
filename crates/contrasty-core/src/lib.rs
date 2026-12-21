@@ -25,7 +25,6 @@ mod test_letters;
 pub mod text_colour;
 pub mod text_finder;
 pub mod text_model;
-pub mod typed_gradient;
 
 pub use bands::{BAND_FAIL, BAND_NON_TEXT, BAND_PASS, BAND_SEVERE, Severity, classify};
 pub use color::{HexColourError, Rgb8, Rgba8, composite_over, contrast_ratio, relative_luminance};
@@ -56,8 +55,8 @@ pub use palette::{
 };
 pub use regions::{FailingPixel, Region, group_regions};
 pub use report::{
-    AreaBox, BandCount, BandCounts, FlatAreaReport, FlatReport, FlatReportSettings, GradientReport,
-    MODE_FLAT, MODE_TEXT_LAYER, MODEL_WCAG2, Report, ReportResult, ReportSettings, SCHEMA_VERSION,
+    AreaBox, BandCount, BandCounts, FlatAreaReport, FlatReport, FlatReportSettings, MODE_FLAT,
+    MODE_TEXT_LAYER, MODEL_WCAG2, Report, ReportResult, ReportSettings, SCHEMA_VERSION,
     TextColoursReport, build_flat_report,
 };
 pub use text_colour::{
@@ -75,4 +74,3 @@ pub use text_model::{
     MIN_COMPONENT_SIDE, ModelBox, TextModelError, boxes_from_map, detector_input_size,
     prepare_input,
 };
-pub use typed_gradient::{Gradient, GradientDirection, SeenGradient};

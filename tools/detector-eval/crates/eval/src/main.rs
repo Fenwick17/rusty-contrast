@@ -21,7 +21,6 @@ mod confirm_limit;
 mod edge_band;
 mod gradient;
 mod gradient_baseline;
-mod gradient_typed;
 mod local_box_diagnostic;
 mod ratio_audit;
 mod report;
@@ -113,39 +112,13 @@ fn main() -> Result<()> {
         return edge_band::run_sets(&repo_root).context("edge band on drawn sets");
     }
 
-    // `--gradient-baseline <folder>` scores gradient text on photos, after gradient-truth.py,
-    // and with `--held-out` the pictures of gradient-truth.py `held-out`.
+    // `--gradient-baseline <folder>` scores gradient text on photos, after gradient-truth.py.
     if let Some(index) = std::env::args().position(|arg| arg == "--gradient-baseline") {
         let dir = std::env::args()
             .nth(index + 1)
             .context("--gradient-baseline needs a folder")?;
-        let held_out = std::env::args().any(|arg| arg == "--held-out");
-        return gradient_baseline::run(&repo_root, std::path::Path::new(&dir), held_out)
+        return gradient_baseline::run(&repo_root, std::path::Path::new(&dir))
             .context("gradient baseline");
-    }
-
-    // `--gradient-typed <folder>` scores typed gradients on the same pictures, and
-    // with `--held-out` those of gradient-truth.py `held-out`; `--gradient-typed-sets`
-    // the drawn gradients of two colours, and with `--held-out` those of gradient-held-out.
-    if let Some(index) = std::env::args().position(|arg| arg == "--gradient-typed") {
-        let dir = std::env::args()
-            .nth(index + 1)
-            .context("--gradient-typed needs a folder")?;
-        let (truth, name) = if std::env::args().any(|arg| arg == "--held-out") {
-            ("truth-held-out.json", "gradient-typed-held-out.json")
-        } else {
-            ("truth.json", "gradient-typed.json")
-        };
-        let truth = repo_root
-            .join("target/detector-eval/gradient-baseline")
-            .join(truth);
-        return gradient_typed::run(&repo_root, std::path::Path::new(&dir), &truth, name)
-            .context("typed gradients");
-    }
-    if std::env::args().any(|arg| arg == "--gradient-typed-sets") {
-        let held_out = std::env::args().any(|arg| arg == "--held-out");
-        return gradient_typed::run_sets(&repo_root, held_out)
-            .context("typed gradients on drawn sets");
     }
 
     // `--thin-truth <folder>` compares the app with the true background of thin text.

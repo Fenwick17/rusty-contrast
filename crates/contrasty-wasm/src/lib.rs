@@ -22,21 +22,16 @@
 //! ```
 //!
 //! Every field except `areas` is optional and defaults to the CLI value.
-//!
-//! In place of `colour`, an area may have the gradient of its text:
-//! `"gradient": {"from": "#ffffff", "to": "#ffcc00", "direction": "top_to_bottom"}`.
-//! The other directions are `left_to_right`, `bottom_to_top` and `right_to_left`.
 
 use std::cell::RefCell;
 use std::hash::{DefaultHasher, Hasher};
 
 use contrasty_core::{
     AreaBox, AreaMemory, DetectConfig, DetectorParams, EstimateReason, FlatArea, FlatConfig, Frame,
-    Gradient, GradientDirection, ModelBox, Rgb8, TextColoursReport,
-    boxes_from_map as core_boxes_from_map, build_flat_report, check_flat_again,
-    detector_input_size as core_detector_input_size, dominant_colours as core_dominant_colours,
-    estimate_area_colour as core_estimate_area_colour, hex_colour,
-    prepare_input as core_prepare_input, propose_text_areas as core_propose_text_areas,
+    ModelBox, Rgb8, TextColoursReport, boxes_from_map as core_boxes_from_map, build_flat_report,
+    check_flat_again, detector_input_size as core_detector_input_size,
+    dominant_colours as core_dominant_colours, estimate_area_colour as core_estimate_area_colour,
+    hex_colour, prepare_input as core_prepare_input, propose_text_areas as core_propose_text_areas,
     render_flat_heatmap as core_render_flat_heatmap,
 };
 use serde::{Deserialize, Serialize};
@@ -73,10 +68,7 @@ struct AreaRequest {
     y: u32,
     width: u32,
     height: u32,
-    /// The colour of the text. An area has this or `gradient`.
-    colour: Option<String>,
-    /// Two colours and a direction, given by the user.
-    gradient: Option<GradientRequest>,
+    colour: String,
     /// The text has an outline, shadow or glow, so its result cannot be confirmed.
     #[serde(default)]
     outlined: bool,
@@ -87,14 +79,6 @@ struct AreaRequest {
     /// missing angle is 0.
     #[serde(default)]
     angle: f64,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct GradientRequest {
-    from: String,
-    to: String,
-    direction: String,
 }
 
 /// The area of [`estimate_area_colour`].
@@ -690,18 +674,13 @@ fn parse_request(json: &str) -> Result<ParsedRequest, String> {
         .areas
         .iter()
         .map(|area| {
-            let at = |colour| FlatArea::new(area.x, area.y, area.width, area.height, colour);
-            let mut flat = match (&area.colour, &area.gradient) {
-                (Some(colour), None) => at(parse_hex(colour)?),
-                (None, Some(gradient)) => {
-                    if area.estimated {
-                        return Err("an area with a gradient cannot be estimated".to_string());
-                    }
-                    let gradient = parse_gradient(gradient)?;
-                    at(gradient.from).with_gradient(gradient)
-                }
-                _ => return Err("an area needs either a colour or a gradient".to_string()),
-            };
+            let mut flat = FlatArea::new(
+                area.x,
+                area.y,
+                area.width,
+                area.height,
+                Rgb8::from_hex(&area.colour).map_err(|error| error.to_string())?,
+            );
             flat.outlined = area.outlined;
             flat.estimated = area.estimated;
             Ok(flat.with_angle(area.angle))
@@ -712,25 +691,6 @@ fn parse_request(json: &str) -> Result<ParsedRequest, String> {
         areas,
         config,
         max_regions,
-    })
-}
-
-fn parse_hex(value: &str) -> Result<Rgb8, String> {
-    Rgb8::from_hex(value).map_err(|error| error.to_string())
-}
-
-fn parse_gradient(gradient: &GradientRequest) -> Result<Gradient, String> {
-    let direction = GradientDirection::from_name(&gradient.direction).ok_or_else(|| {
-        let names = GradientDirection::ALL.map(|(_, name)| name).join(", ");
-        format!(
-            "unknown gradient direction {:?}; use one of {names}",
-            gradient.direction
-        )
-    })?;
-    Ok(Gradient {
-        from: parse_hex(&gradient.from)?,
-        to: parse_hex(&gradient.to)?,
-        direction,
     })
 }
 
@@ -1435,110 +1395,6 @@ mod tests {
         assert_eq!(status(0), "pass");
         assert_eq!(status(200), "fail");
         assert_eq!(status(0), "pass");
-    }
-
-    /// Ten bars 4 px wide and 100 high on white, 8 px apart from (20, 20). Row i
-    /// of the bars is grey 2i + 1, which is black to #c8c8c8.
-    fn gradient_bars() -> Vec<u8> {
-        (0..140usize)
-            .flat_map(|y| (0..152usize).map(move |x| (x, y)))
-            .flat_map(|(x, y)| {
-                let ink = (20..132).contains(&x) && (x - 20) % 12 < 4 && (20..120).contains(&y);
-                let v = if ink { 2 * (y - 20) + 1 } else { 255 };
-                [v as u8, v as u8, v as u8, 255]
-            })
-            .collect()
-    }
-
-    fn check_gradient(fields: &str) -> Result<serde_json::Value, String> {
-        let request =
-            format!(r#"{{"areas":[{{"x":20,"y":20,"width":112,"height":100,{fields}}}]}}"#);
-        analyse_flat_impl(&gradient_bars(), 152, 140, &request)
-            .map(|output| one_area(&output.report_json))
-    }
-
-    #[test]
-    fn a_typed_gradient_is_measured_and_reported() {
-        // Rows 59 (grey 119, 4.48:1) to 99 of 100 fail: 41%.
-        let area = check_gradient(
-            r##""gradient":{"from":"#000","to":"#c8c8c8","direction":"top_to_bottom"}"##,
-        )
-        .expect("analysis");
-        assert_eq!(area["status"], "fail");
-        assert!((area["failing_pct"].as_f64().expect("a number") - 41.0).abs() < 1e-9);
-        assert_eq!(area["colour"], "#000000");
-        assert_eq!(
-            area["gradient"],
-            serde_json::json!({
-                "from": "#000000",
-                "to": "#c8c8c8",
-                "direction": "top_to_bottom",
-                "seen_from": "#010101",
-                "seen_to": "#c7c7c7",
-            })
-        );
-        assert!(area.get("text_colours").is_none());
-    }
-
-    #[test]
-    fn a_gradient_the_wrong_way_round_has_a_reason_and_no_ends() {
-        let area = check_gradient(
-            r##""gradient":{"from":"#000","to":"#c8c8c8","direction":"bottom_to_top"}"##,
-        )
-        .expect("analysis");
-        assert_eq!(area["status"], "unverified");
-        assert_eq!(area["reason"], "gradient_reversed");
-        assert_eq!(
-            area["message"],
-            "The gradient seems to run the other way. Swap the two colours, or change the direction."
-        );
-        assert_eq!(
-            area["gradient"],
-            serde_json::json!({"from": "#000000", "to": "#c8c8c8", "direction": "bottom_to_top"})
-        );
-        let flat = check_gradient(
-            r##""gradient":{"from":"#00f","to":"#0cf","direction":"left_to_right"}"##,
-        )
-        .expect("analysis");
-        assert_eq!(flat["reason"], "gradient_not_matched");
-    }
-
-    #[test]
-    fn an_area_of_one_colour_reports_no_gradient() {
-        let area = check_gradient(r##""colour":"#000000""##).expect("analysis");
-        assert!(area.get("gradient").is_none());
-    }
-
-    #[test]
-    fn an_area_has_one_colour_or_one_gradient() {
-        let gradient = r##""gradient":{"from":"#000","to":"#c8c8c8","direction":"top_to_bottom"}"##;
-        for (fields, message) in [
-            (
-                format!(r##"{gradient},"colour":"#000""##),
-                "either a colour or a gradient",
-            ),
-            (
-                r#""outlined":true"#.to_string(),
-                "either a colour or a gradient",
-            ),
-            (
-                format!(r#"{gradient},"estimated":true"#),
-                "cannot be estimated",
-            ),
-            (
-                gradient.replace("top_to_bottom", "down"),
-                "unknown gradient direction \"down\"; use one of top_to_bottom, left_to_right, bottom_to_top, right_to_left",
-            ),
-            (gradient.replace("#000", "#00"), "hex"),
-            (gradient.replace("#c8c8c8", "red"), "hex"),
-            (
-                gradient.replace(r##""to":"#c8c8c8","##, ""),
-                "missing field `to`",
-            ),
-        ] {
-            let error = check_gradient(&fields).expect_err(&fields);
-            assert!(error.contains(message), "{fields}: {error}");
-        }
     }
 
     /// A 20x20 black image with a white bar 4 wide and 12 tall at (8, 4).

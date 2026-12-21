@@ -47,7 +47,6 @@ use crate::rotated::{AreaMask, boxes_overlap};
 use crate::text_finder::{
     FinderConfig, FoundText, GradientPlace, NotFound, TextColours, TextFinder,
 };
-use crate::typed_gradient::{Gradient, Mismatch, SeenGradient};
 
 /// Default per-channel text tolerance, chosen from the JPEG tolerance sweep.
 ///
@@ -159,12 +158,6 @@ pub enum AreaReason {
     /// Something behind the text has the same colour as the text, so letters may
     /// be hidden.
     LettersMayBeHidden,
-    /// The text does not have the gradient the user gave, so nothing was
-    /// measured.
-    GradientNotMatched,
-    /// The text has the gradient the user gave, but the other way round.
-    /// Nothing was measured.
-    GradientReversed,
 }
 
 impl AreaReason {
@@ -191,12 +184,6 @@ impl AreaReason {
             Self::LooksOutlined => {
                 "The text seems to have an outline, shadow or glow, so this cannot be confirmed. If it does not have one, set the text colour yourself.".to_string()
             }
-            Self::GradientNotMatched => {
-                "The text in this area does not match this gradient, so it was not measured. Check the two colours and the direction, draw the box closer to the text, or use one colour.".to_string()
-            }
-            Self::GradientReversed => {
-                "The gradient seems to run the other way. Swap the two colours, or change the direction.".to_string()
-            }
             Self::LettersMayBeHidden => format!(
                 "Part of the background may be the same colour as the text, {}, and could hide some letters. This cannot be confirmed. Look at the image: if any letter is hard to read, the contrast fails there.",
                 hex_colour(colour)
@@ -210,34 +197,6 @@ impl AreaReason {
                 hex_colour(colour)
             ),
         }
-    }
-
-    /// The message for an area. Where [`AreaReason::message`] names the text
-    /// colour, an area with a gradient says "the gradient" instead, and where it
-    /// says to set the text colour, it says what to check about the gradient.
-    #[must_use]
-    pub fn message_for(self, area: &FlatArea, tolerance: u8) -> String {
-        let fill = match (area.gradient, self) {
-            (Some(_), Self::TextNotSeparated) => {
-                return "Some of the letters could not be told apart from the picture, so this can't be confirmed. Check the two gradient colours and the direction, or draw the box closer to the text.".to_string();
-            }
-            (Some(_), Self::TooCloseToCall) => {
-                return "The contrast is close to the limit, so this can't be confirmed. Check the two gradient colours and the direction, or look at it by eye.".to_string();
-            }
-            (Some(_), Self::LettersMayBeHidden) => {
-                return "Part of the background may have the same colours as the gradient, and could hide some letters. This cannot be confirmed. Look at the image: if any letter is hard to read, the contrast fails there.".to_string();
-            }
-            (Some(_), Self::OutlinedFillFails) => {
-                "does not have enough contrast with what is around it. The outline, shadow or glow may make the text easier to read, but"
-            }
-            (Some(_), Self::OutlinedFillPasses) => {
-                "has enough contrast with what is around it. The outline, shadow or glow changes how the text looks, so"
-            }
-            _ => return self.message(area.colour, tolerance),
-        };
-        format!(
-            "On its own, the gradient {fill} this tool cannot confirm WCAG colour contrast for text with these effects. Use your own judgement."
-        )
     }
 }
 
@@ -269,11 +228,8 @@ pub struct FlatArea {
     /// Height in pixels.
     pub height: u32,
     /// The colour of the text in this area. For text that changes colour, any
-    /// one of its colours. With a `gradient`, its `from`.
+    /// one of its colours.
     pub colour: Rgb8,
-    /// The two colours and the direction of the text's gradient, when the user
-    /// gave them. The text must match it, or the area is not measured.
-    pub gradient: Option<Gradient>,
     /// Whether the user says the text has an outline, shadow or glow. Such text
     /// is measured but is always [`Status::Unverified`].
     pub outlined: bool,
@@ -298,7 +254,6 @@ impl FlatArea {
             width,
             height,
             colour,
-            gradient: None,
             outlined: false,
             estimated: false,
             angle: 0.0,
@@ -321,15 +276,6 @@ impl FlatArea {
             height: self.height,
             angle: self.angle,
         }
-    }
-
-    /// Give the text a gradient in place of one colour. It is never an estimate.
-    #[must_use]
-    pub const fn with_gradient(mut self, gradient: Gradient) -> Self {
-        self.colour = gradient.from;
-        self.gradient = Some(gradient);
-        self.estimated = false;
-        self
     }
 
     /// Mark the colour as estimated from the image rather than given.
@@ -492,9 +438,6 @@ pub struct FlatAreaFinding {
     /// The thirds of text that changes colour from end to end, in order. A third
     /// without background next to it is `None`, and so are all for other text.
     pub gradient_parts: [Option<GradientPart>; 3],
-    /// The part of the area's gradient that the letters show, when it has one
-    /// and was measured.
-    pub seen_gradient: Option<SeenGradient>,
 }
 
 /// One area's finding plus its regions and band counts.
@@ -620,31 +563,24 @@ pub fn check_flat_again(
 
     for (index, area) in areas.iter().enumerate() {
         let mask = AreaMask::new(frame.width(), frame.height(), area.bounds());
-        let one_colour = if area.gradient.is_some() {
-            Vec::new()
-        } else {
-            classify_area(
-                frame,
-                area,
-                &mask,
-                config.text_tolerance,
-                config.edge_radius,
-            )
-        };
-        if area.gradient.is_none() && !one_colour.contains(&Pixel::Text) {
+        let one_colour = classify_area(
+            frame,
+            area,
+            &mask,
+            config.text_tolerance,
+            config.edge_radius,
+        );
+        if !one_colour.contains(&Pixel::Text) {
             // An area with no text pixels is not measured and never passes or
             // fails. It still gets a report entry so one empty area cannot
             // blank the results for the other areas.
-            area_results.push(not_measured(*area, AreaReason::NoTextPixels));
+            area_results.push(not_measured(*area));
             continue;
         }
 
         let question = (*area, *config);
         let checked = memory.checked.get(&question).unwrap_or_else(|| {
-            let answer = match area.gradient {
-                Some(gradient) => check_gradient(frame, area, &mask, gradient, config, memory),
-                None => check_area(frame, area, &mask, one_colour, config, memory),
-            };
+            let answer = check_area(frame, area, &mask, one_colour, config, memory);
             memory.checked.keep(question, answer.clone());
             answer
         });
@@ -681,8 +617,8 @@ pub fn check_flat_again(
     })
 }
 
-/// The entry for an area whose text has not the colour or gradient given.
-fn not_measured(area: FlatArea, reason: AreaReason) -> FlatAreaResult {
+/// The entry for an area where no pixel matches the text colour.
+fn not_measured(area: FlatArea) -> FlatAreaResult {
     FlatAreaResult {
         finding: FlatAreaFinding {
             area,
@@ -696,11 +632,10 @@ fn not_measured(area: FlatArea, reason: AreaReason) -> FlatAreaResult {
             reliability: Reliability::Ok,
             status: Status::Unverified,
             failed: false,
-            reason: Some(reason),
+            reason: Some(AreaReason::NoTextPixels),
             note: None,
             text_colours: None,
             gradient_parts: [None; 3],
-            seen_gradient: None,
         },
         regions: Vec::new(),
         bands: BandCounts::from_counts(0, 0, 0, 0),
@@ -741,7 +676,14 @@ fn check_area(
     config: &FlatConfig,
     memory: &mut AreaMemory,
 ) -> Option<Checked> {
-    let finder = finder_for(frame, area, config);
+    let finder = TextFinder::new(
+        frame,
+        area.bounds(),
+        FinderConfig {
+            tolerance: config.text_tolerance,
+            edge_radius: config.edge_radius as usize,
+        },
+    );
     // The user has said what an outlined text is, so its fill is measured like a
     // given colour; the result is never confirmed either way.
     if area.estimated && !area.outlined {
@@ -778,71 +720,16 @@ fn check_area(
         }
     };
     if area.outlined {
-        checked = checked.outlined();
+        let finding = &mut checked.result.finding;
+        finding.reason = Some(if finding.failed {
+            AreaReason::OutlinedFillFails
+        } else {
+            AreaReason::OutlinedFillPasses
+        });
+        finding.status = Status::Unverified;
+        finding.failed = false;
     }
     Some(checked)
-}
-
-fn finder_for(frame: &Frame, area: &FlatArea, config: &FlatConfig) -> TextFinder {
-    TextFinder::new(
-        frame,
-        area.bounds(),
-        FinderConfig {
-            tolerance: config.text_tolerance,
-            edge_radius: config.edge_radius as usize,
-        },
-    )
-}
-
-/// Measure one area whose text has a gradient the user gave.
-///
-/// Text that does not match it is not measured, because the numbers would come
-/// from a gradient that is known to be wrong.
-fn check_gradient(
-    frame: &Frame,
-    area: &FlatArea,
-    mask: &AreaMask,
-    gradient: Gradient,
-    config: &FlatConfig,
-    memory: &mut AreaMemory,
-) -> Option<Checked> {
-    let finder = finder_for(frame, area, config);
-    let text = match finder.with_gradient(gradient, memory) {
-        Ok(text) => text,
-        Err(mismatch) => {
-            let reason = match mismatch {
-                Mismatch::Reversed => AreaReason::GradientReversed,
-                Mismatch::NotMatched => AreaReason::GradientNotMatched,
-            };
-            return Some(Checked {
-                result: not_measured(*area, reason),
-                maps: vec![(CLASS_OUTSIDE, BAND_NON_TEXT); mask.pixels().count()],
-                dominant_background: area.colour,
-                close_pct: 0.0,
-            });
-        }
-    };
-    let found = on_area(text.found, mask);
-    let mut checked = measure_found(frame, mask, area, &found, config)?;
-    checked.result.finding.seen_gradient = Some(text.seen);
-    if area.outlined {
-        return Some(checked.outlined());
-    }
-    let checked = about_given(&found, checked, area, config);
-    if checked.result.finding.status != Status::Pass {
-        return Some(checked);
-    }
-    let failing = checked.result.finding.failing_pct;
-    Some(if found.rejected {
-        checked.unverified(AreaReason::TextNotSeparated)
-    } else if text.has_patch {
-        checked.unverified(AreaReason::LettersMayBeHidden)
-    } else if failing > THICK_PASS_FACTOR * config.max_failing_pct {
-        // Pixels that lost colour can hide a little of the background.
-        checked.unverified(AreaReason::TooCloseToCall)
-    } else {
-        checked
-    })
 }
 
 /// What the text found says about a result for a given colour.
@@ -991,16 +878,6 @@ fn trust(found: &FoundText, checked: &Checked, config: &FlatConfig) -> Trust {
 }
 
 impl Checked {
-    /// Text with an outline, shadow or glow is measured but never confirmed.
-    fn outlined(self) -> Self {
-        let reason = if self.result.finding.failed {
-            AreaReason::OutlinedFillFails
-        } else {
-            AreaReason::OutlinedFillPasses
-        };
-        self.unverified(reason)
-    }
-
     fn unverified(mut self, reason: AreaReason) -> Self {
         let finding = &mut self.result.finding;
         finding.status = Status::Unverified;
@@ -1165,7 +1042,6 @@ fn measure(
                 note: None,
                 text_colours: None,
                 gradient_parts: [None; 3],
-                seen_gradient: None,
             },
             regions: group_regions(&failing_pixels, config.region_gap, config.threshold),
             bands: BandCounts::from_counts(pass, fail, severe, background_pixel_count),
@@ -3707,47 +3583,6 @@ mod tests {
         assert!(!holds(&found(0), &pixels));
         pixels[..2].fill(background);
         assert!(!holds(&found(20), &pixels));
-    }
-
-    #[test]
-    fn messages_for_a_gradient_name_no_single_colour() {
-        let white = Rgb8::new(255, 255, 255);
-        let plain = FlatArea::new(0, 0, 1, 1, white);
-        let typed = plain.with_gradient(Gradient {
-            from: white,
-            to: Rgb8::new(255, 204, 0),
-            direction: crate::typed_gradient::GradientDirection::TopToBottom,
-        });
-        for (reason, start) in [
-            (
-                AreaReason::OutlinedFillFails,
-                "On its own, the gradient does not have enough contrast with what is around it. The outline, shadow or glow may make the text easier to read, but this tool cannot confirm WCAG colour contrast",
-            ),
-            (
-                AreaReason::OutlinedFillPasses,
-                "On its own, the gradient has enough contrast with what is around it. The outline, shadow or glow changes how the text looks, so this tool cannot confirm WCAG colour contrast",
-            ),
-            (
-                AreaReason::LettersMayBeHidden,
-                "Part of the background may have the same colours as the gradient, and could hide some letters.",
-            ),
-            (
-                AreaReason::GradientNotMatched,
-                "The text in this area does not match this gradient, so it was not measured.",
-            ),
-            (
-                AreaReason::GradientReversed,
-                "The gradient seems to run the other way. Swap the two colours, or change the direction.",
-            ),
-        ] {
-            let message = reason.message_for(&typed, 12);
-            assert!(message.starts_with(start), "{message}");
-            assert!(!message.contains('#'), "{message}");
-            // One colour keeps its own words.
-            assert_eq!(reason.message_for(&plain, 12), reason.message(white, 12));
-        }
-        let steep = AreaReason::SteepGradient;
-        assert_eq!(steep.message_for(&typed, 12), steep.message(white, 12));
     }
 
     #[test]
