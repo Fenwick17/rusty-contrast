@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use contrasty_core::{
-    BandCounts, ContrastConfig, ContrastFinding, FlatAreaResult, FlatConfig, FlatResult, Region,
-    Status, hex_colour,
+    BandCounts, ContrastConfig, ContrastFinding, FlatArea, FlatAreaResult, FlatConfig, FlatResult,
+    GradientDirection, Region, Status, hex_colour,
 };
 use serde::Serialize;
 
@@ -148,6 +148,24 @@ fn status_verdict(status: Status) -> &'static str {
     }
 }
 
+/// The text colour of an area, or its gradient.
+fn fill(area: &FlatArea) -> String {
+    let Some(gradient) = area.gradient else {
+        return format!("text colour {}", hex_colour(area.colour));
+    };
+    let direction = match gradient.direction {
+        GradientDirection::TopToBottom => "top to bottom",
+        GradientDirection::LeftToRight => "left to right",
+        GradientDirection::BottomToTop => "bottom to top",
+        GradientDirection::RightToLeft => "right to left",
+    };
+    format!(
+        "text gradient {} to {}, {direction}",
+        hex_colour(gradient.from),
+        hex_colour(gradient.to)
+    )
+}
+
 fn print_area_summary(
     number: usize,
     area_result: &FlatAreaResult,
@@ -164,12 +182,12 @@ fn print_area_summary(
         format!(", turned {} degrees", area.angle)
     };
     println!(
-        "  area {number}: box ({}, {}) {}x{}{turned}, text colour {}",
+        "  area {number}: box ({}, {}) {}x{}{turned}, {}",
         area.x,
         area.y,
         area.width,
         area.height,
-        hex_colour(area.colour)
+        fill(&area)
     );
     println!("    text pixels:       {}", finding.text_pixel_count);
     println!("    background pixels: {}", finding.background_pixel_count);
@@ -215,7 +233,7 @@ fn print_area_summary(
     if let Some(reason) = finding.reason {
         println!(
             "    note:         {}",
-            reason.message(area.colour, config.text_tolerance)
+            reason.message_for(&area, config.text_tolerance)
         );
     } else if finding.status == Status::Unverified {
         println!(

@@ -299,6 +299,64 @@ impl Grid {
         }
         nearest
     }
+
+    /// For every pixel, the nearest pixel of `text` by straight distance. Of
+    /// equals, the upper one, then the left one. `None` when there is no text.
+    pub(crate) fn nearest_straight(&self, text: &[bool]) -> Vec<Option<usize>> {
+        // The nearest in each pixel's own row first.
+        let mut in_row: Vec<Option<usize>> = vec![None; text.len()];
+        for start in (0..text.len()).step_by(self.width) {
+            let row = start..start + self.width;
+            let mut last = None;
+            for index in row.clone() {
+                last = if text[index] { Some(index) } else { last };
+                in_row[index] = last;
+            }
+            let mut next = None;
+            for index in row.rev() {
+                next = if text[index] { Some(index) } else { next };
+                let nearer =
+                    |next: usize| in_row[index].is_none_or(|last| next - index < index - last);
+                if next.is_some_and(nearer) {
+                    in_row[index] = next;
+                }
+            }
+        }
+        // Then, down each column, the row that is best from where on.
+        let mut nearest = vec![None; text.len()];
+        for x in 0..self.width {
+            let at = |y: i64| y as usize * self.width + x;
+            // How far row `y` has its text to the side, squared.
+            let beside = |y: i64| (in_row[at(y)]).map(|text| (text.abs_diff(at(y)) as i64).pow(2));
+            let mut best: Vec<(i64, i64)> = Vec::new();
+            for y in 0..self.height as i64 {
+                let Some(own) = beside(y) else {
+                    continue;
+                };
+                let squared = |row: i64, from: i64| beside(row).unwrap_or(0) + (row - from).pow(2);
+                while let Some(&(upper, start)) = best.last()
+                    && squared(y, start) < squared(upper, start)
+                {
+                    best.pop();
+                }
+                // The upper row is at least as near down to some row.
+                let start = best.last().map_or(0, |&(upper, _)| {
+                    let more = own + y * y - squared(upper, 0);
+                    more.div_euclid(2 * (y - upper)) + 1
+                });
+                best.push((y, start));
+            }
+            let mut best = best.into_iter().peekable();
+            let mut current = None;
+            for y in 0..self.height as i64 {
+                while let Some((row, _)) = best.next_if(|&(_, start)| start <= y) {
+                    current = in_row[at(row)];
+                }
+                nearest[at(y)] = current;
+            }
+        }
+        nearest
+    }
 }
 
 impl Bounds {
@@ -592,6 +650,56 @@ mod tests {
     fn similar_groups_do_not_join_at_corners() {
         let (grid, _) = picture(&["#.", ".#"]);
         assert_eq!(grid.similar_groups(&[false; 4], 0).len(), 4);
+    }
+
+    #[test]
+    fn the_nearest_by_straight_distance_is_not_the_fewest_steps_away() {
+        // From (0, 0), (3, 3) is 4.24 away and (4, 0) is 4.
+        let (grid, text) = picture(&["....#", ".....", ".....", "...#."]);
+        let nearest = grid.nearest_straight(&text);
+        assert_eq!(nearest[0], Some(4));
+        // (2, 2) is 1.41 from (3, 3), and (4, 2) also, against 2 from (4, 0).
+        assert_eq!((nearest[12], nearest[14]), (Some(18), Some(18)));
+        assert_eq!(nearest[18], Some(18));
+        assert_eq!(grid.nearest_straight(&[false; 20]), vec![None; 20]);
+    }
+
+    #[test]
+    fn of_equally_near_text_the_upper_then_the_left_one_is_nearest() {
+        let (grid, text) = picture(&["#.#", "...", "#.#"]);
+        let nearest = grid.nearest_straight(&text);
+        assert_eq!(nearest[4], Some(0));
+        assert_eq!((nearest[1], nearest[7]), (Some(0), Some(6)));
+        assert_eq!((nearest[3], nearest[5]), (Some(0), Some(2)));
+    }
+
+    #[test]
+    fn the_nearest_by_straight_distance_is_found_everywhere() {
+        // Against looking at every text pixel, in patterns thin to dense.
+        for every in [2, 3, 7, 13, 41, 97] {
+            for (width, height) in [(1, 30), (30, 1), (17, 11)] {
+                let text: Vec<bool> = (0..width * height)
+                    .map(|index| (index * index + 3 * index + 5) % every == 0)
+                    .collect();
+                let rows: Vec<String> = (text.chunks(width))
+                    .map(|row| row.iter().map(|&t| if t { '#' } else { '.' }).collect())
+                    .collect();
+                let (grid, _) = picture(&rows.iter().map(String::as_str).collect::<Vec<_>>());
+                let squared = |a: usize, b: usize| {
+                    let ((ax, ay), (bx, by)) = (grid.position(a), grid.position(b));
+                    ax.abs_diff(bx).pow(2) + ay.abs_diff(by).pow(2)
+                };
+                // The first of the least, in the order of the grid.
+                let expected: Vec<Option<usize>> = (0..text.len())
+                    .map(|index| {
+                        (0..text.len())
+                            .filter(|&other| text[other])
+                            .min_by_key(|&other| squared(index, other))
+                    })
+                    .collect();
+                assert_eq!(grid.nearest_straight(&text), expected);
+            }
+        }
     }
 
     #[test]

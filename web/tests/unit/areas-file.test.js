@@ -695,6 +695,94 @@ test('an angle is saved only when it is not 0 and round-trips', () => {
   assert.deepEqual(parse(file({ areas: built.areas })).areas, built.areas);
 });
 
+const gradientArea = {
+  x: 0,
+  y: 0,
+  width: 10,
+  height: 10,
+  colour: null,
+  gradient: { from: '#ffffff', to: '#ffcc00', direction: 'top_to_bottom' },
+};
+
+test('a gradient round-trips in place of a colour', () => {
+  const loaded = parse(
+    file({
+      areas: [
+        {
+          ...gradientArea,
+          gradient: { from: 'FFF', to: '#FFCC00', direction: 'top_to_bottom' },
+          outlined: true,
+        },
+      ],
+    }),
+  );
+  assert.equal(loaded.ok, true, loaded.error);
+  assert.deepEqual(loaded.areas, [{ ...gradientArea, outlined: true }]);
+  const built = buildAreasFile({
+    imageName: 'photo.png',
+    imageWidth: 400,
+    imageHeight: 200,
+    areas: loaded.areas,
+    settings: {},
+  });
+  assert.deepEqual(built.areas, [{ ...gradientArea, outlined: true }]);
+  assert.equal(built.schema_version, 1);
+});
+
+test('a colour set later takes the place of a loaded gradient', () => {
+  const built = buildAreasFile({
+    imageName: 'photo.png',
+    imageWidth: 400,
+    imageHeight: 200,
+    areas: [{ ...gradientArea, colour: '#000000' }],
+    settings: {},
+  });
+  assert.deepEqual(built.areas, [
+    { x: 0, y: 0, width: 10, height: 10, colour: '#000000' },
+  ]);
+});
+
+test('parseAreasFile accepts every direction of a gradient', () => {
+  for (const direction of [
+    'top_to_bottom',
+    'left_to_right',
+    'bottom_to_top',
+    'right_to_left',
+  ]) {
+    const gradient = { ...gradientArea.gradient, direction };
+    const loaded = parse(file({ areas: [{ ...gradientArea, gradient }] }));
+    assert.equal(loaded.ok, true, loaded.error);
+    assert.equal(loaded.areas[0].gradient.direction, direction);
+  }
+});
+
+test('parseAreasFile rejects a colour and a gradient together', () => {
+  const loaded = parse(
+    file({ areas: [{ ...gradientArea, colour: '#ffffff' }] }),
+  );
+  assert.equal(loaded.ok, false);
+  assert.equal(
+    loaded.error,
+    'Area 1 has both a colour and a gradient. Use one of them.',
+  );
+});
+
+test('parseAreasFile rejects an invalid gradient', () => {
+  for (const gradient of [
+    null,
+    'white',
+    {},
+    { ...gradientArea.gradient, direction: 'down' },
+    { ...gradientArea.gradient, from: 'white' },
+    { from: '#ffffff', direction: 'top_to_bottom' },
+  ]) {
+    const loaded = parse(file({ areas: [{ ...gradientArea, gradient }] }));
+    assert.equal(loaded.ok, false, JSON.stringify(gradient));
+    assert.match(loaded.error, /^Area 1 has an invalid gradient /);
+    assert.match(loaded.error, /top_to_bottom/);
+  }
+});
+
 test('every corpus areas file loads and saves back byte for byte', () => {
   const dir = path.join(
     path.dirname(fileURLToPath(import.meta.url)),
