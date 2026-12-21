@@ -4266,3 +4266,102 @@ grad2 with copies at quality 90 and 75 and both boxes. If one differs, the code 
 ### Result of G2 (2026-12-20): the rule holds
 
 All 11 result files are byte for byte the same as on `main` without the new fields. Numbers: `docs/GRADIENT-G2-RESULT.md`.
+
+## Typed gradients, round 2 (G1b) (pre-registered 2026-12-21)
+
+Copied before any run. The method is option A of `docs/GRADIENT-G1-ROUND2-DESIGN.md` (commit 9e0ad0a), approved by Adam on 2026-12-20; everything else is as in "Typed gradients (G1)" above and
+`docs/GRADIENT-TYPED-DESIGN.md`. The code starts from 9433e50, brought onto `main` at b6acfd9, which has G2. No page. Words as in "Fixes for thin text": *wrong High*, *wrong PASS*, *wrong FAIL*, *new*.
+`main` has no typed gradient, so there **any** wrong PASS is a new one.
+
+**The method (A).** A pixel matches with lost colour when, for some loss `t` from 0 to 1/2 in steps of 1/16, every channel is within 12 of `e + t * (d - Y(d))`, with `d = l - e` and
+`Y(d) = 0.299 R + 0.587 G + 0.114 B` of `d`; `e` is the colour expected at the pixel and `l` the median colour of its surroundings (the finder's `local`).
+
+1. The span and the direction are found as in G1, scored with this match: `13 - d`, `d` the smallest largest-channel difference over the losses.
+2. First, text is what matches as in G1 (within 12, nothing lost) plus what matches with lost colour within 3 px of it. The eighths are counted on the G1 matches only, the other checks on both together.
+3. Only if that gives `gradient_not_matched`, text is everything that matches with lost colour, and all checks are done again on it.
+4. A PASS needs at most 3% failing. Between 3% and the limit of 5% the result is CAN'T CONFIRM, `too_close_to_call`. A FAIL is not changed. It comes last in the order of reasons.
+5. For a typed gradient, `text_not_separated` and `too_close_to_call` have the two new messages of the design. One colour keeps today's words.
+
+**New constants:** half the colour, steps of 1/16, 3 px (the finder's `NEAR`). Used again: 12, 3%. All of G1's stay.
+
+**Design data:** gradN and grad2, all pictures, with copies at quality 90 and 75 and both boxes: 36 checks at two limits, so 72 verdicts. The typed colours are the stated ends **as drawn**
+(`turned` in `truth.json`). **Held out and blind:** gradP1, gradP2 and gradP3, the same way: 5 pictures, so 60
+verdicts. Sweep F is not used at all.
+
+Rules 1 to 5 are those of "Typed gradients (G1)", word for word:
+
+1. **No new wrong High and no new wrong PASS on any set**, estimated or typed, held-out included.
+2. **Existing sets unchanged.** The corpus, the drawn sets, the sweeps opened so far (A to E, Db), the box sizes, and the estimated route on gradN and grad2: no cell and no number changes at full
+   precision. Only the new fields (`gradient_parts`, and `text_colours` of the estimate) are left out of the comparison.
+3. **Typed gradients match the truth on gradN and grad2.** All of:
+
+   | | Allowed |
+   |---|---|
+   | Verdict | The true one in all 72. CAN'T CONFIRM is a miss |
+   | Failing share | Within 2.0 points |
+   | Typical ratio | Within 5% of the truth, or 0.05 if that is more |
+   | Worst ratio | Within 0.05 |
+
+   Already known: a straight line between the typed ends is up to 0.84 points from the drawn truth (2 h), before the app does anything.
+4. **The wrong way round.** N s, 2 v and 2 s typed as `truth.md` states them (36 verdicts): never PASS or FAIL.
+5. **A right PASS survives.** Every true verdict on gradN and grad2 is FAIL, so they cannot show this. The typed route therefore also runs on the existing gradients of two colours, down and
+   across, in `gradient-dev` (fills `subtle`, `vertical`, `sideways`, `vanish`) and `steep-dev` (`steep`, `sink`), with the colours they were drawn with: no wrong PASS on either; on
+   `gradient-dev`, PASS on at least 90% of the readable neat boxes and at most 2% wrong FAIL on all readable boxes. `steep-dev` is otherwise only reported.
+6. **Held-out, once, only if 1 to 5 hold** (round 2 design and Adam's decision 2 there). gradP1 (v, s), gradP2 (v, s) and gradP3 (v): 5 pictures and 60 verdicts, with rules 1 and 3. The truth is
+   written down and committed first. The drawn set `gradient-held-out` is run in the same single look, with the limits of rule 5: no wrong PASS, PASS on at least 90% of the readable neat boxes, at most 2%
+   wrong FAIL on all readable boxes. As in rule 5, only its fills of two colours that run down or across (`subtle`, `vertical`, `sideways`, `vanish`) are used, as PNG and JPEG, typed with the colours
+   they were drawn with. The estimated route is reported and has no rule.
+
+**Stop.** One run, nothing tuned. This is the second and last round: if any rule fails, the code is reverted, the record is kept and typed gradients stop. There is no third round. Methods B and C are
+not run. Heavy jobs run with `nice -n 19`.
+
+**Likeliest to fail:** rule 5 on neat boxes (one to spare in the forecast), then rule 6 on P2, whose light grey cloud is close to the text in brightness.
+
+**Read before the run, where the design does not say** (all of G1's notes above still apply):
+
+- **Whole numbers.** The match is worked out exactly in whole numbers (everything times 16,000). The smallest largest-channel difference over the losses is rounded **up** to a whole level, so with
+  nothing lost it is G1's difference. A pixel matches when that is at most 12 and scores 13 less it.
+- **Within 3 px** is the finder's `NEAR`: a diagonal step counts as one, as in `Grid::nearest`. It is measured to any G1 match, the margin round the box included.
+- **Step 3** runs when any check after the span is placed fails in step 2 (the eighths, the letter checks, the half). The span and the direction, and so `gradient_reversed`, are decided once, before.
+- **Colour edges inside a stroke** are still looked for in the difference from the expected colour, as in G1, also for pixels that matched with lost colour.
+- **The 3% limit** applies to thin text too (the design has no exception, unlike the estimated route), and only to the failing share.
+- **`gradient_parts` for a typed gradient** (G2 design: "for found and typed gradients"): the thirds are along the typed direction, of the letters inside the area, and each background pixel belongs to the
+  third of the text pixel it is compared with. It changes no verdict or number.
+- **Rule 2** compares with `main` at b6acfd9, run again for this round. G2 is on `main`, so its fields are in both and nothing needs to be left out.
+- **Rule 6 truth.** `gradient-truth.py` gets a held-out mode that works as for gradN and grad2: the letters are the pixels that differ from the clean photo, or, if it does not line up, between pictures of
+  the same photo (P1 v against P1 s, P2 v against P2 s, P3 v against P1 v, and if the two words overlap P3 is left out and reported). The hand box is the text grown by 12% of its height, as before. If an areas
+  file has no box on the word, that picture has the hand box only, and it is reported.
+- **`gradient-held-out`** is typed with the colours `gradient-cases.py` draws it with in its `held-out` set.
+
+### Rule 6 truth, written down before scoring (2026-12-21)
+
+Rules 1 to 5 held (result below, once scored). The truth of the held-out pictures comes from `gradient-truth.py <folder> held-out`, without the app. Labels only; the pictures stay on Adam's machine.
+Every picture has one model box on the word, so each has both boxes. None is turned: all run top to bottom as stated (`#ffffff` to `#ffcc00` for v, to `#cfd8dc` for s). The copies at quality 90
+and 75 are scored against the truth of the picture as it is, as before. The drawn set `gradient-held-out` has its truth in its `cases.json` since it was drawn.
+
+| Picture | Box | Area | Background px | Typical | Worst | 4.5:1 failing | Verdict | 3:1 failing | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| P1-v | model | `[890, 276, 628, 292]` | 101,856 | 9.42 | 1.00 | 21.02% | FAIL | 16.62% | FAIL |
+| P1-v | hand | `[865, 282, 670, 286]` | 110,100 | 9.37 | 1.00 | 21.10% | FAIL | 16.67% | FAIL |
+| P1-s | model | `[887, 275, 632, 296]` | 105,552 | 9.80 | 1.00 | 20.80% | FAIL | 16.36% | FAIL |
+| P1-s | hand | `[865, 282, 670, 286]` | 110,100 | 9.77 | 1.00 | 20.85% | FAIL | 16.40% | FAIL |
+| P2-v | model | `[878, 280, 635, 269]` | 90,886 | 1.48 | 1.00 | 99.21% | FAIL | 97.43% | FAIL |
+| P2-v | hand | `[868, 299, 665, 267]` | 97,626 | 1.48 | 1.00 | 96.61% | FAIL | 93.35% | FAIL |
+| P2-s | model | `[877, 279, 638, 276]` | 96,159 | 1.51 | 1.00 | 97.81% | FAIL | 96.39% | FAIL |
+| P2-s | hand | `[868, 299, 665, 267]` | 97,626 | 1.52 | 1.00 | 95.36% | FAIL | 93.32% | FAIL |
+| P3-v | model | `[1250, 368, 651, 287]` | 105,297 | 11.54 | 5.59 | 0.00% | PASS | 0.00% | PASS |
+| P3-v | hand | `[1246, 371, 670, 286]` | 110,080 | 11.42 | 5.59 | 0.00% | PASS | 0.00% | PASS |
+
+- **True verdicts:** P1 v, P1 s, P2 v and P2 s FAIL at both limits; **P3 v PASS** at both. So 48 of the 60 verdicts are FAIL and 12 are PASS.
+- **P1 and P3 line up** with their clean photos (0.01 and 0.05 levels off outside the word). **P2 does not** (1.87 levels), so its letters are the pixels that differ between P2 v and P2 s, as registered.
+  The top of the word is white in both, so the letters found there start about 15 rows lower than in P1, and the top of the word counts as background in the truth. Nearly all of P2's background
+  fails, so this moves its failing share little. The method is kept as registered and this is reported.
+- **Found on the way:** the clean `grad2.jpg` was changed after the truth of gradN and grad2 was written down (258c75c). With it, grad2 lines up, and its truth moves by at most 0.011 points of failing
+  share, 0.0015 of typical and nothing of worst; no verdict changes. Rules 3 and 4 used the committed truth, as G1 did.
+
+### Result of G1b (2026-12-21): the held-out rule missed, so it does not ship
+
+Rules 1 to 5 hold, as forecast: no wrong PASS, the existing sets byte for byte the same, 72 of 72 photo verdicts within every limit, the wrong way round always caught, and PASS on 109 of 120
+readable neat boxes with 7 of 720 wrong FAILs. Rule 6 fails twice. On the photos every verdict is right and there is no wrong PASS, but P3 v saved again at 90 and 75 has a worst ratio 0.14 to 0.17
+off (8 checks). On `gradient-held-out` only 84 of 120 readable neat boxes pass (70.0%): small letters drop to 14 of 30 as PNG and 11 of 30 as JPEG. The code is reverted (last in 6ba2c71). This was
+the last round, so typed gradients stop. Numbers: `docs/GRADIENT-G1B-RESULT.md`.
