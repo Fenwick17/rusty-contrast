@@ -1,6 +1,6 @@
 # Design: typed gradients on large letters
 
-2026-12-21, branch `gradient-typed-large-design`. **Design only. Waiting for Adam's approval.** No product code was changed and nothing was run on any picture. The only code is the scoring
+2026-12-21, branch `gradient-typed-large-design`. **Design only. Approved by Adam on 2026-12-21** (see "Adam's decisions" at the end). No product code was changed and nothing was run on any picture. The only code is the scoring
 module of the evaluation tool (see "The scoring fix").
 
 Adam's decision, 2026-12-21: after round 2 (G1b, `docs/GRADIENT-G1B-RESULT.md`) failed on small text only, design typed gradients for **large letters only**. This is a new feature with new rules
@@ -11,8 +11,8 @@ and new held-out data, not a third round of G1. The measurement is option A of `
 - **H = 64 px.** A typed gradient is measured only when the tallest letter is at least 64 px tall in the image. Smaller text is CAN'T CONFIRM, `gradient_text_too_small`.
 - **The measurement is option A as it is,** with its constants. Its code is in 56aa3fe.
 - **The rules** are those of G1b, restricted to large letters, plus: small text is never a PASS or a FAIL, and every photo typed backwards is never a PASS or a FAIL.
-- **New held-out:** a drawn set `gradient-large-held-out` (new seed, words, fonts, colours, canvas and JPEG quality), with letter sizes on both sides of H. Real pictures from Adam are asked for.
-- **Open before anything is built:** how the truth of re-saved photo copies is worked out. With today's truth, the design data already misses rule 3 on 8 checks of P3 v (decision 2 below).
+- **New held-out:** a drawn set `gradient-large-held-out` (new seed, words, fonts, colours, canvas and JPEG quality), with letter sizes on both sides of H. No real pictures for now (decision 4).
+- **The truth of re-saved photo copies** is now worked out from each copy's own pixels (decision 2). With the old truth, the design data already missed rule 3 on 8 checks of P3 v.
 
 ## 1. The scope rule
 
@@ -26,7 +26,7 @@ and new held-out data, not a third round of G1. The measurement is option A of `
 | `gradient-dev`, small | 20 px capitals | Neat boxes 49 of 60. Wrong FAIL 7 of 360 |
 | `gradient-held-out`, small | 20 px capitals | Neat boxes **25 of 60**. Wrong FAIL 2 of 360 |
 | gradN, grad2 | Anton 220 px; the text is 614 x 230 px | 72 of 72 within every limit of rule 3 |
-| gradP1 to gradP3 | Anton 220 px | 60 of 60 verdicts right; 52 of 60 within every limit (the 8 misses: decision 2) |
+| gradP1 to gradP3 | Anton 220 px | 60 of 60 verdicts right; 52 of 60 within every limit (the 8 misses: old truth of the copies, decision 2) |
 | G1, no lost colour | 80 px capitals | Neat boxes 57 of 60 |
 
 The drawn sets have only two sizes. **Nothing between 20 and 80 px has been measured.** The breakdown by size is from the saved G1b files (`target/detector-eval/gradient-g1b/`), not a new run.
@@ -153,20 +153,20 @@ capitals) is large and `small` (20 px capitals) is small. In the new set they co
 2. **Existing sets unchanged.** The corpus, the drawn sets, the sweeps opened so far (A to E, Db), the box sizes, and the estimated route on gradN, grad2 and gradP: no cell and no number changes
    at full precision. Sweep F stays blind and unused.
 3. **Typed gradients match the truth on all 132 photo verdicts.** Verdict the true one (CAN'T CONFIRM is a miss); failing share within 2.0 points; typical within 5% of the truth, or 0.05 if that is
-   more; worst within 0.05. The truth of a re-saved copy is decided before this is copied (decision 2).
+   more; worst within 0.05. The truth of a re-saved copy is worked out from the copy's own background pixels, with
+   the letters of the clean picture (decision 2), for every photo, and committed before any method code.
 4. **The wrong way round.** Every photo check typed with its two colours swapped (66 checks, 132 verdicts, including the 36 of G1): never a PASS or a FAIL.
 5. **A right PASS survives on large letters, and small ones are never judged.** On the drawn design sets:
    - no wrong PASS;
    - in each of `gradient-dev` and `gradient-held-out`: PASS on at least 90% of the large readable neat boxes (54 of 60), and wrong FAIL on at most 2% of the large readable boxes (7 of 360);
    - **every small check,** in every group, box and set, is CAN'T CONFIRM;
    - `steep-dev` large is otherwise only reported.
-6. **Held-out, once, only if 1 to 5 hold.** The new set, and Adam's real pictures if they are supplied before the run (section 5), with their truth written down and committed first:
+6. **Held-out, once, only if 1 to 5 hold.** The new drawn set alone (no real pictures: decision 4):
    - no wrong PASS in any check;
    - PASS on at least 90% of the large readable neat boxes;
    - wrong FAIL on at most 2% of the large and near readable boxes together;
    - every small check is CAN'T CONFIRM;
-   - every readable neat box typed backwards is never a PASS or a FAIL;
-   - real pictures: rules 3 and 4, and a picture whose letters are under 60 px is CAN'T CONFIRM.
+   - every readable neat box typed backwards is never a PASS or a FAIL.
 
 **Constants fixed now:** H = 64; the evaluation's near band of 4 px either side; all of option A and G1 (section 2).
 
@@ -183,12 +183,12 @@ From the saved G1b files; only the size check is new, and it can only turn a ver
 |---|---|
 | 1 | Holds: G1b had no wrong PASS in 3,828 typed checks |
 | 2 | Holds: only the typed route changes |
-| 3 | gradN and grad2: 72 of 72. gradP: 60 of 60 verdicts, but **52 of 60 within the limits with today's truth of the copies**. Depends on decision 2 |
+| 3 | gradN and grad2: 72 of 72. gradP: 60 of 60 verdicts, and 52 of 60 within the limits with the old truth of the copies. With each copy's own truth: not forecast |
 | 4 | The 36 of G1: all `gradient_reversed`. gradP backwards: not forecast |
 | 5 | Neat: 60 of 60 and 59 of 60. Wrong FAIL: 0 of 360 in each. Small: all CAN'T CONFIRM, nearly all by the box check |
 
 - Some large `cut` boxes may be refused: they keep 80% of the text's height, so a cut 80 px letter can measure under 64. That is safe and no rule counts it against the method.
-- **Likeliest to fail:** rule 6 on the 72 px capitals in JPEG at quality 70, which nothing has tested; then rule 3 if decision 2 keeps today's truth.
+- **Likeliest to fail:** rule 6 on the 72 px capitals in JPEG at quality 70, which nothing has tested; then rule 3, because the new truth of the copies is not yet known.
 
 ### Risks
 
@@ -211,7 +211,7 @@ From the saved G1b files; only the size check is new, and it can only turn a ver
 | Seed (`noise`) | 613 | 7, 23, 41, 59, 83 (and 101 to 733 in other generators) |
 | JPEG quality | 70 | 85, 75, 80, 88 |
 | Capitals | 32, 48, 60, 72, 96, 128 px | 20, 80 |
-| Fonts | Hack Bold (mono), Noto Serif Bold, Cantarell (sans), Recursive Sans Casual ExtraBlack (heavy), and a script font Adam downloads (decision 3) | Liberation, Fira, Noto Sans, Noto Serif Display, Pacifico, Bangers, DejaVu, Open Sans, Passion One, Dancing Script, JetBrains Mono, Adwaita Sans |
+| Fonts | Hack Bold (mono), Noto Serif Bold, Cantarell (sans), Recursive Sans Casual ExtraBlack (heavy), and Kaushan Script Regular (script, SIL OFL 1.1, added by Adam to `target/detector-eval/fonts/`) | Liberation, Fira, Noto Sans, Noto Serif Display, Pacifico, Bangers, DejaVu, Open Sans, Passion One, Dancing Script, JetBrains Mono, Adwaita Sans |
 | Backgrounds | dark `#26170f`, photo `#2e2219`, pale `#e9e4f2` | |
 | Fills | solid `#f2ffe8`; subtle `#fff7ec` to `#d9cbbd`; vertical `#ffd166` to `#ff5d8f`; sideways `#9bf6ff` to `#ffc6ff`; diagonal `#caffbf` to `#fdffb6`; three `#ffadad`, `#ffd6a5`, `#a0c4ff`; vanish `#fdffe0` to `#4b3a2e` | |
 | Traps | At 72, 96 and 128 px only, their shapes scaled by capital / 80 | At 80 px |
@@ -230,7 +230,7 @@ From the saved G1b files; only the size check is new, and it can only turn a ver
 | Small text is refused | Capitals of 32 and 48 px, and many of 60 |
 | Larger letters than any drawn set | 96 and 128 px |
 
-### Real pictures from Adam (asked for, not required)
+### Real pictures from Adam (not used for now: decision 4)
 
 The gradP pictures are no longer blind, and every photo so far is Anton 220 px from top to bottom. Each picture below comes as gradP did: the text picture at quality 100, its clean photo, an areas file
 with a hand box, and a block in `truth.md` (font, size, ends, direction), kept out of the repository and blind until rule 6.
@@ -242,7 +242,7 @@ with a hand box, and a block in `truth.md` (font, size, ends, direction), kept o
 | R3 | 1920 x 1080, left to right, tallest letter at least 120 px | A gradient across on a photo, which no photo has had |
 | R4 | A pale gradient, such as `#ffffff` to `#cfd8dc`, over a dark scene, that truly passes | A right PASS on a photo; only P3 v has one so far |
 
-Without them, rule 6 is the drawn set alone, and real photos in other fonts, across, and passing pale gradients stay untested.
+They could be added later as their own registered check.
 
 ## 6. The scoring fix
 
@@ -259,22 +259,20 @@ Only its tests use it until the typed route is built, so it is compiled for test
 
 ## Order of work
 
-1. After approval: copy section 4 to `docs/DETECTOR-EVAL.md`; settle decision 2 and, if needed, commit the new truth of the copies. Commit before any method code.
+1. Copy section 4 to `docs/DETECTOR-EVAL.md`, and work out and commit the new truth of the copies (decision 2). Both before any method code.
 2. Core, WASM, CLI and the evaluation, tests first, from 56aa3fe plus the size check. Draw the new set. Run rules 1 to 5, then rule 6 once. No page yet.
 3. The page, only if every rule held. Its own branch.
 
 Each is its own branch and pull request; the mutation run starts on GitHub by itself.
 
-## What I need from Adam
+## Adam's decisions, 2026-12-21
 
-1. **Approve H = 64 px,** the box check and the measurement in section 1.
-2. **The truth of re-saved photo copies.** Today a copy is scored against the truth of the picture at quality 100. Saving again darkens P3 v's worst background pixel, so the 8 copies of P3 v miss the
-   worst ratio by 0.14 to 0.17 while their verdict and typical ratio are right. Choices:
-   - **(a)** Keep it. Rule 3 then fails on known data before anything is built.
-   - **(b) Recommended:** work out each copy's truth from the copy's own background pixels, with the letters of the clean picture. It applies to every photo, and is computed and committed before any
-     method code. It may move other copies' truth too; that is not forecast.
-   - **(c)** Leave gradP out of rule 3. That goes against "all large-letter design pictures".
-3. **A script font** for the new set, with a free licence, in `target/detector-eval/fonts/`, for example Kaushan Script (OFL). Or name another.
-4. **Real pictures R1 to R4,** or say to go without them.
-5. **The wording:** the hint and the too-small message in section 3. The message adds "letters must be at least 64 px tall in the image" to your example.
-6. **The `#[cfg(test)]` module** for the scoring fix, until the build uses it.
+Made before any code or registered run.
+
+1. **H = 64 px is approved,** with the box check and the measurement in section 1.
+2. **The truth of a re-saved copy comes from the copy's own pixels:** its own background, with the letters of the clean picture, for every photo. It is worked out and committed before any method
+   code. The old truth scored copies against the picture at quality 100, so the 8 copies of P3 v missed the worst ratio by 0.14 to 0.17 because saving again darkens the background itself.
+3. **The script font is Kaushan Script Regular** (SIL OFL 1.1), added by Adam to `target/detector-eval/fonts/KaushanScript-Regular.ttf`.
+4. **No real pictures for now.** Rule 6 is the drawn set alone. Real photos in other fonts, gradients across and pale gradients that pass stay untested.
+5. **The hint and the too-small message** in section 3 are approved as written.
+6. **The scoring fix stays a test-only module** (`#[cfg(test)]`) until the typed route uses it.
