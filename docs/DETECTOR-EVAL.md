@@ -4332,3 +4332,29 @@ not run. Heavy jobs run with `nice -n 19`.
   the same photo (P1 v against P1 s, P2 v against P2 s, P3 v against P1 v, and if the two words overlap P3 is left out and reported). The hand box is the text grown by 12% of its height, as before. If an areas
   file has no box on the word, that picture has the hand box only, and it is reported.
 - **`gradient-held-out`** is typed with the colours `gradient-cases.py` draws it with in its `held-out` set.
+
+### Rule 6 truth, written down before scoring (2026-12-21)
+
+Rules 1 to 5 held (result below, once scored). The truth of the held-out pictures comes from `gradient-truth.py <folder> held-out`, without the app. Labels only; the pictures stay on Adam's machine.
+Every picture has one model box on the word, so each has both boxes. None is turned: all run top to bottom as stated (`#ffffff` to `#ffcc00` for v, to `#cfd8dc` for s). The copies at quality 90
+and 75 are scored against the truth of the picture as it is, as before. The drawn set `gradient-held-out` has its truth in its `cases.json` since it was drawn.
+
+| Picture | Box | Area | Background px | Typical | Worst | 4.5:1 failing | Verdict | 3:1 failing | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| P1-v | model | `[890, 276, 628, 292]` | 101,856 | 9.42 | 1.00 | 21.02% | FAIL | 16.62% | FAIL |
+| P1-v | hand | `[865, 282, 670, 286]` | 110,100 | 9.37 | 1.00 | 21.10% | FAIL | 16.67% | FAIL |
+| P1-s | model | `[887, 275, 632, 296]` | 105,552 | 9.80 | 1.00 | 20.80% | FAIL | 16.36% | FAIL |
+| P1-s | hand | `[865, 282, 670, 286]` | 110,100 | 9.77 | 1.00 | 20.85% | FAIL | 16.40% | FAIL |
+| P2-v | model | `[878, 280, 635, 269]` | 90,886 | 1.48 | 1.00 | 99.21% | FAIL | 97.43% | FAIL |
+| P2-v | hand | `[868, 299, 665, 267]` | 97,626 | 1.48 | 1.00 | 96.61% | FAIL | 93.35% | FAIL |
+| P2-s | model | `[877, 279, 638, 276]` | 96,159 | 1.51 | 1.00 | 97.81% | FAIL | 96.39% | FAIL |
+| P2-s | hand | `[868, 299, 665, 267]` | 97,626 | 1.52 | 1.00 | 95.36% | FAIL | 93.32% | FAIL |
+| P3-v | model | `[1250, 368, 651, 287]` | 105,297 | 11.54 | 5.59 | 0.00% | PASS | 0.00% | PASS |
+| P3-v | hand | `[1246, 371, 670, 286]` | 110,080 | 11.42 | 5.59 | 0.00% | PASS | 0.00% | PASS |
+
+- **True verdicts:** P1 v, P1 s, P2 v and P2 s FAIL at both limits; **P3 v PASS** at both. So 48 of the 60 verdicts are FAIL and 12 are PASS.
+- **P1 and P3 line up** with their clean photos (0.01 and 0.05 levels off outside the word). **P2 does not** (1.87 levels), so its letters are the pixels that differ between P2 v and P2 s, as registered.
+  The top of the word is white in both, so the letters found there start about 15 rows lower than in P1, and the top of the word counts as background in the truth. Nearly all of P2's background
+  fails, so this moves its failing share little. The method is kept as registered and this is reported.
+- **Found on the way:** the clean `grad2.jpg` was changed after the truth of gradN and grad2 was written down (258c75c). With it, grad2 lines up, and its truth moves by at most 0.011 points of failing
+  share, 0.0015 of typical and nothing of worst; no verdict changes. Rules 3 and 4 used the committed truth, as G1 did.
