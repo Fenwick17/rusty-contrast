@@ -1,12 +1,17 @@
 """Draw the sets for "Gradient text from the image alone" in docs/DETECTOR-EVAL.md.
 
-Usage: python3 gradient-cases.py <dev|held-out|steep-dev|steep-held-out|steep-final> <output folder>
+Usage: python3 gradient-cases.py <dev|held-out|steep-dev|steep-held-out|steep-final|large-held-out> <output folder>
 Run from the repository root. Needs Pillow and NumPy.
+
+`large-held-out` is the held-out set of "Typed gradients on large letters"
+(docs/GRADIENT-TYPED-LARGE-DESIGN.md, section 5): a 1280 x 720 canvas, six letter
+sizes, and each picture's true tallest letter with its size class in cases.json.
 """
 
 import importlib.util
 import json
 import sys
+from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -17,7 +22,7 @@ spec = importlib.util.spec_from_file_location(
 )
 variety = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(variety)
-rgb, SIZE = variety.rgb, variety.SIZE
+rgb = variety.rgb
 
 SETS = {
     "dev": {
@@ -79,6 +84,35 @@ SETS["steep-held-out"] = SETS["held-out"] | {
     "rainbow": ("#ffc1f0", "#ffb62e", "#7fe8ff"),
     "sink": ("#fff0c0", "#4d3b5c"),
 }
+SETS["large-held-out"] = {
+    "words": "Deep dive",
+    "first": "Deep",
+    "quality": 70,
+    "noise": 613,
+    "size": (1280, 720),
+    "caps": {"32": 32, "48": 48, "60": 60, "72": 72, "96": 96, "128": 128},
+    "trap caps": ("72", "96", "128"),
+    "dark": "#26170f",
+    "photo": "#2e2219",
+    "pale": "#e9e4f2",
+    "fonts": {
+        "mono": "/usr/share/fonts/TTF/Hack-Bold.ttf",
+        "bold-serif": "/usr/share/fonts/noto/NotoSerif-Bold.ttf",
+        "sans": "/usr/share/fonts/cantarell/Cantarell-VF.otf",
+        # Recursive Sans Casual ExtraBlack is face 46 of the static collection.
+        "heavy": (str(Path.home() / ".local/share/fonts/r/recursive_static_TTFs.ttc"), 46),
+        "script": "target/detector-eval/fonts/KaushanScript-Regular.ttf",
+    },
+    "solid": "#f2ffe8",
+    "subtle": ("#fff7ec", "#d9cbbd"),
+    "vertical": ("#ffd166", "#ff5d8f"),
+    "sideways": ("#9bf6ff", "#ffc6ff"),
+    "diagonal": ("#caffbf", "#fdffb6"),
+    "three": ("#ffadad", "#ffd6a5", "#a0c4ff"),
+    "vanish": ("#fdffe0", "#4b3a2e"),
+}
+# Size classes of the true tallest letter, for H = 64 and 4 px either side.
+H, NEAR = 64, 4
 SETS["steep-final"] = SETS["held-out"] | {
     "words": "Fresh juice",
     "first": "Fresh",
@@ -118,6 +152,34 @@ def gradient(stops, direction):
         return np.round(np.stack(bands, -1)).astype(np.uint8)
 
     return fill
+
+
+def tallest(mask):
+    """Rows of the tallest 8-connected shape where coverage is at least one half."""
+    solid = mask >= 0.5
+    seen = np.zeros_like(solid)
+    best = 0
+    height, width = solid.shape
+    for start in zip(*np.nonzero(solid)):
+        if seen[start]:
+            continue
+        seen[start] = True
+        queue, top, bottom = deque([start]), start[0], start[0]
+        while queue:
+            y, x = queue.popleft()
+            top, bottom = min(top, y), max(bottom, y)
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    ny, nx = y + dy, x + dx
+                    if 0 <= ny < height and 0 <= nx < width and solid[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True
+                        queue.append((ny, nx))
+        best = max(best, bottom + 1 - top)
+    return int(best)
+
+
+def size_class(px):
+    return "small" if px < H - NEAR else "near" if px <= H + NEAR - 1 else "large"
 
 
 def boxes(x, y, w, h, first_width):
@@ -171,6 +233,10 @@ def main():
     chosen, out = SETS[sys.argv[1]], Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
     variety.WORDS, variety.FONTS = chosen["words"], chosen["fonts"]
+    variety.SIZE = SIZE = chosen.get("size", variety.SIZE)
+    variety.CAPS = chosen.get("caps", variety.CAPS)
+    measured = "caps" in chosen
+    trap_caps = chosen.get("trap caps", ("large",))
     variety.FILLS = {
         "solid": gradient((chosen["solid"], chosen["solid"]), "across"),
         "subtle": gradient(chosen["subtle"], "across"),
@@ -212,14 +278,18 @@ def main():
                 ("low", font, size, fading, "dark", None),
                 ("low", font, size, fading, "photo", None),
             ]
-        for fill in ("solid", "steep" if steep else "vertical"):
-            for trap in ("disc", "stripe", "lines", "patch", "glow"):
-                plan.append(("trap", font, "large", fill, "photo", trap))
+        for size in trap_caps:
+            for fill in ("solid", "steep" if steep else "vertical"):
+                for trap in ("disc", "stripe", "lines", "patch", "glow"):
+                    plan.append(("trap", font, size, fill, "photo", trap))
 
     entries = []
+    tallest_of = {}
     for group, font, size, fill, place, trap in plan:
         cap = variety.CAPS[size]
         mask, colours, (x, y, w, h) = variety.draw_text(font, cap, fill, "level")
+        if measured and (font, size) not in tallest_of:
+            tallest_of[font, size] = tallest(mask[y : y + h, x : x + w])
         background = places[place].copy()
         if trap:
             # Close to the middle of the text's own colour.
@@ -227,21 +297,26 @@ def main():
             shape = Image.new("L", SIZE)
             draw = ImageDraw.Draw(shape)
             middle, centre = y + h // 2, x + w // 2
+            # G1's shapes at 80 px; at other sizes every length times cap / 80.
+            def k(length):
+                return round(length * cap / 80)
+
             if trap == "disc":
-                draw.ellipse((centre - 90, middle - 90, centre + 90, middle + 90), fill=255)
+                draw.ellipse((centre - k(90), middle - k(90), centre + k(90), middle + k(90)), fill=255)
             elif trap == "stripe":
-                draw.rectangle((x + w // 8, middle - 10, x + w - w // 8, middle + 10), fill=255)
+                draw.rectangle((x + w // 8, middle - k(10), x + w - w // 8, middle + k(10)), fill=255)
             elif trap == "lines":
                 for row in (-28, -10, 8, 26):
-                    draw.rectangle((x + 4, middle + row, x + w - 5, middle + row + 3), fill=255)
+                    draw.rectangle((x + k(4), middle + k(row), x + w - k(5), middle + k(row) + k(3)), fill=255)
             elif trap == "patch":
                 for left in (x + w // 6, x + w // 2, x + 3 * w // 4):
-                    draw.rectangle((left, y + 4, left + 44, y + h - 5), fill=255)
+                    draw.rectangle((left, y + k(4), left + k(44), y + h - k(5)), fill=255)
             else:
+                # The grow filter's size must be odd: the nearest odd size.
                 grown = Image.fromarray((mask * 255).astype(np.uint8)).filter(
-                    ImageFilter.MaxFilter(17)
+                    ImageFilter.MaxFilter(2 * round((k(17) - 1) / 2) + 1)
                 )
-                shape = grown.filter(ImageFilter.GaussianBlur(6))
+                shape = grown.filter(ImageFilter.GaussianBlur(6 * cap / 80))
             cover = (np.asarray(shape, float) / 255)[..., None]
             background = background * (1 - cover) + near * cover
         alpha = mask[..., None]
@@ -254,10 +329,9 @@ def main():
         font_size = next(
             s
             for s in range(10, 400)
-            if (b := variety.ImageFont.truetype(chosen["fonts"][font], s).getbbox("S"))[3] - b[1]
-            >= cap
+            if (b := variety.truetype(chosen["fonts"][font], s).getbbox("S"))[3] - b[1] >= cap
         )
-        face = variety.ImageFont.truetype(chosen["fonts"][font], font_size)
+        face = variety.truetype(chosen["fonts"][font], font_size)
         first = face.getbbox(chosen["first"])
         places_for_box = boxes(x, y, w, h, first[2] - first[0])
         for box, (left, top, right, bottom) in places_for_box.items():
@@ -279,6 +353,9 @@ def main():
                     "truth": truth(mask, colours, background, area, cap),
                 }
             )
+            if measured:
+                entries[-1]["tallest_px"] = tallest_of[font, size]
+                entries[-1]["size_class"] = size_class(tallest_of[font, size])
     (out / "cases.json").write_text(json.dumps(entries, indent=1))
     print(len(plan), "pictures,", len(entries), "boxes")
 
