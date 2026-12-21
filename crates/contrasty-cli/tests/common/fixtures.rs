@@ -151,6 +151,8 @@ pub fn generate() -> Vec<Fixture> {
         image_fixture("palette_photo_400x200.png", palette_photo()),
         // Two lines of drawn letters whose colour changes from top to bottom.
         image_fixture("gradient_lines_400x300.png", gradient_lines()),
+        // The first of those lines twice as large, for a typed gradient.
+        image_fixture("gradient_large_400x200.png", gradient_large()),
         // Two lines of drawn letters, the last letter of the second one hidden.
         image_fixture("hidden_letter_400x200.png", hidden_letter()),
         // Automatic-detection fixtures. `text_rows` is a flat navy graphic with
@@ -756,6 +758,31 @@ const LETTERS: [(u32, &[Stroke]); 4] = [
     (68, &[(0, 0, 8, 60), (8, 0, 28, 8), (8, 26, 22, 8)]),
     (116, &[(0, 0, 40, 8), (16, 8, 8, 52)]),
 ];
+
+/// "LIFT" once on #12343f, each pixel of the letters of [`gradient_lines`]
+/// drawn as 2 x 2: strokes 16 px wide and letters 120 px high, from (40, 20).
+/// It goes from #ffdd00 to #ff9e00 from top to bottom, over rows 0 to 119.
+fn gradient_large() -> RgbaImage {
+    let mut image = RgbaImage::from_pixel(400, 200, Rgba([0x12, 0x34, 0x3f, 255]));
+    let (from, to) = ([0xff, 0xdd, 0x00], [0xff, 0x9e, 0x00]);
+    for (left, strokes) in LETTERS {
+        for &(x, y, width, height) in strokes {
+            for row in 2 * y..2 * (y + height) {
+                let channel = |index: usize| {
+                    let (from, to): (i32, i32) = (from[index], to[index]);
+                    (from + (to - from) * row as i32 / 119) as u8
+                };
+                let colour = Rgba([channel(0), channel(1), channel(2), 255]);
+                fill_rect(
+                    &mut image,
+                    (40 + 2 * (left + x), 20 + row, 2 * width, 1),
+                    colour,
+                );
+            }
+        }
+    }
+    image
+}
 
 /// 400x200 photo-like image: layered gradients plus deterministic per-pixel
 /// noise. There is no RNG and no clock input, so the fixture is reproducible.

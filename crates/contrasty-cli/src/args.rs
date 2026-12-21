@@ -35,7 +35,8 @@ pub struct ContrastArgs {
     pub image: Option<PathBuf>,
 
     /// Area and solid text colour for flattened mode: x,y,w,h,colour where
-    /// colour is 3 or 6 hex digits with or without '#'. An optional sixth
+    /// colour is 3 or 6 hex digits with or without '#', or a gradient such as
+    /// #ffffff:#ffcc00:down (or up, right, left). An optional sixth
     /// field turns the box clockwise about its centre by that many degrees,
     /// from -180 to 180. Repeatable.
     #[arg(

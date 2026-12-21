@@ -2,7 +2,9 @@
 //!
 //! The fixture is `gradient_lines_400x300.png`: three lines of drawn letters on
 //! #12343f. Hand-calculated with the WCAG formula: #ffdd00 is 9.82:1 on that
-//! background and #ff9e00 is 6.38:1. #406070 is 1.97:1.
+//! background and #ff9e00 is 6.38:1. #406070 is 1.97:1. Its letters are 60 px
+//! high, too small for a typed gradient, so `gradient_large_400x200.png` has
+//! the first line with letters 120 px high.
 
 mod common;
 
@@ -12,8 +14,13 @@ use common::run_cli;
 use serde_json::Value;
 
 fn check(area: &str, colour: &str) -> (i32, Value) {
+    check_in("gradient_lines_400x300.png", area, colour)
+}
+
+fn check_in(fixture: &str, area: &str, colour: &str) -> (i32, Value) {
     let image = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/generated/gradient_lines_400x300.png");
+        .join("../../tests/fixtures/generated")
+        .join(fixture);
     let output = run_cli(&[
         "contrast",
         "--image",
@@ -68,4 +75,67 @@ fn a_very_steep_gradient_is_measured_but_not_confirmed() {
     assert_eq!(area["reason"], "steep_gradient");
     let worst = area["worst_ratio"].as_f64().expect("a number");
     assert!((5.34..13.22).contains(&worst), "{worst}");
+}
+
+/// The same line twice as large, with its two colours given.
+#[test]
+fn a_typed_gradient_passes_and_is_reported() {
+    let (code, area) = check_in(
+        "gradient_large_400x200.png",
+        "20,10,352,160",
+        "#ffdd00:#ff9e00:down",
+    );
+    assert_eq!(code, 0);
+    assert_eq!(area["status"], "pass");
+    let worst = area["worst_ratio"].as_f64().expect("a number");
+    assert!((6.38..9.82).contains(&worst), "{worst}");
+    assert_eq!(area["gradient"]["direction"], "top_to_bottom");
+    assert!(area["gradient"]["seen_from"].is_string());
+    assert_eq!(area["gradient"]["tallest_letter_px"], 120);
+}
+
+/// Letters 60 px high are too small for a typed gradient: nothing is measured.
+#[test]
+fn a_typed_gradient_on_small_letters_is_not_measured() {
+    let (code, area) = check("90,10,180,80", "#ffdd00:#ff9e00:down");
+    assert_eq!(code, 1);
+    assert_eq!(area["status"], "unverified");
+    assert_eq!(area["reason"], "gradient_text_too_small");
+    assert_eq!(area["background_pixel_count"], 0);
+    assert_eq!(area["gradient"]["tallest_letter_px"], 60);
+    // A box under 64 px is refused before the letters are looked at.
+    let (_, area) = check("90,15,180,63", "#ffdd00:#ff9e00:down");
+    assert_eq!(area["reason"], "gradient_text_too_small");
+    let gradient = area["gradient"].as_object().expect("a gradient");
+    assert!(!gradient.contains_key("tallest_letter_px"));
+}
+
+#[test]
+fn a_typed_gradient_the_wrong_way_round_is_not_measured() {
+    let (code, area) = check("90,10,180,80", "#ffdd00:#ff9e00:up");
+    assert_eq!(code, 1);
+    assert_eq!(area["reason"], "gradient_reversed");
+    assert_eq!(area["background_pixel_count"], 0);
+}
+
+#[test]
+fn the_summary_names_the_gradient() {
+    let image = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/generated/gradient_lines_400x300.png");
+    for (direction, words) in [
+        ("down", "top to bottom"),
+        ("up", "bottom to top"),
+        ("right", "left to right"),
+        ("left", "right to left"),
+    ] {
+        let output = run_cli(&[
+            "contrast",
+            "--image",
+            image.to_str().expect("utf-8 path"),
+            "--area",
+            &format!("90,10,180,80,#ffdd00:#ff9e00:{direction}"),
+        ]);
+        let expected = format!("text gradient #ffdd00 to #ff9e00, {words}");
+        assert!(output.stdout.contains(&expected), "{}", output.stdout);
+    }
 }
