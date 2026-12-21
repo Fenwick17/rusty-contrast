@@ -703,6 +703,49 @@ mod tests {
     }
 
     #[test]
+    fn the_nearer_side_of_a_row_is_nearest() {
+        // From 1, the text at 0 is 1 away and that at 4 is 3; from 3, the
+        // other way round.
+        let (grid, text) = picture(&["#...#"]);
+        let nearest = grid.nearest_straight(&text);
+        assert_eq!(nearest, vec![Some(0), Some(0), Some(0), Some(4), Some(4)]);
+    }
+
+    #[test]
+    fn the_nearest_by_straight_distance_is_found_in_scattered_text() {
+        // Against looking at every text pixel, with text scattered by a simple
+        // number sequence so that most pixels have text on both sides.
+        for every in [2, 3, 5, 9] {
+            for (width, height) in [(30, 1), (17, 11), (9, 23)] {
+                let mut state: u32 = 12_345;
+                let text: Vec<bool> = (0..width * height)
+                    .map(|_| {
+                        state = state.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                        (state >> 16).is_multiple_of(every)
+                    })
+                    .collect();
+                let rows: Vec<String> = (text.chunks(width))
+                    .map(|row| row.iter().map(|&t| if t { '#' } else { '.' }).collect())
+                    .collect();
+                let (grid, _) = picture(&rows.iter().map(String::as_str).collect::<Vec<_>>());
+                let squared = |a: usize, b: usize| {
+                    let ((ax, ay), (bx, by)) = (grid.position(a), grid.position(b));
+                    ax.abs_diff(bx).pow(2) + ay.abs_diff(by).pow(2)
+                };
+                let expected: Vec<Option<usize>> = (0..text.len())
+                    .map(|index| {
+                        (0..text.len())
+                            .filter(|&other| text[other])
+                            .min_by_key(|&other| squared(index, other))
+                    })
+                    .collect();
+                assert!(text.iter().any(|&t| t), "{every} {width}x{height}");
+                assert_eq!(grid.nearest_straight(&text), expected);
+            }
+        }
+    }
+
+    #[test]
     fn nearest_gives_the_closest_text_and_how_far_it_is() {
         let (grid, inside) = picture(&["#.....#"]);
         let nearest = grid.nearest(&inside);

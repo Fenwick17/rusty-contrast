@@ -1108,6 +1108,28 @@ mod tests {
     }
 
     #[test]
+    fn the_best_span_stays_within_half_a_box() {
+        // In a box of 100, a span starts at -50 or later, ends at 150 or
+        // earlier and is at least 50 long, even when what fits reaches further.
+        for (start, end) in [(0, 160), (-60, 100), (-80, 200), (30, 70), (0, 100)] {
+            let (span, _) = fitting(100, start, end).best(false);
+            assert!(span.start >= -50, "{start} {end}: {span:?}");
+            assert!(span.start + span.length <= 150, "{start} {end}: {span:?}");
+            assert!(span.length >= 50, "{start} {end}: {span:?}");
+        }
+    }
+
+    #[test]
+    fn a_span_just_after_the_earliest_start_is_found_exactly() {
+        // The search steps by about 2 px over 150 at first, then tries every
+        // pixel near the best, which here is the earliest start itself.
+        for (start, end) in [(-49, 100), (-49, 150), (-48, 148)] {
+            let (span, score) = fitting(100, start, end).best(false);
+            assert_eq!((span.start, span.length, score), (start, end - start, 100));
+        }
+    }
+
+    #[test]
     fn the_whole_box_stands_when_nothing_fits() {
         let nothing = Scores {
             rows: vec![(50, vec![0; STEPS])],
@@ -1367,6 +1389,37 @@ mod tests {
     }
 
     #[test]
+    fn a_share_of_exactly_the_close_limit_still_passes() {
+        // Two grey rows fail 304 of 12,960 px. A limit of that share / 0.6 puts
+        // it exactly on the "too close to call" line, which is not over it.
+        let share = 100.0 * 304.0 / 12_960.0;
+        let limit = share / 0.6;
+        assert_eq!(0.6 * limit, share);
+        let bytes = faded_bars(2, grey(169));
+        let with_limit = |max_failing_pct: f64| {
+            let frame = Frame::new(WIDTH as u32, HEIGHT as u32, &bytes).expect("frame");
+            let config = FlatConfig {
+                max_failing_pct,
+                ..FlatConfig::default()
+            };
+            let area = round_bars(20, yellow_gradient());
+            analyse_flat(&frame, &[area], &config)
+                .expect("a result")
+                .areas[0]
+                .finding
+        };
+        let on = with_limit(limit);
+        assert_eq!((on.status, on.reason), (Status::Pass, None));
+        assert_eq!(on.failing_pct, share);
+        // 0.6 x 3.9 is 2.34, just under the share.
+        let over = with_limit(3.9);
+        assert_eq!(
+            (over.status, over.reason),
+            (Status::Unverified, Some(AreaReason::TooCloseToCall))
+        );
+    }
+
+    #[test]
     fn a_line_of_faded_text_colour_is_never_a_pass() {
         // It matches with lost colour, but 152 px is far longer than a letter.
         let bytes = faded_bars(5, Rgb8::new(200, 168, 94));
@@ -1470,6 +1523,30 @@ mod tests {
                 Some(GradientPlace::End)
             ]
         );
+    }
+
+    #[test]
+    fn thirds_are_from_the_text_not_from_the_box() {
+        // The text starts 20 px into the box and is 112 px wide, so the thirds
+        // start at 0, 38 and 75 px into the text. Grey 100 fills the gap from
+        // 40 to 47, which is over 12 from the gradient there (about 69). Its
+        // nearest letters, at 39 and 48, are both in the middle third. The
+        // first third is dark bars on white, which pass.
+        let failing = |patch: bool| {
+            let bytes = draw(|x, y| match (x.checked_sub(AT), y.checked_sub(AT)) {
+                (Some(x), Some(y)) if in_bars(x, y, 10, 100) => grey((1 + 20 * (x / 12)) as u8),
+                (Some(x), Some(y)) if patch && (40..48).contains(&x) && y < 100 => grey(100),
+                _ => grey(255),
+            });
+            let finding = check(&bytes, round_bars(20, gradient(1, 181, LeftToRight)));
+            finding
+                .gradient_parts
+                .map(|part| part.expect("each third").failing_pct)
+        };
+        let (with, without) = (failing(true), failing(false));
+        assert_eq!(with[0], 0.0, "{with:?}");
+        assert!(with[1] > without[1], "{with:?} {without:?}");
+        assert_eq!(with[2], without[2], "{with:?} {without:?}");
     }
 
     #[test]
