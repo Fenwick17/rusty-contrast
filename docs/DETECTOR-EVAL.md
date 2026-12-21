@@ -4479,3 +4479,35 @@ truth: worked out again now it is the same to the last digit, except grad2, whos
 | P3 v | 75 | hand | 110,080 | 11.43 | 5.46 | 0.00% | PASS | 0.00% | PASS |
 
 - **True verdicts of the copies:** P3 v PASS at both limits (8 verdicts); every other copy FAIL at both (80). With the pictures as they are (44 verdicts, P3 v PASS on 4), 132 in all: 12 PASS and 120 FAIL.
+
+### Rule 6 truth, written down before scoring (2026-12-21)
+
+Rules 1 to 5 held (result below). The set `gradient-large-held-out` was drawn once with the generator of 57ec4bb (630 pictures, 3,780 boxes) and not opened. Its truth is from `cases.json`
+alone. The true tallest letter of each font and capital, with its size class:
+
+| Font | 32 px | 48 px | 60 px | 72 px | 96 px | 128 px |
+|---|---|---|---|---|---|---|
+| mono | 31 (small) | 48 (small) | 62 (near) | 74 (large) | 99 (large) | 133 (large) |
+| bold-serif | 35 (small) | 50 (small) | 64 (near) | 77 (large) | 101 (large) | 136 (large) |
+| sans | 34 (small) | 50 (small) | 62 (near) | 76 (large) | 101 (large) | 134 (large) |
+| heavy | 33 (small) | 51 (small) | 63 (near) | 75 (large) | 99 (large) | 133 (large) |
+| script | 35 (small) | 53 (small) | 67 (near) | 80 (large) | 107 (large) | 145 (large) |
+
+True verdicts of the boxes of the typed fills (`subtle`, `vertical`, `sideways`, `vanish`); each box is checked as PNG and JPEG:
+
+| Class | Group | True PASS boxes | True FAIL boxes |
+|---|---|---|---|
+| small | readable | 360 | 0 |
+| small | low | 18 | 162 |
+| near | readable | 180 | 0 |
+| near | low | 10 | 80 |
+| large | readable | 540 | 0 |
+| large | low | 30 | 240 |
+| large | trap | 27 | 423 |
+
+
+- **Checks:** 4,140 typed as drawn, and 360 readable neat checks typed backwards.
+- **PASS rule:** 180 large readable neat checks, all truly PASS; at least 162 must PASS.
+- **Wrong FAIL rule:** 1,440 large and near readable checks, all truly PASS; at most 28 may FAIL.
+- **Small:** 1,200 checks (1,080 as drawn, 120 backwards), all must be CAN'T CONFIRM.
+- Every near class is 62 to 67 px, so no near picture is under H by more than 2 px; the 60 px capitals of the script font reach 67.
