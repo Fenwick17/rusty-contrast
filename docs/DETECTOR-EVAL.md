@@ -4511,3 +4511,10 @@ True verdicts of the boxes of the typed fills (`subtle`, `vertical`, `sideways`,
 - **Wrong FAIL rule:** 1,440 large and near readable checks, all truly PASS; at most 28 may FAIL.
 - **Small:** 1,200 checks (1,080 as drawn, 120 backwards), all must be CAN'T CONFIRM.
 - Every near class is 62 to 67 px, so no near picture is under H by more than 2 px; the 60 px capitals of the script font reach 67.
+
+### Result (2026-12-21): every rule holds
+
+Rules 1 to 5 hold as forecast: no wrong PASS, all 12 existing result files byte for byte the same as `main`, 132 of 132 photo verdicts within every limit (copies against their own truth), 0 of 132
+swapped checks judged, and on the design sets 60 of 60 and 59 of 60 large readable neat boxes PASS with 0 of 360 wrong FAIL each, every small check CAN'T CONFIRM. Rule 6 holds on
+`gradient-large-held-out`: no wrong PASS, 175 of 180 large readable neat checks PASS, 2 of 1,440 large and near readable checks wrong FAIL, every small check CAN'T CONFIRM, and 0 of 360 backwards
+checks judged. Outside the rules: 42 wrong FAILs in the low group, all `word` boxes on `vanish`. Numbers: `docs/GRADIENT-TYPED-LARGE-RESULT.md`.

@@ -125,7 +125,9 @@ rule is Adam's pending decision).
    over 4 px) are never confirmed. There is no gradient picker. Adam reversed the
    decision against one on 2026-12-20 (decision "Typed gradients"), but both registered rounds
    failed and were reverted (`docs/GRADIENT-G1-RESULT.md`, `docs/GRADIENT-G1B-RESULT.md`), so
-   typed gradients have stopped.
+   those rounds stopped. **Typed gradients for large letters only** (letters at least 64 px tall in the
+   image; smaller is "CAN'T CONFIRM", `gradient_text_too_small`) held every registered rule on 2026-12-21
+   (`docs/GRADIENT-TYPED-LARGE-RESULT.md`); core, WASM, CLI and areas file are built, the page is not yet.
    A gradient found from an estimate is shown as two colours and a "weakest part" sentence, never
    as one colour; "Not a gradient: use one colour" changes only the display (`docs/GRADIENT-G2-RESULT.md`).
    When clouds or other things stand out too, the one colour that forms a clean line
