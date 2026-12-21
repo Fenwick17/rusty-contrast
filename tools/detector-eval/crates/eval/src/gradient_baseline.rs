@@ -209,13 +209,21 @@ fn picture(repo_root: &Path, dir: &Path, case: &Case) -> Result<Vec<Scored>> {
     Ok(scored)
 }
 
-/// Score the pictures in `dir` and write `gradient-baseline.json`.
+/// Score the pictures in `dir` and write `gradient-baseline.json`, or with
+/// `held_out` those of `truth-held-out.json` and `gradient-baseline-held-out.json`.
 ///
 /// # Errors
 ///
 /// Returns an error if the truth, a picture or an areas file cannot be read.
-pub fn run(repo_root: &Path, dir: &Path) -> Result<()> {
-    let truth = repo_root.join("target/detector-eval/gradient-baseline/truth.json");
+pub fn run(repo_root: &Path, dir: &Path, held_out: bool) -> Result<()> {
+    let (truth, name) = if held_out {
+        ("truth-held-out.json", "gradient-baseline-held-out.json")
+    } else {
+        ("truth.json", "gradient-baseline.json")
+    };
+    let truth = repo_root
+        .join("target/detector-eval/gradient-baseline")
+        .join(truth);
     let truth = std::fs::read_to_string(truth).context("run gradient-truth.py first")?;
     let cases: Vec<Case> = serde_json::from_str(&truth)?;
     let scored = std::thread::scope(|scope| {
@@ -251,7 +259,7 @@ pub fn run(repo_root: &Path, dir: &Path) -> Result<()> {
         }
     }
     tally.print();
-    write(repo_root, "gradient-baseline.json", &scored)
+    write(repo_root, name, &scored)
 }
 
 #[cfg(test)]

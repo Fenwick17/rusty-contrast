@@ -6,8 +6,6 @@
 //! numbers are a little off (`4.2 - 4.0` is just over `0.2`), so the
 //! comparisons allow [`ROUNDING`]. Shares of counts are worked out in whole
 //! numbers, so they need no allowance.
-//!
-//! Only the tests use this until the typed route of the evaluation is built.
 
 /// How far a difference of floating point numbers may be off.
 pub const ROUNDING: f64 = 1e-9;

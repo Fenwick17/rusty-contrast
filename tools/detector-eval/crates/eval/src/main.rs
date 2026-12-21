@@ -21,11 +21,10 @@ mod confirm_limit;
 mod edge_band;
 mod gradient;
 mod gradient_baseline;
+mod gradient_typed;
 mod local_box_diagnostic;
 mod ratio_audit;
 mod report;
-// Only its tests use it until the typed gradient route is built.
-#[cfg(test)]
 mod rule_limits;
 mod score;
 mod tally;
@@ -115,13 +114,32 @@ fn main() -> Result<()> {
         return edge_band::run_sets(&repo_root).context("edge band on drawn sets");
     }
 
-    // `--gradient-baseline <folder>` scores gradient text on photos, after gradient-truth.py.
+    // `--gradient-baseline <folder>` scores gradient text on photos, after gradient-truth.py,
+    // and with `--held-out` the pictures of gradient-truth.py `held-out`.
     if let Some(index) = std::env::args().position(|arg| arg == "--gradient-baseline") {
         let dir = std::env::args()
             .nth(index + 1)
             .context("--gradient-baseline needs a folder")?;
-        return gradient_baseline::run(&repo_root, std::path::Path::new(&dir))
+        let held_out = std::env::args().any(|arg| arg == "--held-out");
+        return gradient_baseline::run(&repo_root, std::path::Path::new(&dir), held_out)
             .context("gradient baseline");
+    }
+
+    // `--gradient-typed <folder>` scores typed gradients on the 11 gradient photos,
+    // after gradient-truth.py with and without `held-out`, each also with `copies`;
+    // `--gradient-typed-sets` the drawn design sets, and with `--held-out` the set
+    // gradient-large-held-out.
+    if let Some(index) = std::env::args().position(|arg| arg == "--gradient-typed") {
+        let dir = std::env::args()
+            .nth(index + 1)
+            .context("--gradient-typed needs a folder")?;
+        return gradient_typed::run(&repo_root, std::path::Path::new(&dir))
+            .context("typed gradients");
+    }
+    if std::env::args().any(|arg| arg == "--gradient-typed-sets") {
+        let held_out = std::env::args().any(|arg| arg == "--held-out");
+        return gradient_typed::run_sets(&repo_root, held_out)
+            .context("typed gradients on drawn sets");
     }
 
     // `--thin-truth <folder>` compares the app with the true background of thin text.
