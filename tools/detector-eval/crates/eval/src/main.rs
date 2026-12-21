@@ -24,6 +24,9 @@ mod gradient_baseline;
 mod local_box_diagnostic;
 mod ratio_audit;
 mod report;
+// Only its tests use it until the typed gradient route is built.
+#[cfg(test)]
+mod rule_limits;
 mod score;
 mod tally;
 mod thin_truth;
