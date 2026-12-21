@@ -99,8 +99,8 @@ the 5th percentile instead). Any change needs Adam's decision.
 Adam's own local picture "LWS2-Finale" (1920x1080, not in the repo). One area:
 x 1050, y 524, 771 x 283, angle -5, colour `#f98700` (estimated), threshold 4.5,
 text tolerance 12, edge radius 2, max failing 5%. Gradient text, orange at the
-top and red at the bottom, with a soft dark shadow, on a dark road. The areas
-file was not at the given path, so the values above were used as given.
+top and red at the bottom, with a soft dark shadow, on a dark road. These are
+the values in Adam's areas file for the picture (rerun against the file: identical results).
 
 The core was run on the file's pixels from a scratch copy outside the repo with
 a probe that records, for each measured pixel, the text colour it is compared
