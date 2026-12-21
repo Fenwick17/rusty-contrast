@@ -4358,3 +4358,10 @@ and 75 are scored against the truth of the picture as it is, as before. The draw
   fails, so this moves its failing share little. The method is kept as registered and this is reported.
 - **Found on the way:** the clean `grad2.jpg` was changed after the truth of gradN and grad2 was written down (258c75c). With it, grad2 lines up, and its truth moves by at most 0.011 points of failing
   share, 0.0015 of typical and nothing of worst; no verdict changes. Rules 3 and 4 used the committed truth, as G1 did.
+
+### Result of G1b (2026-12-21): the held-out rule missed, so it does not ship
+
+Rules 1 to 5 hold, as forecast: no wrong PASS, the existing sets byte for byte the same, 72 of 72 photo verdicts within every limit, the wrong way round always caught, and PASS on 109 of 120
+readable neat boxes with 7 of 720 wrong FAILs. Rule 6 fails twice. On the photos every verdict is right and there is no wrong PASS, but P3 v saved again at 90 and 75 has a worst ratio 0.14 to 0.17
+off (8 checks). On `gradient-held-out` only 84 of 120 readable neat boxes pass (70.0%): small letters drop to 14 of 30 as PNG and 11 of 30 as JPEG. The code is reverted (last in 6ba2c71). This was
+the last round, so typed gradients stop. Numbers: `docs/GRADIENT-G1B-RESULT.md`.

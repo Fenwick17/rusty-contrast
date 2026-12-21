@@ -744,6 +744,7 @@ Design: `docs/GRADIENT-TYPED-DESIGN.md`. Rules and results: "Typed gradients (G1
 - **Why.** 18 of 36 checks in `docs/GRADIENT-BASELINE.md` had no result, because the colour was only Low. Typing the gradient is the way round that.
 - **What does not change.** The photo flow stays automatic, and a gradient that the app finds is still followed without any typing. An area with one colour works as before.
 - **Order.** The core, WASM and command line first, scored by the registered rules. The page only if every rule holds. If one fails, the code is taken out again.
+- **Stopped (2026-12-21).** The second and last round (option A, colour lost to the surroundings) held rules 1 to 5 but missed the held-out rule: on unseen drawn text only 70% of the readable neat boxes pass, because small letters drop. It was taken out again: `docs/GRADIENT-G1B-RESULT.md`. There is no third round, so an area keeps one colour.
 - **Not built (2026-12-20).** The first version missed two of its rules, on small text in JPEGs, and was taken out again: `docs/GRADIENT-G1-RESULT.md`. The decision itself still stands; what comes next waits for Adam.
 
 ## Showing a found gradient (2026-12-20)
