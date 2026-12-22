@@ -240,7 +240,7 @@ Not scheduled. Revisit after Slice 5c.
 - CLI integration tests for exit codes 0, 1, 2; error cases leave no output files and leave inputs untouched
 - Property tests: ratio always in [1, 21]; swapping foreground and background gives the same ratio; results stable across `--alpha-cutoff` on anti-aliased input
 - Palette property tests: shares in [0, 1], shares sum to at most 1, pixel counts sum to at most width x height, output length at most `max_colours`, and the order is non-increasing
-- Mutation testing: the "Mutation tests" workflow on GitHub tests every mutant in the changed core files of a pull request and must report zero missed
+- Mutation testing: the "Mutation tests" workflow on GitHub tests the core lines a pull request changes (advisory), and the whole workspace every week, where surviving mutants are reviewed
 - Real-world golden fixture checked by hand against WebAIM
 
 ## Risks to keep in mind
