@@ -3,6 +3,8 @@ import {
   HANDLES,
   UNSET_PICKER_COLOUR,
   adjustAreaForKey,
+  areaName,
+  canMeasure,
   clampArea,
   colourForPicker,
   handlePositions,
@@ -30,6 +32,22 @@ import { mapDownloadError } from './detector-helpers.js';
 import { initDetectorUi } from './detector-ui.js';
 import { friendlyError } from './errors.js';
 import { foundGradient, gradientWords } from './explain.js';
+import {
+  GRADIENT_COLOUR_ERROR,
+  GRADIENT_DIRECTIONS,
+  GRADIENT_HINT,
+  applyGradient,
+  editGradient,
+  endLabel,
+  gradientErrors,
+  gradientSetWords,
+  leaveGradient,
+  loadedGradient,
+  movedWithGradient,
+  openGradient,
+  swapGradient,
+  usesGradient,
+} from './gradient.js';
 import { foundMessage, freeRect, overlapFor, splitFound } from './find-text.js';
 import {
   createBadge,
@@ -304,7 +322,9 @@ function applyLoadedSettings(settings) {
 /** Replace the current areas with a validated file and re-run the analysis. */
 function applyLoadedAreas(result) {
   cancelAllEstimates();
-  state.areas = result.areas.map((area, index) => ({ id: index + 1, ...area }));
+  state.areas = result.areas.map((area, index) =>
+    loadedGradient({ id: index + 1, ...area }),
+  );
   state.nextId = nextAreaId(state.areas);
   state.selectedId = state.areas[0]?.id ?? null;
   state.rowClosed = true;
@@ -337,11 +357,11 @@ function areaById(id) {
 
 /** Where an area is in the report, or -1 when it has not been measured. */
 function reportIndexFor(area) {
-  return hasTextColour(area) ? state.reportIds.indexOf(area.id) : -1;
+  return canMeasure(area) ? state.reportIds.indexOf(area.id) : -1;
 }
 
 function statusForArea(area) {
-  if (!hasTextColour(area)) {
+  if (!canMeasure(area)) {
     return 'unverified';
   }
   return state.report?.areas?.[reportIndexFor(area)]?.status ?? 'unknown';
@@ -350,8 +370,8 @@ function statusForArea(area) {
 /**
  * The report to show in the overall badge and summary.
  *
- * The core report only covers areas with a text colour. Areas whose colour is
- * not set, or not measured yet, are shown as unverified here, so the overall
+ * The core report only covers areas with a text colour or a gradient. Areas with
+ * neither, or not measured yet, are shown as unverified here, so the overall
  * result never claims a pass for an area that was not measured. A measured
  * result the core could not confirm (its "unverified") is shown as
  * "unconfirmed", the same words as an estimated colour that cannot be
@@ -360,7 +380,7 @@ function statusForArea(area) {
 function reportForDisplay() {
   if (state.report) {
     const statuses = state.areas.map((area) => {
-      if (!hasTextColour(area)) {
+      if (!canMeasure(area)) {
         return 'unverified';
       }
       const status = statusForArea(area);
@@ -391,7 +411,7 @@ function reportForDisplay() {
   }
   if (
     state.areas.length > 0 &&
-    state.areas.every((area) => !hasTextColour(area))
+    state.areas.every((area) => !canMeasure(area))
   ) {
     return {
       status: 'unverified',
@@ -530,6 +550,14 @@ function announceEstimate(message, { onAnnounce = null } = {}) {
   pendingEstimateAnnouncement = message;
   pendingEstimateAfter = onAnnounce;
   scheduleEstimateAnnouncement();
+}
+
+/** Forget an estimate message about an area whose colours were just set. */
+function dropEstimateAnnouncement(name) {
+  if (pendingEstimateAnnouncement?.startsWith(`${name}:`)) {
+    pendingEstimateAnnouncement = null;
+    pendingEstimateAfter = null;
+  }
 }
 
 function scheduleEstimateAnnouncement() {
@@ -978,6 +1006,16 @@ function applySwatch(colour) {
     return;
   }
   const index = state.areas.findIndex((current) => current.id === area.id);
+  if (area.gradientForm) {
+    // The one colour field is not shown, so the swatch goes to the gradient.
+    const end = area.gradientForm.last;
+    updateArea(editGradient(area, end, colour, { commit: true }));
+    render();
+    scheduleAnalysis();
+    const label = endLabel(end, area.gradientForm.direction).toLowerCase();
+    announce(`Area ${index + 1} ${label} set to ${colour}`, { immediate: true });
+    return;
+  }
   cancelEstimate(area.id);
   updateArea({
     ...area,
@@ -1038,11 +1076,13 @@ function confirmColour(areaId) {
     colourSuggested: false,
     colourCandidates: [],
     thinText: false,
+    gradientForm: null,
   });
   const item = areaList.querySelector(`li[data-area-id="${areaId}"]`);
-  const field = item?.querySelector('[data-field="colour"]');
+  // The field can be hidden behind the gradient fields.
+  syncGradient(item, areaById(areaId));
   // Move focus before the button is removed, so it is never lost.
-  field?.focus();
+  item.querySelector('[data-field="colour"]').focus();
   render();
   scheduleAnalysis({ immediate: true });
   announce(`Area ${index + 1} text colour confirmed as ${area.colour}.`, {
@@ -1068,6 +1108,98 @@ function useOneColour(areaId) {
     ?.focus();
   const index = state.areas.findIndex((current) => current.id === areaId);
   announce(`Area ${index + 1} now uses one text colour.`, { immediate: true });
+}
+
+/** "Area 2", by id: moving the focus replaces the area object. */
+function nameOf(areaId) {
+  return areaName(state.areas.findIndex((area) => area.id === areaId));
+}
+
+/** One control of an area's gradient fields. */
+function gradientField(areaId, field) {
+  return areaList.querySelector(
+    `li[data-area-id="${areaId}"] [data-field="gradient-${field}"]`,
+  );
+}
+
+/**
+ * Show the gradient fields in place of the one colour. The area keeps its colour
+ * and its result until "Use these colours". Not announced: the focus moves to
+ * the start colour, which reads the group.
+ */
+function setGradient(areaId) {
+  const area = areaById(areaId);
+  if (!area || area.gradientForm) {
+    return;
+  }
+  const found = foundGradient(area, state.report?.areas?.[reportIndexFor(area)]);
+  updateArea(openGradient(area, found));
+  render();
+  gradientField(areaId, 'from').focus();
+}
+
+/** Check the area against the two colours, or show which one is not valid. */
+function useGradient(areaId) {
+  const area = areaById(areaId);
+  if (!area?.gradientForm) {
+    return;
+  }
+  const next = applyGradient(area);
+  updateArea(next);
+  if (!usesGradient(next)) {
+    render();
+    gradientField(areaId, gradientErrors(next).from ? 'from' : 'to').focus();
+    return;
+  }
+  cancelEstimate(areaId);
+  const name = nameOf(areaId);
+  dropEstimateAnnouncement(name);
+  // The button goes, so move the focus first.
+  gradientField(areaId, 'from').focus();
+  render();
+  scheduleAnalysis({ immediate: true });
+  announce(`${name} ${gradientSetWords(next.gradient)}`, { immediate: true });
+}
+
+/** Swap the two colours. The button is in the result, which then goes. */
+function swapGradientColours(areaId) {
+  const area = areaById(areaId);
+  if (!area?.gradientForm) {
+    return;
+  }
+  const next = swapGradient(area);
+  updateArea(next);
+  gradientField(areaId, 'from').focus();
+  render();
+  scheduleAnalysis({ immediate: true });
+  announce(`${nameOf(areaId)} gradient colours swapped.`, {
+    immediate: true,
+  });
+}
+
+/**
+ * Go back from the gradient fields to the one colour the area had, or none. The
+ * check still follows a gradient that it sees, which the result then says.
+ */
+function stopGradient(areaId) {
+  const area = areaById(areaId);
+  if (!area?.gradientForm) {
+    return;
+  }
+  const next = leaveGradient(area);
+  updateArea(next);
+  render();
+  areaList
+    .querySelector(`li[data-area-id="${areaId}"] [data-field="colour"]`)
+    ?.focus();
+  scheduleAnalysis({ immediate: true });
+  if (movedWithGradient(area)) {
+    // An estimate from before the move was for another box.
+    scheduleEstimate(areaId);
+  }
+  announce(`${nameOf(areaId)} now uses one text colour.`, {
+    immediate: true,
+  });
 }
 
 /** The candidate hex colours from an estimate, in score order. */
@@ -1184,7 +1316,8 @@ async function runEstimate(areaId, { explicit = false } = {}) {
   if (!before || !image) {
     return;
   }
-  const userColour = hasTextColour(before) && !before.colourEstimated;
+  const userColour =
+    usesGradient(before) || (hasTextColour(before) && !before.colourEstimated);
   if (!explicit && userColour) {
     return;
   }
@@ -1194,6 +1327,8 @@ async function runEstimate(areaId, { explicit = false } = {}) {
     !area ||
     state.image !== image ||
     area.colour !== before.colour ||
+    area.gradient !== before.gradient ||
+    usesGradient(area) !== usesGradient(before) ||
     area.colourEstimated !== before.colourEstimated
   ) {
     return;
@@ -1218,7 +1353,10 @@ async function runEstimate(areaId, { explicit = false } = {}) {
     const textColours = estimate.text_colours ?? null;
     // The button asks for a new answer, so it also takes back "use one colour".
     const oneColour = !explicit && area.oneColour === true;
+    // It shows its answer too, so it closes the gradient fields.
+    const closes = explicit && Boolean(area.gradientForm);
     const changed =
+      closes ||
       area.colour !== nextColour ||
       JSON.stringify(area.textColours ?? null) !== JSON.stringify(textColours) ||
       (area.oneColour === true) !== oneColour ||
@@ -1235,11 +1373,18 @@ async function runEstimate(areaId, { explicit = false } = {}) {
         thinText: false,
         textColours,
         oneColour,
+        ...(closes ? { gradient: null, gradientForm: null } : {}),
       });
       render();
       scheduleAnalysis();
     }
-    const replaced = explicit && userColour ? area.colour : null;
+    const typedGradient =
+      closes && Boolean(area.gradientForm.from || area.gradientForm.to);
+    const replaced = typedGradient
+      ? GRADIENT_COLOURS
+      : explicit && userColour
+        ? area.colour
+        : null;
     // An earlier answer may have been dropped because the box moved.
     const unsaid = unsaidColours.delete(areaId);
     if (explicit || changed || unsaid) {
@@ -1293,6 +1438,9 @@ async function runEstimate(areaId, { explicit = false } = {}) {
   }
 }
 
+/** What an estimate replaced, when it was the two colours of a gradient. */
+const GRADIENT_COLOURS = 'the gradient colours';
+
 /** Areas whose estimated colour was not announced because the box moved. */
 const unsaidColours = new Set();
 
@@ -1320,7 +1468,8 @@ function announceColour(areaId, estimated, { explicit, replaced }) {
   );
   let message;
   if (gradient) {
-    message = `${replaced ? 'text colour replaced, ' : ''}gradient text found, ${gradient}`;
+    const old = replaced === GRADIENT_COLOURS ? 'gradient colours' : 'text colour';
+    message = `${replaced ? `${old} replaced, ` : ''}gradient text found, ${gradient}`;
   } else {
     message = replaced
       ? `replaced ${replaced} with estimated ${colour}`
@@ -1781,6 +1930,7 @@ function rebuildList() {
       gradientHeading,
       gradientColours,
       gradientMarker,
+      gradientButton('set-gradient', 'Set gradient colours', index),
       oneColour,
     );
 
@@ -1818,6 +1968,8 @@ function rebuildList() {
       gradient,
       thinNote,
       suggestions,
+      gradientButton('set-gradient', 'Set gradient colours', index),
+      createGradientFields(area, index),
     );
     controls.append(colourWrap);
 
@@ -1859,6 +2011,130 @@ function rebuildList() {
     item.append(header, reason, failNote, body);
     areaList.append(item);
   });
+}
+
+/** A button of the gradient fields. Its name says which area it is for. */
+function gradientButton(action, label, index) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.dataset.action = action;
+  const area = document.createElement('span');
+  area.className = 'visually-hidden';
+  area.textContent = ` (Area ${index + 1})`;
+  button.append(label, area);
+  return button;
+}
+
+/**
+ * The fields for the two colours and the direction of a gradient, hidden until
+ * "Set gradient colours". `syncGradientFields` fills them in and names them.
+ */
+function createGradientFields(area, index) {
+  const id = `area-${area.id}-gradient`;
+  const group = document.createElement('fieldset');
+  group.className = 'gradient-typed';
+  group.dataset.role = 'gradient-typed';
+  group.setAttribute('aria-describedby', `${id}-hint`);
+  group.hidden = true;
+  const legend = document.createElement('legend');
+  const legendArea = document.createElement('span');
+  legendArea.className = 'visually-hidden';
+  legendArea.textContent = `Area ${index + 1} `;
+  legend.append(legendArea, 'Gradient text colours');
+  const hint = document.createElement('p');
+  hint.className = 'help';
+  hint.id = `${id}-hint`;
+  hint.textContent = GRADIENT_HINT;
+  const marker = document.createElement('p');
+  marker.className = 'colour-estimated-marker';
+  marker.dataset.role = 'gradient-from-image';
+  marker.id = `${id}-from-image`;
+  marker.textContent = 'Read from the image. Check them.';
+
+  const directionRow = document.createElement('div');
+  directionRow.className = 'gradient-typed-field';
+  const directionLabel = document.createElement('label');
+  directionLabel.htmlFor = `${id}-direction`;
+  directionLabel.textContent = 'Direction';
+  const direction = document.createElement('select');
+  direction.id = `${id}-direction`;
+  direction.dataset.field = 'gradient-direction';
+  direction.setAttribute('aria-label', `Area ${index + 1} gradient direction`);
+  direction.append(
+    ...GRADIENT_DIRECTIONS.map(({ value, label }) => new Option(label, value)),
+  );
+  directionRow.append(directionLabel, direction);
+
+  const colourRows = ['from', 'to'].map((end) => {
+    const row = document.createElement('div');
+    row.className = 'gradient-typed-field';
+    const label = document.createElement('label');
+    label.htmlFor = `${id}-${end}`;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.id = `${id}-${end}`;
+    input.dataset.field = `gradient-${end}`;
+    input.spellcheck = false;
+    input.autocomplete = 'off';
+    input.placeholder = 'Not set';
+    const picker = document.createElement('input');
+    picker.type = 'color';
+    picker.dataset.field = `gradient-${end}-picker`;
+    const error = document.createElement('p');
+    error.className = 'field-error';
+    error.id = `${id}-${end}-error`;
+    error.textContent = GRADIENT_COLOUR_ERROR;
+    error.hidden = true;
+    row.append(label, input, picker, error);
+    return row;
+  });
+
+  const buttons = document.createElement('div');
+  buttons.className = 'gradient-typed-buttons';
+  buttons.append(
+    gradientButton('use-gradient', 'Use these colours', index),
+    gradientButton('stop-gradient', 'Not a gradient: use one colour', index),
+  );
+  group.append(legend, hint, marker, directionRow, ...colourRows, buttons);
+  return group;
+}
+
+/** Show an area's gradient, as typed, in its fields. */
+function syncGradientFields(group, area, index) {
+  const { direction, fromImage, applied } = area.gradientForm;
+  const errors = gradientErrors(area);
+  const name = `Area ${index + 1}`;
+  const marker = group.querySelector('[data-role="gradient-from-image"]');
+  marker.hidden = !fromImage;
+  group.querySelector('[data-field="gradient-direction"]').value = direction;
+  group.querySelector('[data-action="use-gradient"]').hidden = applied;
+  for (const end of ['from', 'to']) {
+    const label = endLabel(end, direction);
+    const spoken = `${name} ${label.toLowerCase()}`;
+    const input = group.querySelector(`[data-field="gradient-${end}"]`);
+    input.labels[0].textContent = label;
+    input.setAttribute('aria-label', `${spoken}, hex`);
+    renderColourInput(input, area.gradientForm[end]);
+    const error = document.getElementById(`${input.id}-error`);
+    error.hidden = !errors[end];
+    if (errors[end]) {
+      input.setAttribute('aria-invalid', 'true');
+    }
+    input.setAttribute(
+      'aria-describedby',
+      ['colour-help', fromImage && marker.id, errors[end] && error.id]
+        .filter(Boolean)
+        .join(' '),
+    );
+    const picker = group.querySelector(`[data-field="gradient-${end}-picker"]`);
+    const colour = normaliseColour(area.gradientForm[end]);
+    renderColourInput(picker, colour ?? UNSET_PICKER_COLOUR);
+    picker.classList.toggle('not-set', colour === null);
+    picker.setAttribute(
+      'aria-label',
+      `${spoken} picker${colour === null ? ', not set' : ''}`,
+    );
+  }
 }
 
 const ANGLE_ERROR = 'Enter a number of degrees from -180 to 180.';
@@ -2081,6 +2357,13 @@ function syncList(skipInput) {
       );
     }
 
+    if (area.gradientForm) {
+      syncGradientFields(
+        item.querySelector('[data-role="gradient-typed"]'),
+        area,
+        index,
+      );
+    }
     syncGradient(item, area);
 
     const result = item.querySelector('[data-role="result"]');
@@ -2112,18 +2395,30 @@ function syncList(skipInput) {
 }
 
 /**
- * Show the two colours of a found gradient in place of the one colour field, or
- * the field again. A colour the user is typing is left alone, and focus moves to
+ * Show the gradient fields, the two colours of a found gradient or the one
+ * colour field: always one of the three. A colour the user is typing is left alone, and focus moves to
  * what replaces a focused control.
  */
 function syncGradient(item, area) {
   const group = item.querySelector('[data-role="gradient-found"]');
   const field = item.querySelector('[data-field="colour"]');
   const picker = item.querySelector('[data-field="colour-picker"]');
+  const typed = item.querySelector('[data-role="gradient-typed"]');
+  const setButton = item.querySelector('.colour-field > [data-action="set-gradient"]');
   const active = document.activeElement;
-  const inField = active === field || active === picker;
+  if (area.gradientForm) {
+    typed.hidden = false;
+    if (typed.parentElement.contains(active) && !typed.contains(active)) {
+      typed.querySelector('[data-field="gradient-from"]').focus();
+    }
+    for (const element of typed.parentElement.children) {
+      element.hidden = element !== typed;
+    }
+    return;
+  }
+  const inField = active === field || active === picker || typed.contains(active);
   const colours =
-    inField && hasUnrenderedEdit(active)
+    (active === field || active === picker) && hasUnrenderedEdit(active)
       ? null
       : foundGradient(area, state.report?.areas?.[reportIndexFor(area)]);
   const single = [field.labels[0], field, picker];
@@ -2136,21 +2431,24 @@ function syncGradient(item, area) {
     );
     group.hidden = false;
     if (inField) {
-      group.querySelector('button').focus();
+      group.querySelector('[data-action="one-colour"]').focus();
+    } else if (active === setButton) {
+      group.querySelector('[data-action="set-gradient"]').focus();
     }
     const marker = item.querySelector('[data-role="colour-estimated"]');
-    for (const element of [...single, marker]) {
+    for (const element of [...single, marker, setButton, typed]) {
       element.hidden = true;
     }
     return;
   }
-  for (const element of single) {
+  for (const element of [...single, setButton]) {
     element.hidden = false;
   }
-  if (group.contains(active)) {
+  if (group.contains(active) || typed.contains(active)) {
     field.focus();
   }
   group.hidden = true;
+  typed.hidden = true;
 }
 
 /**
@@ -2312,9 +2610,9 @@ function withoutOldThinNote(area, nextArea) {
 
 function buildRequest() {
   const request = {
-    // Areas without a text colour are not measured: no colour is guessed for
-    // them. The report's area list is this coloured subset, in order.
-    areas: state.areas.filter(hasTextColour).map(requestArea),
+    // Areas without a text colour or a gradient are not measured: no colour is
+    // guessed for them. The report's area list is this subset, in order.
+    areas: state.areas.filter(canMeasure).map(requestArea),
     threshold: largeTextInput.checked ? 3.0 : 4.5,
   };
 
@@ -2421,7 +2719,7 @@ async function runAnalysis() {
   }
 
   const json = JSON.stringify(request);
-  const ids = state.areas.filter(hasTextColour).map((area) => area.id);
+  const ids = state.areas.filter(canMeasure).map((area) => area.id);
   if (json === state.lastRequest?.json && ids.join() === state.lastRequest.ids.join()) {
     return;
   }
@@ -2547,6 +2845,11 @@ function handleAreaInput(event, commit) {
     return;
   }
 
+  if (field.startsWith('gradient-')) {
+    handleGradientInput(target, area, commit);
+    return;
+  }
+
   if (field === 'angle') {
     handleAngleInput(target, area, commit);
     return;
@@ -2569,6 +2872,31 @@ function handleAreaInput(event, commit) {
   scheduleEstimate(area.id);
   render({ skipInput: commit ? null : target });
   scheduleAnalysis({ immediate: commit });
+}
+
+/**
+ * Apply one of the gradient fields. Before "Use these colours" only the fields
+ * change. An invalid colour is reported when the field is left, because its
+ * error appears after the focus has moved on.
+ */
+function handleGradientInput(target, area, commit) {
+  if (!area.gradientForm) {
+    // A field that was being edited is left because the fields are closing.
+    return;
+  }
+  const [, field] = target.dataset.field.split('-');
+  const next = editGradient(area, field, target.value, { commit });
+  updateArea(next);
+  render();
+  if (next.gradient !== area.gradient) {
+    scheduleAnalysis({ immediate: commit });
+  }
+  if (commit && gradientErrors(next)[field]) {
+    const label = endLabel(field, next.gradientForm.direction).toLowerCase();
+    announce(`${nameOf(area.id)} ${label}: ${GRADIENT_COLOUR_ERROR}`, {
+      immediate: true,
+    });
+  }
 }
 
 /**
@@ -2787,6 +3115,33 @@ areaList.addEventListener('click', (event) => {
     confirmColour(id);
   } else if (button.dataset.action === 'one-colour') {
     useOneColour(id);
+  } else if (button.dataset.action === 'set-gradient') {
+    setGradient(id);
+  } else if (button.dataset.action === 'use-gradient') {
+    useGradient(id);
+  } else if (button.dataset.action === 'swap-gradient') {
+    swapGradientColours(id);
+  } else if (button.dataset.action === 'stop-gradient') {
+    stopGradient(id);
+  }
+});
+
+// Pressing the mouse on a button leaves the field being edited, which can show an
+// error, move the button and lose the click. The buttons read what is typed, so
+// the field keeps the focus until the click.
+areaList.addEventListener('mousedown', (event) => {
+  if (event.target.closest('.gradient-typed-buttons button')) {
+    event.preventDefault();
+  }
+});
+
+// A palette swatch goes to the gradient colour that was used last.
+areaList.addEventListener('focusin', (event) => {
+  const [, end] =
+    /^gradient-(from|to)/.exec(event.target.dataset?.field ?? '') ?? [];
+  const area = areaById(Number(event.target.closest('li')?.dataset.areaId));
+  if (end && area?.gradientForm) {
+    updateArea({ ...area, gradientForm: { ...area.gradientForm, last: end } });
   }
 });
 

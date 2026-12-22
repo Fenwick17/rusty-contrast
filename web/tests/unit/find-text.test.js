@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { areasOverlap, foundMessage, freeRect, splitFound } from '../../find-text.js';
+import { areasOverlap, foundMessage, freeRect, overlapFor, splitFound } from '../../find-text.js';
 
 const box = (x, y, width, height) => ({ x, y, width, height });
 
@@ -97,4 +97,15 @@ test('with no free space the new area covers the image', () => {
     freeRect([box(0, 0, 400, 200)], 400, 200),
     box(0, 0, 400, 200),
   );
+});
+
+test('an area with a gradient is measured, so its overlap counts', () => {
+  const gradient = { from: '#ffffff', to: '#ffcc00', direction: 'top_to_bottom' };
+  const box = { x: 0, y: 0, width: 10, height: 10 };
+  const areas = [
+    { id: 1, ...box, colour: null, gradient },
+    { id: 2, ...box, colour: '#000000' },
+  ];
+  assert.deepEqual(overlapFor(areas, 1), [1, 2]);
+  assert.deepEqual(overlapFor(areas, 2), [1, 2]);
 });

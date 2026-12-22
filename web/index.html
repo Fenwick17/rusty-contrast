@@ -22,6 +22,7 @@
     <link rel="modulepreload" href="./errors.js" />
     <link rel="modulepreload" href="./explain.js" />
     <link rel="modulepreload" href="./find-text.js" />
+    <link rel="modulepreload" href="./gradient.js" />
     <link rel="modulepreload" href="./results.js" />
     <style>
       /* A component's own display rule must never show a hidden element. */
@@ -912,7 +913,60 @@
       }
 
       .gradient-found button {
-        margin-top: 0.25rem;
+        margin: 0.25rem 0.25rem 0 0;
+      }
+
+      /* A fieldset is as wide as its content unless told otherwise, which
+         would push a 320 px page sideways. */
+      .gradient-typed {
+        flex-basis: 100%;
+        margin: 0;
+        min-width: 0;
+        padding: 0.5rem 0.75rem 0.75rem;
+      }
+
+      .gradient-typed p {
+        margin: 0 0 0.5rem;
+      }
+
+      /* Each label is on its own line, with its field and picker under it. */
+      .gradient-typed-field {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.25rem 0.5rem;
+        margin-bottom: 0.5rem;
+      }
+
+      .gradient-typed-field label,
+      .gradient-typed-field .field-error {
+        flex-basis: 100%;
+      }
+
+      .gradient-typed-field .field-error {
+        margin: 0;
+      }
+
+      .gradient-typed select {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 0.5rem;
+        color: var(--text);
+        font: inherit;
+        max-width: 100%;
+        min-height: 2.75rem;
+        padding: 0.35rem 0.6rem;
+      }
+
+      .gradient-typed-buttons {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+
+      @media (max-width: 480px) {
+        .gradient-typed-buttons button {
+          width: 100%;
+        }
       }
 
       .colour-suggestions {
@@ -973,6 +1027,7 @@
         margin: 0.25rem 0 0;
       }
 
+      .area-gradient-part,
       .area-gradient-range,
       .area-one-colour,
       .area-text-colours {
@@ -1023,7 +1078,8 @@
       }
 
       .area-unconfirmed,
-      .confirm-colour {
+      .confirm-colour,
+      .swap-gradient {
         margin-bottom: 0.5rem;
       }
 

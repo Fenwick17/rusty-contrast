@@ -98,6 +98,21 @@ export function textShareReason(areaResult, settings) {
   );
 }
 
+/** Reasons nothing was measured, so the report's numbers are all zero. */
+const NOT_MEASURED = new Set([
+  'no_text_pixels',
+  'gradient_not_matched',
+  'gradient_reversed',
+  'gradient_text_too_small',
+]);
+
+/** True when the result has numbers to show. */
+export function hasNumbers(areaResult) {
+  return (
+    typeof areaResult?.median_ratio === 'number' && !NOT_MEASURED.has(areaResult.reason)
+  );
+}
+
 /**
  * The message for a result that cannot be confirmed. The report names the one
  * colour it was given; beside a gradient that would be a second, wrong answer.
@@ -128,6 +143,15 @@ export function colourPlaces(textColours) {
   return COLOUR_PLACES[textColours?.change] ?? null;
 }
 
+/** The thirds of a typed gradient. The first is the top or the left either way. */
+function partNames({ text_colours: found, gradient }) {
+  if (gradient) {
+    const down = ['top_to_bottom', 'bottom_to_top'].includes(gradient.direction);
+    return PART_NAMES[down ? 'top_to_bottom' : 'left_to_right'];
+  }
+  return PART_NAMES[found?.change];
+}
+
 /** "about #ff3f2d on the left to about #ffc701 on the right", or null. */
 export function gradientWords(textColours) {
   const places = colourPlaces(textColours);
@@ -141,6 +165,7 @@ function isAbout(areaResult, area) {
   const box = areaResult?.area;
   return (
     Boolean(box) &&
+    !areaResult.gradient &&
     areaResult.colour === area.colour &&
     ['x', 'y', 'width', 'height'].every((key) => box[key] === area[key]) &&
     (box.angle ?? 0) === (area.angle ?? 0)
@@ -172,7 +197,7 @@ export const ONE_COLOUR_NOTE =
  * first. Null when the report has no thirds.
  */
 export function gradientRange(areaResult, settings) {
-  const names = PART_NAMES[areaResult?.text_colours?.change];
+  const names = partNames(areaResult ?? {});
   const parts = areaResult?.gradient_parts;
   if (!names || !parts?.length || typeof settings?.threshold !== 'number') {
     return null;

@@ -58,7 +58,7 @@ rule is Adam's pending decision).
 | `crates/contrasty-core/src/` | `color.rs`, `frame.rs`, `contrast.rs`, `flat.rs`, `bands.rs`, `regions.rs`, `palette.rs`, `detect.rs` (classical text proposals), `text_model.rs` (DBNet post-process), `text_colour.rs` (colour estimator), `text_finder.rs` (finds all of the text, including gradients), `pixel_grid.rs` (its helpers), `rotated.rs` (turned areas), `memory.rs` (answers kept between checks), `report.rs`, `heatmap.rs`, `test_letters.rs` (test-only glyphs) |
 | `crates/contrasty-wasm/` | JS exports: `analyse_flat`, `dominant_colours`, `propose_areas`, `detector_input_size`, `prepare_detector_input`, `detector_boxes`, `estimate_text_colour`, `estimate_area_colour` (used for turned areas), `parse_colour` |
 | `crates/contrasty-cli/` | binary and integration tests, including the colour parity and truth tests in `tests/colour_method_c.rs`, the angle-0 parity tests in `tests/rotation_parity.rs` and the model-box fixture `tests/fixtures/colour-method-c-boxes.json`; `examples/` holds `cargo fixtures` and `cargo visual` |
-| `web/` | `index.html`, `main.js`, `state.js`, `results.js`, `canvas.js`, `areas-file.js`, `find-text.js`, `errors.js`, `core-worker.js` and `core-client.js` (all WASM calls run in this worker), `detector*.js`, `serve.mjs` (dev and `dist/` server), `models/` (committed PP-OCRv6 tiny model and licence), `vendor/` (gitignored, copied by xtask), `third-party/` (runtime licence), `tests/` (Playwright specs and `tests/unit/` for `node --test`) |
+| `web/` | `index.html`, `main.js`, `state.js`, `results.js`, `gradient.js` (typed gradients: wording and state), `canvas.js`, `areas-file.js`, `find-text.js`, `errors.js`, `core-worker.js` and `core-client.js` (all WASM calls run in this worker), `detector*.js`, `serve.mjs` (dev and `dist/` server), `models/` (committed PP-OCRv6 tiny model and licence), `vendor/` (gitignored, copied by xtask), `third-party/` (runtime licence), `tests/` (Playwright specs and `tests/unit/` for `node --test`) |
 | `tests/corpus/real/` | 17 of Adam's own images with `.areas.json` boxes; 42 labelled text lines |
 | `tests/corpus/colours.toml` | truth text fill colours (eyedropper-sampled, a few units off) |
 | `tests/corpus/corpus.toml` | tags per image and `scene_text` (true only if the photo itself contains real text such as signs) |
@@ -142,11 +142,11 @@ How bad a mistake is, worst first:
    found, and is otherwise "CAN'T CONFIRM" with a reason (`too_close_to_call`,
    `text_not_separated`, `steep_gradient`, `looks_outlined`), except that a plain
    fail stands when the text was not found. Steep gradients (more than 12 levels
-   over 4 px) are never confirmed. The page has no gradient picker yet.
+   over 4 px) are never confirmed. The page can take a typed gradient ("Set gradient colours").
    **Typed gradients work for large letters only** (at least 64 px tall in the image; smaller is
    "CAN'T CONFIRM", `gradient_text_too_small`): every registered rule held on 2026-12-21
-   (`docs/GRADIENT-TYPED-LARGE-RESULT.md`). Core, WASM, CLI and areas file are built; the page is
-   next. Typing gradients at every size failed twice and stopped (see the rejected list).
+   (`docs/GRADIENT-TYPED-LARGE-RESULT.md`). Core, WASM, CLI, areas file and page
+   (`docs/GRADIENT-TYPED-LARGE-PAGE.md`) are built. Typing gradients at every size failed twice and stopped (see the rejected list).
    A gradient found from an estimate is shown as two colours and a "weakest part" sentence, never
    as one colour; "Not a gradient: use one colour" changes only the display (`docs/GRADIENT-G2-RESULT.md`).
    When clouds or other things stand out too, the one colour that forms a clean line
