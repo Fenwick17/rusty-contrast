@@ -9,10 +9,12 @@ import {
   formatRatio,
   foundGradient,
   gradientRange,
+  hasNumbers,
   textShareReason,
   unconfirmedMessage,
 } from './explain.js';
-import { hasColourSuggestions, hasTextColour } from './state.js';
+import { canSwapGradient, gradientPrompt, partOfGradientNote } from './gradient.js';
+import { canMeasure, hasColourSuggestions } from './state.js';
 
 const STATUS_ICON = {
   pass: '✓',
@@ -270,6 +272,9 @@ const CANNOT_CONFIRM = new Set([
   'text_not_separated',
   'looks_outlined',
   'letters_may_be_hidden',
+  'gradient_not_matched',
+  'gradient_reversed',
+  'gradient_text_too_small',
 ]);
 
 /** True when the area was measured but the result cannot be confirmed. */
@@ -334,9 +339,9 @@ function textColoursNote({ from, to, change }) {
   return note;
 }
 
-/** The result to show for an area: "none" until a colour has been measured. */
+/** The result to show for an area: "none" until it has been measured. */
 function areaStatus(area, areaResult) {
-  if (!hasTextColour(area)) {
+  if (!canMeasure(area)) {
     return 'unverified';
   }
   // A measured result the core could not confirm reads as one: the same
@@ -349,7 +354,7 @@ function areaStatus(area, areaResult) {
 
 /** Why a measured area failed, or null. */
 function areaFailReason(report, area, areaResult) {
-  return hasTextColour(area) ? failReason(areaResult, report?.settings) : null;
+  return canMeasure(area) ? failReason(areaResult, report?.settings) : null;
 }
 
 /**
@@ -360,9 +365,7 @@ function areaFailReason(report, area, areaResult) {
  */
 export function renderAreaRow(row, { report, index, area }) {
   const areaResult = report?.areas?.[index];
-  const measured =
-    hasTextColour(area) && typeof areaResult?.median_ratio === 'number'
-      && areaResult.reason !== 'no_text_pixels';
+  const measured = canMeasure(area) && hasNumbers(areaResult);
   setText(row.querySelector('.area-ratio-label'), measured ? 'typical' : '');
   setText(
     row.querySelector('.area-ratio'),
@@ -399,21 +402,21 @@ function textNode(className, text) {
 }
 
 /**
- * The "Confirm this colour" button, kept across renders so it keeps focus.
- * Its name says which area, since each open area can have one.
+ * A button inside a result, kept across renders so it keeps focus. Its name
+ * says which area, since each open area can have one.
  */
-function confirmColourButton(container, number) {
-  let button = container.querySelector(':scope > .confirm-colour');
+function resultButton(container, action, label, number) {
+  let button = container.querySelector(`:scope > .${action}`);
   if (!button) {
     button = document.createElement('button');
     button.type = 'button';
-    button.className = 'confirm-colour';
-    button.dataset.action = 'confirm-colour';
+    button.className = action;
+    button.dataset.action = action;
   }
   const area = document.createElement('span');
   area.className = 'visually-hidden';
   area.textContent = ` (Area ${number})`;
-  button.replaceChildren('Confirm this colour', area);
+  button.replaceChildren(label, area);
   return button;
 }
 
@@ -431,7 +434,9 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     report,
     index,
     number,
-    hasTextColour(area),
+    canMeasure(area),
+    gradientPrompt(area, number),
+    canSwapGradient(area, report?.areas?.[index]),
     hasColourSuggestions(area),
     area.colourEstimated,
     area.oneColour,
@@ -441,10 +446,12 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     return;
   }
   renderedResults.set(container, inputs);
-  if (area && !hasTextColour(area)) {
-    const message = hasColourSuggestions(area)
-      ? `Choose a possible text colour or set the text colour for Area ${number} to check it.`
-      : `Set the text colour for Area ${number} to check it.`;
+  if (area && !canMeasure(area)) {
+    const message =
+      gradientPrompt(area, number) ??
+      (hasColourSuggestions(area)
+        ? `Choose a possible text colour or set the text colour for Area ${number} to check it.`
+        : `Set the text colour for Area ${number} to check it.`);
     reconcileChildren(container, [textNode('area-empty', message)]);
     return;
   }
@@ -468,6 +475,18 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     reconcileChildren(container, nodes);
     return;
   }
+  if (!hasNumbers(areaResult)) {
+    // The text does not match its gradient or is too small for one. The report
+    // has no numbers, so none are shown.
+    const nodes = [textNode('area-unconfirmed', areaResult.message)];
+    if (canSwapGradient(area, areaResult)) {
+      nodes.push(
+        resultButton(container, 'swap-gradient', 'Swap the two colours', number),
+      );
+    }
+    reconcileChildren(container, nodes);
+    return;
+  }
 
   const stats = document.createElement('dl');
   stats.className = 'area-stats';
@@ -488,13 +507,19 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
       textNode('area-unconfirmed', unconfirmedMessage(areaResult, { gradient })),
     );
     if (canConfirmColour(area, areaResult)) {
-      nodes.push(confirmColourButton(container, number));
+      nodes.push(
+        resultButton(container, 'confirm-colour', 'Confirm this colour', number),
+      );
     }
   }
   nodes.push(stats);
   const range = gradientRange(areaResult, report.settings);
   if (range) {
     nodes.push(textNode('area-gradient-range', range));
+  }
+  const seenPart = partOfGradientNote(areaResult);
+  if (seenPart) {
+    nodes.push(textNode('area-gradient-part', seenPart));
   }
   if (area.oneColour && colourPlaces(areaResult.text_colours)) {
     nodes.push(textNode('area-one-colour', ONE_COLOUR_NOTE));

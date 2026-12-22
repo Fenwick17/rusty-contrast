@@ -1,7 +1,7 @@
 // Pure helpers for turning found text lines into areas. No DOM, so they run
 // under `node --test` unchanged.
 
-import { isTurned, turnedAreasOverlap } from './state.js';
+import { canMeasure, isTurned, turnedAreasOverlap } from './state.js';
 
 /**
  * True when two areas share a pixel. Areas that only touch do not overlap.
@@ -21,17 +21,16 @@ export function areasOverlap(a, b) {
 
 /**
  * The first area that `id` overlaps, as `[first, second]` page numbers with
- * the smaller first, or `null`. Only areas with a text colour count: the
+ * the smaller first, or `null`. Only areas with a colour or a gradient count: the
  * others are not measured, so they cause no overlap error.
  */
 export function overlapFor(areas, id) {
-  const measured = (area) => typeof area.colour === 'string' && area.colour !== '';
   const index = areas.findIndex((area) => area.id === id);
-  if (index < 0 || !measured(areas[index])) {
+  if (index < 0 || !canMeasure(areas[index])) {
     return null;
   }
   const other = areas.findIndex(
-    (area, at) => at !== index && measured(area) && areasOverlap(area, areas[index]),
+    (area, at) => at !== index && canMeasure(area) && areasOverlap(area, areas[index]),
   );
   if (other < 0) {
     return null;

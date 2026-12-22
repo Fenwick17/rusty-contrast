@@ -11,6 +11,7 @@ import {
   foundGradient,
   gradientRange,
   gradientWords,
+  hasNumbers,
   textShareReason,
   unconfirmedMessage,
 } from '../../explain.js';
@@ -330,4 +331,38 @@ test('a message about one colour says "the gradient" beside a gradient', () => {
 
 test('the one-colour note says what the app does', () => {
   assert.match(ONE_COLOUR_NOTE, /each part is compared with its own colour\.$/);
+});
+
+test('a typed gradient names its thirds from the top or the left', () => {
+  const gradient_parts = [part('start', 15.91, 0), part('end', 2.41, 100)];
+  const weakest = (direction) =>
+    gradientRange({ gradient: { direction }, gradient_parts }, SETTINGS);
+  assert.equal(
+    weakest('top_to_bottom'),
+    'Typical contrast runs from 2.41:1 to 15.91:1 along the text. The weakest part is the bottom: 100.00% of the background next to it is below 4.5:1.',
+  );
+  assert.match(weakest('bottom_to_top'), /the bottom: /);
+  assert.match(weakest('left_to_right'), /the right: /);
+  assert.match(weakest('right_to_left'), /the right: /);
+});
+
+test('an old result about a typed gradient says nothing about one colour', () => {
+  const box = { x: 1, y: 2, width: 30, height: 10 };
+  const area = { ...box, colour: '#ff9000', colourEstimated: true, textColours: DOWN };
+  const typed = { area: box, colour: '#ff9000', gradient: { from: '#ff9000' } };
+  assert.equal(foundGradient(area, typed), DOWN);
+});
+
+test('an area whose gradient was not measured has no numbers', () => {
+  for (const reason of [
+    'no_text_pixels',
+    'gradient_not_matched',
+    'gradient_reversed',
+    'gradient_text_too_small',
+  ]) {
+    assert.equal(hasNumbers({ reason, median_ratio: 0 }), false);
+  }
+  assert.equal(hasNumbers({ median_ratio: 5 }), true);
+  assert.equal(hasNumbers({ reason: 'steep_gradient', median_ratio: 5 }), true);
+  assert.equal(hasNumbers(undefined), false);
 });

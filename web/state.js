@@ -613,8 +613,18 @@ export function hasTextColour(area) {
   return typeof area?.colour === 'string' && area.colour !== '';
 }
 
+/** True when an area has a gradient in place of one text colour. */
+export function hasTypedGradient(area) {
+  return !hasTextColour(area) && Boolean(area?.gradient);
+}
+
+/** True when an area has what a check needs: a text colour or a gradient. */
+export function canMeasure(area) {
+  return hasTextColour(area) || hasTypedGradient(area);
+}
+
 /**
- * The analysis request entry for one area with a text colour.
+ * The analysis request entry for one area with a text colour or a gradient.
  *
  * The optional fields are sent only when set, so an upright area without
  * markers gives the same request JSON as before rotation existed. `angle`
@@ -626,7 +636,7 @@ export function requestArea(area) {
     y: area.y,
     width: area.width,
     height: area.height,
-    colour: area.colour,
+    ...(hasTypedGradient(area) ? { gradient: area.gradient } : { colour: area.colour }),
     ...(area.outlined ? { outlined: true } : {}),
     ...(area.colourEstimated ? { estimated: true } : {}),
     ...(typeof area.angle === 'number' && area.angle !== 0

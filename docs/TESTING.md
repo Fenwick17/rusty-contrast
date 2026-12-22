@@ -1241,6 +1241,10 @@ cargo web-test
   | `#e0e8ec` to `#406070` | 10.65 to 1.97:1 | Fail |
   | `#ffffff` to `#c8a000` (steep) | 13.22 to 5.34:1 | Can't confirm |
 
+- **Typed gradients on the page** (`web/tests/gradient-typed.spec.js`) use ten bars
+  drawn by the test, with the shares worked out by hand in
+  `docs/GRADIENT-TYPED-DESIGN.md`; the wording and state are in
+  `web/tests/unit/gradient.test.js`.
 - **Larger check.** `cargo eval-detect --gradient` with `--steep`, `--held-out` or
   `--final` runs the shipped core on generated pictures from
   `tools/detector-eval/gradient-cases.py` (draw a set first, for example

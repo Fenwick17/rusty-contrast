@@ -236,6 +236,12 @@ checked by the implementation, **M** = left for the manual audit.
   focus, focus moves to "Not a gradient: use one colour"; that button moves it
   back to the field. The sentence about the weakest part is ordinary text. The
   manual NVDA and Orca check of this group is still to do.
+- **Typed gradient** (`web/gradient.js`, `web/main.js`): a `fieldset` with the
+  area number in its legend and the 64 px limit as its description. The labels
+  name the place of each colour, errors are text linked to their field, and
+  focus moves before a control it is on goes away. Every new text and
+  announcement, for the manual NVDA and Orca check that is still to do, is in
+  `docs/GRADIENT-TYPED-LARGE-PAGE.md`.
 - **Estimated text colour** (`web/main.js`, `web/results.js`): a High estimate
   from `estimate_text_colour` pre-fills the area's colour and sets
   `colourEstimated`. The area shows a visible text marker, "Estimated from the
