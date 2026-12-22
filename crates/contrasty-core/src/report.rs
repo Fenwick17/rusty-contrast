@@ -9,10 +9,12 @@ use serde::Serialize;
 
 use crate::bands::{BAND_FAIL, BAND_PASS, BAND_SEVERE};
 use crate::flat::{
-    AreaNote, AreaReason, FlatConfig, FlatResult, GradientPart, Reliability, Status, hex_colour,
+    AreaNote, AreaReason, FlatAreaFinding, FlatConfig, FlatResult, GradientPart, Reliability,
+    Status, hex_colour,
 };
 use crate::regions::Region;
 use crate::text_finder::{ColourChange, TextColours};
+use crate::typed_gradient::{Gradient, GradientDirection};
 
 /// Version of the JSON schema. Bump this when the shape changes incompatibly.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -183,11 +185,47 @@ impl From<TextColours> for TextColoursReport {
     }
 }
 
+/// The gradient the user gave for an area, with colours as `#rrggbb`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct GradientReport {
+    pub from: String,
+    pub to: String,
+    pub direction: GradientDirection,
+    /// The gradient's colours at the two ends of the letters, which may show
+    /// only part of it. Omitted when the area was not measured.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen_from: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen_to: Option<String>,
+    /// The most rows of the area that one letter covers, in image pixels.
+    /// Omitted when the box was too small or the text was not matched.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tallest_letter_px: Option<u32>,
+}
+
+impl GradientReport {
+    fn new(gradient: Gradient, finding: &FlatAreaFinding) -> Self {
+        let seen = finding.seen_gradient;
+        Self {
+            from: hex_colour(gradient.from),
+            to: hex_colour(gradient.to),
+            direction: gradient.direction,
+            seen_from: seen.map(|seen| hex_colour(seen.from)),
+            seen_to: seen.map(|seen| hex_colour(seen.to)),
+            tallest_letter_px: finding.tallest_letter_px,
+        }
+    }
+}
+
 /// Per-area result in a flattened-image report.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct FlatAreaReport {
     pub area: AreaBox,
+    /// The text colour. With a `gradient`, the colour it starts with.
     pub colour: String,
+    /// The gradient the user gave. Omitted for an area with one colour.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gradient: Option<GradientReport>,
     pub text_pixel_count: usize,
     pub background_pixel_count: usize,
     pub worst_ratio: f64,
@@ -260,6 +298,8 @@ pub fn build_flat_report(
             FlatAreaReport {
                 area: finding.area.bounds(),
                 colour: hex_colour(finding.area.colour),
+                gradient: (finding.area.gradient)
+                    .map(|gradient| GradientReport::new(gradient, finding)),
                 text_pixel_count: finding.text_pixel_count,
                 background_pixel_count: finding.background_pixel_count,
                 worst_ratio: finding.worst_ratio,
@@ -273,7 +313,7 @@ pub fn build_flat_report(
                 reason: finding.reason,
                 message: finding
                     .reason
-                    .map(|reason| reason.message(finding.area.colour, config.text_tolerance)),
+                    .map(|reason| reason.message_for(&finding.area, config.text_tolerance)),
                 note: finding.note,
                 text_colours: finding.text_colours.map(TextColoursReport::from),
                 gradient_parts: finding.gradient_parts.into_iter().flatten().collect(),
@@ -318,6 +358,7 @@ mod tests {
     };
     use crate::regions::Region;
     use crate::text_finder::GradientPlace;
+    use crate::typed_gradient::SeenGradient;
 
     #[test]
     fn band_counts_ignore_non_text_pixels() {
@@ -389,6 +430,8 @@ mod tests {
                 note: None,
                 text_colours: None,
                 gradient_parts: [None; 3],
+                seen_gradient: None,
+                tallest_letter_px: None,
             },
             regions,
             bands: BandCounts::from_counts(1, 2, 3, 6),
@@ -406,6 +449,45 @@ mod tests {
             status: Status::Fail,
             warnings: vec!["area 1: warning".to_string()],
         }
+    }
+
+    #[test]
+    fn a_typed_gradient_is_reported_with_the_part_that_was_seen() {
+        let white = Rgb8::new(255, 255, 255);
+        let area = FlatArea::new(3, 4, 5, 6, white);
+        let typed = area.with_gradient(Gradient {
+            from: white,
+            to: Rgb8::new(255, 204, 0),
+            direction: GradientDirection::BottomToTop,
+        });
+        let mut measured = area_result(typed, Status::Pass, false, Vec::new());
+        measured.finding.seen_gradient = Some(SeenGradient {
+            from: Rgb8::new(255, 250, 240),
+            to: Rgb8::new(255, 210, 20),
+        });
+        measured.finding.tallest_letter_px = Some(64);
+        let not_measured = area_result(typed, Status::Unverified, false, Vec::new());
+        let plain = area_result(area, Status::Pass, false, Vec::new());
+        let result = flat_result(vec![measured, not_measured, plain]);
+        let report = build_flat_report(&result, &FlatConfig::default(), 1);
+        assert_eq!(report.areas[0].colour, "#ffffff");
+        let expected = GradientReport {
+            from: "#ffffff".to_string(),
+            to: "#ffcc00".to_string(),
+            direction: GradientDirection::BottomToTop,
+            seen_from: Some("#fffaf0".to_string()),
+            seen_to: Some("#ffd214".to_string()),
+            tallest_letter_px: Some(64),
+        };
+        assert_eq!(report.areas[0].gradient, Some(expected.clone()));
+        let unseen = GradientReport {
+            seen_from: None,
+            seen_to: None,
+            tallest_letter_px: None,
+            ..expected
+        };
+        assert_eq!(report.areas[1].gradient, Some(unseen));
+        assert_eq!(report.areas[2].gradient, None);
     }
 
     #[test]
@@ -504,6 +586,8 @@ mod tests {
                 note: None,
                 text_colours: None,
                 gradient_parts: [None; 3],
+                seen_gradient: None,
+                tallest_letter_px: None,
             },
             regions: Vec::new(),
             bands: BandCounts::from_counts(0, 0, 0, 0),

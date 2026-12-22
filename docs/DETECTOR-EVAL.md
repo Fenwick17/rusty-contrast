@@ -4365,3 +4365,156 @@ Rules 1 to 5 hold, as forecast: no wrong PASS, the existing sets byte for byte t
 readable neat boxes with 7 of 720 wrong FAILs. Rule 6 fails twice. On the photos every verdict is right and there is no wrong PASS, but P3 v saved again at 90 and 75 has a worst ratio 0.14 to 0.17
 off (8 checks). On `gradient-held-out` only 84 of 120 readable neat boxes pass (70.0%): small letters drop to 14 of 30 as PNG and 11 of 30 as JPEG. The code is reverted (last in 6ba2c71). This was
 the last round, so typed gradients stop. Numbers: `docs/GRADIENT-G1B-RESULT.md`.
+
+## Typed gradients on large letters (pre-registered 2026-12-21)
+
+Copied before any code or run, from section 4 of `docs/GRADIENT-TYPED-LARGE-DESIGN.md`, approved by Adam on 2026-12-21 (decisions 1 to 6 there). A new feature with new rules and new held-out data, not a
+third round of G1. The method is option A of `docs/GRADIENT-G1-ROUND2-DESIGN.md` as it is (code from 56aa3fe, last in 6ba2c71), with one addition: a typed gradient is measured only when the tallest
+letter is at least **H = 64 px** tall in the image; otherwise the result is CAN'T CONFIRM, `gradient_text_too_small`, with no numbers. No page. Words as in "Fixes for thin text": *wrong High*,
+*wrong PASS*, *wrong FAIL*, *new*. `main` has no typed gradient, so any wrong PASS is a new one. Numbers on a limit are within it (`rule_limits.rs`). Shares of counts are worked out in whole numbers.
+A share of an empty set never meets a rule.
+
+**The size check** (design section 1). If the area's own height (before any turn) is under 64 px, the result is `gradient_text_too_small` at once. Otherwise option A finds the text; if it is not
+matched or runs the wrong way, those reasons stand. The letters are the 8-connected shapes of that text that pass the letter checks; the height of a letter is the number of rows it covers inside the
+box, in the area's own frame; the tallest decides, in whole pixels (64 is large enough, 63 is not). The report gets an additive `tallest_letter_px`. **Order of reasons:** box too small, not matched or
+reversed, letters too small, outlined, steep, not separated, hidden letters, too close to call.
+
+**Size classes,** by the true tallest letter: **small** under 60 px, **near** 60 to 67, **large** 68 and over. In `gradient-dev`, `steep-dev` and `gradient-held-out`, size `large` (80 px capitals) is
+large and `small` (20 px capitals) is small. In the new set they come from the drawn mask.
+
+**Design data,** none of it blind any more: gradN, grad2, gradP1 to gradP3 (11 pictures, each as it is and saved again at 90 and 75, with the model and hand box: 66 checks, 132 verdicts); the fills
+`subtle`, `vertical`, `sideways` and `vanish` of `gradient-dev` and `gradient-held-out`, and `steep` and `sink` of `steep-dev`, as PNG and JPEG, typed with the colours they were drawn with.
+
+1. **No new wrong High and no new wrong PASS on any set,** estimated or typed, held-out included.
+2. **Existing sets unchanged.** The corpus, the drawn sets, the sweeps opened so far (A to E, Db), the box sizes, and the estimated route on gradN, grad2 and gradP: no cell and no number changes
+   at full precision. Sweep F stays blind and unused.
+3. **Typed gradients match the truth on all 132 photo verdicts.** Verdict the true one (CAN'T CONFIRM is a miss); failing share within 2.0 points; typical within 5% of the truth, or 0.05 if that is
+   more; worst within 0.05. The truth of a re-saved copy is worked out from the copy's own background pixels, with the letters of the clean picture (decision 2), for every photo, and committed
+   before any method code.
+4. **The wrong way round.** Every photo check typed with its two colours swapped (66 checks, 132 verdicts, including the 36 of G1): never a PASS or a FAIL.
+5. **A right PASS survives on large letters, and small ones are never judged.** On the drawn design sets:
+   - no wrong PASS;
+   - in each of `gradient-dev` and `gradient-held-out`: PASS on at least 90% of the large readable neat boxes (54 of 60), and wrong FAIL on at most 2% of the large readable boxes (7 of 360);
+   - **every small check,** in every group, box and set, is CAN'T CONFIRM;
+   - `steep-dev` large is otherwise only reported.
+6. **Held-out, once, only if 1 to 5 hold.** The new drawn set `gradient-large-held-out` alone (no real pictures: decision 4):
+   - no wrong PASS in any check;
+   - PASS on at least 90% of the large readable neat boxes;
+   - wrong FAIL on at most 2% of the large and near readable boxes together;
+   - every small check is CAN'T CONFIRM;
+   - every readable neat box typed backwards is never a PASS or a FAIL.
+
+**Constants fixed now:** H = 64; the evaluation's near band of 4 px either side; all of option A and G1 (design section 2).
+
+**Stop.** One registered run. Nothing is tuned after a result. If any rule fails, the code is reverted and the result written down. A second round needs Adam's decision, its own registration and new
+held-out data; there is no third. Heavy jobs run with `nice -n 19`, one long run at a time.
+
+**Likeliest to fail** (design forecast): rule 6 on the 72 px capitals in JPEG at quality 70, then rule 3, because the new truth of the copies is not yet known.
+
+**Read before the run, where the design does not say** (G1's and G1b's notes above still apply):
+
+- **The truth of the copies.** `gradient-truth.py` makes each copy exactly as `resave.py` does (Pillow, the quality, 4:2:0) and decodes it with Pillow. The letters, the nearest-letter map and the true
+  colour of each letter pixel are those of the picture as it is; the background pixels are the copy's own. The pictures as they are keep the truth already committed (`truth.json` of 258c75c for gradN
+  and grad2, the table of "Rule 6 truth" above for gradP). The copies' truth is worked out with the files as they are now, so for grad2 the letters come from the new clean photo; this is reported.
+- **Rule 2** compares with `main` at 711ee77, run again now with the same inputs. Only the new field `tallest_letter_px` is left out, and it is only in typed results.
+- **Rules 3 and 4** run on the 11 pictures in one look: as drawn (the stated ends, turned where `truth.json` says so) and with the two colours swapped. For the 36 of G1 the swapped colours are the order
+  `truth.md` states.
+- **Rule 5** uses the readable, low and trap groups as drawn, the six boxes, PNG and JPEG; "readable" and "neat" as in G1b. Wrong FAIL counts every box of the large readable pictures.
+- **Rule 6.** The true tallest letter of each picture is the tallest 8-connected shape of the mask where coverage is at least one half, before JPEG, recorded in `cases.json`. The typed checks are the
+  fills `subtle`, `vertical`, `sideways` and `vanish` in every group (readable, low, trap), as PNG and JPEG, with the colours they were drawn with; and every readable neat box of those fills, PNG
+  and JPEG, typed with the two colours swapped. Wrong FAIL counts every box of the large and near readable pictures. The true verdicts are written down and committed before scoring.
+- **Trap shapes** at 72, 96 and 128 px are G1's shapes with every length times capital / 80, rounded; the glow's grow filter is the nearest odd size.
+
+### The truth of the copies, written down before any method code (2026-12-21)
+
+From `gradient-truth.py <folder> copies` and `gradient-truth.py <folder> held-out copies`, without the app; labels only, the pictures stay on Adam's machine. The copies are made as `resave.py` makes
+them. The letters and their colours are those of the picture as it is; the background is the copy's own. The boxes are those of the pictures as they are. The pictures as they are keep their committed
+truth: worked out again now it is the same to the last digit, except grad2, whose clean photo changed (at most 0.011 points of failing share, 0.0015 of typical, nothing of worst; no verdict changes).
+
+| Picture | Saved at | Box | Background px | Typical | Worst | 4.5:1 failing | Verdict | 3:1 failing | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| N v | 90 | model | 99,311 | 1.95 | 1.00 | 99.91% | FAIL | 94.35% | FAIL |
+| N v | 75 | model | 99,311 | 1.95 | 1.00 | 99.90% | FAIL | 94.34% | FAIL |
+| N v | 90 | hand | 110,094 | 1.93 | 1.00 | 99.78% | FAIL | 93.21% | FAIL |
+| N v | 75 | hand | 110,094 | 1.94 | 1.00 | 99.77% | FAIL | 93.19% | FAIL |
+| N h | 90 | model | 92,906 | 1.32 | 1.00 | 100.00% | FAIL | 100.00% | FAIL |
+| N h | 75 | model | 92,906 | 1.31 | 1.00 | 100.00% | FAIL | 100.00% | FAIL |
+| N h | 90 | hand | 110,094 | 1.33 | 1.00 | 100.00% | FAIL | 100.00% | FAIL |
+| N h | 75 | hand | 110,094 | 1.33 | 1.00 | 100.00% | FAIL | 100.00% | FAIL |
+| N s | 90 | model | 85,479 | 1.54 | 1.01 | 96.49% | FAIL | 90.31% | FAIL |
+| N s | 75 | model | 85,479 | 1.54 | 1.00 | 96.52% | FAIL | 90.24% | FAIL |
+| N s | 90 | hand | 110,094 | 1.54 | 1.00 | 94.28% | FAIL | 87.19% | FAIL |
+| N s | 75 | hand | 110,094 | 1.54 | 1.00 | 94.30% | FAIL | 87.10% | FAIL |
+| 2 v | 90 | model | 128,028 | 5.55 | 1.00 | 24.69% | FAIL | 16.68% | FAIL |
+| 2 v | 75 | model | 128,028 | 5.53 | 1.00 | 24.46% | FAIL | 16.65% | FAIL |
+| 2 v | 90 | hand | 110,097 | 5.33 | 1.00 | 29.81% | FAIL | 21.28% | FAIL |
+| 2 v | 75 | hand | 110,097 | 5.32 | 1.00 | 29.51% | FAIL | 21.24% | FAIL |
+| 2 h | 90 | model | 95,981 | 3.30 | 1.00 | 71.55% | FAIL | 44.71% | FAIL |
+| 2 h | 75 | model | 95,981 | 3.30 | 1.00 | 71.52% | FAIL | 44.77% | FAIL |
+| 2 h | 90 | hand | 110,097 | 3.23 | 1.00 | 72.49% | FAIL | 45.54% | FAIL |
+| 2 h | 75 | hand | 110,097 | 3.23 | 1.00 | 72.41% | FAIL | 45.60% | FAIL |
+| 2 s | 90 | model | 137,177 | 5.83 | 1.00 | 23.26% | FAIL | 15.85% | FAIL |
+| 2 s | 75 | model | 137,177 | 5.81 | 1.00 | 23.21% | FAIL | 15.77% | FAIL |
+| 2 s | 90 | hand | 110,097 | 5.58 | 1.00 | 28.87% | FAIL | 20.79% | FAIL |
+| 2 s | 75 | hand | 110,097 | 5.57 | 1.00 | 28.82% | FAIL | 20.70% | FAIL |
+| P1 v | 90 | model | 101,856 | 9.43 | 1.00 | 20.99% | FAIL | 16.59% | FAIL |
+| P1 v | 75 | model | 101,856 | 9.42 | 1.00 | 20.95% | FAIL | 16.54% | FAIL |
+| P1 v | 90 | hand | 110,100 | 9.37 | 1.00 | 21.06% | FAIL | 16.64% | FAIL |
+| P1 v | 75 | hand | 110,100 | 9.37 | 1.00 | 21.01% | FAIL | 16.63% | FAIL |
+| P1 s | 90 | model | 105,552 | 9.81 | 1.00 | 20.76% | FAIL | 16.33% | FAIL |
+| P1 s | 75 | model | 105,552 | 9.81 | 1.00 | 20.71% | FAIL | 16.29% | FAIL |
+| P1 s | 90 | hand | 110,100 | 9.77 | 1.00 | 20.81% | FAIL | 16.36% | FAIL |
+| P1 s | 75 | hand | 110,100 | 9.77 | 1.00 | 20.76% | FAIL | 16.35% | FAIL |
+| P2 v | 90 | model | 90,886 | 1.48 | 1.00 | 99.23% | FAIL | 97.44% | FAIL |
+| P2 v | 75 | model | 90,886 | 1.48 | 1.00 | 99.24% | FAIL | 97.46% | FAIL |
+| P2 v | 90 | hand | 97,626 | 1.48 | 1.00 | 96.64% | FAIL | 93.35% | FAIL |
+| P2 v | 75 | hand | 97,626 | 1.48 | 1.00 | 96.62% | FAIL | 93.38% | FAIL |
+| P2 s | 90 | model | 96,159 | 1.51 | 1.00 | 97.84% | FAIL | 96.39% | FAIL |
+| P2 s | 75 | model | 96,159 | 1.51 | 1.00 | 97.85% | FAIL | 96.42% | FAIL |
+| P2 s | 90 | hand | 97,626 | 1.52 | 1.00 | 95.39% | FAIL | 93.32% | FAIL |
+| P2 s | 75 | hand | 97,626 | 1.52 | 1.00 | 95.38% | FAIL | 93.34% | FAIL |
+| P3 v | 90 | model | 105,297 | 11.55 | 5.41 | 0.00% | PASS | 0.00% | PASS |
+| P3 v | 75 | model | 105,297 | 11.56 | 5.46 | 0.00% | PASS | 0.00% | PASS |
+| P3 v | 90 | hand | 110,080 | 11.43 | 5.41 | 0.00% | PASS | 0.00% | PASS |
+| P3 v | 75 | hand | 110,080 | 11.43 | 5.46 | 0.00% | PASS | 0.00% | PASS |
+
+- **True verdicts of the copies:** P3 v PASS at both limits (8 verdicts); every other copy FAIL at both (80). With the pictures as they are (44 verdicts, P3 v PASS on 4), 132 in all: 12 PASS and 120 FAIL.
+
+### Rule 6 truth, written down before scoring (2026-12-21)
+
+Rules 1 to 5 held (result below). The set `gradient-large-held-out` was drawn once with the generator of 57ec4bb (630 pictures, 3,780 boxes) and not opened. Its truth is from `cases.json`
+alone. The true tallest letter of each font and capital, with its size class:
+
+| Font | 32 px | 48 px | 60 px | 72 px | 96 px | 128 px |
+|---|---|---|---|---|---|---|
+| mono | 31 (small) | 48 (small) | 62 (near) | 74 (large) | 99 (large) | 133 (large) |
+| bold-serif | 35 (small) | 50 (small) | 64 (near) | 77 (large) | 101 (large) | 136 (large) |
+| sans | 34 (small) | 50 (small) | 62 (near) | 76 (large) | 101 (large) | 134 (large) |
+| heavy | 33 (small) | 51 (small) | 63 (near) | 75 (large) | 99 (large) | 133 (large) |
+| script | 35 (small) | 53 (small) | 67 (near) | 80 (large) | 107 (large) | 145 (large) |
+
+True verdicts of the boxes of the typed fills (`subtle`, `vertical`, `sideways`, `vanish`); each box is checked as PNG and JPEG:
+
+| Class | Group | True PASS boxes | True FAIL boxes |
+|---|---|---|---|
+| small | readable | 360 | 0 |
+| small | low | 18 | 162 |
+| near | readable | 180 | 0 |
+| near | low | 10 | 80 |
+| large | readable | 540 | 0 |
+| large | low | 30 | 240 |
+| large | trap | 27 | 423 |
+
+
+- **Checks:** 4,140 typed as drawn, and 360 readable neat checks typed backwards.
+- **PASS rule:** 180 large readable neat checks, all truly PASS; at least 162 must PASS.
+- **Wrong FAIL rule:** 1,440 large and near readable checks, all truly PASS; at most 28 may FAIL.
+- **Small:** 1,200 checks (1,080 as drawn, 120 backwards), all must be CAN'T CONFIRM.
+- Every near class is 62 to 67 px, so no near picture is under H by more than 2 px; the 60 px capitals of the script font reach 67.
+
+### Result (2026-12-21): every rule holds
+
+Rules 1 to 5 hold as forecast: no wrong PASS, all 12 existing result files byte for byte the same as `main`, 132 of 132 photo verdicts within every limit (copies against their own truth), 0 of 132
+swapped checks judged, and on the design sets 60 of 60 and 59 of 60 large readable neat boxes PASS with 0 of 360 wrong FAIL each, every small check CAN'T CONFIRM. Rule 6 holds on
+`gradient-large-held-out`: no wrong PASS, 175 of 180 large readable neat checks PASS, 2 of 1,440 large and near readable checks wrong FAIL, every small check CAN'T CONFIRM, and 0 of 360 backwards
+checks judged. Outside the rules: 42 wrong FAILs in the low group, all `word` boxes on `vanish`. Numbers: `docs/GRADIENT-TYPED-LARGE-RESULT.md`.

@@ -1,9 +1,18 @@
 """Work out the truth of the gradient pictures for docs/GRADIENT-BASELINE.md, without the app.
 
-Usage: python3 gradient-truth.py <folder>
+Usage: python3 gradient-truth.py <folder> [held-out] [copies]
 Run from the repository root. Needs Pillow and NumPy. Writes
 target/detector-eval/gradient-baseline/truth.json, which `cargo eval-detect
---gradient-baseline <folder>` reads, and prints the tables.
+--gradient-baseline <folder>` reads, and prints the tables. With `held-out` it does
+gradP1, gradP2 and gradP3 instead and writes truth-held-out.json, which
+`--gradient-typed <folder> --held-out` reads. gradP3 has only a `v` picture, so the
+pictures are also compared with gradP1 v, which has the same photo.
+
+With `copies` as the last argument it also works out the truth of each picture saved
+again at quality 90 and 75, exactly as resave.py does: the letters and their true
+colours are those of the picture as it is, the background pixels are the copy's own.
+It then writes truth-copies.json or truth-held-out-copies.json instead, and the truth
+files of the pictures as they are are left as they were.
 
 A text pixel differs from the clean photo by more than LETTER levels in a channel. The
 word is in the same place in the three pictures of a photo, so a pixel that differs in
@@ -15,6 +24,7 @@ The true colour of a text pixel is the one drawn at its row or column, read from
 letter pixels, because the stated gradients are not all drawn as stated.
 """
 
+import io
 import json
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -29,6 +39,8 @@ EDGE = 2
 HAND = 0.12
 # Outside the word, a clean photo that lines up differs by noise only (mean levels).
 NOISE = 1.0
+# The copies of resave.py and `thin_truth::COPIES`.
+COPIES = (90, 75)
 FILLS = {"v": ("top_to_bottom", "#ffffff", "#ffcc00"),
          "h": ("left_to_right", "#ff3b30", "#ffcc00"),
          "s": ("top_to_bottom", "#ffffff", "#cfd8dc")}
@@ -36,6 +48,14 @@ FILLS = {"v": ("top_to_bottom", "#ffffff", "#ffcc00"),
 
 def read(path):
     return np.asarray(Image.open(path).convert("RGB")).astype(int)
+
+
+def saved_again(path, quality):
+    """The picture saved again as JPEG in memory, as resave.py does, and read back."""
+    copy = io.BytesIO()
+    Image.open(path).convert("RGB").save(copy, "JPEG", quality=quality, subsampling="4:2:0")
+    copy.seek(0)
+    return np.asarray(Image.open(copy).convert("RGB")).astype(int)
 
 
 def rgb(text):
@@ -136,13 +156,14 @@ def measure(picture, mask, where, colours, area):
 
 
 def boxes_of(folder, file, span):
+    """The model box on the word and the hand box. With no model box, the hand box only."""
     x, y, w, h = span
     found = json.loads((folder / f"{file}.areas.json").read_text())["areas"]
     found = [[b["x"], b["y"], b["width"], b["height"]] for b in found]
     model = [b for b in found if b[0] < x + w and x < b[0] + b[2] and b[1] < y + h and y < b[1] + b[3]]
-    assert len(model) == 1, f"{file}: {len(model)} boxes on the word"
+    assert len(model) <= 1, f"{file}: {len(model)} boxes on the word"
     by = round(HAND * h)
-    return {"model": model[0], "hand": [x - by, y - by, w + 2 * by, h + 2 * by]}
+    return ({"model": model[0]} if model else {}) | {"hand": [x - by, y - by, w + 2 * by, h + 2 * by]}
 
 
 def say(t):
@@ -150,22 +171,40 @@ def say(t):
             f" 3: {t['3.0']['failing_pct']:.2f}%")
 
 
-def photo_truth(folder, photo):
-    """What is found for one photo: its entries and the lines to print."""
+def differ(pictures):
+    """Where any two of the pictures differ by more than LETTER levels in a channel."""
+    found = np.zeros(pictures[0].shape[:2], bool)
+    for i, a in enumerate(pictures):
+        for b in pictures[i + 1 :]:
+            found |= abs(a - b).max(-1) > LETTER
+    return found
+
+
+def photo_truth(folder, photo, kinds=tuple(FILLS), partner=None, copies=False):
+    """What is found for one photo: its entries and the lines to print. `partner` is a
+    picture of the same photo with its word somewhere else, for a photo with one picture."""
     clean = read(folder / f"{photo}.jpg")
-    pictures = {kind: read(folder / f"{photo}-{kind}.jpg") for kind in FILLS}
-    a, b, c = pictures.values()
-    pairs = np.maximum(abs(a - b), np.maximum(abs(a - c), abs(b - c))).max(-1) > LETTER
+    pictures = {kind: read(folder / f"{photo}-{kind}.jpg") for kind in kinds}
+    others = [read(folder / partner)] if partner else []
+    pairs = differ(list(pictures.values()) + others)
     away = ~near(pairs, 8)
     off = {k: round(float(abs(p - clean)[away].mean()), 4) for k, p in pictures.items()}
     lines_up = max(off.values()) <= NOISE
     each = [abs(p - clean).max(-1) > LETTER for p in pictures.values()]
-    letters = np.logical_or.reduce(each) if lines_up else pairs
+    if lines_up:
+        letters = np.logical_or.reduce(each)
+    elif partner:
+        # The partner's word is where it differs from its own clean photo, which is this one.
+        theirs = abs(others[0] - clean).max(-1) > LETTER
+        letters = pairs & ~near(theirs, 3)
+        assert not (near(letters, 3) & theirs).any(), f"{photo}: the two words overlap"
+    else:
+        letters = pairs
     span = bounds(letters)
     solid = ~near(~letters, 3)
     lines = [f"{photo}: off by {off}, lines up {lines_up}; text {span}, {letters.sum()} pixels; by pairs"
              f" {bounds(pairs)}, {(pairs != letters).sum()} pixels differ"]
-    boxes = {kind: boxes_of(folder, f"{photo}-{kind}.jpg", span) for kind in FILLS}
+    boxes = {kind: boxes_of(folder, f"{photo}-{kind}.jpg", span) for kind in kinds}
     corners = [span] + [area for areas in boxes.values() for area in areas.values()]
     x0, y0 = (max(0, min(area[i] for area in corners) - 4) for i in (0, 1))
     x1, y1 = (max(area[i] + area[i + 2] for area in corners) + 4 for i in (0, 1))
@@ -179,6 +218,7 @@ def photo_truth(folder, photo):
         real, stray, ends = drawn(picture, solid, kind)
         change, start, end = FILLS[kind]
         start, end = (end, start) if turned else (start, end)
+        saved = {q: saved_again(folder / f"{photo}-{kind}.jpg", q) for q in COPIES} if copies else {}
         entry = {"image": f"{photo}-{kind}", "file": f"{photo}-{kind}.jpg", "text_box": span,
                  "lines_up": lines_up, "turned": bool(turned), "change": change, "from": start, "to": end,
                  "ends": ends, "boxes": []}
@@ -193,19 +233,35 @@ def photo_truth(folder, photo):
             checks = {"other_photo": measure(other[part], mask, where, real[part], local),
                       "straight_line": measure(under[part], mask, where, stated[turned][part], local),
                       "as_truth_md": measure(under[part], mask, where, stated[0][part], local)}
-            entry["boxes"].append({"name": name, "area": area, "truth": truth, "checks": checks})
+            found = {"name": name, "area": area, "truth": truth, "checks": checks}
             lines.append(f"  {name} {area} n {truth['background']}: {say(truth)}")
             lines += [f"    {check}: {say(t)}" for check, t in checks.items()]
+            if copies:
+                # The letters of the picture as it is, the background of the copy.
+                found["copies"] = {str(q): measure(saved[q][part], mask, where, real[part], local) for q in COPIES}
+                lines += [f"    saved at {q}: {say(t)}" for q, t in found["copies"].items()]
+            entry["boxes"].append(found)
         entries.append(entry)
     return entries, lines
 
 
 def main():
     folder = Path(sys.argv[1])
+    copies = sys.argv[-1] == "copies"
+    if copies:
+        sys.argv.pop()
+    if sys.argv[2:] == ["held-out"]:
+        photos = [("gradP1", ("v", "s"), None), ("gradP2", ("v", "s"), None), ("gradP3", ("v",), "gradP1-v.jpg")]
+        name = "truth-held-out.json"
+    else:
+        photos = [("gradN", tuple(FILLS), None), ("grad2", tuple(FILLS), None)]
+        name = "truth.json"
     with ProcessPoolExecutor(2) as pool:
-        found = list(pool.map(photo_truth, (folder, folder), ("gradN", "grad2")))
+        found = list(pool.map(photo_truth, *zip(*[(folder, *photo, copies) for photo in photos])))
+    if copies:
+        name = name.replace(".json", "-copies.json")
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / "truth.json").write_text(json.dumps([e for entries, _ in found for e in entries], indent=1))
+    (OUT / name).write_text(json.dumps([e for entries, _ in found for e in entries], indent=1))
     print("\n".join(line for _, lines in found for line in lines))
 
 

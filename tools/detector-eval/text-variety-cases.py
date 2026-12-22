@@ -70,11 +70,17 @@ def backgrounds():
     }
 
 
+def truetype(spec, size):
+    """A font from its file, or from a file and the index of a face in it."""
+    path, index = (spec, 0) if isinstance(spec, str) else spec
+    return ImageFont.truetype(path, size, index=index)
+
+
 def draw_text(font_name, cap, fill, direction):
     """The text's own colour and coverage, centred on the canvas."""
     path = FONTS[font_name]
     for size in range(10, 400):
-        font = ImageFont.truetype(path, size)
+        font = truetype(path, size)
         left, top, right, bottom = font.getbbox("S")
         if bottom - top >= cap:
             break
