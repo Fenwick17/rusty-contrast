@@ -1,0 +1,49 @@
+# Clearer wording of results and gradient fields
+
+2026-12-22, branch `results-wording`. The checklist of every new or changed text, for the manual NVDA and Orca check. "Area 1" stands for the number of the area.
+
+**Wording only.** No verdict, number, constant or match rule changed, and nothing in the core, WASM or CLI. So no evaluation was run. The JSON report keeps its fields (`worst_ratio`, `regions`) and its own messages.
+
+## Results
+
+| Text | When it appears | Before |
+|---|---|---|
+| "Worst single pixel" | The second of the three figures of a measured area | "Worst point" |
+| "One pixel can be far worse than the rest. The verdict uses the failing share." | Under the three figures, always | New |
+| "Fails nearly everywhere around the text." | In "Measurement details", in place of the whole failing regions table, when all three parts of the rule below hold | The table, often with one row the size of the area |
+| "... draw the box closer to the text, or use one colour. A box that covers other text or empty background can also cause this." | When a typed gradient does not match the text (`gradient_not_matched`) | Without the last sentence. The page adds it; the core message is the same |
+| "The heatmap is decorative; the measurement details of each area give its information as text." | Under the heatmap settings | "... the failing regions table lists its information as text." There is not always a table now |
+
+**The rule for the sentence.** All of these must hold; otherwise the table stays:
+
+1. The status of the area is FAIL.
+2. The box of one region covers at least 80% of the bounding box of the area in the image, also for a turned area. Two regions that cover the area together do not count.
+3. The failing share of the area is at least 80%, as measured and not as rounded on the page.
+
+Both limits are fixed and must not be changed after a run. The sentence also takes the place of any smaller regions and of "N more failing regions not listed"; all listed regions stay in the full report.
+
+## Gradient fields
+
+| Text | When it appears | Before |
+|---|---|---|
+| "Start colour (top of the letters)", "End colour (bottom of the letters)" | In the group, always. The place follows the direction: top, bottom, left or right | "Start colour (top)", "End colour (bottom)" |
+| "Use the colours you can see at the edges of the letters in the image, not the colours from your design file." | Under Direction, always | New |
+
+## Heard but not seen
+
+| Name, description or announcement | Of |
+|---|---|
+| "Area 1 start colour (top of the letters), hex" and "... picker", and the same for the end colour | The colour fields and pickers |
+| The "Use the colours you can see..." line, as the description | The Direction field |
+| "Area 1 end colour (bottom of the letters): Enter a hex colour, such as #ffcc00." | Announced after leaving a field with a wrong colour |
+| "Area 1 end colour (bottom of the letters) set to #ffcc00" | Announced after a palette swatch |
+
+With the sentence there is no table and no "Failing regions in Area 1" region to reach. If the focus is on the table when the sentence takes its place, it moves to "Measurement details".
+
+**To check by ear:** whether the longer field names are still easy to follow, and whether the note under the three figures is read after them.
+
+## Decision (Adam, 2026-12-22)
+
+The first version asked only for part 2. The box of a region can cover the area while many pixels in it pass, because failing pixels that are near each other join into one region. On three corpus lines the sentence showed with
+only 35.3% (`photo-contrast-5.jpg`), 36.8% (`photo-contrast-6.jpg`) and 54.7% (`photo-contrast-1.jpg`) of the background failing, and a PASS could have shown it too. Adam added parts 1 and 3, so these three lines keep the
+table. The tests check their shares with hand-built values; the corpus was not run again.

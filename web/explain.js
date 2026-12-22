@@ -1,5 +1,7 @@
 // Plain-language reasons for area results. No DOM, so it is unit tested.
 
+import { turnedBounds } from './state.js';
+
 /**
  * Shown when an estimated colour cannot be confirmed because the text seems to
  * have an outline, shadow or glow. The report's own message asks the user to
@@ -98,6 +100,39 @@ export function textShareReason(areaResult, settings) {
   );
 }
 
+/** The lowest ratio in an area. The report calls it `worst_ratio`. */
+export const WORST_PIXEL_LABEL = 'Worst single pixel';
+
+/** Shown under the three figures of an area. */
+export const WORST_PIXEL_NOTE =
+  'One pixel can be far worse than the rest. The verdict uses the failing share.';
+
+/** Shown in place of the failing regions when nearly all of the area fails. */
+export const FAILS_NEARLY_EVERYWHERE = 'Fails nearly everywhere around the text.';
+
+/**
+ * For that sentence one region must cover this part of the area, and this
+ * percentage of the background must fail. Both are fixed (docs/RESULTS-WORDING.md).
+ */
+const NEARLY_EVERYWHERE_COVER = 0.8;
+const NEARLY_EVERYWHERE_FAILING_PCT = 80;
+
+/**
+ * True for a FAIL with at least 80% of its background failing, when the box of
+ * one region covers at least 80% of the area's bounding box in the image. The
+ * box alone is not enough: many pixels in it can pass. `report` gives the size
+ * of the image.
+ */
+export function failsNearlyEverywhere(areaResult, report) {
+  const { area, regions, status, failing_pct: share } = areaResult;
+  if (status !== 'fail' || share < NEARLY_EVERYWHERE_FAILING_PCT) {
+    return false;
+  }
+  const bounds = turnedBounds(area, report.width, report.height);
+  const limit = NEARLY_EVERYWHERE_COVER * bounds.width * bounds.height;
+  return regions.some(({ width, height }) => width * height >= limit);
+}
+
 /** Reasons nothing was measured, so the report's numbers are all zero. */
 const NOT_MEASURED = new Set([
   'no_text_pixels',
@@ -124,6 +159,13 @@ export function unconfirmedMessage(areaResult, { gradient = false } = {}) {
   return gradient
     ? areaResult?.message?.replace(/the text colour #[0-9a-f]{6}/, 'the gradient')
     : areaResult?.message;
+}
+
+/** The message for a result without numbers. The report has its own shorter text. */
+export function notMeasuredMessage({ reason, message }) {
+  return reason === 'gradient_not_matched'
+    ? `${message} A box that covers other text or empty background can also cause this.`
+    : message;
 }
 
 /** Where the two colours of text that changes colour from end to end are. */

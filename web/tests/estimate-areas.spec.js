@@ -153,19 +153,30 @@ async function addQuietLine(page, line) {
 }
 
 /**
- * Prepare two areas: a failing Area 1 with a regions table, and an uncoloured
- * Area 2 over a High line whose estimate is pending.
+ * Prepare two areas: a failing Area 1 and an uncoloured Area 2 over a High line
+ * whose estimate is pending. Area 1 fails all round its text, which reads as a
+ * sentence. With `table` it is wider, so that one region covers under 80% of it
+ * and it has a regions table.
  */
-async function prepareFocusScenario(page) {
+async function prepareFocusScenario(page, { table = false } = {}) {
   await loadPhoto(page);
-  const areaA = await drawLabelledLine(page, HIGH_LINE);
+  const areaA = await drawLabelledLine(
+    page,
+    table ? { ...HIGH_LINE, x: 0, width: HIGH_LINE.x + HIGH_LINE.width } : HIGH_LINE,
+  );
+  if (table) {
+    await page.locator('#large-text').check();
+    await setAreaFields(areaA, { colour: TRUTH });
+  }
   await expectColourNear(areaA.locator('[data-field="colour"]'), TRUTH);
   await expect(areaA.locator('.badge')).toContainText('FAIL');
   const areaB = await addQuietLine(page, TEST_LINE);
   // Adding Area 2 closed Area 1. Open it again so its controls can take focus.
   await openArea(areaA);
   await openAreaSection(areaA, 'measurements');
-  await expect(areaA.locator('.regions-scroll')).toBeVisible();
+  await expect(
+    areaA.locator(table ? '.regions-scroll' : '.regions-everywhere'),
+  ).toBeVisible();
   return { areaA, areaB };
 }
 
@@ -584,7 +595,7 @@ test('an estimate finishing keeps focus on the Estimate button', async ({
 test('an estimate finishing keeps focus on the failing-regions scroll wrapper', async ({
   page,
 }) => {
-  const { areaA, areaB } = await prepareFocusScenario(page);
+  const { areaA, areaB } = await prepareFocusScenario(page, { table: true });
   await expectFocusSurvivesEstimate(
     page,
     areaA.locator('.regions-scroll'),

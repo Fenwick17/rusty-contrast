@@ -164,7 +164,7 @@ How bad a mistake is, worst first:
    decimals, never rounded up. A typed colour over 40% of its box says why it is "CAN'T CONFIRM".
    Every measured result the core marks `unverified` reads "CAN'T CONFIRM"; UNVERIFIED is only for
    an area with no colour or no result yet. A small FAIL of very thin typed text keeps its verdict
-   and gets a note to check by eye (`thin_text_fail`). "Worst point" is one single pixel and does
+   and gets a note to check by eye (`thin_text_fail`). "Worst single pixel" (`worst_ratio`) does
    not decide the result; the page never measures its own overlay (`docs/OVERLAY-MEASURE-CHECK.md`).
 
 9. **Hidden letters.** With a typed or chosen colour, a pass becomes "CAN'T CONFIRM"

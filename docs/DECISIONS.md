@@ -509,7 +509,7 @@ Written and committed before the rule was run on any corpus image. Neither the r
 - **One row per area:** number, a decorative crop of the image, median ratio and status badge. The row is a button with `aria-expanded`. Only the selected area shows its details, and the user can close that too. Selecting an area on the image opens its row.
 - **After a search** the first area with no text colour is open, because it needs a decision. If every area has a colour, all rows stay closed.
 - **Closed inside an open row:** "Position and size" and "Measurement details" (text share, reliability and the failing regions table). Opening one keeps it open for every area.
-- **Names:** "Median ratio" is shown as "Typical contrast" and "Worst ratio" as "Worst point". The report keeps its own names.
+- **Names:** "Median ratio" is shown as "Typical contrast" and "Worst ratio" as "Worst single pixel" ("Worst point" until 2026-12-22). The report keeps its own names.
 - **Errors sit under the list and stay at the bottom of the window.** They no longer reserve an empty line, and they never move the field being edited.
 - **The file input is a "Choose image" button,** then "Change image". The native input covers the label, so the keyboard, a click and a dropped file reach the real control.
 

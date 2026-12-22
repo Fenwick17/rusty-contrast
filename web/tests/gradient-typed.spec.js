@@ -27,7 +27,9 @@ const TOO_SMALL =
 const REVERSED =
   'The gradient seems to run the other way. Swap the two colours, or change the direction.';
 const NOT_MATCHED =
-  'The text in this area does not match this gradient, so it was not measured. Check the two colours and the direction, draw the box closer to the text, or use one colour.';
+  'The text in this area does not match this gradient, so it was not measured. Check the two colours and the direction, draw the box closer to the text, or use one colour. A box that covers other text or empty background can also cause this.';
+const COLOURS_NOTE =
+  'Use the colours you can see at the edges of the letters in the image, not the colours from your design file.';
 const COLOUR_ERROR = 'Enter a hex colour, such as #ffcc00.';
 
 const NONE = { colour: null, confidence: 'none', score: 0, runner_up: 0, candidates: [] };
@@ -88,8 +90,8 @@ async function areaOver(page, ink, box = BARS) {
 }
 
 const group = (item) => item.getByRole('group', { name: 'Area 1 Gradient text colours' });
-const start = (item) => item.getByRole('textbox', { name: /^Area 1 start colour \(\w+\), hex$/ });
-const end = (item) => item.getByRole('textbox', { name: /^Area 1 end colour \(\w+\), hex$/ });
+const start = (item) => item.getByRole('textbox', { name: /^Area 1 start colour \(\w+ of the letters\), hex$/ });
+const end = (item) => item.getByRole('textbox', { name: /^Area 1 end colour \(\w+ of the letters\), hex$/ });
 const direction = (item) => item.getByRole('combobox', { name: 'Area 1 gradient direction' });
 const button = (item, name) => item.getByRole('button', { name: `${name} (Area 1)`, exact: true });
 const setButton = (item) => button(item, 'Set gradient colours');
@@ -142,6 +144,8 @@ test('two typed colours that fail in part give the fail worked out by hand', asy
   await expect(group(item)).toHaveAccessibleDescription(HINT);
   await expect(group(item).getByText(HINT)).toBeVisible();
   await expect(start(item)).toBeFocused();
+  await expect(group(item).getByText(COLOURS_NOTE)).toBeVisible();
+  await expect(direction(item)).toHaveAccessibleDescription(COLOURS_NOTE);
   await expect(field(item)).toBeHidden();
   await expect(setButton(item)).toBeHidden();
   await expect(item.locator('[data-role="result"]')).toHaveText(
@@ -213,12 +217,12 @@ test('the labels and names follow the direction', async ({ page }) => {
     ['Left to right', 'left', 'right'],
   ]) {
     await direction(item).selectOption(way);
-    await expect(group(item).getByText(`Start colour (${first})`)).toBeVisible();
-    await expect(group(item).getByText(`End colour (${last})`)).toBeVisible();
-    await expect(start(item)).toHaveAccessibleName(`Area 1 start colour (${first}), hex`);
-    await expect(end(item)).toHaveAccessibleName(`Area 1 end colour (${last}), hex`);
+    await expect(group(item).getByText(`Start colour (${first} of the letters)`)).toBeVisible();
+    await expect(group(item).getByText(`End colour (${last} of the letters)`)).toBeVisible();
+    await expect(start(item)).toHaveAccessibleName(`Area 1 start colour (${first} of the letters), hex`);
+    await expect(end(item)).toHaveAccessibleName(`Area 1 end colour (${last} of the letters), hex`);
     await expect(
-      item.getByLabel(`Area 1 start colour (${first}) picker`, { exact: true }),
+      item.getByLabel(`Area 1 start colour (${first} of the letters) picker`, { exact: true }),
     ).toHaveValue('#000000');
   }
   await useButton(item).click();
@@ -385,7 +389,7 @@ test('a wrong colour has an error, and the area is unverified until it is right'
   await end(item).press('Tab');
   await expect(end(item)).toHaveAttribute('aria-invalid', 'true');
   await expect(end(item)).toHaveValue('#64');
-  await expect(said(page)).toHaveText(`Area 1 end colour (bottom): ${COLOUR_ERROR}`);
+  await expect(said(page)).toHaveText(`Area 1 end colour (bottom of the letters): ${COLOUR_ERROR}`);
   await expect(item.locator('.badge')).toContainText('UNVERIFIED');
   await expect(item.locator('[data-role="result"]')).toHaveText(
     'Set both gradient colours for Area 1 to check it.',
@@ -489,7 +493,7 @@ test('a palette swatch goes to the gradient colour used last', async ({ page }) 
   await swatch.click();
   await expect(end(item)).toHaveValue(colour);
   await expect(start(item)).toHaveValue('');
-  await expect(said(page)).toHaveText(`Area 1 end colour (bottom) set to ${colour}`);
+  await expect(said(page)).toHaveText(`Area 1 end colour (bottom of the letters) set to ${colour}`);
 });
 
 test('a typed gradient is saved and loaded with its fields', async ({ page }) => {
@@ -552,7 +556,7 @@ test('at 320 px the fields are one column with no sideways scroll', async ({ pag
   await page.addStyleTag({
     content: '* { font-family: "DejaVu Sans", sans-serif !important; }',
   });
-  const picker = item.getByLabel(/^Area 1 end colour \(bottom\) picker/);
+  const picker = item.getByLabel(/^Area 1 end colour \(bottom of the letters\) picker/);
   const fits = async (...parts) => {
     const area = await item.boundingBox();
     for (const part of parts) {
@@ -578,7 +582,7 @@ test('at 320 px the fields are one column with no sideways scroll', async ({ pag
   expect(to.y).toBeGreaterThan(from.y + from.height);
   expect(Math.round(square.width)).toBeGreaterThanOrEqual(44);
   expect(Math.round(square.height)).toBeGreaterThanOrEqual(44);
-  const label = await group(item).getByText('End colour (bottom)').boundingBox();
+  const label = await group(item).getByText('End colour (bottom of the letters)').boundingBox();
   expect(label.y + label.height).toBeLessThanOrEqual(to.y + 0.5);
   await expectNoViolations(page, 'gradient fields at 320 px');
 

@@ -175,7 +175,7 @@ test('the weakest part of a fading gradient is named with its share', async ({ p
     /^Typical contrast runs from \d+\.\d\d:1 to \d+\.\d\d:1 along the text\. The weakest part is the bottom: \d+\.\d\d% of the background next to it is below 4\.5:1\.$/,
   );
   // Ordinary text under the numbers, not a live region.
-  await expect(item.locator('.area-stats + .area-gradient-range')).toHaveCount(1);
+  await expect(item.locator('.area-stats + .area-pixel-note + .area-gradient-range')).toHaveCount(1);
   expect(
     await range.evaluate(
       (element) =>
