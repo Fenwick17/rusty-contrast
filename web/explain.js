@@ -107,19 +107,29 @@ export const WORST_PIXEL_LABEL = 'Worst single pixel';
 export const WORST_PIXEL_NOTE =
   'One pixel can be far worse than the rest. The verdict uses the failing share.';
 
-/** Shown in place of the failing regions when one of them is nearly the area. */
+/** Shown in place of the failing regions when nearly all of the area fails. */
 export const FAILS_NEARLY_EVERYWHERE = 'Fails nearly everywhere around the text.';
 
-/** The part of an area one region must cover for that sentence. Fixed. */
-const NEARLY_EVERYWHERE = 0.8;
+/**
+ * For that sentence one region must cover this part of the area, and this
+ * percentage of the background must fail. Both are fixed (docs/RESULTS-WORDING.md).
+ */
+const NEARLY_EVERYWHERE_COVER = 0.8;
+const NEARLY_EVERYWHERE_FAILING_PCT = 80;
 
 /**
- * True when the box of one failing region covers at least 80% of the area's
- * bounding box in the image. `report` gives the size of the image.
+ * True for a FAIL with at least 80% of its background failing, when the box of
+ * one region covers at least 80% of the area's bounding box in the image. The
+ * box alone is not enough: many pixels in it can pass. `report` gives the size
+ * of the image.
  */
-export function failsNearlyEverywhere({ area, regions }, report) {
+export function failsNearlyEverywhere(areaResult, report) {
+  const { area, regions, status, failing_pct: share } = areaResult;
+  if (status !== 'fail' || share < NEARLY_EVERYWHERE_FAILING_PCT) {
+    return false;
+  }
   const bounds = turnedBounds(area, report.width, report.height);
-  const limit = NEARLY_EVERYWHERE * bounds.width * bounds.height;
+  const limit = NEARLY_EVERYWHERE_COVER * bounds.width * bounds.height;
   return regions.some(({ width, height }) => width * height >= limit);
 }
 

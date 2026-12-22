@@ -30,11 +30,11 @@ async function expectNoViolations(page, state) {
 /**
  * White bars, 4 px wide and 60 px high, on a 400 x 200 picture. The background is
  * #bbbbbb (1.92:1 with white, so it fails) from the left up to `failUntil` and
- * black (21:1) after it.
+ * black (21:1) after it. With `striped` every other 4 rows are black too.
  */
-async function checkArea(page, failUntil, area = AREA) {
+async function checkArea(page, failUntil, area = AREA, { striped = false } = {}) {
   await page.goto('/');
-  const url = await page.evaluate((limit) => {
+  const url = await page.evaluate(({ limit, stripes }) => {
     const canvas = document.createElement('canvas');
     canvas.width = 400;
     canvas.height = 200;
@@ -43,12 +43,16 @@ async function checkArea(page, failUntil, area = AREA) {
     context.fillRect(0, 0, 400, 200);
     context.fillStyle = '#bbbbbb';
     context.fillRect(0, 0, limit, 200);
+    context.fillStyle = '#000000';
+    for (let y = 0; stripes && y < 200; y += 8) {
+      context.fillRect(0, y, 400, 4);
+    }
     context.fillStyle = '#ffffff';
     for (let x = 120; x < 280; x += 16) {
       context.fillRect(x, 70, 4, 60);
     }
     return canvas.toDataURL('image/png');
-  }, failUntil);
+  }, { limit: failUntil, stripes: striped });
   await page.setInputFiles('#file', {
     name: 'bars.png',
     mimeType: 'image/png',
@@ -93,6 +97,20 @@ test('a region over half of the area keeps its table', async ({ page }) => {
     'Failing regions in Area 1',
   );
   await expect(item).not.toContainText(EVERYWHERE);
+});
+
+test('a region over all of the area keeps its table when half of it passes', async ({
+  page,
+}) => {
+  const item = await checkArea(page, 400, AREA, { striped: true });
+  // The report has one region of nearly the whole 200 x 100 area.
+  const [{ regions, failing_pct: share }] = (await readReport(page)).areas;
+  expect(regions[0].width * regions[0].height).toBeGreaterThanOrEqual(16_000);
+  expect(share).toBeGreaterThan(30);
+  expect(share).toBeLessThan(70);
+  await expect(item.locator('.regions tbody tr')).toHaveCount(regions.length);
+  await expect(item).not.toContainText(EVERYWHERE);
+  await expectNoViolations(page, 'table for a region over all of the area');
 });
 
 for (const [name, area] of [

@@ -10,12 +10,17 @@
 |---|---|---|
 | "Worst single pixel" | The second of the three figures of a measured area | "Worst point" |
 | "One pixel can be far worse than the rest. The verdict uses the failing share." | Under the three figures, always | New |
-| "Fails nearly everywhere around the text." | In "Measurement details", in place of the whole failing regions table, when one region covers at least 80% of the area | The table, often with one row the size of the area |
+| "Fails nearly everywhere around the text." | In "Measurement details", in place of the whole failing regions table, when all three parts of the rule below hold | The table, often with one row the size of the area |
 | "... draw the box closer to the text, or use one colour. A box that covers other text or empty background can also cause this." | When a typed gradient does not match the text (`gradient_not_matched`) | Without the last sentence. The page adds it; the core message is the same |
 | "The heatmap is decorative; the measurement details of each area give its information as text." | Under the heatmap settings | "... the failing regions table lists its information as text." There is not always a table now |
 
-**The 80% rule.** The box of one region against the bounding box of the area in the image, also for a turned area. The limit is fixed. Two regions that cover the area together keep the table. The sentence also
-takes the place of any smaller regions and of "N more failing regions not listed"; all listed regions stay in the full report.
+**The rule for the sentence.** All of these must hold; otherwise the table stays:
+
+1. The status of the area is FAIL.
+2. The box of one region covers at least 80% of the bounding box of the area in the image, also for a turned area. Two regions that cover the area together do not count.
+3. The failing share of the area is at least 80%, as measured and not as rounded on the page.
+
+Both limits are fixed and must not be changed after a run. The sentence also takes the place of any smaller regions and of "N more failing regions not listed"; all listed regions stay in the full report.
 
 ## Gradient fields
 
@@ -37,8 +42,8 @@ With the sentence there is no table and no "Failing regions in Area 1" region to
 
 **To check by ear:** whether the longer field names are still easy to follow, and whether the note under the three figures is read after them.
 
-## Question for Adam
+## Decision (Adam, 2026-12-22)
 
-The box of a region can cover the area while many pixels in it pass, because failing pixels up to about two cells (24 px) apart join into one region. On the 42 labelled corpus lines, with the true colours typed, 29 get the
-sentence and all 29 are FAIL. On 26 of them 74% or more of the background fails, but on three it is 54.7% (`photo-contrast-1.jpg`), 36.8% (`photo-contrast-6.jpg`) and 35.3% (`photo-contrast-5.jpg`), where "nearly
-everywhere" says too much. The rule does not look at the verdict either, so a PASS with a few scattered failing pixels could show the sentence. A possible fix is to ask for a high failing share too. The rule was built as given.
+The first version asked only for part 2. The box of a region can cover the area while many pixels in it pass, because failing pixels that are near each other join into one region. On three corpus lines the sentence showed with
+only 35.3% (`photo-contrast-5.jpg`), 36.8% (`photo-contrast-6.jpg`) and 54.7% (`photo-contrast-1.jpg`) of the background failing, and a PASS could have shown it too. Adam added parts 1 and 3, so these three lines keep the
+table. The tests check their shares with hand-built values; the corpus was not run again.

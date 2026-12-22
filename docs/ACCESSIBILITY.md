@@ -207,8 +207,8 @@ checked by the implementation, **M** = left for the manual audit.
   the last is `Severity`. Words never break mid-word: the table sits in a
   `.regions-scroll` wrapper that scrolls horizontally at narrow widths, and the
   wrapper is a focusable `role="region"` with an accessible name so keyboard
-  users can reach its scrollbar. When one region covers at least 80% of the
-  area, the sentence "Fails nearly everywhere around the text." takes the
+  users can reach its scrollbar. When an area fails, with one region
+  over at least 80% of it and at least 80% of its background failing, the sentence "Fails nearly everywhere around the text." takes the
   table's place ([RESULTS-WORDING.md](RESULTS-WORDING.md)).
 - **Colour swatches** (`web/main.js`): each swatch is a button showing a colour
   chip, the hex value and the share as a percentage. Its accessible name is

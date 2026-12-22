@@ -384,10 +384,13 @@ test('the lowest ratio is named as one pixel that does not decide', () => {
 const IMAGE = { width: 400, height: 200 };
 const box = (x, y, width, height) => ({ x, y, width, height });
 
+/** A FAIL with all of its background failing, unless `result` says otherwise. */
+const failing = (result) => ({ status: 'fail', failing_pct: 100, ...result });
+
 test('one region over at least 80% of the box fails nearly everywhere', () => {
   // The box is 100 x 50 = 5,000 px, so the limit is 4,000 px.
   const area = box(10, 20, 100, 50);
-  const covers = (...regions) => failsNearlyEverywhere({ area, regions }, IMAGE);
+  const covers = (...regions) => failsNearlyEverywhere(failing({ area, regions }), IMAGE);
   assert.equal(covers(box(10, 20, 100, 50)), true);
   assert.equal(covers(box(10, 20, 80, 50)), true); // 4,000 px
   assert.equal(covers(box(10, 20, 79, 50)), false); // 3,950 px
@@ -397,10 +400,35 @@ test('one region over at least 80% of the box fails nearly everywhere', () => {
   assert.equal(covers(), false);
 });
 
+test('a region over the whole box is not enough: 80% of the background must fail', () => {
+  const area = box(10, 20, 100, 50);
+  const says = (result) =>
+    failsNearlyEverywhere(failing({ area, regions: [area], ...result }), IMAGE);
+  assert.equal(says({ failing_pct: 80 }), true);
+  assert.equal(says({ failing_pct: 79.99 }), false);
+  // Would round to 80.00, but is under the limit.
+  assert.equal(says({ failing_pct: 79.996 }), false);
+  // The shares of three real lines that must keep the table.
+  for (const share of [35.3, 36.8, 54.7]) {
+    assert.equal(says({ failing_pct: share }), false);
+  }
+});
+
+test('only a FAIL fails nearly everywhere', () => {
+  const area = box(10, 20, 100, 50);
+  for (const status of ['pass', 'unconfirmed', 'unverified']) {
+    assert.equal(
+      failsNearlyEverywhere(failing({ status, area, regions: [area] }), IMAGE),
+      false,
+    );
+  }
+});
+
 test('a turned area is compared with its bounding box in the image', () => {
   // 100 x 50 about (100, 100), turned by 90 degrees, stands at (75, 50), 50 x 100.
   const quarter = { ...box(50, 75, 100, 50), angle: 90 };
-  const covers = (area, region) => failsNearlyEverywhere({ area, regions: [region] }, IMAGE);
+  const covers = (area, region) =>
+    failsNearlyEverywhere(failing({ area, regions: [region] }), IMAGE);
   assert.equal(covers(quarter, box(75, 50, 50, 80)), true);
   assert.equal(covers(quarter, box(75, 50, 50, 79)), false);
   // 100 x 100 turned by 45 degrees is 141.4 px across: whole pixels 29 to 171, so
