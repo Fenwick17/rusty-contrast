@@ -57,9 +57,8 @@ Long runs are for the end of a task, not for every edit.
 - Keep the testing in proportion: a fix gets a few ordinary tests and the corpus
   check (`cargo eval-detect --gradient --real`). Ask before drawing a new picture
   set or planning a large experiment.
-- Nothing on the developer's computer may use all of its cores for more than
-  about two minutes. Never pass `--full` to the evaluation there, and never
-  get round its limits with another program. Ask first if a plan needs more.
+- Heavy jobs on the developer's computer run under `nice -n 19`. There is no
+  limit on cores or time (Adam, 2026-12-20).
 - One long run at a time. Evaluation and browser tests slow each other down
   and can cause false timeouts.
 - Do not repeat a run that passed when nothing it covers has changed since.
