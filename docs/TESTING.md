@@ -1251,13 +1251,15 @@ cargo web-test
   into `sky-dev`. `--shadow` runs lines with a shadow, an outline or a glow, drawn by
   `shadow-cases.py` into `shadow-dev`. Run these
   after any change to `text_finder.rs`: there must be no new false pass.
-  **On a computer** this checks a fixed sample of 200 cases (400 boxes) on half of the
-  cores, which takes seconds, and stops with an error after two minutes. `--real` has the
-  same limits, without the sample.
+  **On a computer** there is no limit on cores or time (Adam, 2026-12-20): run heavy jobs
+  under `nice -n 19`, for example `nice -n 19 cargo eval-detect --gradient --full`. Without
+  `--full` the tool still checks a fixed sample of 200 cases (400 boxes) on half of the
+  cores, which takes seconds, and stops with an error after two minutes. `--real` is the
+  same, without the sample. `--full` checks every case on every core with no time limit.
   **On GitHub** the "Evaluation sets" workflow checks every case, only when started by hand
   with "Run workflow". It shows the results and has no limits to keep up to date: compare
   a branch with `main`, where wrong passes are a known gap for outlined text, close lines and
-  some typed colours. Do not use `--full` on a computer unless asked.
+  some typed colours.
 - **New sets.** A few hundred boxes are enough to tell a big change from a small one: with 400
   boxes, a 3.5% error rate is known to about 2 points either way. Draw few letters over 150 px
   high, because the work grows with the area, and time a small sample first.
