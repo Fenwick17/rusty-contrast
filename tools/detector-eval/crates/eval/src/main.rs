@@ -22,11 +22,13 @@ mod edge_band;
 mod gradient;
 mod gradient_baseline;
 mod gradient_typed;
+mod jpeg_copy;
 mod local_box_diagnostic;
 mod ratio_audit;
 mod report;
 mod rule_limits;
 mod score;
+mod sure_count;
 mod tally;
 mod thin_truth;
 
@@ -163,6 +165,16 @@ fn main() -> Result<()> {
         let copies = std::env::args().any(|arg| arg == "--copies");
         return thin_truth::sweep(&repo_root, std::path::Path::new(&dir), &name, copies)
             .context("thin sweep");
+    }
+
+    // `--sure-count <sets>` records the conditions of docs/SURE-VERDICT-DESIGN.md on
+    // opened sets, for sure-verdict-count.py; `--sure-time` times one full check.
+    if std::env::args().any(|arg| arg == "--sure-time") {
+        return sure_count::time(&repo_root).context("timing a check");
+    }
+    if let Some(index) = std::env::args().position(|arg| arg == "--sure-count") {
+        let names: Vec<String> = std::env::args().skip(index + 1).collect();
+        return sure_count::run(&repo_root, &names).context("counting sure verdicts");
     }
 
     if std::env::args().any(|arg| arg == "--colour-method-c") {
