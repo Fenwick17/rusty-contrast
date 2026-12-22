@@ -67,7 +67,24 @@ rule is Adam's pending decision).
 
 `ROADMAP.md` has the slice status. The details are below.
 
-## State of the photo flow (as of 2026-12-15, `main`)
+## Priorities (Adam)
+
+What to get right, in order:
+
+1. The ratio maths.
+2. The right background and the right text colour.
+3. Text detection.
+
+A missing colour is mild, because the user can type one.
+
+How bad a mistake is, worst first:
+
+1. A wrong PASS.
+2. A wrong FAIL, or a wrong ratio, with a typed colour.
+3. A wrong colour shown as High.
+4. No colour, or CAN'T CONFIRM (mildest).
+
+## State of the photo flow (as of 2026-12-22, `main`)
 
 1. **Detection.** One "Find text" button always runs the model, and found lines
    become areas at once (overlapping ones are skipped and counted). The classical
@@ -94,6 +111,8 @@ rule is Adam's pending decision).
    stronger candidate (blend) are removed. **High** needs score at least 0.05 and
    at least 2x the runner-up; **Low** if valid but the margin is smaller; **None**
    if no candidate is valid. The result carries up to two `candidates`.
+   Very thin text (stroke depth at most 1) is High only when enough of its pixels reach the
+   colour; otherwise it is Low with a note (thin fix 1, `docs/THIN-FIX-1-RESULT.md`).
    The page passes the full frame, not a crop (the component-height cap is
    relative to the frame).
 5. **UI behaviour.** High pre-fills the area colour with "Estimated from the
@@ -111,7 +130,8 @@ rule is Adam's pending decision).
    or fail, with a message saying whether the fill would pass on its own. The
    page cannot detect these effects.
 7. **Areas file** (`schema_version` 1, additive only): `colour` may be null;
-   optional `colour_estimated`, `colour_suggested` and `outlined` booleans.
+   optional `colour_estimated`, `colour_suggested` and `outlined` booleans; optional `angle`; and
+   optional `gradient` (`from`, `to`, `direction`), which takes the place of a colour.
 
 8. **Gradient text** (`text_finder.rs`, decision "Gradient text"). The finder
    reads all of the text from what stands out in the area and follows its colour
@@ -122,12 +142,11 @@ rule is Adam's pending decision).
    found, and is otherwise "CAN'T CONFIRM" with a reason (`too_close_to_call`,
    `text_not_separated`, `steep_gradient`, `looks_outlined`), except that a plain
    fail stands when the text was not found. Steep gradients (more than 12 levels
-   over 4 px) are never confirmed. There is no gradient picker. Adam reversed the
-   decision against one on 2026-12-20 (decision "Typed gradients"), but both registered rounds
-   failed and were reverted (`docs/GRADIENT-G1-RESULT.md`, `docs/GRADIENT-G1B-RESULT.md`), so
-   those rounds stopped. **Typed gradients for large letters only** (letters at least 64 px tall in the
-   image; smaller is "CAN'T CONFIRM", `gradient_text_too_small`) held every registered rule on 2026-12-21
-   (`docs/GRADIENT-TYPED-LARGE-RESULT.md`); core, WASM, CLI and areas file are built, the page is not yet.
+   over 4 px) are never confirmed. The page has no gradient picker yet.
+   **Typed gradients work for large letters only** (at least 64 px tall in the image; smaller is
+   "CAN'T CONFIRM", `gradient_text_too_small`): every registered rule held on 2026-12-21
+   (`docs/GRADIENT-TYPED-LARGE-RESULT.md`). Core, WASM, CLI and areas file are built; the page is
+   next. Typing gradients at every size failed twice and stopped (see the rejected list).
    A gradient found from an estimate is shown as two colours and a "weakest part" sentence, never
    as one colour; "Not a gradient: use one colour" changes only the display (`docs/GRADIENT-G2-RESULT.md`).
    When clouds or other things stand out too, the one colour that forms a clean line
@@ -135,17 +154,23 @@ rule is Adam's pending decision).
    When the only line of letters has a drop shadow, its colour is still the estimate, but the
    result stays "CAN'T CONFIRM" ("Shadow mistaken for an outline" in `docs/DETECTOR-EVAL.md`;
    adopted by Adam although it missed one part of its rule).
-   Known gap: close lines in different colours can give a **wrong pass** (178 of 800
+   **Known gap, wrong PASS:** close lines in different colours can give a wrong pass (178 of 800
    drawn boxes); see "Text from a neighbouring line" in `docs/DETECTOR-EVAL.md`.
 
 8b. **Explained results** (decision "Explaining results on the page"). A FAIL row says why
    ("FAIL: 45.76% of the background next to the text is below 4.5:1 (at most 5% may be).");
    the ratio on the row is labelled "typical" (the median). An estimated colour that looks
-   outlined offers "Confirm this colour", which makes it a typed colour.
+   outlined offers "Confirm this colour", which makes it a typed colour. Ratios are cut down to two
+   decimals, never rounded up. A typed colour over 40% of its box says why it is "CAN'T CONFIRM".
+   Every measured result the core marks `unverified` reads "CAN'T CONFIRM"; UNVERIFIED is only for
+   an area with no colour or no result yet. A small FAIL of very thin typed text keeps its verdict
+   and gets a note to check by eye (`thin_text_fail`). "Worst point" is one single pixel and does
+   not decide the result; the page never measures its own overlay (`docs/OVERLAY-MEASURE-CHECK.md`).
 
 9. **Hidden letters.** With a typed or chosen colour, a pass becomes "CAN'T CONFIRM"
    (`letters_may_be_hidden`) when something of that colour is far thicker than the strokes
-   of the text (decision "Letters hidden by their own colour").
+   of the text (decision "Letters hidden by their own colour"). A shape at most 10% of the tallest
+   letter, such as a dot, does not count (thin fix 2a, `docs/THIN-FIX-2A-RESULT.md`).
 
 10. **Rotated areas** (`docs/ROTATION-DESIGN.md`). Core and WASM take an optional `angle` (slice
    1). The areas file (still `schema_version` 1) and the CLI `--area` sixth field carry it (slice
@@ -155,31 +180,37 @@ rule is Adam's pending decision).
    (PR 65 to 67). Detector oriented boxes (slice 4) are deferred until real images show that
    slanted text is common. The `[` and `]` keys still need Adam's manual NVDA and Orca test.
 
-An area still holds one colour. Text in several colours is found as a whole when
+On the page an area still holds one colour. Text in several colours is found as a whole when
 the colour is estimated. With a typed colour, a second colour counts as text only
 when the finder clearly separates the text; otherwise it is measured as background.
 
 ## Measured performance (shipped configuration)
 
-Corpus then: 16 images, 40 labelled lines (before `cursive-overlap.jpg`), model boxes, correct means every RGB
-channel within 16 of the truth. These are the numbers for Method C alone; since
-gradient support the finder answers first and also reads `photo-contrast-1.jpg`
-line 2. Gradient results are at the end of `docs/DETECTOR-EVAL.md`.
+Corpus: 17 images, 42 labelled lines. "Correct" means every RGB channel within 16 of the truth.
 
-- 31 High answers, all correct. 8 Low (5 correct). 1 None. 36 of 40 lines have
-  the right colour as the top pick.
-- Added later: `cursive-overlap.jpg`, two lines of thin black script. Method C alone takes
-  the sky for line 1; the finder now reads both lines right.
-- Corpus now: 17 images, 42 labelled lines. Method C alone on all 42 (recorded in
-  `docs/RUN-LOG.md`, 2026-12-15): 33 High (32 correct; the wrong one is
-  `cursive-overlap.jpg` line 1), 8 Low (5 correct), 1 None. `cargo eval-detect
-  --gradient --real`: High right 319, High wrong 5, not High 54.
-- Wrong or missing: `photo-contrast-small.jpg` lines 1 and 2 (black outline beats
-  the white fill), `photo-text-cyan.jpg` line 1 (cloud colours), and
-  `photo-contrast-1.jpg` line 2 (None: the model box covers only part of a huge
-  letter, because the model cannot see the low-contrast letters; see next candidate 5).
-- Of the 9 Low or None lines, the truth is the first candidate on 5, the second on
-  3, absent on 1. That is why the page offers two suggestions.
+- **Finder plus Method C, as the page works** (`cargo eval-detect --gradient --real`, 378 boxes: the
+  42 lines at several box sizes): High right 319, High wrong 5, not High 54.
+- **Method C alone, 42 model boxes:** 33 High (32 correct; the wrong one is `cursive-overlap.jpg`
+  line 1, which the finder reads right), 8 Low (5 correct), 1 None.
+- **Verdicts on the 1,200 drawn checks** (gradient, sky and patch sets; `docs/HIDDEN-LETTERS-READING.md`,
+  unchanged by every fix since):
+
+  | | Right PASS | Right FAIL | Wrong PASS | Wrong FAIL |
+  |---|---|---|---|---|
+  | True colour typed | 372 | 405 | **6** | 12 |
+  | Estimated colour | 348 | 561 | 0 | 16 |
+
+  The rest are "CAN'T CONFIRM", have no High colour, or are right for the wrong reason. The close-lines
+  gap above is a separate set and is not in this table.
+- **Known wrong verdicts and colours, not fixed:** the close-lines wrong PASS; a PASS or FAIL on
+  outlined text that the user did not tick; a wrong FAIL with a typed colour on hairline strokes of
+  about 1.2 px and less (`docs/THIN-SWEEP.md`); three background defects with `should_panic` tests
+  (`docs/BACKGROUND-AUDIT.md`); a wrong High colour on 60 px hairline text (`docs/THIN-FIX-1-RESULT.md`).
+- Method C alone is wrong or missing on `photo-contrast-small.jpg` lines 1 and 2 (black outline beats
+  the white fill), `photo-text-cyan.jpg` line 1 (cloud colours), and `photo-contrast-1.jpg` line 2
+  (None: the model box covers only part of a huge letter; the finder reads it; see next candidate 5).
+- Of 9 Low or None lines on the first 40, the truth was the first candidate on 5 and the second on 3.
+  That is why the page offers two suggestions.
 - Local-only checks: a stock lake photo with five text lines went from 2 of 5
   colours at the start to 4 of 5; the script line "not to escape life," between
   two headline lines still gets no colour. The black "A very" line is Low (the
@@ -216,11 +247,14 @@ None of these is in the shipped code.
   wins consistently.
 - Confirming steep gradients (two registered rounds, 4 false passes each). The
   fallback ships: never a pass or a fail.
-- Typed gradients, first version (G1): small text in JPEGs does not match within 12
-  levels. No wrong PASS, but 72.5% of readable boxes pass (90% needed). Last in 9433e50.
-- Typed gradients, round 2 (G1b, colour lost to the surroundings): rules 1 to 5 held, but
-  on held-out drawn text only 70% of readable neat boxes pass (small letters). Last round;
-  last in 6ba2c71.
+- Typed gradients at every size (G1 and G1b): no wrong PASS, but too few readable boxes with small
+  letters pass (72.5%, then 70% on held-out text; 90% needed). Last in 9433e50 and 6ba2c71.
+- Rule S, relaxing the 40% text-share limit: 4 false PASS (`docs/CONFIRM-LIMIT-NOTE.md`).
+- 2A (one colour comparison) and 1B (blurred strokes): too few wrong FAILs removed
+  (`docs/BACKGROUND-FIX-DESIGN.md`).
+- Thin fixes 2b and 2c (2 new wrong High), 4c (1 new wrong FAIL) and 3 (2 right FAILs lost on held-out
+  pictures): `docs/THIN-FIX-2-RESULT.md`, `docs/THIN-FIX-4C-RESULT.md`, `docs/THIN-FIX-3-RESULT.md`.
+  Fixes 3 and 4 have stopped.
 - Method J (raise the High bar) and K (outward walk to detect outlines): see
   below.
 
@@ -253,8 +287,8 @@ margin in `contrasty-core` once Adam has tested real images.
    not the cause; `docs/RUN-LOG.md` "2026-12-12: text missed on `photo-contrast-1.jpg`"), script text
    between large headline lines (the neighbouring line's letters sit inside the
    box). A contrast-enhanced second detection pass was proposed but never run.
-6. Fine-tune the interface for outlined, shadowed and glowing text. The policy is
-   decided: never a pass or fail (see "Outlined text" above).
+6. Outline and shadow, reopened in `ROADMAP.md`: such text never gets a PASS or FAIL today, and most
+   real thumbnails have these effects. Today's rule stands until Adam decides a new one.
 7. Mixed-colour test image: `colours.toml` supports an optional per-line
    `line_fills` array and the eval tool reads it, but the web manifest unit test
    and the CLI truth test do not yet. Finish that before adding a multi-colour
