@@ -1,16 +1,15 @@
 name: Mutation tests
 
 # Mutation tests, split across free runners so they do not tie up a developer's
-# machine. A pull request tests every mutant in the core files it changes. The
-# weekly run tests all of core, in case a change to one file weakened the tests
-# of another.
+# machine. A pull request tests only the mutants on the core lines it changes,
+# and is advisory: a surviving mutant is a warning, not a failure. The weekly
+# run tests the whole workspace and fails on any survivor. That is where they
+# are reviewed.
 on:
   pull_request:
     paths:
       - crates/contrasty-core/**
-      - .cargo/mutants.toml
       - .github/workflows/mutants.yml
-      - rust-toolchain.toml
   schedule:
     - cron: "0 4 * * 1"
   workflow_dispatch:
@@ -24,20 +23,72 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # rust-cache turns this off. Each mutant changes one line, so it saves a
+  # third of the time.
+  CARGO_INCREMENTAL: 1
 
 jobs:
-  mutants:
-    name: mutants (${{ matrix.shard }})
+  changed-lines:
+    name: changed lines, advisory (${{ matrix.shard }})
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        shard: ["0/8", "1/8", "2/8", "3/8", "4/8", "5/8", "6/8", "7/8"]
+        shard: ["0/4", "1/4", "2/4", "3/4"]
     steps:
       - uses: actions/checkout@v4
         with:
-          # The whole history, to find the files the pull request changes.
-          fetch-depth: 0
+          # The merge commit and its parents: the first parent is the base.
+          fetch-depth: 2
+      - name: Read pinned toolchain
+        id: toolchain
+        run: echo "channel=$(grep '^channel' rust-toolchain.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-mutants
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: Run mutants on the changed lines
+        # The timeout and profile match `cargo mutate`. cargo-mutants exits with
+        # 2 for survivors and 3 for timeouts, which count as caught. Any other
+        # code means the run itself broke, so it still fails.
+        run: |
+          git diff HEAD^1 HEAD > "$RUNNER_TEMP/pr.diff"
+          code=0
+          cargo mutants -p contrasty-core --in-diff "$RUNNER_TEMP/pr.diff" -j 2 \
+            --profile mutants --minimum-test-timeout 20 \
+            --shard ${{ matrix.shard }} --sharding round-robin \
+            -- --lib --tests || code=$?
+          if [ -s mutants.out/missed.txt ]; then
+            {
+              echo "### Surviving mutants (advisory)"
+              echo '```'
+              cat mutants.out/missed.txt
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          case $code in
+            0 | 2 | 3) ;;
+            *) exit "$code" ;;
+          esac
+
+  full-core:
+    name: core (${{ matrix.shard }})
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # GitHub runs at most 20 free jobs at once; the other crates use 3.
+        shard:
+          ["0/16", "1/16", "2/16", "3/16", "4/16", "5/16", "6/16", "7/16",
+           "8/16", "9/16", "10/16", "11/16", "12/16", "13/16", "14/16", "15/16"]
+    steps:
+      - uses: actions/checkout@v4
       - name: Read pinned toolchain
         id: toolchain
         run: echo "channel=$(grep '^channel' rust-toolchain.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
@@ -50,8 +101,36 @@ jobs:
         with:
           tool: cargo-mutants@27.1.0
       - name: Run mutants
-        run: cargo mutate ${{ github.event_name != 'pull_request' && '--full' || '' }} --fast --shard ${{ matrix.shard }}
-        env:
-          # rust-cache turns this off. Each mutant changes one line, so it
-          # saves a third of the time.
-          CARGO_INCREMENTAL: 1
+        run: cargo mutate --full --fast --shard ${{ matrix.shard }}
+
+  full-other-crates:
+    name: other crates (${{ matrix.shard }})
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["0/3", "1/3", "2/3"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read pinned toolchain
+        id: toolchain
+        run: echo "channel=$(grep '^channel' rust-toolchain.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.toolchain.outputs.channel }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Install cargo-mutants
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: Run mutants
+        # The default, optimised test profile: the CLI tests read whole images
+        # and take minutes without it. Timeouts (3) count as caught.
+        run: |
+          code=0
+          cargo mutants -p contrasty-cli -p contrasty-wasm -p contrasty-xtask -j 2 \
+            --minimum-test-timeout 20 \
+            --shard ${{ matrix.shard }} --sharding round-robin \
+            -- --tests || code=$?
+          if [ "$code" -ne 3 ]; then exit "$code"; fi
