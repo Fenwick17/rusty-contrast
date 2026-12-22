@@ -1,6 +1,6 @@
 # Design: a PASS or FAIL you can rely on
 
-2026-12-22, branch `sure-verdict-design`. **Design only, not approved.** No product code was changed and nothing was run on any picture.
+2026-12-22, branch `sure-verdict-design`. **Design only.** Adam decided the open questions the same day (section 8). No product code was changed and nothing was run on any picture.
 The counts marked **stored** come from result files that earlier runs left in `target/detector-eval/` (`gradient-large/new`, `gradient-large/held`, `edge-band-sets.json`). Everything marked
 **forecast** can be wrong.
 
@@ -16,7 +16,7 @@ then a wrong FAIL.
   those.
 - **Most known wrong verdicts have a condition that should stop them,** but only some of that can be shown from stored results. The largest open question is close lines of text (section 1, row 8).
 - **The cost:** by what can be counted now, about 1 in 10 right typed verdicts become CAN'T CONFIRM. The real cost will be higher. The rules allow up to 1 in 4 typed and about 1 in 3 estimated.
-  Text under 18 px tall never gets a PASS or FAIL.
+  Text under 18 px tall gets no PASS or FAIL, except perhaps with a typed colour on a clean flat background (section 3).
 - **It can only be close to a guarantee.** Zero mistakes in 1,000 sure verdicts means "at most about 0.3% wrong", and only for pictures like the ones tested (section 7).
 
 ## 1. Every known source of a wrong verdict
@@ -106,7 +106,11 @@ One change at a time, 14 in all. **Fixed now; none may be tuned after a run.**
 
 **The JPEG step has to be our own code.** Browsers save JPEGs differently, so using theirs could give different verdicts in different browsers. The plan is a small, fixed JPEG round trip in
 `contrasty-core`
-(8 x 8 blocks, the standard tables, 4:2:0, blocks lined up with the image). It needs no dependency and nothing leaves the device. It is tested against hand-worked blocks.
+(8 x 8 blocks, the standard tables, 4:2:0, blocks lined up with the image). It needs no dependency and nothing leaves the device. Before it is used it needs:
+
+- tests on blocks worked out by hand, for the transform, the rounding, the colour at half size and the edges of the image;
+- the mutation run on GitHub, with its survivors reviewed for this code;
+- **identical results in every browser:** the same picture gives the same bytes in Chromium, Firefox and WebKit, and in the CLI. So it uses whole-number arithmetic only.
 
 ## 3. When a verdict is sure
 
@@ -119,9 +123,14 @@ All eight must hold. Otherwise the result is CAN'T CONFIRM.
 | 3 | **The failing share is well away from the limit.** PASS: at most 3%. FAIL: at least 10%. FAIL for any gradient, typed or found: at least 30%. With another limit than 5%, these scale: 0.6, 2 and 6 times | 3 / 10 / 30% |
 | 4 | **Both ways of measuring agree** (FAIL, text of one colour). The share is also at least 10% when every background pixel is compared with the one text colour, not with the stroke next to it | 10% |
 | 5 | **Stable.** After each of the 14 changes the failing share is on the same side of 5% and the result is not CAN'T CONFIRM. One exception: the 40% text-share limit may trip on the two smaller boxes | 5% |
-| 6 | **Large enough.** The tallest letter found is at least 18 px tall in the image | 18 px |
+| 6 | **Large enough.** The tallest letter found is at least 18 px tall in the image. In the exact case (section 2) a smaller limit may apply, see below | 18 px |
 | 7 | **No known risk:** see below | |
 | 8 | **Nothing else stops it.** Every CAN'T CONFIRM of today stays | |
+
+**The size limit (condition 6)** is about how reliably this tool can measure, not about WCAG. WCAG has no smallest size, and small text still needs 4.5:1. CAN'T CONFIRM is not a FAIL: it says nothing against the text.
+
+- **The exact case may get a smaller limit:** a typed colour on a clean flat background, where at least 95% of the measured background is within 2 levels of its median.
+- **The smaller limit is not known yet and is not guessed.** Stage 1 (section 5) reports how verdicts behave by letter height, and the limit is registered from that. Until then, and if the data is too thin, it is 18 px here too.
 
 **Known risks (condition 7).** Any one of these stops both PASS and FAIL:
 
@@ -163,7 +172,7 @@ and 6.
 | Result | First line | When |
 |---|---|---|
 | PASS, FAIL | As today | Sure |
-| CAN'T CONFIRM, leaning to fail | **"Likely fail, check by eye."** | The normal measurement fails, and no change gave a PASS |
+| CAN'T CONFIRM, leaning to fail (never for `text_too_small`) | **"Likely fail, check by eye."** | The normal measurement fails, and no change gave a PASS |
 | CAN'T CONFIRM, all others | **"No clear answer. This is not a pass."** | Everything else |
 
 **There is no "likely pass".** People would read it as a pass, and a wrong PASS is the worst mistake. Two of the six wrong PASSes measure only 0.2% failing and would look like very safe ones.
@@ -172,7 +181,7 @@ After the first line comes one reason, the first that applies in this order. Tod
 
 | New reason code | Words |
 |---|---|
-| `text_too_small` | "The letters are under 18 px tall in this image, which is too small to measure reliably. Use a larger version of the image if you have one." |
+| `text_too_small` | "This tool cannot measure letters this small reliably (under 18 px tall in this image). This does not mean that the text fails. Use a larger version of the image if you have one." The number is the limit that was used |
 | `other_text_in_area` | "The box may hold part of another line of text. Draw it closer to this line." |
 | `text_not_clear` | "Some of the text could not be told apart from the picture. Draw the box closer to the text." |
 | `methods_disagree` | "Two ways of measuring this text give different answers. This happens with thin or blurred letters." |
@@ -228,7 +237,7 @@ fail".
 
 | Sure verdicts, none wrong | The true rate of mistakes is at most about |
 |---|---|
-| 100 (about what new real lines can give) | 3% |
+| 100 | 3% |
 | 600 (estimated, each kind) | 0.5%, or 1 in 200 |
 | 1,000 (typed, each kind) | 0.3%, or 1 in 333 |
 | 3,000 | 0.1%, or 1 in 1,000 |
@@ -239,15 +248,18 @@ The bound holds for pictures drawn the same way, not for the world. The existing
 
 **Order and stop.**
 
-1. Count only, no fix: run today's `main` on the design sets with the conditions recorded, and trace rows 8 and 17. If a condition cannot do its job, stop and come back to this design **before**
-   registering.
+1. **Stage 1: count only, no fix.** If a condition cannot do its job, stop and come back to this design **before** registering.
+   - Run today's `main` on the design sets with the conditions recorded, and trace rows 8 and 17.
+   - **Letter height in the exact case:** for the opened sets, a table by height (under 10, 10 to 11, 12 to 13, 14 to 15, 16 to 17, 18 px and over) with the checks, right and wrong PASS and FAIL, and
+     CAN'T CONFIRM. Also how many small letters miss the test that 20% of the text pixels are near the typed colour. The limit is proposed from this table and registered in step 2.
+   - **Time:** one full check on the median corpus area, in a release build, and from it whether 2 seconds for the 14 changes is plausible. If not, the plan for the changes comes back to Adam.
 2. Register, build, and run A and B on the design sets.
 3. Only if they hold: the held-out sets, once, with the truth written down first.
 
 - Typed and estimated colours are judged apart. **If only the estimated part fails, the typed part ships** and an estimated colour is never sure until the user confirms it. This is decided now, not
   after the result.
 - Nothing is tuned after a result. At most two rounds, and the second needs new held-out data.
-- **Speed is a limit of its own:** the 14 changes may add at most 2 seconds for the median corpus area on Adam's machine. It has not been measured. They run only when conditions 1 to 4, 6 and 7 hold,
+- **Speed is a limit of its own:** the 14 changes may add at most 2 seconds for the median corpus area on Adam's machine. It has not been measured; stage 1 does that. They run only when conditions 1 to 4, 6 and 7 hold,
   and stop at the first change that fails.
 
 **Likeliest to fail:** rule A on the close-lines set (row 8), then rule A on the hidden letters of row 4, then rule B for estimated colours.
@@ -271,21 +283,35 @@ Rule A runs on all of them.
 - **`neighbour-held-out`:** the drawing script has it, but it was never drawn. It is the held-out test for rows 1, 8 and 9.
 - **Sweep F:** a thin word with two dots. One picture, so it can show a fault but proves nothing.
 
-### Needed from Adam
+### Needed from Adam (for the held-out round, gathered in stages)
 
-1. **30 or more of your own designs, each exported twice:** once with the text and once without, otherwise the same, at full quality. The clean copy gives the true background. About 100 lines of text
-   would allow a "3%" statement for
-   real pictures. Please include thumbnails, overlays, small text, close lines in different colours, shadows, and lines that truly pass as well as fail. For each: the exact text colours, and whether
+1. **30 or more of your own designs, each exported twice:** once with the text and once without, otherwise the same, at full quality. The clean copy gives the true background. About 100 lines of text; what they allow to be claimed is below. Please include thumbnails, overlays, small text, close lines in different colours, shadows, and lines that truly pass as well as fail. For each: the exact text colours, and whether
   it has an outline, shadow or glow.
 2. **15 real thumbnails** saved from where you use them, without a clean copy. You judge these by eye.
 3. **40 photos of your own without text,** not used in this project before, as backgrounds for the drawn set.
 
 They stay on your machine. Please do not describe or test them before the rules are committed, so that they stay blind.
 
+Nothing is needed for stage 1 or for building. Each stage is scored once, after the rules are committed and the code is frozen, and nothing is changed because of it.
+
+**What the real set allows to be claimed.** N is the number of *sure* verdicts, not lines, and PASS and FAIL are counted apart. With none wrong:
+
+| Sure verdicts of one kind | The true rate of mistakes is at most about |
+|---|---|
+| 10 | 26% |
+| 30 | 10% |
+| 60 | 5% |
+| 100 | 3% |
+
+- With 100 lines split between PASS and FAIL and some not sure, expect 30 to 40 of each: a claim of about 7 to 10%, or about 4 to 5% for both kinds together.
+- Lines from the same design are alike, so the real evidence is weaker than the count suggests. 30 designs are closer to 30 independent tests than to 100.
+- The 15 thumbnails have no measured truth. They can show a fault but support no figure.
+- Until the real pictures are scored, **no claim is made about real pictures,** only about drawn ones.
+
 ## 7. What cannot be guaranteed
 
 - **Never 100%.** Zero mistakes in a test only gives a limit such as 0.3%.
-- **The numbers are for drawn pictures.** Real ones can have a fault that no set has. With 100 real lines the most that can be said is 3%.
+- **The numbers are for drawn pictures.** Real ones can have a fault that no set has. With 100 sure verdicts on real lines the most that can be said is 3%, and fewer are likely (section 6).
 - **A mistake that repeats survives every change.** Before the sky fix, the sky was read as the text of `cursive-overlap.jpg` line 1 in 8 of 9 boxes. A black outline was read as the text
   even when three box sizes had to agree (Method H).
 - **A verdict is about the box, not the design.** A loose box round a panel, or a box on one word of a fading line, can be right about the box and misleading about the text.
@@ -296,12 +322,14 @@ They stay on your machine. Please do not describe or test them before the rules 
 - **Text that Find text misses gets no verdict at all.** "Is any text missing?" stays the only protection.
 - **The 5% rule is this tool's own.** WCAG has no such allowance, so a sure PASS means "passes this check", not "conforms to WCAG".
 
-## 8. Decisions for Adam
+## 8. Adam's decisions, 2026-12-22
 
-1. **Letters under 18 px are never sure.** Normal 16 px web text has capitals of about 12 px, so an ordinary screenshot gets no PASS or FAIL for it. The wrong PASSes at 10 and 16 px are the reason.
-   Recommended: yes.
-2. **No "likely pass",** only "likely fail". Recommended: yes.
-3. **Text that looks outlined stays CAN'T CONFIRM after "Confirm this colour".** Today confirming gives it a PASS or FAIL. Recommended: yes, although it makes that button less useful.
-4. **The caps in rule B,** above all 35% for estimated colours, which is the photo flow. A lower cap makes it likelier that the round fails.
-5. **If the estimated part fails, ship the typed part alone.** Recommended: yes.
-6. **The pictures** in section 6.
+1. **Changed: the 18 px limit applies except in the exact case** (typed colour, at least 95% of the measured background within 2 levels of its median, a clean flat background). For that case stage 1 reports how
+   verdicts behave by letter height on the data we have. The smaller limit is registered from that evidence, never guessed. The limit is about measurement reliability, not WCAG, and CAN'T CONFIRM is not a FAIL.
+2. **Yes:** "likely fail" is shown, "likely pass" never.
+3. **Yes:** text that looks outlined stays CAN'T CONFIRM after "Confirm this colour". Outlined text is then never PASS or FAIL, so **measuring outlined text is the next item** after this work.
+4. **The caps in rule B are accepted as written.**
+5. **Yes:** if the estimated part fails, the typed part ships alone, and an estimated colour is never sure until it is confirmed.
+6. **The pictures are deferred to the held-out round** and gathered in stages. Section 6 says what a set of that size allows to be claimed.
+
+Also added at Adam's request: the time measurement in stage 1 (section 5), and what the JPEG round trip in the core needs before it is used (section 2).
