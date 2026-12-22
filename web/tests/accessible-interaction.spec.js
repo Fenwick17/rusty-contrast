@@ -254,15 +254,16 @@ test('the failing-regions table keeps words whole at 320px and the default width
     x: 0,
     y: 0,
     width: 200,
-    height: 200,
+    height: 100,
     colour: '#ffffff',
   });
+  // A third of this area passes, so its failing region keeps the table.
   const right = await addArea(page);
   await setAreaFields(right, {
-    x: 200,
-    y: 0,
-    width: 200,
-    height: 200,
+    x: 100,
+    y: 100,
+    width: 300,
+    height: 100,
     colour: '#ffffff',
   });
 

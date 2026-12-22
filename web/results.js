@@ -1,15 +1,20 @@
 // Result rendering helpers: status badges, per-area numbers and warnings.
 
 import {
+  FAILS_NEARLY_EVERYWHERE,
   ONE_COLOUR_NOTE,
+  WORST_PIXEL_LABEL,
+  WORST_PIXEL_NOTE,
   canConfirmColour,
   colourPlaces,
   failNote,
   failReason,
+  failsNearlyEverywhere,
   formatRatio,
   foundGradient,
   gradientRange,
   hasNumbers,
+  notMeasuredMessage,
   textShareReason,
   unconfirmedMessage,
 } from './explain.js';
@@ -478,7 +483,7 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
   if (!hasNumbers(areaResult)) {
     // The text does not match its gradient or is too small for one. The report
     // has no numbers, so none are shown.
-    const nodes = [textNode('area-unconfirmed', areaResult.message)];
+    const nodes = [textNode('area-unconfirmed', notMeasuredMessage(areaResult))];
     if (canSwapGradient(area, areaResult)) {
       nodes.push(
         resultButton(container, 'swap-gradient', 'Swap the two colours', number),
@@ -492,7 +497,7 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
   stats.className = 'area-stats';
   for (const [label, value] of [
     ['Typical contrast (middle value)', formatRatio(areaResult.median_ratio)],
-    ['Worst point', formatRatio(areaResult.worst_ratio)],
+    [WORST_PIXEL_LABEL, formatRatio(areaResult.worst_ratio)],
     ['Failing', `${areaResult.failing_pct.toFixed(2)}%`],
   ]) {
     const group = document.createElement('div');
@@ -512,7 +517,7 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
       );
     }
   }
-  nodes.push(stats);
+  nodes.push(stats, textNode('area-pixel-note', WORST_PIXEL_NOTE));
   const range = gradientRange(areaResult, report.settings);
   if (range) {
     nodes.push(textNode('area-gradient-range', range));
@@ -558,14 +563,12 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     ...definition('Reliability', areaResult.reliability),
   );
   content.push(extra);
-  if (areaResult.regions.length > 0) {
+  const oldTable = details.querySelector(':scope > .regions-scroll');
+  if (failsNearlyEverywhere(areaResult, report)) {
+    content.push(textNode('regions-everywhere', FAILS_NEARLY_EVERYWHERE));
+  } else if (areaResult.regions.length > 0) {
     content.push(
-      regionsTable(
-        areaResult,
-        index,
-        areaNumber,
-        details.querySelector(':scope > .regions-scroll'),
-      ),
+      regionsTable(areaResult, index, areaNumber, oldTable),
     );
     if (areaResult.regions_omitted > 0) {
       content.push(
@@ -576,6 +579,10 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
         ),
       );
     }
+  }
+  if (oldTable === document.activeElement && !content.includes(oldTable)) {
+    // The focused table is about to go, so its section keeps the focus.
+    content[0].focus();
   }
   reconcileChildren(details, content);
   nodes.push(details);

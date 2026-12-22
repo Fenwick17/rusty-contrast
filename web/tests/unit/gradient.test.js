@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  GRADIENT_COLOURS_NOTE,
   GRADIENT_DIRECTIONS,
   GRADIENT_HINT,
   applyGradient,
@@ -35,6 +36,13 @@ function typed(area = UNSET, from = '#ffffff', to = '#ffcc00') {
   return editGradient(editGradient(openGradient(area), 'from', from), 'to', to);
 }
 
+test('the note under the direction asks for the colours in the image', () => {
+  assert.equal(
+    GRADIENT_COLOURS_NOTE,
+    'Use the colours you can see at the edges of the letters in the image, not the colours from your design file.',
+  );
+});
+
 test('the hint is the approved sentence', () => {
   assert.equal(
     GRADIENT_HINT,
@@ -51,10 +59,10 @@ test('the four directions have their names and place both colours', () => {
       endLabel('to', value),
     ]),
     [
-      ['top_to_bottom', 'Top to bottom', 'Start colour (top)', 'End colour (bottom)'],
-      ['left_to_right', 'Left to right', 'Start colour (left)', 'End colour (right)'],
-      ['bottom_to_top', 'Bottom to top', 'Start colour (bottom)', 'End colour (top)'],
-      ['right_to_left', 'Right to left', 'Start colour (right)', 'End colour (left)'],
+      ['top_to_bottom', 'Top to bottom', 'Start colour (top of the letters)', 'End colour (bottom of the letters)'],
+      ['left_to_right', 'Left to right', 'Start colour (left of the letters)', 'End colour (right of the letters)'],
+      ['bottom_to_top', 'Bottom to top', 'Start colour (bottom of the letters)', 'End colour (top of the letters)'],
+      ['right_to_left', 'Right to left', 'Start colour (right of the letters)', 'End colour (left of the letters)'],
     ],
   );
 });

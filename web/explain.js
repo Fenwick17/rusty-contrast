@@ -1,5 +1,7 @@
 // Plain-language reasons for area results. No DOM, so it is unit tested.
 
+import { turnedBounds } from './state.js';
+
 /**
  * Shown when an estimated colour cannot be confirmed because the text seems to
  * have an outline, shadow or glow. The report's own message asks the user to
@@ -98,6 +100,29 @@ export function textShareReason(areaResult, settings) {
   );
 }
 
+/** The lowest ratio in an area. The report calls it `worst_ratio`. */
+export const WORST_PIXEL_LABEL = 'Worst single pixel';
+
+/** Shown under the three figures of an area. */
+export const WORST_PIXEL_NOTE =
+  'One pixel can be far worse than the rest. The verdict uses the failing share.';
+
+/** Shown in place of the failing regions when one of them is nearly the area. */
+export const FAILS_NEARLY_EVERYWHERE = 'Fails nearly everywhere around the text.';
+
+/** The part of an area one region must cover for that sentence. Fixed. */
+const NEARLY_EVERYWHERE = 0.8;
+
+/**
+ * True when the box of one failing region covers at least 80% of the area's
+ * bounding box in the image. `report` gives the size of the image.
+ */
+export function failsNearlyEverywhere({ area, regions }, report) {
+  const bounds = turnedBounds(area, report.width, report.height);
+  const limit = NEARLY_EVERYWHERE * bounds.width * bounds.height;
+  return regions.some(({ width, height }) => width * height >= limit);
+}
+
 /** Reasons nothing was measured, so the report's numbers are all zero. */
 const NOT_MEASURED = new Set([
   'no_text_pixels',
@@ -124,6 +149,13 @@ export function unconfirmedMessage(areaResult, { gradient = false } = {}) {
   return gradient
     ? areaResult?.message?.replace(/the text colour #[0-9a-f]{6}/, 'the gradient')
     : areaResult?.message;
+}
+
+/** The message for a result without numbers. The report has its own shorter text. */
+export function notMeasuredMessage({ reason, message }) {
+  return reason === 'gradient_not_matched'
+    ? `${message} A box that covers other text or empty background can also cause this.`
+    : message;
 }
 
 /** Where the two colours of text that changes colour from end to end are. */

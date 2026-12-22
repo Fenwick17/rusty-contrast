@@ -33,6 +33,7 @@ import { initDetectorUi } from './detector-ui.js';
 import { friendlyError } from './errors.js';
 import { foundGradient, gradientWords } from './explain.js';
 import {
+  GRADIENT_COLOURS_NOTE,
   GRADIENT_COLOUR_ERROR,
   GRADIENT_DIRECTIONS,
   GRADIENT_HINT,
@@ -424,8 +425,8 @@ function reportForDisplay() {
 
 /**
  * Describe the current image, area count and overall result for assistive
- * technology. The heatmap itself is decorative; the failing-regions tables
- * carry its information as text.
+ * technology. The heatmap itself is decorative; the failing regions in
+ * each area's measurement details carry its information as text.
  */
 /** The overall result in the canvas label, in the badge's words. */
 const OVERALL_WORDS = {
@@ -2064,6 +2065,11 @@ function createGradientFields(area, index) {
     ...GRADIENT_DIRECTIONS.map(({ value, label }) => new Option(label, value)),
   );
   directionRow.append(directionLabel, direction);
+  const coloursNote = document.createElement('p');
+  coloursNote.className = 'help';
+  coloursNote.id = `${id}-colours-note`;
+  coloursNote.textContent = GRADIENT_COLOURS_NOTE;
+  direction.setAttribute('aria-describedby', coloursNote.id);
 
   const colourRows = ['from', 'to'].map((end) => {
     const row = document.createElement('div');
@@ -2095,7 +2101,15 @@ function createGradientFields(area, index) {
     gradientButton('use-gradient', 'Use these colours', index),
     gradientButton('stop-gradient', 'Not a gradient: use one colour', index),
   );
-  group.append(legend, hint, marker, directionRow, ...colourRows, buttons);
+  group.append(
+    legend,
+    hint,
+    marker,
+    directionRow,
+    coloursNote,
+    ...colourRows,
+    buttons,
+  );
   return group;
 }
 

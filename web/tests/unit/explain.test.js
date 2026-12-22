@@ -2,16 +2,21 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  FAILS_NEARLY_EVERYWHERE,
   LOOKS_OUTLINED_MESSAGE,
   ONE_COLOUR_NOTE,
+  WORST_PIXEL_LABEL,
+  WORST_PIXEL_NOTE,
   canConfirmColour,
   failNote,
   failReason,
+  failsNearlyEverywhere,
   formatRatio,
   foundGradient,
   gradientRange,
   gradientWords,
   hasNumbers,
+  notMeasuredMessage,
   textShareReason,
   unconfirmedMessage,
 } from '../../explain.js';
@@ -365,4 +370,53 @@ test('an area whose gradient was not measured has no numbers', () => {
   assert.equal(hasNumbers({ median_ratio: 5 }), true);
   assert.equal(hasNumbers({ reason: 'steep_gradient', median_ratio: 5 }), true);
   assert.equal(hasNumbers(undefined), false);
+});
+
+test('the lowest ratio is named as one pixel that does not decide', () => {
+  assert.equal(WORST_PIXEL_LABEL, 'Worst single pixel');
+  assert.equal(
+    WORST_PIXEL_NOTE,
+    'One pixel can be far worse than the rest. The verdict uses the failing share.',
+  );
+  assert.equal(FAILS_NEARLY_EVERYWHERE, 'Fails nearly everywhere around the text.');
+});
+
+const IMAGE = { width: 400, height: 200 };
+const box = (x, y, width, height) => ({ x, y, width, height });
+
+test('one region over at least 80% of the box fails nearly everywhere', () => {
+  // The box is 100 x 50 = 5,000 px, so the limit is 4,000 px.
+  const area = box(10, 20, 100, 50);
+  const covers = (...regions) => failsNearlyEverywhere({ area, regions }, IMAGE);
+  assert.equal(covers(box(10, 20, 100, 50)), true);
+  assert.equal(covers(box(10, 20, 80, 50)), true); // 4,000 px
+  assert.equal(covers(box(10, 20, 79, 50)), false); // 3,950 px
+  assert.equal(covers(box(10, 20, 5, 5), box(15, 20, 95, 50)), true); // not only the first
+  // Two regions that cover the box together are not one region.
+  assert.equal(covers(box(10, 20, 50, 50), box(60, 20, 50, 50)), false);
+  assert.equal(covers(), false);
+});
+
+test('a turned area is compared with its bounding box in the image', () => {
+  // 100 x 50 about (100, 100), turned by 90 degrees, stands at (75, 50), 50 x 100.
+  const quarter = { ...box(50, 75, 100, 50), angle: 90 };
+  const covers = (area, region) => failsNearlyEverywhere({ area, regions: [region] }, IMAGE);
+  assert.equal(covers(quarter, box(75, 50, 50, 80)), true);
+  assert.equal(covers(quarter, box(75, 50, 50, 79)), false);
+  // 100 x 100 turned by 45 degrees is 141.4 px across: whole pixels 29 to 171, so
+  // 142 x 142 = 20,164 px and the limit is 16,131.2. 142 x 114 is 16,188 and
+  // 142 x 113 is 16,046, though both are more than the 10,000 px of the box.
+  const diamond = { ...box(50, 50, 100, 100), angle: 45 };
+  assert.equal(covers(diamond, box(29, 29, 142, 114)), true);
+  assert.equal(covers(diamond, box(29, 29, 142, 113)), false);
+});
+
+test('a gradient that is not matched also says what the box may cover', () => {
+  assert.equal(
+    notMeasuredMessage({ reason: 'gradient_not_matched', message: 'Not measured.' }),
+    'Not measured. A box that covers other text or empty background can also cause this.',
+  );
+  for (const reason of ['gradient_reversed', 'gradient_text_too_small']) {
+    assert.equal(notMeasuredMessage({ reason, message: 'Not measured.' }), 'Not measured.');
+  }
 });

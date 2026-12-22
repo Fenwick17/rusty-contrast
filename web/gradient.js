@@ -27,6 +27,9 @@ export const GRADIENT_DIRECTIONS = Object.freeze([
 export const GRADIENT_HINT =
   'Gradient colours can be checked only on large text: letters at least 64 px tall in the image.';
 
+export const GRADIENT_COLOURS_NOTE =
+  'Use the colours you can see at the edges of the letters in the image, not the colours from your design file.';
+
 export const GRADIENT_COLOUR_ERROR = 'Enter a hex colour, such as #ffcc00.';
 
 /** How far a channel can be off and still be the same colour, as in the core. */
@@ -46,10 +49,12 @@ function placesOf(direction) {
   return GRADIENT_DIRECTIONS.find(({ value }) => value === direction).places;
 }
 
-/** "Start colour (top)" or "End colour (bottom)". */
+/** "Start colour (top of the letters)" or "End colour (bottom of the letters)". */
 export function endLabel(end, direction) {
   const [start, finish] = placesOf(direction);
-  return end === 'from' ? `Start colour (${start})` : `End colour (${finish})`;
+  return end === 'from'
+    ? `Start colour (${start} of the letters)`
+    : `End colour (${finish} of the letters)`;
 }
 
 /** "gradient set: #ffffff at the top to #ffcc00 at the bottom." */
