@@ -43,8 +43,8 @@ commands below; run the full list before merging.
 - `cargo mutate` tests every mutant in the `contrasty-core` files that changed
   since the branch left `main`, and nothing when none did. A change to the
   mutation settings, the compiler version, the core manifest or the shared test
-  letters selects all of core. GitHub runs this for each pull request that
-  changes core, so it is not needed locally. `cargo mutate --full` runs every mutant and
+  letters selects all of core. It is not needed locally: see "Mutation tests on
+  GitHub" below. `cargo mutate --full` runs every mutant and
   `cargo mutate --file <path>` runs one file. It runs in the background: two
   workers on a quarter of the cores, at idle priority through a systemd scope
   (or `nice` where there is no systemd). `--fast` uses up to 4 workers on the
@@ -73,6 +73,28 @@ Playwright run from 66 s to 44 s (180 tests, 8 workers, 2026-12-13), as fast as 
 release build, and keeps overflow checks and debug assertions. A release build
 takes 7 s after each core change; this one takes about 1 s. 14 workers were slower
 (84 s) and made a test time out, so the default of 8 stays.
+
+### Mutation tests on GitHub
+
+- **Pull request:** `cargo mutants --in-diff` on the changed `contrasty-core`
+  lines, in 4 parts. Advisory: survivors are warnings on the pull request and
+  in the job summary, and the job still passes. It fails only if the run itself
+  breaks, for example when the tests fail without a mutant. A new push cancels
+  the run before it.
+- **Weekly (Monday 04:00 UTC) or "Run workflow":** every mutant in the
+  workspace, core in 16 parts and the other crates in 3. It fails on a survivor.
+
+A pull request run does not see:
+
+- a test that was deleted or weakened, if the code it tests is unchanged;
+- unchanged code that a changed line affects, in the same file or another;
+- code outside core, or a change to the exclusions or the compiler version.
+
+Time: one mutant took about 19 s of job time on pull request 102 (1,223 mutants,
+392 minutes over 8 jobs). Of seven recent core pull requests, five have 1 to 29
+mutants on changed lines and two have 330 and 359. That gives an estimate of
+about 5 minutes for a typical pull request and 30 for the largest, against 64
+for pull request 102 before. The weekly run is estimated at about an hour.
 
 ### Mutation settings
 

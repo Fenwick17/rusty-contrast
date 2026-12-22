@@ -800,10 +800,11 @@ Design: `docs/GRADIENT-TYPED-DESIGN.md`. Rules and results: "Typed gradients (G1
   4. `cargo build -p contrasty-core --target wasm32-unknown-unknown`
   5. `cargo build -p contrasty-wasm --target wasm32-unknown-unknown`
   6. `cargo web-test`
-  7. The "Mutation tests" workflow on GitHub, when `contrasty-core` changes. It must pass before merging and is
-     not repeated locally (2026-12-13). It tests every mutant in the changed core files: unit tests are in the same
-     file as the code, so this also covers a weakened test. A weekly run covers all of core, because a change to one
-     file can weaken the tests of another
+  7. The "Mutation tests" workflow on GitHub, when `contrasty-core` changes. On a pull request it tests
+     only the mutants on changed lines and is advisory: survivors are listed in the pull request and do not block
+     merging (2026-12-22; before that it tested whole changed files and had to pass). It is not repeated locally. A
+     weekly run covers the whole workspace, and survivors are reviewed there: only that run sees a weakened test or a
+     change that affects code elsewhere
 - Work one roadmap slice at a time and stop at the end of each for review
 
 ## Agent workflow
