@@ -1638,6 +1638,18 @@ mod tests {
     }
 
     #[test]
+    fn a_box_64_px_high_goes_on_to_the_letters() {
+        // Bars 40 px high, typed the right way round, in a box exactly 64 px
+        // high: the box is not too low, so the letters are looked at and their
+        // 40 px are reported.
+        let area = FlatArea::new(AT as u32, AT as u32 - 10, 112, 64, grey(0))
+            .with_gradient(gradient(0, 100, TopToBottom));
+        let finding = check(&ten_bars(40), area);
+        assert_not_measured(&finding, AreaReason::GradientTextTooSmall);
+        assert_eq!(finding.tallest_letter_px, Some(40));
+    }
+
+    #[test]
     fn the_tallest_letter_decides() {
         // Nine bars 40 px high and one 64 px high: every text colour is at most
         // grey 100, 5.92:1 or more on white.
