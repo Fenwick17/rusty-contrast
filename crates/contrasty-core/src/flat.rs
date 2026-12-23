@@ -159,6 +159,9 @@ pub enum AreaReason {
     /// Something behind the text has the same colour as the text, so letters may
     /// be hidden.
     LettersMayBeHidden,
+    /// The area seems to hold two lines of text in different colours, and each
+    /// needs an area of its own.
+    OtherTextInArea,
     /// The text does not have the gradient the user gave, so nothing was
     /// measured.
     GradientNotMatched,
@@ -207,6 +210,9 @@ impl AreaReason {
                 "Part of the background may be the same colour as the text, {}, and could hide some letters. This cannot be confirmed. Look at the image: if any letter is hard to read, the contrast fails there.",
                 hex_colour(colour)
             ),
+            Self::OtherTextInArea => {
+                "This box seems to hold two lines in different colours. Draw one area for each line.".to_string()
+            }
             Self::OutlinedFillFails => format!(
                 "On its own, the text colour {} does not have enough contrast with what is around it. The outline, shadow or glow may make the text easier to read, but this tool cannot confirm WCAG colour contrast for text with these effects. Use your own judgement.",
                 hex_colour(colour)
@@ -3174,6 +3180,75 @@ mod tests {
         })
     }
 
+    /// Two lines of the letters, 50 rows apart, on black.
+    fn two_lines(upper: u8, lower: u8, area: FlatArea) -> FlatAreaFinding {
+        let (width, height) = (LETTERS.0, 110);
+        let bytes: Vec<u8> = (0..height as usize)
+            .flat_map(|y| (0..width as usize).map(move |x| (x, y)))
+            .flat_map(|(x, y)| {
+                let v = if lift(x, y) {
+                    upper
+                } else if y >= 50 && lift(x, y - 50) {
+                    lower
+                } else {
+                    0
+                };
+                [v, v, v, 255]
+            })
+            .collect();
+        let image = frame(width, height, &bytes);
+        let area = FlatArea {
+            height: 102,
+            ..area
+        };
+        let result = analyse_flat(&image, &[area], &FlatConfig::default()).expect("analysis");
+        result.areas[0].finding
+    }
+
+    #[test]
+    fn two_lines_in_different_colours_are_never_confirmed() {
+        // On black, #5a5a5a is 3.0:1 and would fail, and #a0a0a0 is 8.0:1 and
+        // would pass. #fafafa is 20.1:1.
+        for (lower, worst) in [(0x5a, 3.0), (0xa0, 8.0)] {
+            let strong = given(250);
+            let faint = given(lower);
+            for area in [strong, faint, strong.with_estimated_colour()] {
+                let finding = two_lines(250, lower, area);
+                assert_eq!(finding.status, Status::Unverified);
+                assert_eq!(finding.reason, Some(AreaReason::OtherTextInArea));
+                assert!(!finding.failed);
+                // Both lines are still measured.
+                assert!((finding.worst_ratio - worst).abs() < 0.1);
+                assert_eq!(finding.failing_pct > 5.0, worst < 4.5);
+            }
+        }
+    }
+
+    #[test]
+    fn two_lines_in_one_colour_are_confirmed() {
+        for area in [given(250), given(250).with_estimated_colour()] {
+            let finding = two_lines(250, 250, area);
+            assert_eq!((finding.status, finding.reason), (Status::Pass, None));
+            // #5a5a5a on black is 3.0:1.
+            let area = FlatArea {
+                colour: Rgb8::new(0x5a, 0x5a, 0x5a),
+                ..area
+            };
+            let finding = two_lines(0x5a, 0x5a, area);
+            assert_eq!((finding.status, finding.reason), (Status::Fail, None));
+        }
+    }
+
+    #[test]
+    fn two_lines_do_not_change_another_reason() {
+        let outlined = two_lines(250, 0x5a, given(250).with_outline());
+        assert_eq!(outlined.reason, Some(AreaReason::OutlinedFillFails));
+        // The luminance of #757575 is 0.178, so it is 4.56:1 on black: within a
+        // tenth of the limit for an estimate.
+        let close = two_lines(250, 0x75, given(250).with_estimated_colour());
+        assert_eq!(close.reason, Some(AreaReason::TooCloseToCall));
+    }
+
     #[test]
     fn letters_hidden_by_their_own_colour_do_not_pass() {
         let passes = picture(|_, _| 250, 0);
@@ -3333,6 +3408,7 @@ mod tests {
             rejected,
             steep,
             faint: None,
+            two_lines: false,
         }
     }
 
@@ -3371,6 +3447,7 @@ mod tests {
             rejected: false,
             steep: false,
             faint: None,
+            two_lines: false,
         }
     }
 
@@ -3784,5 +3861,6 @@ mod tests {
             AreaReason::LettersMayBeHidden,
             "same colour as the text, #ffffff",
         );
+        says(AreaReason::OtherTextInArea, "Draw one area for each line.");
     }
 }
