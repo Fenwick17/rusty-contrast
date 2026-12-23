@@ -36,6 +36,13 @@ drawn first. From the root: `cargo eval-detect --sure-count <set ...>` (a drawn 
 `python3 tools/detector-eval/sure-verdict-count.py <table>`. `crates/core-probe` compiles the source of
 `contrasty-core` again with read-only probes in it, so the core is not changed.
 
+## Comparing two cores on whole sets
+
+`cargo eval-detect --two-lines <run> <set ...>` writes every verdict of the sets, or of `corpus`, under
+the run's name. Run it once with the core of `main` (run `main`) and once with the changed core (run
+`branch`), then `python3 tools/detector-eval/two-lines.py <opened|held-out>` judges the rules of "Two
+lines in one box" in `docs/DETECTOR-EVAL.md`.
+
 ## Layout
 
 - `crates/corpus/`: corpus loading, synthetic generation, resizing and the

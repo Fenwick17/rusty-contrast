@@ -27,12 +27,13 @@ use crate::gradient_typed::fill_colours;
 use crate::jpeg_copy::jpeg_copy;
 use crate::thin_truth::saved_again;
 
-/// The opened drawn sets. `neighbour-held-out` was never drawn and is not here.
-const SETS: [&str; 14] = [
+/// The opened drawn sets. `neighbour-held-out` was opened by "Two lines in one box".
+const SETS: [&str; 15] = [
     "gradient-dev",
     "gradient-held-out",
     "gradient-large-held-out",
     "neighbour-dev",
+    "neighbour-held-out",
     "patch-dev",
     "patch-held-out",
     "shadow-dev",
@@ -70,16 +71,18 @@ const SAME_COLOUR: u8 = 16;
 const EXACT_LEVELS: u8 = 2;
 
 #[derive(Debug, Deserialize)]
-struct Case {
-    name: String,
-    group: String,
+pub(crate) struct Case {
+    pub(crate) name: String,
+    pub(crate) group: String,
     #[serde(default)]
-    size: String,
+    pub(crate) font: String,
+    #[serde(default)]
+    pub(crate) size: String,
     fill: String,
     colour: String,
     #[serde(rename = "box", default)]
-    box_kind: String,
-    area: [u32; 4],
+    pub(crate) box_kind: String,
+    pub(crate) area: [u32; 4],
     truth: serde_json::Value,
     /// The picture's own set, in the audit.
     set: Option<String>,
@@ -89,8 +92,25 @@ struct Case {
 }
 
 impl Case {
+    /// A box in a real picture, which has no true verdict.
+    pub(crate) fn unknown(name: String, box_kind: &str, area: [u32; 4]) -> Self {
+        Self {
+            name,
+            group: String::new(),
+            font: String::new(),
+            size: String::new(),
+            fill: String::new(),
+            colour: String::new(),
+            box_kind: box_kind.to_string(),
+            area,
+            truth: serde_json::Value::Null,
+            set: None,
+            sampled: true,
+        }
+    }
+
     /// The true failing share where the set has it, and whether FAIL is right.
-    fn truth(&self) -> Result<(Option<f64>, bool)> {
+    pub(crate) fn truth(&self) -> Result<(Option<f64>, bool)> {
         let truth = self.truth.get("box").unwrap_or(&self.truth);
         let share = truth.get("failing_pct").and_then(|share| share.as_f64());
         let status = truth.get("status").and_then(|status| status.as_str());
@@ -104,17 +124,22 @@ impl Case {
     }
 
     /// Letters are hidden by a patch of their own colour, so FAIL is the truth.
-    fn is_hidden(&self) -> bool {
+    pub(crate) fn is_hidden(&self) -> bool {
         self.group.ends_with(" hidden") && self.group != "0 hidden"
     }
 
-    /// The other line's colour in `neighbour-dev`, which `neighbour-cases.py` draws.
+    /// The other line's colour in the sets that `neighbour-cases.py` draws.
     fn other_line(&self) -> Option<Rgb8> {
-        let colour = match self.group.as_str() {
-            "faint by strong" => "#ffffff",
-            "strong by faint" => "#50606e",
-            "strong by strong" => "#ffd000",
-            "faint by faint" => "#7a4a52",
+        let held_out = ["#a8ff78", "#6b5a7a"].contains(&self.colour.as_str());
+        let colour = match (self.group.as_str(), held_out) {
+            ("faint by strong", false) => "#ffffff",
+            ("strong by faint", false) => "#50606e",
+            ("strong by strong", false) => "#ffd000",
+            ("faint by faint", false) => "#7a4a52",
+            ("faint by strong", true) => "#a8ff78",
+            ("strong by faint", true) => "#6b5a7a",
+            ("strong by strong", true) => "#ffc1f0",
+            ("faint by faint", true) => "#3f6a6a",
             _ => return None,
         };
         Rgb8::from_hex(colour).ok()
@@ -225,7 +250,7 @@ struct Seen {
 
 /// What the area is given: a colour, a gradient, or nothing.
 #[derive(Clone, Copy)]
-enum Given {
+pub(crate) enum Given {
     Colour(Rgb8),
     Gradient(Gradient),
     Nothing,
@@ -234,7 +259,7 @@ enum Given {
 /// Further from the median background than this is ink: what the finder calls standing out.
 const INK_LEVELS: u8 = 48;
 
-type Way = (Given, &'static str);
+pub(crate) type Way = (Given, &'static str);
 
 fn furthest(a: Rgb8, b: Rgb8) -> u8 {
     (a.r.abs_diff(b.r))
@@ -264,7 +289,7 @@ fn share_near(colours: &[Rgb8], colour: Rgb8, levels: u8) -> f64 {
 }
 
 /// The area the page checks for what is given: `None` without a High colour.
-fn flat_area(
+pub(crate) fn flat_area(
     frame: &Frame,
     area: AreaBox,
     given: Given,
@@ -613,6 +638,29 @@ fn check_changes(rows: &mut [Row], ways: &[Way], pictures: &Pictures) -> Result<
     Ok(())
 }
 
+/// Every way to check a box: its colour typed, estimated and, where the set has one,
+/// its gradient typed.
+pub(crate) fn ways_for(set: &str, case: &Case) -> Result<Vec<Way>> {
+    let colour = Rgb8::from_hex(&format!("#{}", case.colour.trim_start_matches('#')))?;
+    let mut ways = vec![
+        (Given::Colour(colour), "typed"),
+        (Given::Nothing, "estimated"),
+    ];
+    if let Some((from, to, across)) = fill_colours(set, &case.fill) {
+        let gradient = Gradient {
+            from: Rgb8::from_hex(from)?,
+            to: Rgb8::from_hex(to)?,
+            direction: if across {
+                GradientDirection::LeftToRight
+            } else {
+                GradientDirection::TopToBottom
+            },
+        };
+        ways.push((Given::Gradient(gradient), "gradient"));
+    }
+    Ok(ways)
+}
+
 /// All boxes of one picture file, in every way that applies.
 fn check_picture(
     folder: &Path,
@@ -627,25 +675,7 @@ fn check_picture(
     let mut rows = Vec::new();
     for case in cases {
         let memory = &mut AreaMemory::default();
-        let colour = Rgb8::from_hex(&format!("#{}", case.colour.trim_start_matches('#')))?;
-        let mut ways = vec![
-            (Given::Colour(colour), "typed"),
-            (Given::Nothing, "estimated"),
-        ];
-        if set != AUDIT
-            && let Some((from, to, across)) = fill_colours(own, &case.fill)
-        {
-            let gradient = Gradient {
-                from: Rgb8::from_hex(from)?,
-                to: Rgb8::from_hex(to)?,
-                direction: if across {
-                    GradientDirection::LeftToRight
-                } else {
-                    GradientDirection::TopToBottom
-                },
-            };
-            ways.push((Given::Gradient(gradient), "gradient"));
-        }
+        let ways = ways_for(if set == AUDIT { AUDIT } else { own }, case)?;
         let mut checked = (ways.iter())
             .map(|&way| check_one(set, file, case, &pictures, way, true, memory))
             .collect::<Result<Vec<_>>>()?;
@@ -655,7 +685,7 @@ fn check_picture(
     Ok(rows)
 }
 
-fn read_cases(output: &Path, set: &str) -> Result<Vec<Case>> {
+pub(crate) fn read_cases(output: &Path, set: &str) -> Result<Vec<Case>> {
     let file = if set == AUDIT {
         output.join("background-audit/truth.json")
     } else {
@@ -667,13 +697,13 @@ fn read_cases(output: &Path, set: &str) -> Result<Vec<Case>> {
 }
 
 /// Do the jobs on `threads` threads, and say now and then how far it is.
-fn on_threads<J: Sync>(
+pub(crate) fn on_threads<J: Sync, R: Send>(
     jobs: &[J],
     threads: usize,
-    work: impl Fn(&J) -> Result<Vec<Row>> + Sync,
-) -> Result<Vec<Row>> {
+    work: impl Fn(&J) -> Result<Vec<R>> + Sync,
+) -> Result<Vec<R>> {
     let next = AtomicUsize::new(0);
-    let one_thread = || -> Result<Vec<(usize, Vec<Row>)>> {
+    let one_thread = || -> Result<Vec<(usize, Vec<R>)>> {
         let mut done = Vec::new();
         loop {
             let index = next.fetch_add(1, Ordering::Relaxed);
@@ -835,19 +865,12 @@ fn corpus(repo_root: &Path, threads: usize) -> Result<Vec<Row>> {
         let mut rows = Vec::new();
         for (index, label) in image.labels.iter().enumerate() {
             let a = label.area;
-            let case = Case {
-                name: format!("{} line {}", image.name, index + 1),
-                group: String::new(),
-                size: String::new(),
-                fill: String::new(),
-                colour: contrasty_core::hex_colour(label.colour),
-                box_kind: "labelled".to_string(),
-                area: [a.x, a.y, a.width, a.height],
-                truth: serde_json::Value::Null,
-                set: None,
-                sampled: true,
-            };
-            let colour = Rgb8::from_hex(&case.colour)?;
+            let case = Case::unknown(
+                format!("{} line {}", image.name, index + 1),
+                "labelled",
+                [a.x, a.y, a.width, a.height],
+            );
+            let colour = Rgb8::new(label.colour.r, label.colour.g, label.colour.b);
             let memory = &mut AreaMemory::default();
             let ways = [
                 (Given::Colour(colour), "typed"),
