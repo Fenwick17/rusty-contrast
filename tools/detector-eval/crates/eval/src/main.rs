@@ -31,6 +31,7 @@ mod score;
 mod sure_count;
 mod tally;
 mod thin_truth;
+mod two_lines;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -175,6 +176,16 @@ fn main() -> Result<()> {
     if let Some(index) = std::env::args().position(|arg| arg == "--sure-count") {
         let names: Vec<String> = std::env::args().skip(index + 1).collect();
         return sure_count::run(&repo_root, &names).context("counting sure verdicts");
+    }
+
+    // `--two-lines <run> <sets>` writes every verdict of whole sets, for two-lines.py.
+    if let Some(index) = std::env::args().position(|arg| arg == "--two-lines") {
+        let mut names = std::env::args().skip(index + 1);
+        let run = names
+            .next()
+            .context("--two-lines needs a name for the run")?;
+        return two_lines::run(&repo_root, &run, &names.collect::<Vec<_>>())
+            .context("checking whole sets");
     }
 
     if std::env::args().any(|arg| arg == "--colour-method-c") {
