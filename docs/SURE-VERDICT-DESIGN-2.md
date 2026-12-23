@@ -1,6 +1,6 @@
 # Design 2: a PASS or FAIL you can rely on
 
-2026-12-23, branch `sure-verdict-design-2`. **Design only, waiting for Adam's approval.** No product code changed and nothing was run on any picture.
+2026-12-23, branch `sure-verdict-design-2`. **Design only. Adam approved it the same day (section 10).** No product code changed and nothing was run on any picture.
 It follows `docs/SURE-VERDICT-DESIGN.md` ("design 1") and the count that stopped it, `docs/SURE-VERDICT-COUNT.md` ("the count"). What this file does not change in design 1 still stands.
 
 **Where the figures come from.** Figures marked **stored** were worked out again from the result files of the count, with the count's own definitions. Right verdicts that were sampled are weighted back up to their full number.
@@ -307,7 +307,7 @@ After each fix, only the sets that its rules name. Then the full count once, abo
 - **The count has no true answer for real photos.** Only Adam's pictures can test those, and about 100 lines allow a claim of a few percent, not 0.3%.
 - **The time figures** are for one machine and one area. A page with five areas takes five times as long.
 
-## 9. For Adam to approve
+## 9. The six points for approval
 
 1. **Fix 1 without a strictly empty band:** two colours that each keep to their own rows.
 2. **The hairline rule:** thin text with an estimated colour gets no FAIL until the colour is confirmed.
@@ -315,3 +315,9 @@ After each fix, only the sets that its rules name. Then the full count once, abo
 4. **The new limits of rule B,** which are much looser than before, and 90% for "likely fail".
 5. **The time:** faster code first, and then a question to you, rather than dropping a check that stops real mistakes.
 6. **The order of the branches,** starting with `sure-two-lines`.
+
+## 10. Adam's decisions, 2026-12-23
+
+1. **All six points in section 9 are approved as written.**
+2. **Branch 7 (`sure-count-2`) is a checkpoint.** With its real numbers, Adam decides whether the gate is built and switched on at all. Branches 8 to 10 do not start before that decision.
+3. **Branches 1 to 4 are worth shipping on their own,** whatever is decided about the gate.
