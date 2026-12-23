@@ -26,6 +26,7 @@
 //! When these steps do not give a clear answer the finder says so. It never
 //! guesses.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
@@ -67,6 +68,9 @@ const EXPLAINED_SHARE: f64 = 0.80;
 /// area's width.
 const LINE_SHAPES: usize = 3;
 const LINE_WIDTH: f64 = 0.50;
+/// The middle half of a line's pixels, in percent. The rows of two lines do not
+/// share it, however far their tails reach.
+const MIDDLE_HALF: (usize, usize) = (25, 75);
 
 /// The share of a letter's outline that must be a sharp change of colour.
 const MIN_SHARP_SHARE: f64 = 0.80;
@@ -398,10 +402,10 @@ impl TextFinder {
             self.check_outline(&text)?;
             let letters = self.letters(text)?;
             if !letters.rejected {
-                return Ok(self.describe(letters, rgb(colour)));
+                return Ok(self.describe_all(letters, rgb(colour)));
             }
             if let Some((text, colour)) = standing_out.letters_only {
-                return Ok(self.describe(self.letters(text)?, rgb(colour)));
+                return Ok(self.describe_all(self.letters(text)?, rgb(colour)));
             }
             rejected = true;
         }
@@ -1020,10 +1024,97 @@ impl TextFinder {
         }
     }
 
-    /// The middle rows of two lines of text, when the text in the area is two
-    /// lines that each have their own colour.
-    fn two_lines(&self, _text: &[bool]) -> Option<[RangeInclusive<usize>; 2]> {
-        None
+    /// [`Self::describe`] for text found in the image alone, where a second line
+    /// can have come along.
+    fn describe_all(&self, letters: Letters, colour: Rgb8) -> FoundText {
+        let two_lines = self.two_lines(&letters.text).is_some();
+        FoundText {
+            two_lines,
+            ..self.describe(letters, colour)
+        }
+    }
+
+    /// The middle rows of two lines of text, the larger one first, when the text
+    /// in the area is two lines that each have their own colour.
+    ///
+    /// Lines close together have no empty row between them, because the tails of
+    /// one reach into the other. So each colour must be flat, reach across the
+    /// text and keep its middle rows to itself ("Two lines in one box" in
+    /// `docs/DETECTOR-EVAL.md`).
+    fn two_lines(&self, text: &[bool]) -> Option<[RangeInclusive<usize>; 2]> {
+        let grid = &self.grid;
+        let inside: Vec<usize> = (grid.within(self.area))
+            .filter(|&index| text[index])
+            .collect();
+        let mut other = vec![true; text.len()];
+        for &index in &inside {
+            other[index] = false;
+        }
+        let mut parts = grid.similar_groups(&other, JUMP);
+        parts.retain(|part| part.len() >= MIN_SHAPE_PIXELS);
+        let mut lines = self.of_similar_colour(parts);
+        lines.sort_by_key(|parts| Reverse(parts.iter().map(Vec::len).sum::<usize>()));
+        let [first, second, ..] = &lines[..] else {
+            return None;
+        };
+        let colour = |parts: &[Vec<usize>]| grid.median(parts.iter().flatten().copied());
+        if distance(colour(first)?, colour(second)?) <= STANDS_OUT {
+            return None;
+        }
+        let least_width = LINE_WIDTH * grid.bounds(&inside)?.width() as f64;
+        let first = self.middle_rows(first, least_width)?;
+        let second = self.middle_rows(second, least_width)?;
+        (first.end() < second.start() || second.end() < first.start()).then_some([first, second])
+    }
+
+    /// Put parts of the text together whose colours are close, directly or
+    /// through other parts.
+    fn of_similar_colour(&self, parts: Vec<Vec<usize>>) -> Vec<Vec<Vec<usize>>> {
+        let mut waiting: Vec<([u8; 3], Vec<usize>)> = (parts.into_iter())
+            .filter_map(|part| Some((self.grid.median(part.iter().copied())?, part)))
+            .collect();
+        let mut groups = Vec::new();
+        while !waiting.is_empty() {
+            let mut group = vec![waiting.remove(0)];
+            let mut looked_from = 0;
+            while let Some(&(colour, _)) = group.get(looked_from) {
+                let near = |other: &mut ([u8; 3], _)| distance(colour, other.0) <= JUMP;
+                group.extend(waiting.extract_if(.., near));
+                looked_from += 1;
+            }
+            groups.push(group.into_iter().map(|(_, part)| part).collect());
+        }
+        groups
+    }
+
+    /// The rows that hold the middle half of the pixels of some parts, when the
+    /// parts are of one flat colour and at least this wide together.
+    fn middle_rows(&self, parts: &[Vec<usize>], least_width: f64) -> Option<RangeInclusive<usize>> {
+        let grid = &self.grid;
+        let mut upper = Vec::new();
+        let mut lower = Vec::new();
+        for part in parts {
+            let bounds = grid.bounds(part)?;
+            for &index in part {
+                if 2 * (grid.position(index).1 - bounds.top) < bounds.height() {
+                    upper.push(index);
+                } else {
+                    lower.push(index);
+                }
+            }
+        }
+        // Parts of one row have no lower half.
+        let is_flat = (grid.median(upper.iter().copied()))
+            .zip(grid.median(lower.iter().copied()))
+            .is_none_or(|(upper, lower)| distance(upper, lower) <= JUMP);
+        let mut all = [upper, lower].concat();
+        if !is_flat || (grid.bounds(&all)?.width() as f64) < least_width {
+            return None;
+        }
+        // Pixels are numbered row by row.
+        all.sort_unstable();
+        let row = |percent: usize| grid.position(all[all.len() * percent / 100]).1;
+        Some(row(MIDDLE_HALF.0)..=row(MIDDLE_HALF.1))
     }
 
     /// The third of the text in the area that each pixel of the area is nearest
