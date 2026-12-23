@@ -755,6 +755,20 @@ Design: `docs/GRADIENT-TYPED-DESIGN.md`. Rules and results: "Typed gradients (G1
 - "Not a gradient: use one colour" only changes what the page shows. The check still follows the gradient and the result says so
 - An estimated colour is announced after its check, because the check can find a gradient that the estimate missed
 
+## Two lines in one box (2026-12-23)
+
+Rules and results: "Two lines in one box, round 2" in `docs/DETECTOR-EVAL.md` and `docs/SURE-TWO-LINES-2-RESULT.md`.
+
+- **The bug.** When a box holds two lines in different colours, both are measured. A strong line then fails because of
+  the faint line beside it.
+- **The fix.** When the text found in the image is two flat colours, each reaching across half of the text and each in rows of
+  its own, a pass or a fail becomes "can't confirm" (`other_text_in_area`). No number changes.
+- **Blurred edges are left out.** A part wholly within 2 px of a stronger part is not a line, because blur gives thin strokes a
+  colour of their own.
+- **The cost.** About half of the right passes and a third of the right fails become "can't confirm" when the box holds part of
+  a second line. The advice, one area for each line, is right there too.
+- **Not fixed.** A faint line that the finder does not see can still give a wrong pass.
+
 ## Accessibility (WCAG 2.2 AA)
 
 - The web UI targets WCAG 2.2 AA in light, dark and forced-colors modes. The success-criterion checklist, the automated coverage split and the pending manual audit live in `docs/ACCESSIBILITY.md`. That document states "targets WCAG 2.2 AA, manual audit pending"; no conformance is claimed.

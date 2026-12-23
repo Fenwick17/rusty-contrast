@@ -4684,3 +4684,9 @@ In all: 240 truly PASS and 660 truly FAIL. By background, over all three kinds:
 | `#8a97c4` | FAIL | FAIL | FAIL |
 
 Each box is checked as PNG and JPEG, typed and estimated. The rules are judged by `tools/detector-eval/two-lines.py opened` and `held-out`.
+
+### Result of round 2 (2026-12-23): every rule holds, so it ships
+
+One run, nothing tuned (commit 0844b55). On the opened sets none of the 28 stays, and 11 of 255 typed (4.31%) and 2 of 228 estimated (0.88%) of the rest. On `neighbour-held-out` no sure wrong FAIL stays (of 25 typed and 24 estimated), and 4 of 276
+(1.45%) and 1 of 267 (0.37%) of the rest. On `single-held-out` no right verdict is lost. The closest rule is rule 4 on `sky-dev`, estimated: 17 of 1,712 (0.99%). Counted as in round 1, the shadow sets still lose 3.16% to 5.86%, on boxes that hold part of a
+headline. The 178 wrong PASSes of `neighbour-dev` are not touched. All numbers: `docs/SURE-TWO-LINES-2-RESULT.md`. All sets of this section are now opened.
