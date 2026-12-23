@@ -4663,3 +4663,24 @@ opened sets. `neighbour-held-out` was drawn in round 1 and its true verdicts are
 
 **Stop.** Nothing is tuned after a result. If any rule fails, the code is reverted, the record stays, and there is no third round. **The fallback** is then to use the test only inside the "sure" gate of `docs/SURE-VERDICT-DESIGN-2.md`: it would stop a verdict
 from being called sure, and today's PASS and FAIL would stay on the page.
+
+### Held-out truth of round 2, written down before scoring (2026-12-23)
+
+`single-held-out` was drawn once with `tools/detector-eval/single-line-cases.py`, before any code of this round: 450 pictures, each PNG and JPEG at quality 80, 900 boxes. No box was left out as too close to the limit. Nothing was checked on it.
+SHA-256 of `cases.json` `0a009db21e065122730e6eb88c76227a1cd0e3fea40ead14f4c4b336ef45b0a0`, and of all picture files joined in name order `53c00b01930f0c0bc93a2f6bde7d976a27834be3b0aad14e6e6fd11c8eb2a4ec`.
+
+| True verdict, boxes | Neat | Moved |
+|---|---|---|
+| Plain | 40 PASS, 110 FAIL | 40 PASS, 110 FAIL |
+| Soft shadow | 40 PASS, 110 FAIL | 40 PASS, 110 FAIL |
+| Hard shadow | 40 PASS, 110 FAIL | 40 PASS, 110 FAIL |
+
+In all: 240 truly PASS and 660 truly FAIL. By background, over all three kinds:
+
+| Text colour | Water | Clouds | Night |
+|---|---|---|---|
+| `#fdf6ff`, `#ffd36e` | FAIL | FAIL | PASS |
+| `#0f1b14`, `#5c1030` | FAIL | PASS | FAIL |
+| `#8a97c4` | FAIL | FAIL | FAIL |
+
+Each box is checked as PNG and JPEG, typed and estimated. The rules are judged by `tools/detector-eval/two-lines.py opened` and `held-out`.
