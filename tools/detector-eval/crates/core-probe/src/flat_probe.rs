@@ -207,3 +207,13 @@ fn estimated(
         None => (Route::OneColour, one_colour.to_vec()),
     }
 }
+
+/// Whether an empty row lies between the two lines of an area, when it has two.
+pub fn empty_band(
+    frame: &Frame,
+    area: &FlatArea,
+    config: &FlatConfig,
+    memory: &mut AreaMemory,
+) -> Option<bool> {
+    probe::empty_band(&finder_for(frame, area, config), memory)
+}

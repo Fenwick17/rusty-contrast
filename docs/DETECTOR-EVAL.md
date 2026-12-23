@@ -4582,3 +4582,22 @@ Fixed before any code. The stored file of the count (`sure-count/neighbour-dev.j
 
 **Order.** This text; the tests; the code; `neighbour-held-out` drawn with the committed script, and its true verdicts written here and committed; then one run, the opened sets first. The held-out set is scored only
 if rules 1 to 6 hold on the opened sets, so that it is not used up by a failed round. Heavy jobs run with `nice -n 19`.
+
+### Held-out truth, written down before scoring (2026-12-23)
+
+`neighbour-held-out` was drawn once with the committed `neighbour-cases.py`, after the code was committed: 480 pictures, each PNG and JPEG at quality 75, 2,400 boxes. Nothing was checked on it. Fonts
+`bold-serif`, `light`, `heavy`, `script` and `italic`, 480 boxes each. SHA-256 of `cases.json` `1dbafcf7939b5a9cee8228740b570e1bedfc1adb21b0a18718a06e4d5ff001ba`, and of all picture files joined in name order
+`60cdabe0935d47376ed7e744608135ca1d8e1e6ee1ece5de3ef20ebb47aff9fa`.
+
+The true verdict is about the line that the box is for. Every true failing share is 0% or 100% (the script stops otherwise), so the verdict is the same for all boxes of a group. Each box is checked as PNG and JPEG, typed and estimated.
+
+| Group | Neat | Grown 10% | Grown 25% | Grown 50% | Moved | True verdict |
+|---|---|---|---|---|---|---|
+| strong alone | 80 | 80 | 80 | 80 | 80 | PASS |
+| strong by faint | 80 | 80 | 80 | 80 | 80 | PASS |
+| strong by strong | 80 | 80 | 80 | 80 | 80 | PASS |
+| faint alone | 80 | 80 | 80 | 80 | 80 | FAIL |
+| faint by strong | 80 | 80 | 80 | 80 | 80 | FAIL |
+| faint by faint | 80 | 80 | 80 | 80 | 80 | FAIL |
+
+In all: 1,200 boxes truly PASS and 1,200 truly FAIL. Rules 2 and 3 are judged by `tools/detector-eval/two-lines.py held-out`.

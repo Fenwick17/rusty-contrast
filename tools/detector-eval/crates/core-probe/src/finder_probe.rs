@@ -166,3 +166,16 @@ pub(crate) fn empty_strips(finder: &TextFinder, text: &[bool]) -> [f64; 2] {
 pub(crate) fn looks_outlined(finder: &TextFinder, colour: Rgb8, memory: &mut AreaMemory) -> bool {
     finder.in_image(Some(colour), memory).err() == Some(NotFound::LooksOutlined)
 }
+
+/// For text that is two lines, whether a row between their middle rows has none of the
+/// text ("Two lines in one box" in `docs/DETECTOR-EVAL.md`).
+pub(crate) fn empty_band(finder: &TextFinder, memory: &mut AreaMemory) -> Option<bool> {
+    let text = seen(finder, memory).text?;
+    let [a, b] = finder.two_lines(&text)?;
+    let between = *a.end().min(b.end()) + 1..*a.start().max(b.start());
+    let area = finder.area;
+    let has_text = |y: usize| {
+        (area.left..=area.right).any(|x| text[y * finder.grid.width + x])
+    };
+    Some(between.into_iter().any(|y| !has_text(y)))
+}

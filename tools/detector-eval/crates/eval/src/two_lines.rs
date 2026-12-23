@@ -7,6 +7,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use core_probe::flat::probe::empty_band;
 use core_probe::{
     AreaBox, AreaMemory, FlatConfig, FlatError, Frame, Rgb8, Status, check_flat_again,
 };
@@ -34,6 +35,8 @@ struct Row {
     failing_pct: f64,
     /// Everything measured, without the verdict, its reason and its note.
     numbers: u64,
+    /// Where the check for two lines fired: a row between them has no text.
+    empty_band: Option<bool>,
 }
 
 fn check_one(
@@ -66,6 +69,7 @@ fn check_one(
         reason: None,
         failing_pct: 0.0,
         numbers: 0,
+        empty_band: None,
     };
     let Some(flat) = flat_area(frame, bounds, given, memory)? else {
         return Ok(row);
@@ -92,6 +96,9 @@ fn check_one(
     result.band_map.hash(&mut hasher);
     result.classification_map.hash(&mut hasher);
     row.numbers = hasher.finish();
+    if row.reason.as_deref() == Some("OtherTextInArea") {
+        row.empty_band = empty_band(frame, &flat, &FlatConfig::default(), memory);
+    }
     Ok(row)
 }
 
