@@ -436,6 +436,7 @@ impl TextFinder {
                 thin: letters.is_thin(),
                 rejected: matched_in_area.iter().any(|&index| !text[index]),
                 steep: is_steep(&typed.shade, typed.span),
+                two_lines: false,
                 faint: None,
                 text: grid.within(self.area).map(|index| text[index]).collect(),
             },
