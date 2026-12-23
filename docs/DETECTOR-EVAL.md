@@ -4601,3 +4601,9 @@ The true verdict is about the line that the box is for. Every true failing share
 | faint by faint | 80 | 80 | 80 | 80 | 80 | FAIL |
 
 In all: 1,200 boxes truly PASS and 1,200 truly FAIL. Rules 2 and 3 are judged by `tools/detector-eval/two-lines.py held-out`.
+
+### Result of round 1 (2026-12-23): rules 2 and 4 missed, so it does not ship
+
+One run on the opened sets, nothing tuned. Rules 1, 3, 5 and 6 hold. Rule 2 misses for typed colours: 29 of 266 stay (10.90%, limit 26). Rule 4 misses on `shadow-dev` (4.37% typed, 5.66% estimated) and `shadow-held-out`
+(3.16% and 3.61%), where at most 1% may be lost: right FAILs of plain text, 96 of 98 on the "moved" box. The code (626c5f7) and its tests (9be9588) are reverted, and with them the count of empty bands in the eval tool.
+`neighbour-held-out` was not scored and is still blind. The work stops here; a second round needs its own registered rules. All numbers: `docs/SURE-TWO-LINES-RESULT.md`.
