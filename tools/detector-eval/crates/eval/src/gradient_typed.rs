@@ -372,6 +372,19 @@ const LARGE_FILLS: [Fill; 4] = [
     ),
 ];
 
+/// The two colours of a fill in a drawn set, and whether it runs across.
+pub(crate) fn fill_colours(set: &str, fill: &str) -> Option<(&'static str, &'static str, bool)> {
+    let fills: &[Fill] = match set {
+        "gradient-dev" | "steep-dev" => &FILLS,
+        "gradient-held-out" => &HELD_OUT_FILLS,
+        "gradient-large-held-out" => &LARGE_FILLS,
+        _ => return None,
+    };
+    (fills.iter())
+        .find(|(name, ..)| *name == fill)
+        .map(|&(_, from, to, way)| (from, to, way == GradientDirection::LeftToRight))
+}
+
 /// One drawn set: its folder, its fills, whether readable neat boxes are also
 /// typed backwards, and whether rule 5's limits apply to it.
 struct DrawnSet {

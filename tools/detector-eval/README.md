@@ -28,6 +28,14 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+## Counting sure verdicts
+
+Stage 1 of `docs/SURE-VERDICT-DESIGN.md`; the result is `docs/SURE-VERDICT-COUNT.md`. The sets must be
+drawn first. From the root: `cargo eval-detect --sure-count <set ...>` (a drawn set, `audit`, `corpus`,
+`first-words` or `jpeg-check`), `cargo eval-detect --sure-time`, then
+`python3 tools/detector-eval/sure-verdict-count.py <table>`. `crates/core-probe` compiles the source of
+`contrasty-core` again with read-only probes in it, so the core is not changed.
+
 ## Layout
 
 - `crates/corpus/`: corpus loading, synthetic generation, resizing and the

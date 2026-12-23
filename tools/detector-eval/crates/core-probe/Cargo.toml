@@ -1,0 +1,18 @@
+[package]
+name = "core-probe"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Dev-only: today's contrasty-core, compiled again with read-only probes inside it"
+
+# The unit tests of the core run in the root workspace.
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+serde.workspace = true
+thiserror = "2"
+
+[lints.rust]
+unsafe_code = "forbid"
