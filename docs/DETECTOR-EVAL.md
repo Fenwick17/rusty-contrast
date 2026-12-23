@@ -4518,3 +4518,67 @@ Rules 1 to 5 hold as forecast: no wrong PASS, all 12 existing result files byte 
 swapped checks judged, and on the design sets 60 of 60 and 59 of 60 large readable neat boxes PASS with 0 of 360 wrong FAIL each, every small check CAN'T CONFIRM. Rule 6 holds on
 `gradient-large-held-out`: no wrong PASS, 175 of 180 large readable neat checks PASS, 2 of 1,440 large and near readable checks wrong FAIL, every small check CAN'T CONFIRM, and 0 of 360 backwards
 checks judged. Outside the rules: 42 wrong FAILs in the low group, all `word` boxes on `vanish`. Numbers: `docs/GRADIENT-TYPED-LARGE-RESULT.md`.
+
+## Two lines in one box (pre-registered 2026-12-23)
+
+Copied before any code or run, from section 2, Fix 1, of `docs/SURE-VERDICT-DESIGN-2.md`, approved by Adam on 2026-12-23 (section 10 there). Branch `sure-two-lines`, `main` at 62906eb. This is round 1.
+
+**The fault.** Both lines are found and both are measured, so a strong line fails because of the faint line beside it. After the December check for cut letters, 228 estimated and 266 typed wrong FAILs are
+left in the group "strong by faint" of `neighbour-dev` (row 8 of the first design). 28 of each would be sure.
+
+**The test.** It looks at the text that the finder follows in the image alone, for typed and estimated colours. It fires when all four hold:
+
+1. **Two colours.** The text is split into connected parts of at least **8** pixels, where each step changes by at most **24** levels. Parts within **24** levels of each other form a group. The two largest
+   groups differ by more than **48**.
+2. **Each is flat.** In each group, the median colours of the upper and the lower half of its parts differ by at most **24**.
+3. **Each is a line.** Each group reaches across at least **half** the width of all the text.
+4. **Each has its own rows.** The rows that hold the middle half of each group's pixels (**25% to 75%**) do not overlap.
+
+8, 24, 48 and one half are existing constants of the finder (`MIN_SHAPE_PIXELS`, `JUMP`, `STANDS_OUT`, `LINE_WIDTH`). The middle half was fixed in the design. None is tuned.
+
+**Result.** A PASS or a FAIL becomes CAN'T CONFIRM, `other_text_in_area`: "This box seems to hold two lines in different colours. Draw one area for each line." No number changes. Core, WASM and CLI only; no page text yet.
+
+### Success rules, all required
+
+"Lost" means that a right verdict became CAN'T CONFIRM.
+
+| Rule | On `neighbour-dev` and the opened sets | On `neighbour-held-out` |
+|---|---|---|
+| 1. The 28 | None is a FAIL any more, typed and estimated | Reported |
+| 2. The rest of row 8 | At most 22 of the 228 and 26 of the 266 stay (10%) | At most 10% stay, counted the same way |
+| 3. Lines that stand alone | At most 1% of the right PASS and of the right FAIL lost | At most 2% |
+| 4. All sets of one line, gradients included | At most 1% lost per set | |
+| 5. Corpus | None of the 42 labelled boxes; at most 2% of the 378 box sizes (7) | |
+| 6. Safety | No new PASS or FAIL, no number changes | The same |
+
+Reported without a limit: right verdicts lost on boxes that hold part of a second line, and how often a truly empty band is there.
+
+**Likeliest to fail** (design forecast): rule 2, when the box shows only the tails of the other line. They may not reach across half the width.
+
+**Stop.** Nothing is tuned after a result. If a rule fails, the code is reverted, the record stays and the work stops. At most two rounds; a second needs its own registered rules and new held-out data.
+
+### Readings, where the design does not say
+
+Fixed before any code. The stored file of the count (`sure-count/neighbour-dev.json`) was read for the first one; no picture was checked again.
+
+- **Which text.** The letters that `in_image` finds without an estimate, after its letter tests: the text that is measured in all but 2 of the 591 typed and estimated wrong FAILs left on `neighbour-dev`. The test is made whichever text
+  is measured in the end. When the finder finds nothing in the image alone, it never fires.
+- **Only the pixels inside the area count,** for the parts, the width and the rows. A part is joined over sides, not corners.
+- **Groups are chains:** a part belongs to a group when its median colour is within 24 of that of any part in it. So a gradual change over several letters is one group. A group's colour is the median of its
+  pixels, and its size is its number of pixels.
+- **Halves.** Each part is halved by its own rows (the middle row of an odd height is in the upper half). The upper halves of a group's parts are taken together, and so are the lower halves. A group with no lower half is flat.
+- **Width** is that of the box round a group's pixels, against the box round all the text.
+- **Rows.** The pixels are sorted by row. The band runs from the row of the pixel at 25% to the row of the pixel at 75%, both included.
+- **Other results stay.** An area that is CAN'T CONFIRM already keeps its reason, and so does outlined text. Typed gradients do not get the test. A note on a FAIL goes when the FAIL does.
+- **Rule 1** is judged on the 28 typed and 28 estimated checks that no condition of the count stops, by name.
+- **Rule 2** counts the wrong FAILs of "strong by faint" that are not "cut letters" in the count's own table. On the held-out set the same table is made with the code of `main`. "Stay" means still a FAIL.
+- **Rule 3** is the groups "strong alone" and "faint alone", typed and estimated each, PASS and FAIL each.
+- **Rule 4** is `gradient-dev`, `gradient-held-out`, `gradient-large-held-out`, `patch-dev`, `patch-held-out`, `shadow-dev`, `shadow-held-out`, `sky-dev`, `sky-held-out`, `steep-dev`, `steep-final`, `steep-held-out` and
+  `text-variety`, every box as PNG and JPEG. The share is lost out of all right verdicts (PASS and FAIL together, both also shown apart), for typed and for estimated colours each. Outlined text has no true verdict and is only reported.
+- **Rule 5** is typed and estimated each. The 42 are the labelled boxes; the 378 are the model box of each line in its nine sizes. A box counts when its result becomes `other_text_in_area`.
+- **Rule 6** compares every check, typed gradients included, with the code of `main` at full precision.
+- **An empty band** is a row without any text of the finder between the middle rows of the two groups. It is counted where the test fires.
+- Numbers on a limit are within it. A share of an empty set never meets a rule.
+
+**Order.** This text; the tests; the code; `neighbour-held-out` drawn with the committed script, and its true verdicts written here and committed; then one run, the opened sets first. The held-out set is scored only
+if rules 1 to 6 hold on the opened sets, so that it is not used up by a failed round. Heavy jobs run with `nice -n 19`.
