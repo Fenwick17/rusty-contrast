@@ -761,7 +761,10 @@ fn check_area(
     // The user has said what an outlined text is, so its fill is measured like a
     // given colour; the result is never confirmed either way.
     if area.estimated && !area.outlined {
-        return check_estimated(frame, area, mask, &finder, one_colour, config, memory);
+        let found = finder.in_image(Some(area.colour), memory);
+        let two_lines = found.as_ref().is_ok_and(|found| found.two_lines);
+        let checked = check_estimated(frame, area, mask, found, one_colour, config)?;
+        return Some(checked.for_one_line(two_lines));
     }
     // What stands out in the image comes first, because it sees the whole of a
     // strong gradient. It must hold the given colour, and only matters when it
@@ -769,7 +772,9 @@ fn check_area(
     let more_text = |found: &FoundText| {
         !found.rejected && holds(found, &one_colour) && adds_text(found, &one_colour)
     };
-    let found = (finder.in_image(None, memory).ok())
+    let in_image = finder.in_image(None, memory).ok();
+    let two_lines = in_image.as_ref().is_some_and(|found| found.two_lines);
+    let found = in_image
         .map(|found| on_area(found, mask))
         .filter(more_text)
         .or_else(|| {
@@ -796,7 +801,7 @@ fn check_area(
     if area.outlined {
         checked = checked.outlined();
     }
-    Some(checked)
+    Some(checked.for_one_line(two_lines))
 }
 
 fn finder_for(frame: &Frame, area: &FlatArea, config: &FlatConfig) -> TextFinder {
@@ -924,18 +929,17 @@ const MIN_ADDED_TEXT: usize = 8;
 
 /// Measure an area whose colour is an estimate.
 ///
-/// When the text cannot be told apart, the plain measurement still counts if it
-/// fails. A pass is not trusted, because the estimate may be wrong.
+/// `found` is the text found in the image. When the text cannot be told apart,
+/// the plain measurement still counts if it fails. A pass is not trusted,
+/// because the estimate may be wrong.
 fn check_estimated(
     frame: &Frame,
     area: &FlatArea,
     mask: &AreaMask,
-    finder: &TextFinder,
+    found: Result<FoundText, NotFound>,
     one_colour: Vec<Pixel>,
     config: &FlatConfig,
-    memory: &mut AreaMemory,
 ) -> Option<Checked> {
-    let found = finder.in_image(Some(area.colour), memory);
     let reason = match found.map(|found| on_area(found, mask)) {
         Err(NotFound::LooksOutlined) => AreaReason::LooksOutlined,
         Err(NotFound::NotSeparated) => AreaReason::TextNotSeparated,
@@ -1024,6 +1028,16 @@ impl Checked {
             AreaReason::OutlinedFillPasses
         };
         self.unverified(reason)
+    }
+
+    /// A pass or a fail is about one line of text. With two lines in the area it
+    /// would mix them, so it is not confirmed.
+    fn for_one_line(mut self, two_lines: bool) -> Self {
+        if !two_lines || self.result.finding.status == Status::Unverified {
+            return self;
+        }
+        self.result.finding.note = None;
+        self.unverified(AreaReason::OtherTextInArea)
     }
 
     fn unverified(mut self, reason: AreaReason) -> Self {
