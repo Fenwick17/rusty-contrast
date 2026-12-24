@@ -40,8 +40,8 @@ drawn first. From the root: `cargo eval-detect --sure-count <set ...>` (a drawn 
 
 `cargo eval-detect --two-lines <run> <set ...>` writes every verdict of the sets, or of `corpus`, under
 the run's name. Run it once with the core of `main` (run `main`) and once with the changed core (run
-`branch`), then `python3 tools/detector-eval/two-lines.py <opened|held-out>` judges the rules of "Two
-lines in one box" in `docs/DETECTOR-EVAL.md`.
+`round-2`), then `python3 tools/detector-eval/two-lines.py <opened|held-out>` judges the rules of "Two
+lines in one box, round 2" in `docs/DETECTOR-EVAL.md`.
 
 ## Layout
 

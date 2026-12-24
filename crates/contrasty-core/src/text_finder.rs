@@ -26,7 +26,9 @@
 //! When these steps do not give a clear answer the finder says so. It never
 //! guesses.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
 
 use serde::Serialize;
 
@@ -66,6 +68,9 @@ const EXPLAINED_SHARE: f64 = 0.80;
 /// area's width.
 const LINE_SHAPES: usize = 3;
 const LINE_WIDTH: f64 = 0.50;
+/// The middle half of a line's pixels, in percent. The rows of two lines do not
+/// share it, however far their tails reach.
+const MIDDLE_HALF: (usize, usize) = (25, 75);
 
 /// The share of a letter's outline that must be a sharp change of colour.
 const MIN_SHARP_SHARE: f64 = 0.80;
@@ -262,6 +267,9 @@ pub(crate) struct FoundText {
     /// The strongest text colour, when the text is a hairline that hardly
     /// reaches it. Blur has then changed `colour` too.
     pub(crate) faint: Option<Rgb8>,
+    /// The text was found in the image alone and seems to be two lines, each of
+    /// its own colour.
+    pub(crate) two_lines: bool,
 }
 
 /// How pixels near the text are treated. Both are settings of the check.
@@ -394,10 +402,10 @@ impl TextFinder {
             self.check_outline(&text)?;
             let letters = self.letters(text)?;
             if !letters.rejected {
-                return Ok(self.describe(letters, rgb(colour)));
+                return Ok(self.describe_all(letters, rgb(colour)));
             }
             if let Some((text, colour)) = standing_out.letters_only {
-                return Ok(self.describe(self.letters(text)?, rgb(colour)));
+                return Ok(self.describe_all(self.letters(text)?, rgb(colour)));
             }
             rejected = true;
         }
@@ -1011,8 +1019,134 @@ impl TextFinder {
             faint: (typical_depth <= HAIRLINE_DEPTH)
                 .then(|| self.unreached(&text, colour))
                 .flatten(),
+            two_lines: false,
             text: grid.within(self.area).map(|index| text[index]).collect(),
         }
+    }
+
+    /// [`Self::describe`] for text found in the image alone, where a second line
+    /// can have come along.
+    fn describe_all(&self, letters: Letters, colour: Rgb8) -> FoundText {
+        let two_lines = self.two_lines(&letters.text).is_some();
+        FoundText {
+            two_lines,
+            ..self.describe(letters, colour)
+        }
+    }
+
+    /// The middle rows of two lines of text, the larger one first, when the text
+    /// in the area is two lines that each have their own colour.
+    ///
+    /// Lines close together have no empty row between them, because the tails of
+    /// one reach into the other. So each colour must be flat, reach across the
+    /// text and keep its middle rows to itself ("Two lines in one box, round 2"
+    /// in `docs/DETECTOR-EVAL.md`).
+    fn two_lines(&self, text: &[bool]) -> Option<[RangeInclusive<usize>; 2]> {
+        let grid = &self.grid;
+        let inside: Vec<usize> = (grid.within(self.area))
+            .filter(|&index| text[index])
+            .collect();
+        let mut other = vec![true; text.len()];
+        for &index in &inside {
+            other[index] = false;
+        }
+        let mut parts = grid.similar_groups(&other, JUMP);
+        parts.retain(|part| part.len() >= MIN_SHAPE_PIXELS);
+        let mut lines = self.of_similar_colour(self.without_edges(parts));
+        lines.sort_by_key(|parts| Reverse(parts.iter().map(Vec::len).sum::<usize>()));
+        let [first, second, ..] = &lines[..] else {
+            return None;
+        };
+        let colour = |parts: &[Vec<usize>]| grid.median(parts.iter().flatten().copied());
+        if distance(colour(first)?, colour(second)?) <= STANDS_OUT {
+            return None;
+        }
+        let least_width = LINE_WIDTH * grid.bounds(&inside)?.width() as f64;
+        let first = self.middle_rows(first, least_width)?;
+        let second = self.middle_rows(second, least_width)?;
+        (first.end() < second.start() || second.end() < first.start()).then_some([first, second])
+    }
+
+    /// Leave out every part that lies wholly within a blurred edge of one part
+    /// that stands out more. Blur gives thin strokes a colour of their own.
+    fn without_edges(&self, parts: Vec<Vec<usize>>) -> Vec<Vec<usize>> {
+        let grid = &self.grid;
+        let mut part_at: Vec<Option<usize>> = vec![None; grid.pixels.len()];
+        for (number, part) in parts.iter().enumerate() {
+            for &index in part {
+                part_at[index] = Some(number);
+            }
+        }
+        let strength: Vec<u8> = (parts.iter())
+            .map(|part| {
+                let mut contrast: Vec<u8> = part.iter().map(|&at| self.contrast[at]).collect();
+                upper_middle(&mut contrast)
+            })
+            .collect();
+        let is_near = |index: usize, other: usize| {
+            (grid.square(index, EDGE)).any(|near| part_at[near] == Some(other))
+        };
+        let is_edge = |number: usize, part: &[usize]| {
+            // A part that is near every pixel is near the first one.
+            (grid.square(part[0], EDGE))
+                .filter_map(|near| part_at[near])
+                .filter(|&other| strength[other] > strength[number])
+                .any(|other| part.iter().all(|&index| is_near(index, other)))
+        };
+        (parts.iter().enumerate())
+            .filter(|&(number, part)| !is_edge(number, part))
+            .map(|(_, part)| part.clone())
+            .collect()
+    }
+
+    /// Put parts of the text together whose colours are close, directly or
+    /// through other parts.
+    fn of_similar_colour(&self, parts: Vec<Vec<usize>>) -> Vec<Vec<Vec<usize>>> {
+        let mut waiting: Vec<([u8; 3], Vec<usize>)> = (parts.into_iter())
+            .filter_map(|part| Some((self.grid.median(part.iter().copied())?, part)))
+            .collect();
+        let mut groups = Vec::new();
+        while !waiting.is_empty() {
+            let mut group = vec![waiting.remove(0)];
+            let mut looked_from = 0;
+            while let Some(&(colour, _)) = group.get(looked_from) {
+                let near = |other: &mut ([u8; 3], _)| distance(colour, other.0) <= JUMP;
+                group.extend(waiting.extract_if(.., near));
+                looked_from += 1;
+            }
+            groups.push(group.into_iter().map(|(_, part)| part).collect());
+        }
+        groups
+    }
+
+    /// The rows that hold the middle half of the pixels of some parts, when the
+    /// parts are of one flat colour and at least this wide together.
+    fn middle_rows(&self, parts: &[Vec<usize>], least_width: f64) -> Option<RangeInclusive<usize>> {
+        let grid = &self.grid;
+        let mut upper = Vec::new();
+        let mut lower = Vec::new();
+        for part in parts {
+            let bounds = grid.bounds(part)?;
+            for &index in part {
+                if 2 * (grid.position(index).1 - bounds.top) < bounds.height() {
+                    upper.push(index);
+                } else {
+                    lower.push(index);
+                }
+            }
+        }
+        // Parts of one row have no lower half.
+        let is_flat = (grid.median(upper.iter().copied()))
+            .zip(grid.median(lower.iter().copied()))
+            .is_none_or(|(upper, lower)| distance(upper, lower) <= JUMP);
+        let mut all = [upper, lower].concat();
+        if !is_flat || (grid.bounds(&all)?.width() as f64) < least_width {
+            return None;
+        }
+        // Pixels are numbered row by row.
+        all.sort_unstable();
+        let row = |percent: usize| grid.position(all[all.len() * percent / 100]).1;
+        Some(row(MIDDLE_HALF.0)..=row(MIDDLE_HALF.1))
     }
 
     /// The third of the text in the area that each pixel of the area is nearest
@@ -3116,5 +3250,312 @@ mod tests {
         let mut finder = finder((140, 310), grey(200), |x, y| grey(boxes(&list, x, y)));
         finder.area.bottom = 119;
         assert!(finder.has_solid_patch(Rgb8::BLACK));
+    }
+
+    // Two lines in one box. The rules are "Two lines in one box" in
+    // `docs/DETECTOR-EVAL.md`. Everything that is not 0 is text.
+
+    fn two_lines_in(
+        size: (usize, usize),
+        ink: impl Fn(usize, usize) -> u8,
+    ) -> Option<[RangeInclusive<usize>; 2]> {
+        let finder = finder(size, grey(0), |x, y| grey(ink(x, y)));
+        let text: Vec<bool> = (finder.grid.pixels.iter())
+            .map(|&pixel| pixel != grey(0))
+            .collect();
+        finder.two_lines(&text)
+    }
+
+    /// The number of the letter at `x`: four blocks 8 wide, from 10 to 78.
+    fn letter(x: usize) -> Option<usize> {
+        let x = x.checked_sub(10).filter(|x| x % 20 < 8)?;
+        Some(x / 20).filter(|&number| number < 4)
+    }
+
+    const LINES: (usize, usize) = (90, 50);
+
+    /// A line of blocks of grey 250 in rows 10 to 19, and `other` in the rest.
+    fn below(other: impl Fn(usize, usize) -> u8) -> impl Fn(usize, usize) -> u8 {
+        move |x, y| match y {
+            10..20 if letter(x).is_some() => 250,
+            10..20 => 0,
+            _ => other(x, y),
+        }
+    }
+
+    #[test]
+    fn two_flat_colours_in_their_own_rows_are_two_lines() {
+        // Each line has 10 rows of 4 * 8 = 32 pixels, 320 in all. Pixel 80 is in
+        // its third row and pixel 240 in its eighth.
+        for (upper, lower) in [(250, 100), (100, 250)] {
+            let found = two_lines_in(LINES, |x, y| match (letter(x), y) {
+                (Some(_), 10..20) => upper,
+                (Some(_), 30..40) => lower,
+                _ => 0,
+            });
+            assert_eq!(found, Some([12..=17, 32..=37]));
+        }
+    }
+
+    #[test]
+    fn one_line_alone_is_not_two() {
+        assert_eq!(two_lines_in(LINES, below(|_, _| 0)), None);
+        assert_eq!(two_lines_in(LINES, |_, _| 0), None);
+    }
+
+    #[test]
+    fn two_lines_of_one_colour_are_not_two() {
+        let same = below(|x, y| {
+            if (30..40).contains(&y) && letter(x).is_some() {
+                250
+            } else {
+                0
+            }
+        });
+        assert_eq!(two_lines_in(LINES, same), None);
+    }
+
+    /// Joined script: a line 68 wide in rows 10 to 19 with a tail 4 wide down to
+    /// row 35, over a line in rows 30 to 41.
+    fn script(lower: u8) -> impl Fn(usize, usize) -> u8 {
+        move |x, y| match (x, y) {
+            (10..78, 10..20) | (30..34, 20..36) => 250,
+            (10..78, 30..42) => lower,
+            _ => 0,
+        }
+    }
+
+    #[test]
+    fn script_lines_that_touch_and_overlap_are_two_lines() {
+        // The upper line has 680 + 16 * 4 = 744 pixels. Pixels 186 and 558 are in
+        // its rows 2 and 8 of 68. The lower has 6 rows of 64 and 6 of 68, 792 in
+        // all: pixel 198 is in row 3, and 594 is 210 after the first 384, so in
+        // row 6 + 3. No row between the lines is empty.
+        assert_eq!(two_lines_in(LINES, script(100)), Some([33..=39, 12..=18]));
+        assert_eq!(two_lines_in(LINES, script(250)), None);
+    }
+
+    #[test]
+    fn a_dot_and_tails_are_not_another_line() {
+        for dot in [250, 100] {
+            let line = |x: usize, y: usize| match (x, y) {
+                (10..78, 20..30) => 250,
+                // Two tails, as in "gy".
+                (20..24 | 60..64, 30..40) => 250,
+                (40..44, 12..16) => dot,
+                _ => 0,
+            };
+            assert_eq!(two_lines_in(LINES, line), None, "{dot}");
+        }
+    }
+
+    #[test]
+    fn two_colours_in_the_same_rows_are_not_two_lines() {
+        let found = two_lines_in(LINES, |x, y| match (letter(x), y) {
+            (Some(number), 10..20) => [250, 100][number % 2],
+            _ => 0,
+        });
+        assert_eq!(found, None);
+    }
+
+    #[test]
+    fn the_middle_rows_of_two_lines_do_not_overlap() {
+        // Two letters each, side by side: 10 rows of 16 pixels, 160 in all.
+        // Pixels 40 and 120 are in rows 2 and 7 of the line.
+        let from = |top: usize| {
+            two_lines_in(LINES, move |x, y| match letter(x) {
+                Some(0 | 2) if (10..20).contains(&y) => 250,
+                Some(1 | 3) if (top..top + 10).contains(&y) => 100,
+                _ => 0,
+            })
+        };
+        assert_eq!(from(15), None);
+        assert_eq!(from(16), Some([12..=17, 18..=23]));
+    }
+
+    /// Whether blocks of `ink` in rows 30 to 39 are another line below 250.
+    fn is_line(ink: impl Fn(usize, usize) -> u8) -> bool {
+        let found = two_lines_in(
+            LINES,
+            below(move |x, y| match (letter(x), y) {
+                (Some(number), 30..40) => ink(number, y - 30),
+                _ => 0,
+            }),
+        );
+        found.is_some()
+    }
+
+    #[test]
+    fn two_lines_differ_by_more_than_48() {
+        assert!(!is_line(|_, _| 202));
+        assert!(is_line(|_, _| 201));
+    }
+
+    #[test]
+    fn a_line_that_changes_from_top_to_bottom_is_not_flat() {
+        // Five rows of 100, one between and four of `last`: the lower half has 32
+        // pixels of the one between and 128 of `last`, so `last` is its median.
+        let line = |last: u8| {
+            is_line(move |_, row| match row {
+                0..5 => 100,
+                5 => 112,
+                _ => last,
+            })
+        };
+        assert!(line(124));
+        assert!(!line(125));
+    }
+
+    #[test]
+    fn similar_letters_are_one_line_through_the_letters_between_them() {
+        // 100 and 172 are far apart, but each step from 100 to 124, 148 and 172
+        // is 24. With steps of 25 there are four short lines.
+        assert!(is_line(|number, _| [100, 148, 124, 172][number]));
+        assert!(!is_line(|number, _| [100, 150, 125, 175][number]));
+    }
+
+    #[test]
+    fn a_line_reaches_across_half_of_the_text() {
+        // The text is 68 wide.
+        let bar = |width: usize| {
+            let line = below(move |x, y| {
+                if (30..40).contains(&y) && (10..10 + width).contains(&x) {
+                    100
+                } else {
+                    0
+                }
+            });
+            two_lines_in(LINES, line).is_some()
+        };
+        assert!(!bar(33));
+        assert!(bar(34));
+    }
+
+    #[test]
+    fn specks_are_not_a_line() {
+        // One row of blocks, 8 and then 7 pixels each.
+        let row = |width: usize| {
+            let line = below(move |x, y| {
+                let inside = letter(x).is_some() && (x - 10) % 20 < width;
+                if y == 30 && inside { 100 } else { 0 }
+            });
+            two_lines_in(LINES, line)
+        };
+        assert_eq!(row(8), Some([12..=17, 30..=30]));
+        assert_eq!(row(7), None);
+    }
+
+    // Round 2: a part wholly within 2 px of a stronger part is its blurred edge.
+
+    /// The line of [`below`] with `edge(x)` in the rest of its rows, over a faint
+    /// line of 100 in rows 30 and 31: 4 * 8 * 2 = 64 pixels.
+    fn with_edges(edge: impl Fn(usize) -> u8) -> Option<[RangeInclusive<usize>; 2]> {
+        two_lines_in(LINES, |x, y| match (letter(x), y) {
+            (Some(_), 10..20) => 250,
+            (Some(_), 30..32) => 100,
+            (None, 10..20) => edge(x),
+            _ => 0,
+        })
+    }
+
+    /// The columns to the right of each of the four blocks, from 0.
+    fn beside(x: usize) -> Option<usize> {
+        let x = x.checked_sub(10).filter(|&x| x < 80)?;
+        (x % 20).checked_sub(8)
+    }
+
+    #[test]
+    fn a_pale_edge_does_not_take_the_place_of_a_line() {
+        // An edge 2 wide has 4 * 2 * 10 = 80 pixels, more than the faint line. All
+        // are at most 2 from a block. The third column of an edge 3 wide is not.
+        let edge = |width: usize| {
+            with_edges(move |x| match beside(x) {
+                Some(column) if column < width => 150,
+                _ => 0,
+            })
+        };
+        // 32 pixels in each row of the faint line: pixel 16 is in the first and
+        // pixel 48 in the second.
+        assert_eq!(edge(2), Some([12..=17, 30..=31]));
+        assert_eq!(edge(3), None);
+    }
+
+    #[test]
+    fn an_edge_can_have_an_edge_of_its_own() {
+        // 130 is 3 and 4 columns from the block, but 1 and 2 from the 170.
+        let found = with_edges(|x| match beside(x) {
+            Some(0 | 1) => 170,
+            Some(2 | 3) => 130,
+            _ => 0,
+        });
+        assert_eq!(found, Some([12..=17, 30..=31]));
+    }
+
+    #[test]
+    fn an_edge_belongs_to_one_part() {
+        // Strips 4 wide fill the gaps between bars 16 wide. Every pixel of a strip
+        // is within 2 of a bar, but half of them of the bar on the other side.
+        let found = two_lines_in(LINES, |x, y| match (x, y) {
+            (18..22 | 38..42 | 58..62, 10..20) => 150,
+            (10..78, 10..20) => 250,
+            (_, 30..32) if letter(x).is_some() => 100,
+            _ => 0,
+        });
+        assert_eq!(found, None);
+    }
+
+    /// Blocks of `upper` in rows 10 to 19 and of `lower` in rows 20 and 21, all of
+    /// it within 2 rows of the upper line.
+    fn touching(upper: [u8; 3], lower: [u8; 3]) -> Option<[RangeInclusive<usize>; 2]> {
+        let finder = finder(LINES, grey(0), |x, y| match (letter(x), y) {
+            (Some(_), 10..20) => upper,
+            (Some(_), 20..22) => lower,
+            _ => grey(0),
+        });
+        let text: Vec<bool> = (finder.grid.pixels.iter())
+            .map(|&pixel| pixel != grey(0))
+            .collect();
+        finder.two_lines(&text)
+    }
+
+    #[test]
+    fn only_a_stronger_part_has_an_edge() {
+        let lines = Some([12..=17, 20..=21]);
+        assert_eq!(touching(grey(250), grey(100)), None);
+        assert_eq!(touching(grey(100), grey(250)), lines);
+        // Both are 200 from black in one channel.
+        assert_eq!(touching([200, 0, 0], [0, 200, 0]), lines);
+    }
+
+    #[test]
+    fn a_speck_has_no_edge() {
+        // Row 30 has 8 pixels a block and lies within 2 of 4 stronger ones below
+        // it, which are too few to be a part.
+        let found = two_lines_in(
+            LINES,
+            below(|x, y| match (letter(x), y) {
+                (Some(_), 30) => 100,
+                (Some(_), 31) if (2..6).contains(&((x - 10) % 20)) => 250,
+                _ => 0,
+            }),
+        );
+        assert_eq!(found, Some([12..=17, 30..=30]));
+    }
+
+    #[test]
+    fn a_line_outside_the_area_does_not_count() {
+        let mut finder = finder(LINES, grey(0), |x, y| {
+            grey(match (letter(x), y) {
+                (Some(_), 10..20) => 250,
+                (Some(_), 30..40) => 100,
+                _ => 0,
+            })
+        });
+        let text: Vec<bool> = (finder.grid.pixels.iter())
+            .map(|&pixel| pixel != grey(0))
+            .collect();
+        assert!(finder.two_lines(&text).is_some());
+        finder.area.bottom = 29;
+        assert_eq!(finder.two_lines(&text), None);
     }
 }

@@ -1406,6 +1406,37 @@ mod tests {
     }
 
     #[test]
+    fn two_lines_in_one_area_are_named_and_never_confirmed() {
+        // Two lines of five bars, 8 wide and 40 high, on black: white is 21:1
+        // and #5a5a5a is 3.0:1.
+        let rgba: Vec<u8> = (0..110)
+            .flat_map(|y| (0..150).map(move |x| (x, y)))
+            .flat_map(|(x, y)| {
+                let v = match y {
+                    _ if !(10..140).contains(&x) || (x - 10) % 30 >= 8 => 0,
+                    10..50 => 255,
+                    60..100 => 0x5a,
+                    _ => 0,
+                };
+                [v, v, v, 255]
+            })
+            .collect();
+        for extra in ["", r#","estimated":true"#] {
+            let request = format!(
+                r##"{{"areas":[{{"x":4,"y":4,"width":142,"height":102,"colour":"#ffffff"{extra}}}]}}"##
+            );
+            let output = analyse_flat_impl(&rgba, 150, 110, &request).expect("analysis");
+            let area = one_area(&output.report_json);
+            assert_eq!(area["status"], "unverified");
+            assert_eq!(area["reason"], "other_text_in_area");
+            assert_eq!(
+                area["message"],
+                "This box seems to hold two lines in different colours. Draw one area for each line."
+            );
+        }
+    }
+
+    #[test]
     fn an_estimated_colour_is_not_trusted_for_a_pass() {
         // A 60x60 white block is too thick to be letters, so only a colour the
         // user gives can pass.

@@ -4607,3 +4607,86 @@ In all: 1,200 boxes truly PASS and 1,200 truly FAIL. Rules 2 and 3 are judged by
 One run on the opened sets, nothing tuned. Rules 1, 3, 5 and 6 hold. Rule 2 misses for typed colours: 29 of 266 stay (10.90%, limit 26). Rule 4 misses on `shadow-dev` (4.37% typed, 5.66% estimated) and `shadow-held-out`
 (3.16% and 3.61%), where at most 1% may be lost: right FAILs of plain text, 96 of 98 on the "moved" box. The code (626c5f7) and its tests (9be9588) are reverted, and with them the count of empty bands in the eval tool.
 `neighbour-held-out` was not scored and is still blind. The work stops here; a second round needs its own registered rules. All numbers: `docs/SURE-TWO-LINES-RESULT.md`.
+
+## Two lines in one box, round 2 (pre-registered 2026-12-23)
+
+Written before any code, picture or run of this round. Branch `sure-two-lines-2`, `main` at 06f11fa. Adam approved round 2 on 2026-12-23. **It is the last one.** The result of round 1 above stays as it is: it failed its rules.
+Why rules 2 and 4 are corrected: `docs/SURE-TWO-LINES-DIAGNOSIS.md`. The shadow sets hold a headline above and below the text, so round 1 wrongly counted them as sets of one line.
+
+**The test** is the one of round 1, word for word, with one change between its first two sentences:
+
+- **A part that lies wholly within 2 px of a stronger part is left out** before the groups are made. 2 px is the finder's own `EDGE`.
+- "Stronger" means that it stands out more: the median, over the part's pixels, of the distance from their surroundings (the finder's `contrast`) is larger. Equal is not stronger.
+- "Wholly within 2 px" means that every pixel of the part has a pixel of that **one** stronger part at most 2 columns and 2 rows away.
+- Both parts have at least 8 pixels and lie inside the area. All parts are compared before any is left out, so a part that is left out can still be the stronger one for another.
+- The width of "all the text" is still that of all the text in the area. Nothing else changes: not 8, 24, 48, one half or the middle half.
+
+### Success rules, all required
+
+| Rule | On `neighbour-dev` and the opened sets | On held-out data |
+|---|---|---|
+| 1. The 28 | None is a FAIL any more, typed and estimated | `neighbour-held-out`: no sure wrong FAIL is a FAIL any more |
+| 2. The rest of row 8, without the wrong FAILs that the line has alone too | At most 10% stay | `neighbour-held-out`: at most 10% stay |
+| 3. Lines that stand alone | At most 1% of the right PASS and of the right FAIL lost | `neighbour-held-out`: at most 2% |
+| 4. Boxes that contain no part of another line | At most 1% lost, per set and colour type | `single-held-out`: at most 1%, per colour type |
+| 5. Corpus | None of the 42 labelled boxes; at most 2% of the 378 box sizes (7) | |
+| 6. Safety | No new PASS or FAIL, no number changes | The same, both sets |
+
+Rules 1, 3, 5 and 6 are those of round 1 on the opened sets. All readings of round 1 stay, except these.
+
+**Rule 2, equally wrong alone.** For a check of "strong by faint", its *check alone* is the one with the same font, size, spacing, side, background, box, file type and way to give the colour, in the group "strong alone". The check is **equally wrong
+alone** when, with the code of `main`:
+
+1. its check alone is a FAIL too (which is always wrong there), and
+2. the failing shares of the two (`failing_pct`) differ by at most **0.2** points.
+
+These are taken out of both numbers of the share, and reported apart. 0.2 is from the diagnosis. By the stored files of `main` it takes out 11 of the 266 typed and none of the 228 estimated, so at most **25 of 255** and **22 of 228** may stay. None of the
+28 of rule 1 is one. The count of round 1, with them in, is shown next to it without a limit.
+
+**Rule 4, a box with no part of another line.** Worked out from the drawing scripts only, never from a result:
+
+- `shadow-cases.py` draws two headlines. They are drawn again with its own code, for each font, size and spacing. A box contains a part of another line when at least one pixel inside it is covered by a headline at all (coverage above 0).
+  The blur of JPEG does not count.
+- The other twelve sets of rule 4 draw one line of text only, so all of their boxes count. (The stacked words of `text-variety` are one line.)
+- As in round 1, only the plain pictures of the shadow sets have a true verdict there. The count of round 1, with every box, is shown next to it without a limit.
+
+**`single-held-out`** is new: one line of text and no other text in every picture, on uneven backgrounds, with new fonts, words, colours and seeds. A third is plain, a third has a soft and a third a hard shadow. Boxes: neat and moved (down by 15% of the
+height), as in the shadow sets. The true verdict of shadowed text is that of the text without the shadow, as there. Rule 4 must hold for all pictures together **and** for the plain ones alone. Boxes whose true failing share is from 2 to 12% are left out, as in
+the sky sets.
+
+**What this correction does.** With the corrected counts, the test of round 1 would hold rules 2 (18 of 255 typed, 7.1%) and 4 on the opened sets. So the opened sets say little that is new, and the held-out sets decide.
+
+**Likeliest to fail:** rule 4 on `sky-dev` (17 of 1,712 were lost, and 18 is over the limit), and rules 1 and 2 on `neighbour-held-out`, which has a thin script font.
+
+**Order.** This text; `single-held-out` drawn, its true verdicts written here and committed, with the script that judges the rules; the tests; the code; then one run, the opened sets first. The held-out sets are scored, once, only if all rules hold on the
+opened sets. `neighbour-held-out` was drawn in round 1 and its true verdicts are above. Sweep F is not opened. The stored results of `main` from round 1 are used again, because the core is the same.
+
+**Stop.** Nothing is tuned after a result. If any rule fails, the code is reverted, the record stays, and there is no third round. **The fallback** is then to use the test only inside the "sure" gate of `docs/SURE-VERDICT-DESIGN-2.md`: it would stop a verdict
+from being called sure, and today's PASS and FAIL would stay on the page.
+
+### Held-out truth of round 2, written down before scoring (2026-12-23)
+
+`single-held-out` was drawn once with `tools/detector-eval/single-line-cases.py`, before any code of this round: 450 pictures, each PNG and JPEG at quality 80, 900 boxes. No box was left out as too close to the limit. Nothing was checked on it.
+SHA-256 of `cases.json` `0a009db21e065122730e6eb88c76227a1cd0e3fea40ead14f4c4b336ef45b0a0`, and of all picture files joined in name order `53c00b01930f0c0bc93a2f6bde7d976a27834be3b0aad14e6e6fd11c8eb2a4ec`.
+
+| True verdict, boxes | Neat | Moved |
+|---|---|---|
+| Plain | 40 PASS, 110 FAIL | 40 PASS, 110 FAIL |
+| Soft shadow | 40 PASS, 110 FAIL | 40 PASS, 110 FAIL |
+| Hard shadow | 40 PASS, 110 FAIL | 40 PASS, 110 FAIL |
+
+In all: 240 truly PASS and 660 truly FAIL. By background, over all three kinds:
+
+| Text colour | Water | Clouds | Night |
+|---|---|---|---|
+| `#fdf6ff`, `#ffd36e` | FAIL | FAIL | PASS |
+| `#0f1b14`, `#5c1030` | FAIL | PASS | FAIL |
+| `#8a97c4` | FAIL | FAIL | FAIL |
+
+Each box is checked as PNG and JPEG, typed and estimated. The rules are judged by `tools/detector-eval/two-lines.py opened` and `held-out`.
+
+### Result of round 2 (2026-12-23): every rule holds, so it ships
+
+One run, nothing tuned (commit 0844b55). On the opened sets none of the 28 stays, and 11 of 255 typed (4.31%) and 2 of 228 estimated (0.88%) of the rest. On `neighbour-held-out` no sure wrong FAIL stays (of 25 typed and 24 estimated), and 4 of 276
+(1.45%) and 1 of 267 (0.37%) of the rest. On `single-held-out` no right verdict is lost. The closest rule is rule 4 on `sky-dev`, estimated: 17 of 1,712 (0.99%). Counted as in round 1, the shadow sets still lose 3.16% to 5.86%, on boxes that hold part of a
+headline. The 178 wrong PASSes of `neighbour-dev` are not touched. All numbers: `docs/SURE-TWO-LINES-2-RESULT.md`. All sets of this section are now opened.
