@@ -521,7 +521,7 @@ Written and committed before the rule was run on any corpus image. Neither the r
 - **Overlaps are skipped, and the page says how many.** A found line that overlaps an existing area, or a line already added, is not added. The user's own areas are never changed, and a second search adds nothing new.
 - **One question before the download.** "Find text" opens the consent dialog directly. Declining changes nothing.
 - **"Is any text missing?"** shows after every search, including one that finds nothing, with "Add missing text".
-- **"Is any box not text?"** shows next to it, at the same times (2026-12-24, wording only). Find text can box things such as windows, and a false box can fail (`docs/FALSE-BOXES-DIAGNOSIS.md`, option (a)). It asks the user to delete such a box. It says "The search", not "the model", because it also shows after the search without the model. No box is removed or left out of the result automatically.
+- **"Is any box not text?"** shows next to it while at least one box from a search is left (2026-12-24, page only). It does not show when the search found nothing, or for hand-drawn areas or a loaded areas file alone, and it goes when the last found box is deleted. Find text can box things such as windows, and a false box can fail (`docs/FALSE-BOXES-DIAGNOSIS.md`, option (a)). It asks the user to delete such a box. It says "The search", not "the model", because it also shows after the search without the model. No box is removed or left out of the result automatically.
 - **A new area takes free space.** The first still covers the image. Later ones are a smaller box in the first free place, because a full-image box would always overlap the found lines.
 
 ## Tidy-up (2026-12-12)

@@ -84,6 +84,16 @@ test('found lines have no accessibility violations', async ({ page }) => {
       document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
+
+  // With every found box deleted, only the first question is left.
+  for (const left of [1, 0]) {
+    await page.locator('#area-boxes [tabindex="0"]').focus();
+    await page.keyboard.press('Delete');
+    await expect(page.locator('#area-list > li')).toHaveCount(left);
+  }
+  await expect(page.locator('#missing-text')).toBeVisible();
+  await expect(page.locator('#not-text')).toBeHidden();
+  await expectNoViolations(page, 'every found box deleted');
 });
 
 test('the no-text model state has no accessibility violations', async ({
@@ -98,6 +108,8 @@ test('the no-text model state has no accessibility violations', async ({
   await expect(findStatus(page)).toContainText(
     'No text found',
   );
+  await expect(page.locator('#missing-text')).toBeVisible();
+  await expect(page.locator('#not-text')).toBeHidden();
   await expectNoViolations(page, 'find text model no text');
 });
 
