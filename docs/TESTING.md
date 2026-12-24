@@ -1265,6 +1265,8 @@ cargo web-test
   with "Run workflow". It shows the results and has no limits to keep up to date: compare
   a branch with `main`, where wrong passes are a known gap for outlined text, close lines and
   some typed colours.
+- **Text with an outline, shadow or glow (experiment).** `cargo eval-detect --effect-check` scores the verdicts of `check_effect`, which the page
+  does not use, on `effect-dev`. Draw it first: `python3 tools/detector-eval/effect-cases.py <photo folder> target/detector-eval/effect-dev`.
 - **New sets.** A few hundred boxes are enough to tell a big change from a small one: with 400
   boxes, a 3.5% error rate is known to about 2 points either way. Draw few letters over 150 px
   high, because the work grows with the area, and time a small sample first.

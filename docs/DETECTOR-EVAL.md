@@ -5002,3 +5002,45 @@ This changes no constant, count or rule. It says how the registered text meets d
 - **An estimated colour** gives CAN'T CONFIRM before anything is measured.
 - **Reach.** It is a function of its own in `effect.rs` that only the tests and the evaluation tool call. `analyse_flat`, the page, WASM and the CLI do not use it.
 - **Letters** are the shapes the finder accepts in its own window, so the part of a letter just outside the box is still a letter. `H` is the height of the whole shape. The rings read up to `D` outside the box.
+
+### Round 1, development set: result (2026-12-24)
+
+`cargo eval-detect --effect-check`, run once: 2,592 checks with a typed colour for each smallest `H`. Nothing was changed afterwards. Every answer is in `target/detector-eval/effect-check.csv`.
+**This is the development set only.** The held-out set was not drawn, and the real pictures (rule 5) were not run, so the experiment has not held yet.
+
+| Rule | Limit | Smallest `H` 24 | Smallest `H` 48 |
+|---|---|---|---|
+| 1. Wrong PASS, main group | 0 | **0** of 1,284 | **0** of 1,284 |
+| 2. Wrong FAIL on text rescued by a solid outline | 0 | **0** of 624 | **0** of 624 |
+| 2. Wrong FAIL, all that should not FAIL | 1% | **0** of 2,046 | **0** of 2,046 |
+| 3. Part P: "should PASS" that got PASS | 60% | **87.2%** (837 of 960) | 33.3% (320 of 960), **missed** |
+| 3. Part F: "should FAIL" that got FAIL | 60% | **89.9%** (178 of 198) | 37.4% (74 of 198), **missed** |
+| 4. Existing sets and the corpus | identical | **identical** | **identical** |
+| 5. Real pictures | none wrong | not run | not run |
+| 6. Verdicts for an estimated colour | 0 | **0** of 2,592 | **0** of 2,592 |
+
+**The smallest `H` is 24.** It meets every rule that was run, for part P and for part F. 48 misses rule 3 in both parts. Letters drawn 28 px high are out by definition, and most of those drawn 48 px high are out
+too, because the finder's shapes leave out the faintest edge rows.
+
+**Part F rests on 33 pictures** (198 checks), not 34: the decision on S4 moved one before scoring. 24 of the 33 have an effect in the background's own colour, which is the easiest kind, and 8 are pale glows. The
+only other one, `thin-outline-regular-96-night`, never got its FAIL. So the 89.9% says little about other kinds of effect.
+
+**Reported on their own, not judged:**
+
+| Group, smallest `H` 24 | Checks | PASS | FAIL | Wrong |
+|---|---|---|---|---|
+| Near the limit, all should be CAN'T CONFIRM | 60 | 0 | 0 | 0 |
+| Wide, should PASS | 144 | 121 (84.0%) | 0 | 0 |
+| **Wide, should be CAN'T CONFIRM** | 144 | **52 (36.1%)** | 0 | **52 wrong PASSes** |
+
+**The 52 are all solid outlines half a letter high** (9 of the 48 wide pictures; 18 checks with 48 px). Such an outline reaches past the last ring, so every ring sees only the outline. This is what the registered
+text expects: an effect that wide counts as background, like a panel (decision 8 in `docs/OUTLINE-DESIGN.md`, which Adam wanted to confirm after seeing this group). By the pictures' own truth they are wrong, because
+the text fails against the picture without its outline. No wide shadow or wide glow got a wrong PASS (0 of 90).
+
+**Where verdicts are missing, with 24 px.** Of the 123 "should PASS" checks without one, 85 are "not sure" (52 of them the heavy font at 96 px, mostly in the neat and the moved box) and 38 read
+as "depends on the effect". Of the 20 "should FAIL" checks without one, 12 show a sign of an effect that adds contrast (two pictures), 4 found no letters and 4 are "not sure".
+
+**Rule 4** compares the code before and after, in full: 15 drawn sets and the corpus lines (91,624 checks, every verdict, reason and number), and the 378 corpus boxes of `cargo eval-detect --gradient --real`. `patch-dev` and
+`patch-held-out` take about 40 minutes each, over the 20-minute limit, so only their fixed sample of 200 cases each was compared. No difference anywhere.
+
+**Next, for Adam:** the real pictures (rule 5) need paths and hand answers; the wide group needs a look (decision 8). Then the method can be frozen with 24 px and the held-out set drawn. The check stays out of the page and WASM.
