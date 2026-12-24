@@ -4971,3 +4971,19 @@ is itself too close to the fill).
 **Check by arithmetic.** A separate script, sharing no code with the generator, worked out the values again for 27 pictures (3 per case and 3 wide) from the saved PNG and the source photos: the typical ratio
 and failing share at 3 px and at the last ring, S3, and S1 on the photos. **No mismatch.** On 6 of them ring 3 is mostly pure outline, so its ratio follows from two colours alone (white on
 black gives 21:1). The answers of all 432 pictures follow the registered rule. S2 and S4 were not worked out a second time. No picture was opened to look at it.
+
+### Clarification of S4 (2026-12-24, before any scoring)
+
+Adam's decision: S4 uses the other reading, **the effect's own pure colour** where it covers at least half, against the picture without it. This replaces the "S4" row of the clarification above.
+No registered constant, count or rule changes, and nothing had been scored. The truth was drawn again with the same seed. Before the change, the script gave the committed file again, byte for byte.
+
+- **One picture changed its answer:** `shadow-heavy-28-building`, from "should FAIL" to "should be CAN'T CONFIRM".
+- The `s4` number itself changed on 237 of the 432 pictures, because it is measured in a new way. No other column changed.
+
+| Group (pictures) | Should PASS | Should FAIL | Should be CAN'T CONFIRM | All |
+|---|---|---|---|---|
+| Main | 160 | **33** | **181** | 374 |
+| Near the limit | 0 | 0 | 10 | 10 |
+| Wide, reported only | 24 | 0 | 24 | 48 |
+
+So the FAIL part rests on **33** pictures: 24 with an effect in the background's colour, 8 pale glows on a pale picture, and `thin-outline-regular-96-night`.
