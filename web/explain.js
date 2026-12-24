@@ -10,6 +10,15 @@ import { turnedBounds } from './state.js';
 export const LOOKS_OUTLINED_MESSAGE =
   'The text seems to have an outline, shadow or glow, so the estimated colour cannot be confirmed. If it has none, confirm the colour to measure it as given.';
 
+/**
+ * Shown when text the user marked as outlined has enough contrast next to its
+ * letters and not further out. The report marks it with `depends_on_effect` and
+ * keeps its own message (docs/DECISIONS.md, "Text that depends on its outline,
+ * shadow or glow").
+ */
+export const DEPENDS_ON_EFFECT_MESSAGE =
+  "CAN'T CONFIRM: without its outline, shadow or glow, this text would not have enough contrast with the picture. Check by eye that the effect goes all the way round every letter.";
+
 /** Shown when the box seems to hold two lines, so neither can be confirmed. */
 const OTHER_LINE_MESSAGE =
   'The box may hold part of another line of text. Draw one area for each line.';
@@ -199,6 +208,9 @@ export function hasNumbers(areaResult) {
 export function unconfirmedMessage(areaResult, { gradient = false, settings } = {}) {
   if (areaResult?.reason === 'looks_outlined') {
     return LOOKS_OUTLINED_MESSAGE;
+  }
+  if (areaResult?.depends_on_effect === true) {
+    return DEPENDS_ON_EFFECT_MESSAGE;
   }
   const ownReason = otherLineReason(areaResult) ?? tooCloseReason(areaResult, settings);
   if (ownReason) {
