@@ -5001,3 +5001,4 @@ This changes no constant, count or rule. It says how the registered text meets d
 - **The median of ring `D`** is the middle value of each channel, as everywhere in the finder.
 - **An estimated colour** gives CAN'T CONFIRM before anything is measured.
 - **Reach.** It is a function of its own in `effect.rs` that only the tests and the evaluation tool call. `analyse_flat`, the page, WASM and the CLI do not use it.
+- **Letters** are the shapes the finder accepts in its own window, so the part of a letter just outside the box is still a letter. `H` is the height of the whole shape. The rings read up to `D` outside the box.

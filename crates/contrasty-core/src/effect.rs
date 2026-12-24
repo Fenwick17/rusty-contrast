@@ -9,17 +9,24 @@
 //! is judged in rings instead, each one pixel further from the letters. Text
 //! depends on its effect when its colour passes in the first ring and fails in
 //! any later one.
+//!
+//! [`check_effect`] is an experiment with the same rings that does give verdicts.
+//! The page does not use it.
 
 use std::ops::RangeInclusive;
 
 use crate::bands::{Severity, classify};
 use crate::color::{Rgb8, contrast_ratio};
-use crate::flat::{FlatArea, FlatConfig};
+use crate::flat::{
+    AreaReason, FlatArea, FlatAreaFinding, FlatConfig, FlatError, Status, analyse_flat, finder_for,
+};
 use crate::frame::Frame;
-use crate::pixel_grid::{Bounds, Grid, distance};
+use crate::pixel_grid::{Bounds, Grid, distance, median};
 use crate::report::AreaBox;
 use crate::rotated::{Picture, Upright};
-use crate::text_finder::{ClearLetters, NEAR, TextFinder, bytes, rgb};
+use crate::text_finder::{
+    AcceptedLetters, ClearLetters, NEAR, TextFinder, brightness, bytes, outside_range, rgb,
+};
 
 /// The tallest letter must be at least this high, in pixels.
 const MIN_LETTER_HEIGHT: u32 = 24;
@@ -30,6 +37,9 @@ const REACH_HEIGHTS: f64 = 0.25;
 /// proves nothing.
 const MIN_RING_PIXELS: usize = 30;
 const MIN_RING_SHARE: f64 = 0.20;
+/// More than this percentage of the pixels next to the letters is a sign of an
+/// effect that adds contrast.
+const SIGN_PCT: f64 = 5.0;
 
 /// Whether the text of `area` passes next to its letters and fails further out.
 ///
@@ -76,25 +86,8 @@ fn rings_near(
     colour: Rgb8,
     config: &FlatConfig,
 ) -> Vec<Ring> {
-    let reach = (REACH_HEIGHTS * f64::from(letters.tallest_px)).round() as u32 + NEAR as u32;
-    let x = area.x.saturating_sub(reach);
-    let y = area.y.saturating_sub(reach);
-    let window = AreaBox {
-        x,
-        y,
-        width: (area.x + area.width + reach).min(picture.width()) - x,
-        height: (area.y + area.height + reach).min(picture.height()) - y,
-        angle: 0.0,
-    };
-    let grid = Grid::new(picture, window);
-    let left = (area.x - x) as usize;
-    let top = (area.y - y) as usize;
-    let inside = Bounds {
-        left,
-        right: left + area.width as usize - 1,
-        top,
-        bottom: top + area.height as usize - 1,
-    };
+    let reach = reach_of(letters.tallest_px);
+    let (grid, inside) = around(picture, area, reach);
     let mut text = vec![false; grid.pixels.len()];
     for (index, &is_text) in grid.within(inside).zip(&letters.text) {
         text[index] = is_text;
@@ -112,29 +105,58 @@ fn rings_near(
         .collect();
     rings(
         &grid,
-        &text,
-        &left_out,
+        &grid.nearest(&text),
+        Some(&left_out),
         edge + 1..=reach as usize,
         colour,
         config.threshold,
     )
 }
 
-/// The pixels at each of these distances from `text`, but for those `left_out`,
-/// and how many of them have too little contrast with `colour`.
+/// The picture in and up to `reach` pixels round an upright `area`, and where the
+/// area is in it.
+fn around(picture: &impl Picture, area: AreaBox, reach: u32) -> (Grid, Bounds) {
+    let x = area.x.saturating_sub(reach);
+    let y = area.y.saturating_sub(reach);
+    let window = AreaBox {
+        x,
+        y,
+        width: (area.x + area.width + reach).min(picture.width()) - x,
+        height: (area.y + area.height + reach).min(picture.height()) - y,
+        angle: 0.0,
+    };
+    let left = (area.x - x) as usize;
+    let top = (area.y - y) as usize;
+    let inside = Bounds {
+        left,
+        right: left + area.width as usize - 1,
+        top,
+        bottom: top + area.height as usize - 1,
+    };
+    (Grid::new(picture, window), inside)
+}
+
+/// How far from letters of this height the background is judged, in pixels.
+fn reach_of(tallest_px: u32) -> u32 {
+    (REACH_HEIGHTS * f64::from(tallest_px)).round() as u32 + NEAR as u32
+}
+
+/// The pixels at each of these distances from the text, but for those `left_out`,
+/// and how many of them have too little contrast with `colour`. `nearest` is from
+/// [`Grid::nearest`].
 fn rings(
     grid: &Grid,
-    text: &[bool],
-    left_out: &[bool],
+    nearest: &[Option<(usize, usize)>],
+    left_out: Option<&[bool]>,
     distances: RangeInclusive<usize>,
     colour: Rgb8,
     threshold: f64,
 ) -> Vec<Ring> {
     let first = *distances.start();
     let mut rings = vec![Ring::default(); distances.count()];
-    for (index, nearest) in grid.nearest(text).into_iter().enumerate() {
+    for (index, nearest) in nearest.iter().enumerate() {
         let ring = nearest
-            .filter(|_| !left_out[index])
+            .filter(|_| left_out.is_none_or(|left_out| !left_out[index]))
             .and_then(|(_, far)| rings.get_mut(far.checked_sub(first)?));
         if let Some(ring) = ring {
             let ratio = contrast_ratio(colour, rgb(grid.pixels[index]));
@@ -145,24 +167,208 @@ fn rings(
     rings
 }
 
-/// Whether the first ring passes and any later one fails. A ring fails as an
-/// area does: when more than `max_failing_pct` of it has too little contrast.
+impl Ring {
+    /// A ring fails as an area does: when more than `max_failing_pct` of it has
+    /// too little contrast.
+    fn fails(&self, max_failing_pct: f64) -> bool {
+        100.0 * self.failing as f64 / self.pixels as f64 > max_failing_pct
+    }
+
+    /// Whether there are enough pixels to prove anything, given the first ring.
+    fn is_enough(&self, first: &Self) -> bool {
+        self.pixels >= MIN_RING_PIXELS && self.pixels as f64 >= MIN_RING_SHARE * first.pixels as f64
+    }
+}
+
+/// Whether the first ring passes and any later one fails.
 fn passes_then_fails(rings: &[Ring], max_failing_pct: f64) -> bool {
     let Some((first, later)) = rings.split_first() else {
         return false;
     };
-    let fails = |ring: &Ring| 100.0 * ring.failing as f64 / ring.pixels as f64 > max_failing_pct;
-    let is_enough = |ring: &Ring| {
-        ring.pixels >= MIN_RING_PIXELS && ring.pixels as f64 >= MIN_RING_SHARE * first.pixels as f64
+    first.is_enough(first)
+        && !first.fails(max_failing_pct)
+        && (later.iter()).any(|ring| ring.is_enough(first) && ring.fails(max_failing_pct))
+}
+
+/// Why an area with an outline, shadow or glow gets neither a pass nor a fail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum EffectReason {
+    /// The area is not marked as having an effect, or its text is a gradient.
+    NotAsked,
+    /// The colour is an estimate that the user has not confirmed.
+    ColourNotConfirmed,
+    /// No letters of the text's colour were found.
+    NoLetters,
+    /// The tallest letter is under the smallest height.
+    LettersTooSmall,
+    /// Some ring has too few pixels to prove anything.
+    NotEnoughPicture,
+    /// The text passes next to its letters and not further out, or fails
+    /// everywhere while something next to it adds contrast.
+    DependsOnEffect,
+    /// The text fails next to its letters and passes further out.
+    EffectNearTextColour,
+    /// The rings agree, but the letters are not clear, or the check of the whole
+    /// area does not agree.
+    NotSure,
+}
+
+/// The answer of [`check_effect`]. It has a reason only without a verdict.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EffectCheck {
+    pub status: Status,
+    pub reason: Option<EffectReason>,
+}
+
+/// Check an area that the user marked as having an outline, shadow or glow, and
+/// give a verdict when the effect makes no difference to it.
+///
+/// This is option C of "Text with an outline, shadow or glow" in
+/// `docs/DETECTOR-EVAL.md`, an experiment. Only the evaluation tool calls it:
+/// [`analyse_flat`] never gives such an area a verdict.
+///
+/// - **Pass:** the area passes as it would without the mark, its letters are
+///   clear, and the text colour passes in every ring round them.
+/// - **Fail:** the colour fails in every ring, and nothing next to the letters
+///   adds contrast.
+/// - **Unverified** otherwise, with a reason.
+///
+/// Letters lower than `smallest_letter_px` get no verdict.
+///
+/// # Errors
+///
+/// The same as [`analyse_flat`].
+pub fn check_effect(
+    frame: &Frame,
+    area: &FlatArea,
+    config: &FlatConfig,
+    smallest_letter_px: u32,
+) -> Result<EffectCheck, FlatError> {
+    let plain = FlatArea {
+        outlined: false,
+        ..*area
     };
-    is_enough(first) && !fails(first) && later.iter().any(|ring| is_enough(ring) && fails(ring))
+    let today = analyse_flat(frame, &[plain], config)?.areas[0].finding;
+    let judged = if area.gradient.is_some() || !area.outlined {
+        Err(EffectReason::NotAsked)
+    } else if area.estimated {
+        Err(EffectReason::ColourNotConfirmed)
+    } else {
+        let finder = finder_for(frame, area, config);
+        match finder.accepted_letters(area.colour) {
+            None => Err(EffectReason::NoLetters),
+            Some(letters) if letters.tallest_px() < smallest_letter_px => {
+                Err(EffectReason::LettersTooSmall)
+            }
+            Some(letters) if area.angle == 0.0 => {
+                let place = (frame, area.bounds());
+                judge(place, area.colour, &finder, &letters, &today, config)
+            }
+            Some(letters) => {
+                let upright = Upright::new(frame, area.bounds());
+                let place = (&upright, upright.area);
+                judge(place, area.colour, &finder, &letters, &today, config)
+            }
+        }
+    };
+    let (status, reason) = match judged {
+        Ok(status) => (status, None),
+        Err(reason) => (Status::Unverified, Some(reason)),
+    };
+    Ok(EffectCheck { status, reason })
+}
+
+/// The verdict for an upright area of a picture. `today` is the result of the
+/// same area without its mark.
+fn judge(
+    (picture, area): (&impl Picture, AreaBox),
+    colour: Rgb8,
+    finder: &TextFinder,
+    letters: &AcceptedLetters,
+    today: &FlatAreaFinding,
+    config: &FlatConfig,
+) -> Result<Status, EffectReason> {
+    let reach = reach_of(letters.tallest_px());
+    let (grid, inside) = around(picture, area, reach);
+    // The finder looks at a window of its own round the same area.
+    let mut text = vec![false; grid.pixels.len()];
+    for (index, _) in (letters.text.iter().enumerate()).filter(|&(_, &is_text)| is_text) {
+        let (x, y) = finder.grid.position(index);
+        let x = (x + inside.left).checked_sub(finder.area.left);
+        let y = (y + inside.top).checked_sub(finder.area.top);
+        if let (Some(x), Some(y)) = (x, y)
+            && x < grid.width
+            && y < grid.height
+        {
+            text[y * grid.width + x] = true;
+        }
+    }
+    let nearest = grid.nearest(&text);
+    let reach = reach as usize;
+    let distances = config.edge_radius as usize + 1..=reach;
+    let rings = rings(&grid, &nearest, None, distances, colour, config.threshold);
+    let is_enough = |ring: &Ring| ring.is_enough(&rings[0]);
+    let fails = |ring: &Ring| ring.fails(config.max_failing_pct);
+    if !rings.iter().all(is_enough) {
+        return Err(EffectReason::NotEnoughPicture);
+    }
+    if !rings.iter().any(fails) {
+        return if letters.is_clear && today.status == Status::Pass {
+            Ok(Status::Pass)
+        } else {
+            Err(EffectReason::NotSure)
+        };
+    }
+    if !fails(&rings[0]) {
+        return Err(EffectReason::DependsOnEffect);
+    }
+    if !rings.iter().all(fails) {
+        return Err(EffectReason::EffectNearTextColour);
+    }
+    if adds_contrast(&grid, &nearest, colour, reach) {
+        return Err(EffectReason::DependsOnEffect);
+    }
+    // These stop every verdict today. The other reasons stop only a pass.
+    match today.reason {
+        Some(AreaReason::SteepGradient | AreaReason::OtherTextInArea) => Err(EffectReason::NotSure),
+        Some(AreaReason::NoTextPixels) => Err(EffectReason::NoLetters),
+        _ => Ok(Status::Fail),
+    }
+}
+
+/// Whether something next to the letters is clearly darker or lighter than both
+/// the text and the picture at the last ring, as an outline is that adds contrast.
+fn adds_contrast(
+    grid: &Grid,
+    nearest: &[Option<(usize, usize)>],
+    colour: Rgb8,
+    last: usize,
+) -> bool {
+    let at = |distances: RangeInclusive<usize>| {
+        (nearest.iter().enumerate())
+            .filter(move |(_, near)| near.is_some_and(|(_, far)| distances.contains(&far)))
+            .map(|(index, _)| grid.pixels[index])
+    };
+    let Some(picture) = median(at(last..=last)) else {
+        return false;
+    };
+    let near: Vec<[u8; 3]> = at(1..=NEAR).collect();
+    let own = (near.iter())
+        .filter(|&&pixel| {
+            outside_range(
+                brightness(pixel),
+                brightness(bytes(colour)),
+                brightness(picture),
+            )
+        })
+        .count();
+    100.0 * own as f64 > SIGN_PCT * near.len() as f64
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::color::Rgb8;
-    use crate::flat::{AreaReason, FlatAreaFinding, Status, analyse_flat};
     use crate::test_letters::lift;
 
     // The letters L, I, F and T: 40 high with strokes 8 thick, at x 30 to 149
@@ -442,6 +648,326 @@ mod tests {
             let area = FlatArea::new(0, 0, 124, 44, Rgb8::WHITE).with_outline();
             assert_eq!(depends(&bytes, area), expected);
         }
+    }
+
+    // Option C, "Text with an outline, shadow or glow" in docs/DETECTOR-EVAL.md.
+    // The letters are 40 high, so rings 3 to 13 are judged.
+
+    type Verdict = (Status, Option<EffectReason>);
+    const PASS: Verdict = (Status::Pass, None);
+    const FAIL: Verdict = (Status::Fail, None);
+
+    fn cannot(reason: EffectReason) -> Verdict {
+        (Status::Unverified, Some(reason))
+    }
+
+    fn verdict_with(
+        bytes: &[u8],
+        (width, height): (usize, usize),
+        area: FlatArea,
+        config: &FlatConfig,
+        smallest: u32,
+    ) -> Verdict {
+        let frame = Frame::new(width as u32, height as u32, bytes).expect("frame");
+        let checked = check_effect(&frame, &area, config, smallest).expect("check");
+        (checked.status, checked.reason)
+    }
+
+    fn verdict(bytes: &[u8], area: FlatArea) -> Verdict {
+        verdict_with(bytes, (SIZE, SIZE), area, &FlatConfig::default(), 24)
+    }
+
+    #[test]
+    fn a_fill_that_passes_in_every_ring_is_a_pass() {
+        // Rings 3 to 5 are 21:1 and the rest are 10.36:1.
+        assert_eq!(verdict(&with_effect(0, 5, 0x40), ticked()), PASS);
+        // Without an effect every ring is 10.36:1.
+        assert_eq!(verdict(&with_effect(0, 0, 0x40), ticked()), PASS);
+    }
+
+    #[test]
+    fn a_fill_that_fails_in_every_ring_is_a_fail() {
+        // Without an effect every ring is 2.16:1.
+        assert_eq!(verdict(&with_effect(0, 0, 0xb0), ticked()), FAIL);
+        // The glow is 1.81:1. White cannot be exceeded in brightness, and #c0c0c0 is
+        // between white and #b0b0b0, so it adds nothing.
+        assert_eq!(verdict(&with_effect(0xc0, 6, 0xb0), ticked()), FAIL);
+    }
+
+    #[test]
+    fn a_fill_that_only_its_effect_rescues_is_neither() {
+        let rescued = cannot(EffectReason::DependsOnEffect);
+        // 13.19:1 near and 2.16:1 further out; 21:1 near and 1.32:1 further out.
+        assert_eq!(verdict(&with_effect(0x30, 6, 0xb0), ticked()), rescued);
+        assert_eq!(verdict(&with_effect(0, 5, 0xe0), ticked()), rescued);
+        // Outlines of 1 and 2 px lie before the first ring, so every ring is
+        // 1.32:1, but black next to the letters adds contrast.
+        assert_eq!(verdict(&with_effect(0, 1, 0xe0), ticked()), rescued);
+        assert_eq!(verdict(&with_effect(0, 2, 0xe0), ticked()), rescued);
+    }
+
+    #[test]
+    fn an_effect_close_to_the_fill_is_neither() {
+        // 1.81:1 near and 16.29:1 further out.
+        let expected = cannot(EffectReason::EffectNearTextColour);
+        assert_eq!(verdict(&with_effect(0xc0, 6, 0x20), ticked()), expected);
+    }
+
+    #[test]
+    fn an_outline_that_contrasts_with_the_background_is_never_a_fail() {
+        // #707070 is 4.24:1 on black and 4.34:1 on #f0f0f0, so every ring fails,
+        // but black is darker than both.
+        let bytes = draw(|x, y| match away(letter, x, y, 5) {
+            0 => 0x70,
+            1..=5 => 0,
+            _ => 0xf0,
+        });
+        let area = FlatArea {
+            colour: Rgb8::new(0x70, 0x70, 0x70),
+            ..ticked()
+        };
+        assert_eq!(verdict(&bytes, area), cannot(EffectReason::DependsOnEffect));
+    }
+
+    /// White letters on `background`, but for one ring at distance `far`.
+    fn one_ring(far: usize, ring: u8, background: u8) -> Vec<u8> {
+        draw(|x, y| match away(letter, x, y, 14) {
+            0 => WHITE,
+            d if d == far => ring,
+            _ => background,
+        })
+    }
+
+    #[test]
+    fn one_ring_is_enough_to_stop_a_verdict() {
+        // White on #e0e0e0 is 1.32:1 and on black 21:1.
+        for far in [4, 8, 13] {
+            let bytes = one_ring(far, 0xe0, 0x40);
+            assert_eq!(verdict(&bytes, ticked()).0, Status::Unverified, "{far}");
+            let bytes = one_ring(far, 0, 0xb0);
+            let expected = cannot(EffectReason::EffectNearTextColour);
+            assert_eq!(verdict(&bytes, ticked()), expected, "{far}");
+        }
+        // Ring 14 is past the search distance.
+        assert_eq!(verdict(&one_ring(14, 0xe0, 0x40), ticked()), PASS);
+        assert_eq!(verdict(&one_ring(14, 0, 0xb0), ticked()), FAIL);
+    }
+
+    #[test]
+    fn a_pass_also_needs_the_whole_area_to_pass() {
+        // The halo of 13 px fills every ring at 13.19:1. The picture beyond it is
+        // 2.16:1, and most of a box of the whole picture is that.
+        let bytes = with_effect(0x30, 13, 0xb0);
+        assert_eq!(verdict(&bytes, ticked()), PASS);
+        let all = FlatArea::new(0, 0, SIZE as u32, SIZE as u32, Rgb8::WHITE).with_outline();
+        assert_eq!(verdict(&bytes, all), cannot(EffectReason::NotSure));
+    }
+
+    #[test]
+    fn verdicts_use_the_ratio_that_the_check_requires() {
+        // White on #808080 is 3.95:1.
+        let bytes = with_effect(0, 0, 0x80);
+        assert_eq!(verdict(&bytes, ticked()), FAIL);
+        let large = FlatConfig::large_text();
+        let answer = verdict_with(&bytes, (SIZE, SIZE), ticked(), &large, 24);
+        assert_eq!(answer, PASS);
+    }
+
+    #[test]
+    fn verdicts_need_letters_of_the_smallest_height() {
+        for (bytes, expected) in [
+            (with_effect(0, 5, 0x40), PASS),
+            (with_effect(0, 0, 0xb0), FAIL),
+        ] {
+            let at = |smallest| {
+                let config = FlatConfig::default();
+                verdict_with(&bytes, (SIZE, SIZE), ticked(), &config, smallest)
+            };
+            assert_eq!(at(40), expected);
+            assert_eq!(at(41), cannot(EffectReason::LettersTooSmall));
+        }
+    }
+
+    #[test]
+    fn an_estimated_colour_never_gets_a_verdict() {
+        for bytes in [with_effect(0, 5, 0x40), with_effect(0, 0, 0xb0)] {
+            assert_eq!(
+                verdict(&bytes, ticked().with_estimated_colour()),
+                cannot(EffectReason::ColourNotConfirmed)
+            );
+            let plain = FlatArea::new(28, 68, 124, 44, Rgb8::WHITE);
+            assert_eq!(verdict(&bytes, plain), cannot(EffectReason::NotAsked));
+        }
+    }
+
+    #[test]
+    fn the_text_colour_outside_the_letters_counts_as_failing_background() {
+        // Single white pixels are no letters. They are 8 px above the box's text,
+        // outside the box, and over 5% of ring 8. White on white is 1:1.
+        let bytes = draw(|x, y| {
+            if letter(x, y) || specks(x, y) {
+                WHITE
+            } else {
+                0
+            }
+        });
+        let expected = cannot(EffectReason::DependsOnEffect);
+        assert_eq!(verdict(&bytes, ticked()), expected);
+    }
+
+    #[test]
+    fn a_letter_that_the_box_cuts_is_still_a_whole_letter() {
+        // The box starts 8 px below the top of the letters.
+        let area = FlatArea::new(28, 78, 124, 44, Rgb8::WHITE).with_outline();
+        for (background, expected) in [(0x40, PASS), (0xb0, FAIL)] {
+            let bytes = with_effect(0, 0, background);
+            let config = FlatConfig::default();
+            let answer = verdict_with(&bytes, (SIZE, SIZE), area, &config, 40);
+            assert_eq!(answer, expected);
+        }
+    }
+
+    #[test]
+    fn a_picture_that_ends_before_the_last_ring_gives_no_verdict() {
+        // Five bars 4 wide, 40 high and 20 apart, 2 px from every side of an image
+        // of 88x44. No pixel is more than 8 px from a bar, and ring 13 is needed.
+        for background in [0, 0xb0] {
+            let bytes: Vec<u8> = (0..88 * 44)
+                .flat_map(|index| {
+                    let (x, y) = (index % 88, index / 88);
+                    let bar = (2..42).contains(&y) && (2..6).contains(&(x % 20));
+                    let v = if bar { WHITE } else { background };
+                    [v, v, v, 255]
+                })
+                .collect();
+            let area = FlatArea::new(0, 0, 88, 44, Rgb8::WHITE).with_outline();
+            let answer = verdict_with(&bytes, (88, 44), area, &FlatConfig::default(), 24);
+            assert_eq!(answer, cannot(EffectReason::NotEnoughPicture));
+        }
+    }
+
+    #[test]
+    fn a_pass_needs_clear_letters() {
+        // Text whose colour changes from 255 to 177: not one colour.
+        let fading = draw(|x, y| {
+            if letter(x, y) {
+                255 - 2 * (y - 70) as u8
+            } else {
+                0
+            }
+        });
+        // A white patch 40 px square, far thicker than the strokes of 8 px.
+        let patch = draw(|x, y| {
+            let patch = (60..100).contains(&x) && (70..110).contains(&y);
+            if letter(x, y) || patch { WHITE } else { 0 }
+        });
+        for bytes in [fading, patch] {
+            assert_eq!(verdict(&bytes, ticked()).0, Status::Unverified);
+        }
+    }
+
+    #[test]
+    fn too_much_text_stops_a_pass_and_not_a_fail() {
+        let config = FlatConfig {
+            max_text_share: 0.1,
+            ..FlatConfig::default()
+        };
+        let at = |bytes: &[u8]| verdict_with(bytes, (SIZE, SIZE), ticked(), &config, 24);
+        assert_eq!(at(&with_effect(0, 0, 0x40)), cannot(EffectReason::NotSure));
+        assert_eq!(at(&with_effect(0, 0, 0xb0)), FAIL);
+    }
+
+    #[test]
+    fn two_lines_in_one_box_get_no_verdict() {
+        // The second line starts 20 px under the first, past ring 13. Every ring is
+        // 21:1 on black, and 2.16:1 on #b0b0b0.
+        for (second, background) in [(0xb4, 0), (0x60, 0xb0)] {
+            let bytes = draw(|x, y| {
+                if letter(x, y) {
+                    WHITE
+                } else if y >= 60 && letter(x, y - 60) {
+                    second
+                } else {
+                    background
+                }
+            });
+            let both = FlatArea::new(28, 68, 124, 104, Rgb8::WHITE).with_outline();
+            assert_eq!(verdict(&bytes, both), cannot(EffectReason::NotSure));
+        }
+    }
+
+    #[test]
+    fn steep_text_is_never_a_fail() {
+        // Four levels a row, 96 to 252, on black, as in the test of steep text in
+        // `flat.rs`. The colour given is the darkest, #606060, which is
+        // (0.1170 + 0.05) / 0.05 = 3.34:1 in every ring.
+        let bytes = draw(|x, y| {
+            if letter(x, y) {
+                (96 + 4 * (y - 70)) as u8
+            } else {
+                0
+            }
+        });
+        let area = FlatArea {
+            colour: Rgb8::new(0x60, 0x60, 0x60),
+            ..ticked()
+        };
+        let plain = FlatArea {
+            outlined: false,
+            ..area
+        };
+        assert_eq!(check(&bytes, plain).reason, Some(AreaReason::SteepGradient));
+        assert_eq!(verdict(&bytes, area), cannot(EffectReason::NotSure));
+    }
+
+    #[test]
+    fn a_turned_area_gets_the_same_verdict() {
+        for (width, background, expected) in [
+            (5, 0x40, PASS),
+            (0, 0xb0, FAIL),
+            (5, 0xe0, cannot(EffectReason::DependsOnEffect)),
+        ] {
+            let upright = with_effect(0, width, background);
+            let bytes = draw(|x, y| upright[((SIZE - 1 - x) * SIZE + y) * 4]);
+            assert_eq!(verdict(&bytes, ticked().with_angle(90.0)), expected);
+        }
+    }
+
+    /// A bar 4 wide and 10 high with 3 rings round it, which hold
+    /// 6 x (4 + 10 + 6) = 120 pixels, `own` of them in the grey `effect`.
+    fn sign(own: usize, effect: u8) -> bool {
+        let bar = |x: usize, y: usize| (8..12).contains(&x) && (8..18).contains(&y);
+        let mut left = own;
+        let bytes: Vec<u8> = (0..20 * 26)
+            .flat_map(|index| {
+                let (x, y) = (index % 20, index / 20);
+                let far = away(bar, x, y, 3);
+                let v = if far == 0 {
+                    WHITE
+                } else if far <= 3 && left > 0 {
+                    left -= 1;
+                    effect
+                } else {
+                    0xb0
+                };
+                [v, v, v, 255]
+            })
+            .collect();
+        let frame = Frame::new(20, 26, &bytes).expect("frame");
+        let area = FlatArea::new(0, 0, 20, 26, Rgb8::WHITE);
+        let grid = Grid::new(&frame, area.bounds());
+        let text: Vec<bool> = (0..20 * 26).map(|i| bar(i % 20, i / 20)).collect();
+        adds_contrast(&grid, &grid.nearest(&text), Rgb8::WHITE, 6)
+    }
+
+    #[test]
+    fn an_effect_shows_when_over_5_percent_of_the_nearest_pixels_add_contrast() {
+        // 6 of 120 is 5%.
+        assert!(!sign(6, 0));
+        assert!(sign(7, 0));
+        // Ring 6 is #b0, 176. More than 40 under it is under 136.
+        assert!(!sign(120, 137));
+        assert!(sign(120, 135));
     }
 
     fn ring(pixels: usize, failing: usize) -> Ring {

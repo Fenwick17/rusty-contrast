@@ -317,6 +317,26 @@ pub(crate) struct ClearLetters {
     pub(crate) tallest_px: u32,
 }
 
+/// The letters of one colour, whatever doubts the finder has about them.
+pub(crate) struct AcceptedLetters {
+    /// The letter pixels of the grid. Specks are not letters.
+    pub(crate) text: Vec<bool>,
+    /// The pixels of each letter and how many rows it is high.
+    pub(crate) shapes: Vec<(Vec<usize>, u32)>,
+    /// The finder has no doubts: nothing was dropped, the text is one colour and
+    /// nothing may hide letters.
+    pub(crate) is_clear: bool,
+}
+
+impl AcceptedLetters {
+    /// The height of the tallest letter, in pixels.
+    pub(crate) fn tallest_px(&self) -> u32 {
+        (self.shapes.iter().map(|&(_, height)| height))
+            .max()
+            .unwrap_or(0)
+    }
+}
+
 /// One area of a frame and everything known about its surroundings.
 pub(crate) struct TextFinder {
     /// The area in the frame.
@@ -400,28 +420,39 @@ impl TextFinder {
     /// The letters of text in one known colour. `None` when some of it does not
     /// look like letters, changes colour or may hide letters.
     pub(crate) fn clear_letters(&self, colour: Rgb8) -> Option<ClearLetters> {
+        let letters = self.accepted_letters(colour).filter(|it| it.is_clear)?;
+        Some(ClearLetters {
+            tallest_px: (letters.shapes.iter())
+                .map(|(letter, _)| self.rows_covered(letter))
+                .max()
+                .unwrap_or(0),
+            text: (self.grid.within(self.area))
+                .map(|index| letters.text[index])
+                .collect(),
+        })
+    }
+
+    /// The letters of text in one known colour, also where they reach out of the
+    /// area. `None` when there are none.
+    pub(crate) fn accepted_letters(&self, colour: Rgb8) -> Option<AcceptedLetters> {
         let letters = self.letters(self.continue_from(bytes(colour))).ok()?;
         let text = &letters.text;
-        if letters.rejected
-            || letters.steep
-            || self.text_colours(text).is_some()
-            || self.has_patch_in(text)
-        {
-            return None;
-        }
-        let mut shapes = vec![false; text.len()];
-        let mut tallest_px = 0;
-        for letter in self.grid.shapes(text) {
-            tallest_px = tallest_px.max(self.rows_covered(&letter));
-            for index in letter {
-                shapes[index] = true;
+        let mut whole = vec![false; text.len()];
+        let mut shapes = Vec::new();
+        for shape in self.grid.shapes(text) {
+            for &index in &shape {
+                whole[index] = true;
             }
+            let height = self.grid.bounds(&shape)?.height() as u32;
+            shapes.push((shape, height));
         }
-        Some(ClearLetters {
-            text: (self.grid.within(self.area))
-                .map(|index| shapes[index])
-                .collect(),
-            tallest_px,
+        Some(AcceptedLetters {
+            is_clear: !letters.rejected
+                && !letters.steep
+                && self.text_colours(text).is_none()
+                && !self.has_patch_in(text),
+            text: whole,
+            shapes,
         })
     }
 
@@ -1481,7 +1512,7 @@ pub(crate) fn rgb([r, g, b]: [u8; 3]) -> Rgb8 {
 }
 
 /// Perceived brightness, 0 to 255 (Rec. 601 weights, as JPEG stores it).
-fn brightness([r, g, b]: [u8; 3]) -> f64 {
+pub(crate) fn brightness([r, g, b]: [u8; 3]) -> f64 {
     0.299 * f64::from(r) + 0.587 * f64::from(g) + 0.114 * f64::from(b)
 }
 
@@ -1508,7 +1539,7 @@ fn is_sudden(colours: &[[u8; 3]]) -> bool {
 }
 
 /// Whether a brightness is clearly outside the range between two others.
-fn outside_range(value: f64, a: f64, b: f64) -> bool {
+pub(crate) fn outside_range(value: f64, a: f64, b: f64) -> bool {
     value < a.min(b) - OWN_BRIGHTNESS || value > a.max(b) + OWN_BRIGHTNESS
 }
 
