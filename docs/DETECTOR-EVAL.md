@@ -4953,3 +4953,21 @@ near-limit group. So the result covers pictures that are **not near the limit**.
 **Choices for `effect-dev`** (the held-out set uses others). Seed 1224. The word is "Bread". Light text `#ffffff` and `#fff3c4`, dark text `#000000` and `#1a1030`. Dark effects `#000000`
 and `#101828`, light effects `#ffffff` and `#fff8e0`, pale glows `#d8d8d8` and `#ecdcb0`. Pictures are 960 by 540 px. The fonts are installed on the machine, all under the SIL Open Font
 License 1.1, and no font file is committed: Liberation Sans Bold, Fira Sans Regular, Noto Serif Regular and Noto Sans Black.
+
+### The development set as drawn (2026-12-24, nothing scored)
+
+`tools/detector-eval/effect-cases.py` drew it, and the truth is `tools/detector-eval/truth/effect-dev.csv`: one row per picture, box and format. The counts match the registered ones:
+384 pictures and 2,304 checks, plus 48 wide pictures and 288 checks. Each case has 48 pictures, half of them weak (all of them in the rescue case), and there are 16 traps of each kind.
+
+| Group (pictures) | Should PASS | Should FAIL | Should be CAN'T CONFIRM | All |
+|---|---|---|---|---|
+| Main | 160 | 34 | 180 | 374 |
+| Near the limit | 0 | 0 | 10 | 10 |
+| Wide, reported only | 24 | 0 | 24 | 48 |
+
+The 34 that should FAIL are 24 with an effect in the background's colour, 8 pale glows on a pale picture, `shadow-heavy-28-building`, and `thin-outline-regular-96-night` (a trap whose 1 px outline
+is itself too close to the fill).
+
+**Check by arithmetic.** A separate script, sharing no code with the generator, worked out the values again for 27 pictures (3 per case and 3 wide) from the saved PNG and the source photos: the typical ratio
+and failing share at 3 px and at the last ring, S3, and S1 on the photos. **No mismatch.** On 6 of them ring 3 is mostly pure outline, so its ratio follows from two colours alone (white on
+black gives 21:1). The answers of all 432 pictures follow the registered rule. S2 and S4 were not worked out a second time. No picture was opened to look at it.
