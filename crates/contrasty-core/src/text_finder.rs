@@ -270,8 +270,6 @@ pub(crate) struct FoundText {
     /// The text was found in the image alone and seems to be two lines, each of
     /// its own colour.
     pub(crate) two_lines: bool,
-    /// Something with the text's colours is far thicker than the strokes.
-    pub(crate) has_patch: bool,
 }
 
 /// How pixels near the text are treated. Both are settings of the check.
@@ -453,8 +451,7 @@ impl TextFinder {
         self.has_patch_in(&same)
     }
 
-    /// The same for something with the text's colours, however it was matched or
-    /// followed.
+    /// The same for something with the text's colours, however it was matched.
     pub(crate) fn has_patch_in(&self, same: &[bool]) -> bool {
         let grid = &self.grid;
         let depth = grid.depth(same);
@@ -1023,7 +1020,6 @@ impl TextFinder {
                 .then(|| self.unreached(&text, colour))
                 .flatten(),
             two_lines: false,
-            has_patch: self.has_patch_in(&text),
             text: grid.within(self.area).map(|index| text[index]).collect(),
         }
     }

@@ -123,6 +123,8 @@ pub(crate) enum Mismatch {
 pub(crate) struct GradientText {
     pub(crate) found: FoundText,
     pub(crate) seen: SeenGradient,
+    /// Something with the matched colours is far thicker than the strokes.
+    pub(crate) has_patch: bool,
     /// The most rows of the area that one letter covers.
     pub(crate) tallest_letter_px: u32,
 }
@@ -435,11 +437,11 @@ impl TextFinder {
                 rejected: matched_in_area.iter().any(|&index| !text[index]),
                 steep: is_steep(&typed.shade, typed.span),
                 two_lines: false,
-                has_patch: self.has_patch_in(&matched),
                 faint: None,
                 text: grid.within(self.area).map(|index| text[index]).collect(),
             },
             seen,
+            has_patch: self.has_patch_in(&matched),
             tallest_letter_px,
         })
     }

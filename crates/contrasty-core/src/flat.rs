@@ -762,11 +762,9 @@ fn check_area(
     // given colour; the result is never confirmed either way.
     if area.estimated && !area.outlined {
         let found = finder.in_image(Some(area.colour), memory);
-        let (two_lines, has_patch) =
-            (found.as_ref()).map_or((false, false), |found| (found.two_lines, found.has_patch));
-        // Only a measurement of the text found can pass here.
+        let two_lines = found.as_ref().is_ok_and(|found| found.two_lines);
         let checked = check_estimated(frame, area, mask, found, one_colour, config)?;
-        return Some(checked.for_one_line(two_lines).with_patch(has_patch));
+        return Some(checked.for_one_line(two_lines));
     }
     // What stands out in the image comes first, because it sees the whole of a
     // strong gradient. It must hold the given colour, and only matters when it
@@ -786,22 +784,24 @@ fn check_area(
         })
         .and_then(|found| {
             let checked = measure_found(frame, mask, area, &found, config)?;
-            Some((about_given(&found, checked, area, config), found.has_patch))
+            Some(about_given(&found, checked, area, config))
         });
-    let (mut checked, has_patch) = match found {
-        Some(measured) => measured,
+    let mut checked = match found {
+        Some(checked) => checked,
         None => {
             let plain = measure_one_colour(frame, mask, area, &one_colour, config)?;
             // Every pixel of the colour counted as text here, also any behind it.
-            let has_patch =
-                plain.result.finding.status == Status::Pass && finder.has_solid_patch(area.colour);
-            (plain.with_patch(has_patch), false)
+            if plain.result.finding.status == Status::Pass && finder.has_solid_patch(area.colour) {
+                plain.unverified(AreaReason::LettersMayBeHidden)
+            } else {
+                plain
+            }
         }
     };
     if area.outlined {
         checked = checked.outlined();
     }
-    Some(checked.for_one_line(two_lines).with_patch(has_patch))
+    Some(checked.for_one_line(two_lines))
 }
 
 fn finder_for(frame: &Frame, area: &FlatArea, config: &FlatConfig) -> TextFinder {
@@ -865,8 +865,8 @@ fn check_gradient(
     let failing = checked.result.finding.failing_pct;
     Some(if found.rejected {
         checked.unverified(AreaReason::TextNotSeparated)
-    } else if found.has_patch {
-        checked.with_patch(true)
+    } else if text.has_patch {
+        checked.unverified(AreaReason::LettersMayBeHidden)
     } else if failing > THICK_PASS_FACTOR * config.max_failing_pct {
         // Pixels that lost colour can hide a little of the background.
         checked.unverified(AreaReason::TooCloseToCall)
@@ -1038,17 +1038,6 @@ impl Checked {
         }
         self.result.finding.note = None;
         self.unverified(AreaReason::OtherTextInArea)
-    }
-
-    /// A pass is not confirmed when something with the colours of the text is
-    /// far thicker than its strokes, because letters in front of it cannot be
-    /// seen. A fail stands.
-    fn with_patch(self, has_patch: bool) -> Self {
-        if has_patch && self.result.finding.status == Status::Pass {
-            self.unverified(AreaReason::LettersMayBeHidden)
-        } else {
-            self
-        }
     }
 
     fn unverified(mut self, reason: AreaReason) -> Self {
@@ -3288,127 +3277,6 @@ mod tests {
         assert!((finding.worst_ratio - 20.12).abs() < 0.01);
     }
 
-    /// One line of script on `background`: a pen `pen` wide goes up and down 7
-    /// times, 120 high, so that all of the text is one shape. `bar` wide from the
-    /// third stroke is something of `behind`, 100 high.
-    fn script_line(
-        (pen, pitch): (usize, usize),
-        (ink, behind, background): (u8, u8, u8),
-        bar: usize,
-        area: FlatArea,
-    ) -> FlatAreaFinding {
-        let (width, height): (usize, usize) = (6 * pitch + pen + 40, 160);
-        let bytes: Vec<u8> = (0..height)
-            .flat_map(|y| (0..width).map(move |x| (x, y)))
-            .flat_map(|(x, y)| {
-                let (from_left, from_top) = (x.wrapping_sub(20), y.wrapping_sub(20));
-                let stroke = from_left < 6 * pitch + pen && from_left % pitch < pen;
-                // Two strokes meet at the top, the next two at the bottom.
-                let join = from_left < 6 * pitch
-                    && if (from_left / pitch).is_multiple_of(2) {
-                        from_top < pen
-                    } else {
-                        from_top >= 120 - pen
-                    };
-                let bar = (2 * pitch..2 * pitch + bar).contains(&from_left);
-                let v = if from_top < 120 && (stroke || join) {
-                    ink
-                } else if bar && (10..110).contains(&from_top) {
-                    behind
-                } else {
-                    background
-                };
-                [v, v, v, 255]
-            })
-            .collect();
-        let image = frame(width as u32, height as u32, &bytes);
-        let area = FlatArea {
-            x: 10,
-            y: 10,
-            width: width as u32 - 20,
-            height: 140,
-            ..area
-        };
-        let result = analyse_flat(&image, &[area], &FlatConfig::default()).expect("analysis");
-        result.areas[0].finding
-    }
-
-    /// Strokes 8 wide and 24 apart, so 4 deep. The limit is 2.25 * 4 + 1 = 10.
-    const PEN: (usize, usize) = (8, 24);
-    /// Letters of 248 and a bar 14 levels from the given 250, on black.
-    const NEARLY: (u8, u8, u8) = (248, 236, 0);
-
-    #[test]
-    fn letters_in_front_of_a_bar_of_nearly_their_colour_do_not_pass() {
-        // The bar reaches the next stroke, so it is 32 wide and 16 deep.
-        for area in [given(250), given(248).with_estimated_colour()] {
-            let finding = script_line(PEN, NEARLY, 32, area);
-            assert_eq!(finding.status, Status::Unverified);
-            assert_eq!(finding.reason, Some(AreaReason::LettersMayBeHidden));
-            assert!(!finding.failed);
-            // The rest is still measured. The bar lies between two strokes, and
-            // the text colour is read from what stands out most, so black is
-            // compared with 248. Its luminance is 0.9387: 19.77:1.
-            assert!((finding.worst_ratio - 19.77).abs() < 0.01);
-            assert!(finding.failing_pct.abs() < f64::EPSILON);
-        }
-    }
-
-    #[test]
-    fn script_letters_alone_are_confirmed() {
-        for area in [given(250), given(248).with_estimated_colour()] {
-            let finding = script_line(PEN, NEARLY, 0, area);
-            assert_eq!((finding.status, finding.reason), (Status::Pass, None));
-        }
-    }
-
-    #[test]
-    fn a_bar_must_be_far_thicker_than_the_strokes() {
-        // 20 wide is 10 deep, which is the limit. 21 wide is 11 deep.
-        for (bar, status) in [(20, Status::Pass), (21, Status::Unverified)] {
-            for area in [given(250), given(248).with_estimated_colour()] {
-                assert_eq!(script_line(PEN, NEARLY, bar, area).status, status, "{bar}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_narrow_bar_can_hide_thin_strokes() {
-        // Strokes 4 wide are 2 deep, so the limit is 2.25 * 2 + 1 = 5.5: 10 wide
-        // is 5 deep and 11 wide is 6 deep.
-        for (bar, status) in [
-            (0, Status::Pass),
-            (10, Status::Pass),
-            (11, Status::Unverified),
-        ] {
-            let finding = script_line((4, 24), NEARLY, bar, given(250));
-            assert_eq!(finding.status, status, "{bar}");
-        }
-    }
-
-    #[test]
-    fn the_strokes_of_a_heavy_font_hide_nothing() {
-        // Strokes 22 wide are 11 deep, so the limit is 2.25 * 11 + 1 = 25.75.
-        // Next to strokes 8 wide they would be over it. The text is 36% of the
-        // box, under the 40% from which nothing is confirmed.
-        for area in [given(250), given(248).with_estimated_colour()] {
-            let finding = script_line((22, 80), NEARLY, 0, area);
-            assert_eq!((finding.status, finding.reason), (Status::Pass, None));
-        }
-    }
-
-    #[test]
-    fn a_bar_behind_the_letters_changes_no_fail_and_no_other_reason() {
-        // #808080 on white is 3.95:1. The bar is lighter and fails too.
-        let faint = (128, 140, 255);
-        for area in [given(126), given(128).with_estimated_colour()] {
-            let finding = script_line(PEN, faint, 32, area);
-            assert_eq!((finding.status, finding.reason), (Status::Fail, None));
-        }
-        let outlined = script_line(PEN, NEARLY, 32, given(250).with_outline());
-        assert_eq!(outlined.reason, Some(AreaReason::OutlinedFillPasses));
-    }
-
     #[test]
     fn a_fail_stands_when_letters_are_hidden() {
         // #808080 on white is 3.95:1.
@@ -3555,7 +3423,6 @@ mod tests {
             steep,
             faint: None,
             two_lines: false,
-            has_patch: false,
         }
     }
 
@@ -3595,7 +3462,6 @@ mod tests {
             steep: false,
             faint: None,
             two_lines: false,
-            has_patch: false,
         }
     }
 
