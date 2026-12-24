@@ -445,7 +445,7 @@ impl TextFinder {
     }
 
     /// How many rows of the area hold pixels of `shape`.
-    fn rows_covered(&self, shape: &[usize]) -> u32 {
+    pub(crate) fn rows_covered(&self, shape: &[usize]) -> u32 {
         let area = self.area;
         let mut rows: Vec<usize> = (shape.iter())
             .map(|&index| self.grid.position(index))

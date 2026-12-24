@@ -1042,6 +1042,41 @@ mod tests {
     }
 
     #[test]
+    fn text_that_depends_on_its_effect_is_marked_in_the_report() {
+        // A white bar 8 wide and 40 high. The first 5 px round it are black
+        // (21:1) and the rest is #e0e0e0 (1.32:1) or #404040 (10.36:1).
+        for (background, depends) in [(0xe0, true), (0x40, false)] {
+            let mut rgba = Vec::new();
+            for y in 0..80_i32 {
+                for x in 0..60_i32 {
+                    let across = (24 - x).max(x - 31).max(0);
+                    let down = (20 - y).max(y - 59).max(0);
+                    let grey = match across.max(down) {
+                        0 => 0xff,
+                        1..=5 => 0,
+                        _ => background,
+                    };
+                    rgba.extend([grey, grey, grey, 0xff]);
+                }
+            }
+            let json = r##"{"areas":[{"x":10,"y":10,"width":40,"height":60,"colour":"#ffffff","outlined":true}]}"##;
+            let output = analyse_flat_impl(&rgba, 60, 80, json).expect("analysis succeeds");
+            let report: serde_json::Value =
+                serde_json::from_str(&output.report_json).expect("valid JSON");
+            let area = &report["areas"][0];
+            assert_eq!(area["status"], "unverified");
+            // The report keeps its own message, and leaves the field out.
+            let message = area["message"].as_str().expect("message");
+            assert!(message.starts_with("On its own, the text colour #ffffff"));
+            assert_eq!(
+                area.get("depends_on_effect")
+                    .and_then(serde_json::Value::as_bool),
+                depends.then_some(true)
+            );
+        }
+    }
+
+    #[test]
     fn no_text_pixels_is_unverified_in_the_report() {
         let rgba = image(10, 10, [0, 0, 0], (4, 4, 2, 2), [255, 255, 255]);
         let json = r##"{"areas":[{"x":0,"y":0,"width":10,"height":10,"colour":"#ff0000"}]}"##;

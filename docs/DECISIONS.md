@@ -810,7 +810,21 @@ Adds to "Outlined text (2026-12-12)". Evidence and W3C quotes: `docs/OUTLINE-DES
 - **The page says when the text depends on the effect.** When the text colour has enough contrast close to the letters and not further
   out, the message says that without the effect it would not have enough contrast, and asks the user to check it by eye.
 - **It does not say "fail".** WCAG technique G18 suggests a thin outline or a halo as a way to meet 1.4.3.
-- **Status:** decided, not built yet.
+- **How the page knows.** The background is judged in rings, each 1 px further from the letters, from 3 px to a quarter of the letter
+  height plus 3 px, also a little outside the box. A ring passes when at most 5% of it is below the required ratio. The message shows when the first ring
+  passes and any later one fails. A ring needs at least 30 pixels and 20% of the first ring's.
+- **What the rings do not decide.** They choose the message and nothing else. The status, ratios, failing share, regions and reason codes are as before,
+  and option C's verdicts are not built.
+- **When it is not known, today's message stays:** letters under 24 px high, letters that are not clear (dropped shapes, a steep colour change, two lines, something that may
+  hide letters, too much of the box in the text colour), text that is not one colour, a typed gradient, and an estimated colour until the user types or confirms it.
+- **Outlines of 1 or 2 px are not seen.** They lie inside the 2 px that is never measured, and blur can hide one of 3 px. The message
+  shows for none of the 9 outlined lines in the corpus, whose outlines are that thin or whose letters are too small.
+- **The next line of text (Adam).** Outside the box, pixels in the text's colour and the 2 px round them are left out. Inside the box they count as failing. This is for
+  the message only: the registered experiment for option C counts them everywhere.
+- **It can be wrong.** A pale patch of picture a little way from the letters looks the same as the end of an effect, so the message asks for a check by eye.
+- **Report.** An optional, additive `depends_on_effect: true`, left out otherwise. The report keeps its old `message`, and the page
+  shows the new one. The CLI has no way to mark text as outlined, so its output is unchanged.
+- **Status:** built (2026-12-24): `effect.rs` in core and `web/explain.js`. The NVDA and Orca check is still to do.
 
 ## Accessibility (WCAG 2.2 AA)
 

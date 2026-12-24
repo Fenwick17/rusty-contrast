@@ -1,6 +1,6 @@
 # Text with an outline, shadow or glow: design
 
-Written 2026-12-24. **Nothing here is built or run.** Adam answered the decisions in section 7 on 2026-12-24. Text with an effect still
+Written 2026-12-24. **Option A is built** (the clearer message; see "Text that depends on its outline, shadow or glow" in [DECISIONS.md](DECISIONS.md)). Option C is not built or run. Adam answered the decisions in section 7 on 2026-12-24. Text with an effect still
 never gets a pass or a fail ("Outlined text" in [DECISIONS.md](DECISIONS.md)) unless the experiment in section 5 holds.
 
 "The effect" means the outline, shadow or glow. "The fill" is the colour of the letters. "The background" is the picture

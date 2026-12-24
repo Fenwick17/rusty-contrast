@@ -1301,6 +1301,12 @@ announcement, that confirming gives the same report as typing the hex, and that 
 outline keeps its own message. Every new state is checked with axe. Run them with
 `cargo web-test explain-results`.
 
+**Text that depends on its effect.** The tests in `effect.rs` draw block letters 40 px high with a halo or outline of known
+width, so the rings that pass and fail are known, and use the ratios in section 3 of `docs/OUTLINE-DESIGN.md`.
+`crates/contrasty-cli/tests/outlined.rs` checks that marking any of the 42 corpus lines as outlined changes no number.
+`web/tests/outlined-text.spec.js` draws bars with a 5 px outline and checks the message, focus, axe, 320 px, that nothing
+is announced, and that an estimated colour keeps the old message.
+
 `web/tests/cant-confirm-reasons.spec.js` draws white bars on `#767676` (4.54:1, published). It checks the
 two messages of `docs/CANT-CONFIRM-WORDING.md`, that a larger box does give the typed colour a result, the
 keyboard, axe and 320 px in the wider DejaVu Sans, and that statuses and ratios are as they were

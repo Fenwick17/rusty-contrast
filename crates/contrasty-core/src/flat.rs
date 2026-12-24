@@ -38,6 +38,7 @@ use serde::Serialize;
 use crate::bands::{BAND_NON_TEXT, Severity, classify};
 use crate::color::{Rgb8, contrast_ratio};
 use crate::contrast::percentile;
+use crate::effect::depends_on_effect;
 use crate::frame::Frame;
 use crate::memory::AreaMemory;
 use crate::palette::{count_colours, pack, unpack};
@@ -499,6 +500,11 @@ pub struct FlatAreaFinding {
     pub reason: Option<AreaReason>,
     /// What to know about a confirmed result, when there is something.
     pub note: Option<AreaNote>,
+    /// Whether text the user marked as outlined has enough contrast next to its
+    /// letters and not further out, so that it needs its outline, shadow or
+    /// glow. Only looked at for clear text in a colour the user gave. It never
+    /// changes the result.
+    pub depends_on_effect: bool,
     /// The colours of the text, when it is not one colour.
     pub text_colours: Option<TextColours>,
     /// The thirds of text that changes colour from end to end, in order. A third
@@ -713,6 +719,7 @@ fn not_measured(area: FlatArea, reason: AreaReason) -> FlatAreaResult {
             failed: false,
             reason: Some(reason),
             note: None,
+            depends_on_effect: false,
             text_colours: None,
             gradient_parts: [None; 3],
             seen_gradient: None,
@@ -800,6 +807,14 @@ fn check_area(
     };
     if area.outlined {
         checked = checked.outlined();
+        let finding = &mut checked.result.finding;
+        // The rings are only as good as the letters they are measured from.
+        let is_clear = !area.estimated
+            && !two_lines
+            && !has_patch
+            && finding.text_colours.is_none()
+            && finding.text_share <= config.max_text_share;
+        finding.depends_on_effect = is_clear && depends_on_effect(frame, area, &finder, config);
     }
     Some(checked.for_one_line(two_lines).with_patch(has_patch))
 }
@@ -1213,6 +1228,7 @@ fn measure(
                 failed,
                 reason: None,
                 note: None,
+                depends_on_effect: false,
                 text_colours: None,
                 gradient_parts: [None; 3],
                 seen_gradient: None,

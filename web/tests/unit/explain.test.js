@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  DEPENDS_ON_EFFECT_MESSAGE,
   FAILS_NEARLY_EVERYWHERE,
   LOOKS_OUTLINED_MESSAGE,
   ONE_COLOUR_NOTE,
@@ -117,6 +118,17 @@ test('an estimated colour that looks outlined gets the confirm wording', () => {
     unconfirmedMessage({ reason: 'looks_outlined', message: 'core text' }),
     LOOKS_OUTLINED_MESSAGE,
   );
+});
+
+test('text that depends on its effect gets its own message', () => {
+  const message =
+    "CAN'T CONFIRM: without its outline, shadow or glow, this text would not have enough contrast with the picture. Check by eye that the effect goes all the way round every letter.";
+  assert.equal(DEPENDS_ON_EFFECT_MESSAGE, message);
+  for (const reason of ['outlined_fill_passes', 'outlined_fill_fails']) {
+    const result = { status: 'unverified', reason, message: 'core text' };
+    assert.equal(unconfirmedMessage({ ...result, depends_on_effect: true }), message);
+    assert.equal(unconfirmedMessage(result), 'core text');
+  }
 });
 
 test('other reasons keep the message from the report', () => {

@@ -4,6 +4,7 @@ import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 
 import {
+  addArea,
   areaItem,
   loadImage,
   openArea,
@@ -11,6 +12,7 @@ import {
   readReport,
   repoRoot,
   saveScreenshot,
+  setAreaFields,
 } from './helpers.js';
 
 const REAL_DIR = path.join(repoRoot, 'tests/corpus/real');
@@ -117,4 +119,146 @@ test('the checkbox keeps its size when its label wraps', async ({
   const box = await outlineBox(page).boundingBox();
   expect(box.width).toBeGreaterThanOrEqual(24);
   expect(box.height).toBeGreaterThanOrEqual(24);
+});
+
+const DEPENDS_ON_EFFECT =
+  "CAN'T CONFIRM: without its outline, shadow or glow, this text would not have enough contrast with the picture. Check by eye that the effect goes all the way round every letter.";
+const BARS = { x: 28, y: 28, width: 132, height: 44, colour: '#ffffff' };
+
+/**
+ * Load five white bars, 8 wide and 40 high, 30 apart, each with a black outline
+ * of 5 px. White is 21:1 on black, 1.32:1 on #e0e0e0 and 10.36:1 on #404040.
+ */
+async function loadBars(page, background) {
+  await page.goto('/');
+  const url = await page.evaluate((fill) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 188;
+    canvas.height = 100;
+    const context = canvas.getContext('2d');
+    context.fillStyle = fill;
+    context.fillRect(0, 0, 188, 100);
+    for (const [colour, wider] of [
+      ['#000000', 5],
+      ['#ffffff', 0],
+    ]) {
+      context.fillStyle = colour;
+      for (let x = 30; x < 180; x += 30) {
+        context.fillRect(x - wider, 30 - wider, 8 + 2 * wider, 40 + 2 * wider);
+      }
+    }
+    return canvas.toDataURL('image/png');
+  }, background);
+  await page.setInputFiles('#file', {
+    name: 'bars.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(url.split(',')[1], 'base64'),
+  });
+  await expect(page.locator('#image-status')).toContainText('Loaded 188x100');
+  await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
+}
+
+async function addBars(page, background) {
+  await loadBars(page, background);
+  const item = await addArea(page);
+  await setAreaFields(item, BARS);
+  return item;
+}
+
+test('text that needs its outline says so, for the keyboard and a screen reader', async ({
+  page,
+}) => {
+  const item = await addBars(page, '#e0e0e0');
+  const message = item.locator('.area-unconfirmed');
+  await outlineBox(page).focus();
+  await page.keyboard.press('Space');
+
+  await expect(message).toHaveText(DEPENDS_ON_EFFECT);
+  await expect(message).toBeVisible();
+  await expect(item.locator('.area-select .badge')).toHaveText(/CAN.T CONFIRM/);
+  await expect(outlineBox(page)).toBeFocused();
+  // Plain text, before the figures it is about.
+  await expect(item.locator('.area-unconfirmed + .area-stats')).toHaveCount(1);
+  expect(await message.evaluate((node) => node.tagName)).toBe('P');
+  // Nothing new is announced.
+  const live = page.locator('[aria-live], [role="status"], [role="alert"]');
+  for (const text of await live.allTextContents()) {
+    expect(text).not.toContain('without its outline');
+  }
+  // The saved report keeps its own words.
+  const [area] = (await readReport(page)).areas;
+  expect(area.depends_on_effect).toBe(true);
+  expect(area.status).toBe('unverified');
+  expect(area.message).toMatch(/^On its own, the text colour #ffffff/);
+
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations).toEqual([]);
+
+  // Leaving the outline out brings the verdict back, and the focus stays.
+  await page.keyboard.press('Space');
+  await expect(message).toHaveCount(0);
+  await expect(outlineBox(page)).toBeFocused();
+});
+
+test('the message fits a 320 px viewport', async ({ page }) => {
+  const item = await addBars(page, '#e0e0e0');
+  await outlineBox(page).check();
+  await page.setViewportSize({ width: 320, height: 800 });
+  // The CI runner's font is wider than the one here.
+  await page.addStyleTag({ content: '* { font-family: "DejaVu Sans" !important; }' });
+  const message = item.locator('.area-unconfirmed');
+  await expect(message).toHaveText(DEPENDS_ON_EFFECT);
+  await message.scrollIntoViewIfNeeded();
+  const { x, width } = await message.boundingBox();
+  expect(x).toBeGreaterThanOrEqual(0);
+  expect(x + width).toBeLessThanOrEqual(320);
+  const [scroll, client] = await page.evaluate(() => [
+    document.documentElement.scrollWidth,
+    document.documentElement.clientWidth,
+  ]);
+  expect(scroll).toBeLessThanOrEqual(client);
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations).toEqual([]);
+  await saveScreenshot(page, 'outlined-depends-320');
+});
+
+test('focus stays on the area box when its result is drawn again', async ({ page }) => {
+  const item = await addBars(page, '#e0e0e0');
+  await outlineBox(page).check();
+  const message = item.locator('.area-unconfirmed');
+  await expect(message).toHaveText(DEPENDS_ON_EFFECT);
+  const box = page.locator('.area-box').first();
+  await box.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => (await readReport(page)).areas[0].area.x).toBe(29);
+  await expect(message).toHaveText(DEPENDS_ON_EFFECT);
+  await expect(box).toBeFocused();
+});
+
+test('text that passes without its outline keeps the other message', async ({ page }) => {
+  const item = await addBars(page, '#404040');
+  await outlineBox(page).check();
+  await expect(item.locator('.area-unconfirmed')).toContainText(
+    'has enough contrast with what is around it',
+  );
+  expect((await readReport(page)).areas[0].depends_on_effect).toBeUndefined();
+});
+
+test('an estimated colour keeps the other message', async ({ page }, testInfo) => {
+  await loadBars(page, '#e0e0e0');
+  const file = testInfo.outputPath('estimated.areas.json');
+  const area = { ...BARS, colour_estimated: true, outlined: true };
+  const image = { name: 'bars.png', width: 188, height: 100 };
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ schema_version: 1, image, settings: {}, areas: [area] }),
+  );
+  await page.setInputFiles('#load-areas', file);
+  await page.getByRole('button', { name: 'Replace areas' }).click();
+  await openArea(areaItem(page));
+  const message = areaItem(page).locator('.area-unconfirmed');
+  await expect(message).toContainText('On its own, the text colour #ffffff');
+  // A colour the user types is their own.
+  await setAreaFields(areaItem(page), { colour: '#fffffe' });
+  await expect(message).toHaveText(DEPENDS_ON_EFFECT);
 });
