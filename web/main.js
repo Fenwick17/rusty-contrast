@@ -109,6 +109,7 @@ const areaList = document.getElementById('area-list');
 const areasEmpty = document.getElementById('areas-empty');
 
 const missingText = document.getElementById('missing-text');
+const notText = document.getElementById('not-text');
 const addMissingButton = document.getElementById('add-missing-text');
 const estimateNote = document.getElementById('estimate-note');
 const outlineNote = document.getElementById('outline-note');
@@ -1525,6 +1526,7 @@ function addFoundLines(lines, warnings = []) {
           estimate.confidence === 'low' ? candidateColours(estimate) : [],
         thinText: isThinText(estimate),
         textColours: estimate.text_colours,
+        found: true,
       }),
     );
   }
@@ -1736,6 +1738,7 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
   renderBoxes({ skipLabels: skipBoxLabels });
   renderHandles();
   missingText.hidden = !state.searched;
+  notText.hidden = !state.areas.some((area) => area.found);
   outlineNote.hidden = state.areas.length === 0;
   estimateNote.hidden = !state.areas.some((area) => area.colourEstimated);
   updateCanvasLabel();
@@ -2568,6 +2571,8 @@ function addArea(rect) {
       // The two colours of a gradient. Like the suggestions, they are only for
       // the page: never sent to the analysis and never saved.
       textColours: rect.textColours ?? null,
+      // Added by a search, so it may not be text. Also only for the page.
+      found: rect.found === true,
     },
     image.width,
     image.height,

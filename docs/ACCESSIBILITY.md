@@ -224,8 +224,10 @@ checked by the implementation, **M** = left for the manual audit.
   is written once to the polite live region under the toolbar. Focus moves to
   the Result heading, or back to Find text when nothing was added. The first
   area that needs a colour is open. After a search, "Is any text missing?" shows
-  under the image with an Add missing text button. While any colour is
-  estimated, a note under the list says "Estimated colours can be wrong,
+  under the image with an Add missing text button. While a found box is left,
+  "Is any box not text?" follows and asks the user to delete such a box. It has
+  no controls, so no focus is lost when it goes. Neither is announced. While
+  any colour is estimated, a note under the list says "Estimated colours can be wrong,
   especially for outlined or shadowed text. Check them."
 - **Gradient text and unconfirmed results** (`web/results.js`): the colours of
   a gradient are given as hex text with a decorative chip each, and the text
@@ -354,6 +356,11 @@ before making any conformance statement.
   Check it." marker disappears; clear it and confirm the line is UNVERIFIED.
 - Press Find text again and confirm nothing is added and the message says so.
   Press Add missing text and move the new box with the arrow keys.
+- Read on from the image after a search. Confirm "Is any box not text? The search
+  can also box things in the picture that are not text. Delete any box that is
+  not text, or it will count in the result." is read after "Is any text
+  missing?", then delete every box. Confirm the question goes
+  and focus is on Add area.
 
 - Rotated areas: focus an area box and press `]`, `[`, Shift+`]` and
   Shift+`[`. Confirm the box turns by 1 and 15 degrees, focus stays on the box,

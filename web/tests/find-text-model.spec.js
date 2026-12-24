@@ -420,6 +420,90 @@ test.describe('the find flow with a stubbed detector', () => {
     await expect(page.locator('#error')).toBeEmpty();
   });
 
+  test('after a search the page says a box may not be text', async ({ page }) => {
+    await useStubDetector(page, { status: 'ready', mode: 'boxes' });
+    await loadImage(page, photoFixturePath, '400x200');
+    const prompt = page.locator('#not-text');
+    await expect(prompt).toBeHidden();
+    await findText(page);
+    await expect(prompt).toBeVisible();
+    await expect(prompt).toHaveText(
+      'Is any box not text? The search can also box things in the picture that are not text. Delete any box that is not text, or it will count in the result.',
+      { useInnerText: true },
+    );
+    // Next to the other question, and both stay while a found box is left.
+    await expect(page.locator('#missing-text + #not-text')).toHaveCount(1);
+    await areaItem(page, 0).getByRole('button', { name: 'Delete Area 1' }).click();
+    await expect(page.locator('#area-list > li')).toHaveCount(1);
+    await expect(prompt).toBeVisible();
+    await expect(page.locator('#missing-text')).toBeVisible();
+
+    // A new image has not been searched yet.
+    await loadImage(page, textRowsFixturePath, '400x200');
+    await expect(prompt).toBeHidden();
+    await expect(page.locator('#missing-text')).toBeHidden();
+  });
+
+  test('deleting every found box with the keyboard takes the question away', async ({
+    page,
+  }) => {
+    await useStubDetector(page, { status: 'ready', mode: 'boxes' });
+    await page.setViewportSize({ width: 1000, height: 900 });
+    await loadImage(page, photoFixturePath, '400x200');
+    await findText(page);
+    await expect(page.locator('#result-heading')).toBeFocused();
+    const addButton = page.getByRole('button', { name: 'Add area', exact: true });
+    for (const left of [1, 0]) {
+      await expect(page.locator('#not-text')).toBeVisible();
+      await page.locator('#area-boxes [tabindex="0"]').focus();
+      await page.keyboard.press('Delete');
+      await expect(page.locator('#area-list > li')).toHaveCount(left);
+      await expect(addButton).toBeFocused();
+    }
+    await expect(page.locator('#not-text')).toBeHidden();
+    await expect(page.locator('#missing-text')).toBeVisible();
+
+    // The next action works from where the focus is. A box made by hand does
+    // not bring the question back; a new search that finds lines does.
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#area-list > li')).toHaveCount(1);
+    await expect(page.locator('#not-text')).toBeHidden();
+    await page.locator('#area-boxes [tabindex="0"]').focus();
+    await page.keyboard.press('Delete');
+    await expect(page.locator('#area-list > li')).toHaveCount(0);
+    await findText(page);
+    await expect(page.locator('#area-list > li')).toHaveCount(2);
+    await expect(page.locator('#not-text')).toBeVisible();
+  });
+
+  test('a found box that was moved still counts as found', async ({ page }) => {
+    await useStubDetector(page, { status: 'ready', mode: 'boxes' });
+    await loadImage(page, photoFixturePath, '400x200');
+    await findText(page);
+    await areaItem(page, 1).getByRole('button', { name: /^Area 2/ }).click();
+    await areaItem(page, 1).getByRole('button', { name: 'Delete Area 2' }).click();
+    await expect(page.locator('#area-list > li')).toHaveCount(1);
+    const [before] = await canvasAreas(page);
+    await page.locator('#area-boxes [tabindex="0"]').focus();
+    await page.keyboard.press('Shift+ArrowLeft');
+    await expect
+      .poll(async () => (await canvasAreas(page))[0].width)
+      .not.toBe(before.width);
+    await expect(page.locator('#not-text')).toBeVisible();
+  });
+
+  test('areas drawn by hand do not ask whether a box is text', async ({
+    page,
+  }) => {
+    await useStubDetector(page, { status: 'ready', mode: 'boxes' });
+    await loadImage(page, textRowsFixturePath, '400x200');
+    await addArea(page);
+    await waitForChecks(page);
+    await expect(page.locator('#area-list > li')).toHaveCount(1);
+    await expect(page.locator('#not-text')).toBeHidden();
+    await expect(page.locator('#missing-text')).toBeHidden();
+  });
+
   test('works with the keyboard only', async ({ page }) => {
     await useStubDetector(page, { status: 'ready', mode: 'boxes' });
     await page.setViewportSize({ width: 1000, height: 900 });
@@ -489,7 +573,14 @@ test.describe('the find flow with a stubbed detector', () => {
       'No text found. That does not mean the image passes: add areas yourself where there is text.',
     );
     await expect(page.locator('#missing-text')).toBeVisible();
+    // Nothing was boxed, so there is no box to ask about, also after one is
+    // drawn by hand.
+    await expect(page.locator('#not-text')).toBeHidden();
     await expect(findButton(page)).toBeFocused();
+    await addArea(page);
+    await expect(page.locator('#area-list > li')).toHaveCount(1);
+    await expect(page.locator('#missing-text')).toBeVisible();
+    await expect(page.locator('#not-text')).toBeHidden();
     await expect(page.locator('#status-badge')).not.toContainText('PASS');
   });
 

@@ -461,7 +461,8 @@ at least one estimated colour must be within 16 per channel of the truth in
 `tests/corpus/colours.toml`. They do not require every line to be found. The
 remaining tests use a stub of `./detector.js` served through `page.route` (see
 `web/tests/detector-stub.js`): the download question, cancel, a second press, a
-second search, skipped overlaps, missing text, no text found, missing files, an
+second search, skipped overlaps, missing text, the question about boxes that are
+not text (its words, and that it shows only while a found box is left), no text found, missing files, an
 unsupported browser, a worker failure and an image too small.
 
 `web/tests/find-text-model-accessibility.spec.js` runs axe in the download
