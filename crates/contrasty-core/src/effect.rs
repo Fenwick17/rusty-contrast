@@ -828,6 +828,77 @@ mod tests {
     }
 
     #[test]
+    fn the_window_reaches_as_far_as_asked_on_every_side() {
+        let bytes = draw(|_, _| 0);
+        let frame = Frame::new(SIZE as u32, SIZE as u32, &bytes).expect("frame");
+        let at = |x, y, width, height| {
+            let area = FlatArea::new(x, y, width, height, Rgb8::WHITE).bounds();
+            let (grid, inside) = around(&frame, area, 7);
+            (grid.width, grid.height, inside)
+        };
+        // 7 more on both sides: 50 + 14 and 20 + 14. The edges are inclusive, so
+        // the area is columns 7 to 56 and rows 7 to 26.
+        let inside = Bounds {
+            left: 7,
+            right: 56,
+            top: 7,
+            bottom: 26,
+        };
+        assert_eq!(at(30, 40, 50, 20), (64, 34, inside));
+        // It stops at the sides of the picture, here on all four.
+        let inside = Bounds {
+            left: 4,
+            right: 175,
+            top: 3,
+            bottom: 176,
+        };
+        assert_eq!(at(4, 3, 172, 174), (SIZE, SIZE, inside));
+    }
+
+    #[test]
+    fn letters_that_reach_past_the_last_ring_are_cut_there() {
+        // The box is columns 28 to 120 and rows 40 to 95. The finder looks 56 / 4
+        // = 14 px further, to column 134 and row 109, and sees letters 40 high.
+        // The rings are 13 px, so the window ends at column 133 and row 108. The
+        // stem of the T is in the column and the row just past both.
+        assert!(letter(134, 108) && letter(133, 109));
+        let area = FlatArea::new(28, 40, 93, 56, Rgb8::WHITE).with_outline();
+        for (background, expected) in [(0x40, PASS), (0xb0, FAIL)] {
+            let bytes = with_effect(0, 0, background);
+            assert_eq!(verdict(&bytes, area), expected);
+        }
+    }
+
+    #[test]
+    fn the_blurred_edge_of_the_letters_is_not_judged() {
+        // White is 3.19:1 on #909090, which is 1.05 / (0.2789 + 0.05), but only
+        // in rings 1 and 2. Rings 3 to 13 are 10.36:1.
+        assert_eq!(verdict(&with_effect(0x90, 2, 0x40), ticked()), PASS);
+        // At 3 px it fills the first ring that is judged.
+        let expected = cannot(EffectReason::EffectNearTextColour);
+        assert_eq!(verdict(&with_effect(0x90, 3, 0x40), ticked()), expected);
+    }
+
+    #[test]
+    fn letters_next_to_the_box_are_not_its_text() {
+        // Bars 4 wide and 40 high end at row 109, and the box starts at row 112.
+        // The finder looks 66 / 4 = 16 px further, so it sees their last 14 rows,
+        // 96 to 109. White is 2.16:1 in every ring, but the box has no text.
+        let bytes = draw(|x, y| {
+            let bar = (30..154).contains(&x) && x % 30 < 4 && (70..110).contains(&y);
+            if bar { WHITE } else { 0xb0 }
+        });
+        let area = FlatArea::new(28, 112, 128, 66, Rgb8::WHITE).with_outline();
+        let at = |smallest| {
+            let config = FlatConfig::default();
+            verdict_with(&bytes, (SIZE, SIZE), area, &config, smallest)
+        };
+        assert_eq!(at(14), cannot(EffectReason::NoLetters));
+        // The 14 rows were seen as letters, so the answer above is for the box.
+        assert_eq!(at(15), cannot(EffectReason::LettersTooSmall));
+    }
+
+    #[test]
     fn a_picture_that_ends_before_the_last_ring_gives_no_verdict() {
         // Five bars 4 wide, 40 high and 20 apart, 2 px from every side of an image
         // of 88x44. No pixel is more than 8 px from a bar, and ring 13 is needed.
