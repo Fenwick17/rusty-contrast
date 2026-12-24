@@ -804,15 +804,6 @@ impl TextFinder {
             .collect()
     }
 
-    /// The same in the whole grid, also outside the area.
-    pub(crate) fn left_unmatched(&self, text: &[bool]) -> Vec<bool> {
-        (self.grid.nearest(text).iter().zip(&self.contrast))
-            .map(|(nearest, &contrast)| {
-                contrast > STANDS_OUT && nearest.is_none_or(|(_, far)| far > EDGE)
-            })
-            .collect()
-    }
-
     /// The commonest colour of some pixels, read from the middle of strokes,
     /// which stand out more than their blurred edges.
     fn commonest(&self, pixels: &[usize]) -> Option<[u8; 3]> {

@@ -10,10 +10,7 @@
 //!    them must look like letters. Otherwise nothing is measured.
 //! 3. **What to compare with.** Text is what has the colour expected at its
 //!    place. Each background pixel is compared with the gradient's colour at the
-//!    nearest text pixel inside the area. Text outside it, such as the next word,
-//!    only keeps its own blurred edge from being measured.
-//! 4. **Letters that did not match.** Shapes that stand out, did not match and look
-//!    like letters are given too, because an area must not fail for them alone.
+//!    nearest text pixel.
 //!
 //! JPEG keeps the brightness of thin letters but not their colour, which runs
 //! towards the surroundings. So a pixel may also have lost up to half of its
@@ -128,9 +125,6 @@ pub(crate) struct GradientText {
     pub(crate) seen: SeenGradient,
     /// The most rows of the area that one letter covers.
     pub(crate) tallest_letter_px: u32,
-    /// For each area pixel, whether it is a letter that did not match the gradient,
-    /// or the blurred edge of one.
-    pub(crate) not_matched: Vec<bool>,
 }
 
 /// A typed gradient placed on the area.
@@ -412,11 +406,7 @@ impl TextFinder {
 
         let text = &letters.text;
         let steps = grid.nearest(text);
-        let mut inside = vec![false; text.len()];
-        for index in grid.within(self.area) {
-            inside[index] = text[index];
-        }
-        let nearest = grid.nearest_straight(&inside);
+        let nearest = grid.nearest_straight(text);
         let edge_radius = self.config.edge_radius;
         let compare_with = (grid.within(self.area))
             .map(|index| {
@@ -435,9 +425,7 @@ impl TextFinder {
         let thirds = (grid.within(self.area))
             .map(|index| nearest[index].map(third))
             .collect::<Option<Vec<_>>>();
-        let not_matched = self.not_matched(&matched, &off);
         Ok(GradientText {
-            not_matched,
             found: FoundText {
                 compare_with,
                 colour: typed.gradient.from,
@@ -454,30 +442,6 @@ impl TextFinder {
             seen,
             tallest_letter_px,
         })
-    }
-
-    /// The area's pixels that are, or are the blurred edge of, something that stands
-    /// out, is not `matched` and looks like letters. `off` is how far each pixel is
-    /// from the gradient.
-    fn not_matched(&self, matched: &[bool], off: &[[u8; 3]]) -> Vec<bool> {
-        let letters = self.letters_in(self.left_unmatched(matched), off);
-        let edge = self.config.edge_radius;
-        let steps = letters.map_or_else(
-            |_| vec![None; matched.len()],
-            |letters| self.grid.nearest(&self.without_specks(&letters.text)),
-        );
-        (self.grid.within(self.area))
-            .map(|index| steps[index].is_some_and(|(_, far)| far <= edge))
-            .collect()
-    }
-
-    /// The pixels of `text` that belong to a shape, not a speck.
-    fn without_specks(&self, text: &[bool]) -> Vec<bool> {
-        let mut shapes = vec![false; text.len()];
-        for index in self.grid.shapes(text).into_iter().flatten() {
-            shapes[index] = true;
-        }
-        shapes
     }
 
     /// How many rows of the area hold pixels of `shape`.
@@ -1811,114 +1775,5 @@ mod tests {
                 prop_assert!(finding.failing_pct <= 100.0);
             }
         }
-    }
-
-    /// Ten bars whose grey is 14 at the left and one more for every column, and a
-    /// box that ends where the tenth bar starts.
-    fn first_word() -> (Vec<u8>, FlatArea) {
-        let bytes = bars(|x, _| x + 14);
-        let at = AT as u32;
-        let area = FlatArea::new(at, at, 108, 100, grey(14));
-        (bytes, area.with_gradient(gradient(14, 125, LeftToRight)))
-    }
-
-    #[test]
-    fn background_is_compared_with_text_in_the_box_only() {
-        // The gap between the ninth bar, grey 113 at its end, and the tenth, grey 122
-        // at its start, is 8 px wide, and its middle 4 columns are measured. Two of
-        // them are nearer to the tenth bar, on which white is 4.29:1. That bar is
-        // outside the box, so they count for the ninth, on which it is 4.88:1. With
-        // the tenth bar, 200 of 3,600 pixels would fail, 5.56%.
-        let (bytes, area) = first_word();
-        let finding = check(&bytes, area);
-        assert_eq!(finding.status, Status::Pass);
-        assert_eq!(finding.failing_pct, 0.0);
-        assert!(near(finding.worst_ratio, 4.88), "{}", finding.worst_ratio);
-        // Nine gaps of 4 columns. The 2 px next to the tenth bar are its blurred
-        // edge, and still not measured.
-        assert_eq!(finding.background_pixel_count, 9 * 4 * 100);
-    }
-
-    /// Ten bars whose row i is grey i + 1, but for the sixth, which is 40 lighter.
-    /// Then 9 bars match and the sixth, 60 to 63 px across, is background.
-    fn one_letter_off() -> Vec<u8> {
-        let sixth = |x: usize| (60..64).contains(&x);
-        bars(|x, y| y + 1 + if sixth(x) { 40 } else { 0 })
-    }
-
-    #[test]
-    fn letters_that_did_not_match_are_no_reason_to_fail() {
-        // Seven gaps of 4 columns are measured, and 16 between the fifth and the
-        // seventh bar. The sixth bar is 4 of those 44, and grey i + 41 has less than
-        // 4.5:1 with grey i + 1. On white, grey 100 is 5.92:1.
-        let finding = check(
-            &one_letter_off(),
-            round_bars(0, gradient(0, 100, TopToBottom)),
-        );
-        assert_eq!(finding.status, Status::Unverified);
-        assert_eq!(finding.reason, Some(AreaReason::TextNotSeparated));
-        assert!(!finding.failed);
-        // The numbers keep the letter.
-        assert_eq!(finding.background_pixel_count, 4400);
-        assert!(
-            near(finding.failing_pct, 400.0 / 44.0),
-            "{}",
-            finding.failing_pct
-        );
-    }
-
-    #[test]
-    fn a_turned_box_leaves_out_the_same_letters() {
-        // A half turn: the first row is the last, and so is the first column.
-        let upright = one_letter_off();
-        let bytes: Vec<u8> = (upright.as_chunks::<4>().0.iter().rev().flatten().copied()).collect();
-        let area = round_bars(0, gradient(0, 100, TopToBottom));
-        let area = FlatArea {
-            x: WIDTH as u32 - area.x - area.width,
-            y: HEIGHT as u32 - area.y - area.height,
-            ..area
-        };
-        let finding = check(&bytes, area.with_angle(180.0));
-        assert_eq!(finding.reason, Some(AreaReason::TextNotSeparated));
-        assert!(
-            near(finding.failing_pct, 400.0 / 44.0),
-            "{}",
-            finding.failing_pct
-        );
-    }
-
-    #[test]
-    fn a_fail_stands_when_it_does_not_need_the_letters_that_did_not_match() {
-        // At 7:1 white needs grey 89 or darker, so rows 89 to 99 fail everywhere:
-        // 11% without the sixth bar.
-        let area = round_bars(0, gradient(0, 100, TopToBottom));
-        let finding = analyse(&one_letter_off(), area, 7.0).areas[0].finding;
-        assert_eq!(finding.status, Status::Fail);
-        assert_eq!(finding.reason, None);
-    }
-
-    #[test]
-    fn something_that_is_no_letter_still_fails() {
-        // A stripe 8 rows high right across, 8 px under the bars, in grey 141. Its
-        // rows are 112 px long, far more than 1.2 times its height, so it is no
-        // letter. It is 896 of 12,960 measured pixels, 6.91%.
-        let stripe = |x: usize, y: usize| x < 112 && (108..116).contains(&y);
-        let ink = |_, y: usize| if y < 100 { y + 1 } else { 141 };
-        let bytes = bars_and(ink, 10, stripe);
-        let finding = check(&bytes, round_bars(20, gradient(0, 100, TopToBottom)));
-        assert_eq!(finding.status, Status::Fail);
-        assert_eq!(finding.background_pixel_count, 12_960);
-        assert!(
-            near(finding.failing_pct, 89_600.0 / 12_960.0),
-            "{}",
-            finding.failing_pct
-        );
-    }
-
-    #[test]
-    fn outlined_text_keeps_its_own_reason() {
-        let area = round_bars(0, gradient(0, 100, TopToBottom)).with_outline();
-        let finding = check(&one_letter_off(), area);
-        assert_eq!(finding.reason, Some(AreaReason::OutlinedFillFails));
     }
 }
