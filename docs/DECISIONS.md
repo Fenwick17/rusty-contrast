@@ -802,6 +802,16 @@ Rules and results: "Letters hidden behind bars" and "adoption check" in `docs/DE
   too. The bars supply over a quarter of the middle lines, so they count as the usual stroke
   (`docs/SURE-HIDDEN-FOUND-DIAGNOSIS.md`). Any picture where bars do that can pass wrongly.
 
+## Text that depends on its outline, shadow or glow (2026-12-24)
+
+Adds to "Outlined text (2026-12-12)". Evidence and W3C quotes: `docs/OUTLINE-DESIGN.md`.
+
+- **Still never a pass or a fail.** Text the user marks as having an outline, shadow or glow stays "CAN'T CONFIRM".
+- **The page says when the text depends on the effect.** When the text colour has enough contrast close to the letters and not further
+  out, the message says that without the effect it would not have enough contrast, and asks the user to check it by eye.
+- **It does not say "fail".** WCAG technique G18 suggests a thin outline or a halo as a way to meet 1.4.3.
+- **Status:** decided, not built yet.
+
 ## Accessibility (WCAG 2.2 AA)
 
 - The web UI targets WCAG 2.2 AA in light, dark and forced-colors modes. The success-criterion checklist, the automated coverage split and the pending manual audit live in `docs/ACCESSIBILITY.md`. That document states "targets WCAG 2.2 AA, manual audit pending"; no conformance is claimed.
