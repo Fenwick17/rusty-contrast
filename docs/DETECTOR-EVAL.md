@@ -5045,6 +5045,28 @@ as "depends on the effect". Of the 20 "should FAIL" checks without one, 12 show 
 
 **Next, for Adam:** the real pictures (rule 5) need paths and hand answers; the wide group needs a look (decision 8). Then the method can be frozen with 24 px and the held-out set drawn. The check stays out of the page and WASM.
 
+### The held-out set: method frozen and choices (2026-12-24, before any picture was drawn)
+
+**The method is frozen** as it was scored on the development set, with the smallest `H` at 24 px. Since that score only tests were added to `effect.rs`. The development set was scored again with today's code,
+and every answer is the same.
+
+**No registered constant, count or rule changes.** The clarifications above (places, brightness of the water and the clouds, widths, traps, boxes, S4, near the limit) hold for this set too. The generator first ran
+without saving pictures, to see that the photos hold enough places and that the counts are right. It works out the truth from the layers; the checker was not run. The development set still comes out byte for byte.
+
+| Choice | `effect-held-out` |
+|---|---|
+| Photos | "Dark smooth purple city" and "bright snow", with the generated dark water and pale clouds |
+| Words | "Little", "Milk", "Harvest" and "Animal": no descenders, three of them with a thin i or l. In each case and height, every font and every background has each word once |
+| Fonts | Open Sans ExtraBold, Cantarell Regular, Liberation Serif Regular, Passion One Regular. All under the SIL Open Font License 1.1, and no font file is committed |
+| Text | Light `#f4f9ff` and `#ffe27a`, dark `#0a1f3c` and `#3a0d0d` |
+| Effects | Light `#f2f2f2` and `#e8f4ff`, dark `#141414` and `#2b0f2e`, pale glows `#cfdde6` and `#e6c8d2` |
+| Shadow falls | Left and down, left and up, right and up, in turn (the development set: right and down) |
+| Seed, JPEG quality | 5021, 75 |
+
+The first font choices (Open Sans Bold, Adwaita Sans) and two words ("Island", "Harbour") were replaced before anything was drawn, because the script finds no font size at which their letters cover exactly 28, 48 or 96 rows.
+
+**Scoring:** `cargo eval-detect --effect-check --held-out`, once, with 24 px only.
+
 ## A typed gradient compared with the next word (pre-registered 2026-12-24)
 
 Fix 3 of `docs/SURE-VERDICT-DESIGN-2.md`, approved by Adam on 2026-12-23. Branch `sure-gradient-word`. Written and committed before any code or run. **Round 1 of at most 2;** a second round needs its own

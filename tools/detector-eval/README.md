@@ -58,5 +58,5 @@ and `hidden-found` by the rules of "Letters hidden behind bars". `adopt` judges 
 - `models/`: the downloaded model (gitignored).
 - `out/`: generated diagnostic pages (gitignored).
 
-`effect-cases.py <photo folder> target/detector-eval/effect-dev tools/detector-eval/truth/effect-dev.csv` draws `effect-dev`
-(text with an outline, shadow or glow) and writes its truth. The two stock photos and the pictures are never committed.
+`effect-cases.py dev <photo folder> target/detector-eval/effect-dev tools/detector-eval/truth/effect-dev.csv` draws `effect-dev`
+(text with an outline, shadow or glow) and writes its truth; `held-out` instead of `dev` draws `effect-held-out`. The stock photos and the pictures are never committed.
