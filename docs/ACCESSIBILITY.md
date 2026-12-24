@@ -132,7 +132,8 @@ The Playwright suite in `web/tests/` also covers:
   keyboard-only run with focus never lost;
 - outlined text (`web/tests/outlined-text.spec.js`): the checkbox works from the
   keyboard, keeps focus, has the area number in its name and is at least 24 px;
-  the "CAN'T CONFIRM" badge and message pass axe;
+  the "CAN'T CONFIRM" badge and message pass axe; the message for text that depends on
+  its effect is plain text before the figures, is not announced, keeps focus and fits 320 px;
 - the crop finding: a crop around the box
   matches the full frame on 32 of 34 labelled boxes and differs on two because
   the estimator's component-height cap is relative to the frame height, which is
@@ -423,6 +424,10 @@ before making any conformance statement.
 - [ ] A CAN’T CONFIRM result for an estimated colour close to the limit reads "None of the
   background next to the text is below 4.5:1..." or "4.20% of the background..." in the open
   result, and does not announce it. Both texts: [CANT-CONFIRM-WORDING.md](CANT-CONFIRM-WORDING.md).
+- [ ] Ticked text that depends on its effect reads "CAN'T CONFIRM: without its outline, shadow or
+  glow, this text would not have enough contrast with the picture. Check by eye that the effect goes
+  all the way round every letter." in the open result, before the figures. Ticking the box does not
+  announce it, and the focus stays on the checkbox.
 
 ### 200% zoom
 
