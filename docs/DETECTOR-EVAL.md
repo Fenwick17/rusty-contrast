@@ -4787,3 +4787,10 @@ without a limit.
 
 Each box is checked as PNG and JPEG, so rule 3 is judged on 1,102 typed and 1,770 estimated checks: at most **22** and **35** may pass. Of the 885 boxes, 204 are in the font `thin`, 193 `regular`, 179 `oblique`, 102 `heavy` and 207 `script`. No picture without bars has any background
 under the limit. The rules are judged by `tools/detector-eval/hidden-found.py opened` and `held-out`.
+
+### Result of round 1 (2026-12-24): rule 1 missed, so it does not ship
+
+One run of commit 60897ae over the opened sets, nothing tuned. **4 of the 14 still pass, typed and estimated:** letter size 96 with the boxes neat, tight, loose and shifted. The other 10 are "CAN'T CONFIRM". Rules 4 (opened sets), 5 and 6 hold: 58 results changed, every one a wrong PASS, and
+no right PASS was lost. Rule 2: all 3 still pass, so the JPEG step stays for a PASS. Nothing changed on `patch-dev` and `patch-held-out`. Why the four stay was not measured.
+
+The code is reverted. **`bars-held-out` was not scored** and nothing about it is known beyond its truth. While judging, `hidden-found.py` stopped at `text-variety`, whose cases have no box; that was fixed, and no rule or count changed. All numbers: `docs/SURE-HIDDEN-FOUND-RESULT.md`.
