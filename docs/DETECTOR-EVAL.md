@@ -5028,3 +5028,28 @@ recorded seed, until the two are equal.
 **Stop.** One run. Nothing is tuned after a result. If any rule fails, the code is reverted and the result written down. **One wrong PASS is enough to stop it,** because this is the only one of the three fixes that can create a PASS.
 
 **Likeliest to fail:** rule 1, if an unmatched letter does not pass the letter tests, and rule 3 for FAILs, because faint letters near the end of a fading line look the same as letters in the wrong place.
+
+### Round 1 (2026-12-24): rules 1, 4 and 6 missed, reverted
+
+One run on the opened sets, nothing tuned. The code is on this branch in git history (422d3ae and d673306) and is reverted, so `crates/` is the same as on `main`. **`first-word-held-out` was not drawn**, so it is still unused.
+
+| Rule | Limit | Result | |
+|---|---|---|---|
+| 1. The 42 | None is a FAIL | **11 are still FAIL.** 13 are now PASS, 18 CAN'T CONFIRM | **missed** |
+| 2. Wrong PASS on typed gradients | 0 | 0 of 7,800 checks | holds |
+| 3. Right PASS lost | 1% | 0 of 1,949 | holds |
+| 3. Right FAIL lost | 3% | 10 of 1,909 (0.52%) | holds |
+| 4. Same numbers with the whole line in the box | none differs | **15 of 3,000 differ** (and 4 of 900 traps, reported) | **missed** |
+| 5. Typed and estimated single colours | identical | 0 of 83,824 differ; the 378 corpus boxes and the two patch samples are identical | holds |
+| 6. The registered rules of typed gradients | hold | **Photos: 122 of 132 verdicts right, 132 on `main`.** The other rules hold | **missed** |
+
+- **The 11 that stay** have exactly the same failing share as before (5.83 to 25.10%), so part A changes nothing there and part B did not fire. Six are the heavy font, three the
+  bold serif and two the mono. Why their letters were not recognised was not measured.
+- **The 10 lost photo verdicts** are all on gradP1-v (rule 3 of "Typed gradients on large letters"). They are true FAILs, about 21% failing at 4.5:1, that part B turned into CAN'T CONFIRM. So a real picture can hold shapes that
+  stand out, look like letters and are not the text. The drawn sets show the same in 10 of 1,909 checks.
+- **The 15 of rule 4** are all true FAILs that stay FAILs, on lines that fade into the uneven background. The failing share is the same to three decimals. The likely reason, not checked, is that the background itself has the
+  gradient's last colour there, so pieces of it outside the box had counted as text. Then the design's own rule would not cover them, but the rule as registered here does, and it is missed.
+- **What it did well:** of the 42, 31 are no longer wrong, 4 other right PASSes were gained, and no wrong PASS appeared.
+
+**Then.** The 42 stay a known fault. A second and last round needs Adam's decision, its own registration, a cause for the 11 first,
+and a way to keep the photo's FAILs.
