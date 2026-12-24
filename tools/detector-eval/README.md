@@ -44,8 +44,9 @@ the run's name. Run it once with the core of `main` (run `main`) and once with t
 lines in one box, round 2" in `docs/DETECTOR-EVAL.md`.
 
 `bars-cases.py` draws `bars-held-out` (letters in front of bars; it needs Lobster, SIL OFL, in
-`target/detector-eval/fonts/`), and `hidden-found.py <opened|held-out|truth>` judges the runs `round-2`
-and `hidden-found` by the rules of "Letters hidden behind bars". That set has not been scored.
+`target/detector-eval/fonts/`), and `hidden-found.py <opened|held-out|truth|adopt>` judges the runs `round-2`
+and `hidden-found` by the rules of "Letters hidden behind bars". `adopt` judges the runs `adopt-main` and
+`adopt` by its "adoption check". That set was scored once, on 2026-12-24.
 
 ## Layout
 

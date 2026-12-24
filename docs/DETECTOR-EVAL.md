@@ -4794,3 +4794,35 @@ One run of commit 60897ae over the opened sets, nothing tuned. **4 of the 14 sti
 no right PASS was lost. Rule 2: all 3 still pass, so the JPEG step stays for a PASS. Nothing changed on `patch-dev` and `patch-held-out`. Why the four stay was not measured.
 
 The code is reverted. **`bars-held-out` was not scored** and nothing about it is known beyond its truth. While judging, `hidden-found.py` stopped at `text-variety`, whose cases have no box; that was fixed, and no rule or count changed. All numbers: `docs/SURE-HIDDEN-FOUND-RESULT.md`.
+
+## Letters hidden behind bars: adoption check (registered 2026-12-24)
+
+**Not a new round.** Round 1 above missed its rule 1, and that result stands. Adam decided on 2026-12-24 that the 4 wrong PASSes that stay (one JPEG picture, letter size 96) are a known gap, to be named in writing, and that round 1's code may ship as a product decision **outside its registered rule 1** if this check holds. Branch `sure-hidden-found-adopt`, `main` at 3dfb054. Written before any code or run.
+
+**The code** is round 1's, unchanged: the tests ee4cc72 and 369537f and the fix 60897ae, applied again. Nothing is tuned.
+
+### Rules, all required, typed and estimated apart
+
+| Rule | Limit |
+|---|---|
+| A. `bars-held-out`, right PASSes lost | At most 0.5% for each way to give the colour |
+| B. `bars-held-out`, what changes | Only a wrong PASS that becomes CAN'T CONFIRM. Anything else that changes is reported and fails the check |
+| C. Corpus | 0 of the 42 labelled boxes and 0 of the 378 box sizes change |
+| Reported, no limit | The wrong PASSes on `bars-held-out` that are stopped |
+
+- **A right PASS** is a PASS with the code of `main` whose true verdict, committed above, is PASS. **A wrong PASS** is one whose true verdict is FAIL. **Lost** is no longer a PASS. **A change** is any difference in verdict, reason or measured numbers, at full precision. CAN'T CONFIRM must have the reason `letters_may_be_hidden`.
+- **Rule B is stricter than rule A.** One lost right PASS is within A but is not a wrong PASS, so it fails B. Both are judged as written, and both must hold. If only B fails, the result says so.
+- **Known before the run.** 323 of the boxes have bars but at most 5% of their background fails, so their true verdict is PASS. The check looks at thickness, not at how much is hidden, so it can stop such a PASS. That would count against A and B. They are counted in A and also reported apart from the pictures without bars.
+- **The 2% limit of round 1's rule 3 is not used.** Its counts are reported.
+
+**The 16 opened sets are not run again,** because the code is identical to round 1. This is checked with `git diff 60897ae -- crates`, which must be empty. Round 1's numbers stand for them: 137,704 checks, 58 changed (29 typed, 29 estimated), every one a wrong PASS to CAN'T CONFIRM, 0 right PASSes lost (`docs/SURE-HIDDEN-FOUND-RESULT.md`).
+
+**Order.** This text and the judging script (`tools/detector-eval/hidden-found.py adopt`); the code of round 1; `bars-held-out` scored once with the code of `main` and once with the change, on the pictures and the truth already committed above; then the corpus. Sweep F and Adam's local pictures are not opened.
+
+**Then.** If every rule holds, the code stays and `docs/DECISIONS.md` records the decision and the gap. If one fails, the code is reverted, the work stops and all 14 stay a known gap.
+
+### Result of the adoption check (2026-12-24): every rule holds, so the code stays
+
+**A:** 0 of 2,600 right PASSes lost typed, 0 of 2,560 estimated. **B:** nothing changed in 10,240 checks. **C:** 0 of 42 and 0 of 378 changed, typed and estimated. **Reported:** 0 of 51 typed wrong PASSes on `bars-held-out` were stopped; with an estimated colour there were none to stop.
+
+So the held-out set shows that the fix does no harm, and gives no evidence that it helps. What it is known to stop is on opened sets only (round 1). Why it did not fire on the 51 was not measured. `bars-held-out` is now open. All numbers: `docs/SURE-HIDDEN-FOUND-ADOPT-RESULT.md`.

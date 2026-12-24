@@ -1,9 +1,10 @@
 """Judge the rules of "Letters hidden behind bars" in docs/DETECTOR-EVAL.md.
 
-Usage: python3 hidden-found.py <opened|held-out|truth>
+Usage: python3 hidden-found.py <opened|held-out|truth|adopt>
 Run from the repository root. Reads two runs of `cargo eval-detect --two-lines <run> <set ...>`:
 `round-2`, which has the core of `main`, and `hidden-found`. `truth` counts the drawn boxes of
-`bars-held-out` and reads no result. Nothing here is a choice.
+`bars-held-out` and reads no result. `adopt` judges the runs `adopt-main` and `adopt` by "adoption
+check" in the same file, with the corpus of `round-2`. Nothing here is a choice.
 """
 
 import importlib.util
@@ -50,9 +51,9 @@ def key(row):
     return row["name"], row["file"], row["box"], row["given"]
 
 
-def pairs(name):
+def pairs(name, runs=("round-2", "hidden-found")):
     """Every check with the code of `main` and with the change."""
-    before, after = (json.loads((RUNS / run / f"{name}.json").read_text()) for run in ("round-2", "hidden-found"))
+    before, after = (json.loads((RUNS / run / f"{name}.json").read_text()) for run in runs)
     assert len(before) == len(after)
     for old, new in zip(before, after):
         assert key(old) == key(new)
@@ -229,8 +230,53 @@ def truth():
     print("usual stroke:", {f"{c['font']} {c['size']}": c["usual_stroke"] for c in cases})
 
 
+def verdict(row):
+    return row["status"], row["reason"], row["numbers"]
+
+
+def adopt():
+    """The adoption check: rules A and B on `bars-held-out`, C on the corpus."""
+    both, cases = pairs("bars-held-out", ("adopt-main", "adopt")), drawn("bars-held-out")
+    kind = lambda row: kind_of(cases[row["name"], row["box"]])
+    assert len(both) == 2 * 2 * len(cases)
+    for given in COLOURS:
+        own = [p for p in both if p[0]["given"] == given]
+        right = [p for p in own if p[0]["status"] == "pass" and not p[0]["truth_fails"]]
+        rule(f"A, {given}", sum(new["status"] != "pass" for _, new in right), len(right), 0.5)
+        for part in ("no bars", "bars, 5% or less fails"):
+            rows = [p for p in right if kind(p[0]) == part]
+            print(f"         {part}, lost:", share(sum(new["status"] != "pass" for _, new in rows), len(rows)))
+        changed = [(old, new) for old, new in own if verdict(old) != verdict(new)]
+        wanted = [
+            (old, new)
+            for old, new in changed
+            if old["status"] == "pass"
+            and old["truth_fails"]
+            and verdict(new) == ("unverified", FIRED, old["numbers"])
+        ]
+        other = [p for p in changed if p not in wanted]
+        say(f"B, {given}", f"{len(changed)} changed, {len(other)} not a wrong PASS stopped", not other)
+        moves = Counter((kind(old), old["file"], old["status"], new["status"], new["reason"]) for old, new in other)
+        for move, count in moves.most_common(12):
+            print("        ", count, *move)
+        wrong = [p for p in own if p[0]["status"] == "pass" and p[0]["truth_fails"]]
+        print(f"report {given}: wrong PASSes stopped {share(len(wanted), len(wrong))}")
+        for part in ("hidden area, far thicker", "hidden area, thin bars"):
+            rows = [p for p in own if kind(p[0]) == part]
+            print(f"         {part}: {passes(rows)} of {len(rows)} pass, on main and now")
+    both = pairs("corpus", ("round-2", "adopt"))
+    for given in COLOURS:
+        for name, whole in (("labelled", 42), ("sizes", 378)):
+            own = [p for p in both if p[0]["given"] == given and (p[0]["box"] == "labelled") == (name == "labelled")]
+            assert len(own) == whole
+            changed = sum(verdict(old) != verdict(new) for old, new in own)
+            say(f"C, {given}, {name}", f"{changed} of {whole} changed", not changed)
+
+
 if sys.argv[1] == "truth":
     truth()
+elif sys.argv[1] == "adopt":
+    adopt()
 else:
     opened() if sys.argv[1] == "opened" else held_out()
     print("every rule holds" if all(results) else f"{results.count(False)} rules missed")
