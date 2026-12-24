@@ -5129,6 +5129,20 @@ does better (292 of 320) than the neat one (223 of 320). Of the 45 "should FAIL"
 estimate never gets a verdict, so a run would prove nothing. The 4 outlined corpus images have no hand answers written down, and the registered text wants those first. Test 4b without its shadow (not ticked) was checked: its
 result is FAIL, and every number is the same with the code from before option C, with the colour typed and estimated.
 
+**Decided by Adam (2026-12-24), before any real picture is run:**
+
+- **FAIL is not shipped.** It missed rule 2, and decision 5 allows PASS alone. Option C's PASS is the only part carried forward.
+- **Settings for rule 5.** The boxes are those of the saved areas files. The tick and the colour are set in the run, and no file is changed.
+
+| Picture | Ticked | Colour | Hand answer |
+|---|---|---|---|
+| Test 3, outlined | yes | `#f9f9f9` | PASS (without the outline 0.74% of the background near the letters fails) |
+| Test 4, shadow | yes | `#ffd400` | PASS |
+| Test 4b, shadow | yes | `#f7f7f7` | CAN'T CONFIRM |
+| Test 4b, no shadow | no | as saved | none; the same result as `main` |
+
+- **The 4 outlined corpus images** (9 lines) wait for a hand answer for each line. Then rule 5 is run once, on everything.
+
 **Stop.** Part F missed a rule, so nothing more is tried. Round 2, the last one, needs its own registered text and a new held-out set with two new text-free photos. The check stays out of the page and WASM.
 
 ## A typed gradient compared with the next word (pre-registered 2026-12-24)

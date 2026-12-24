@@ -299,7 +299,7 @@ In full in [DETECTOR-EVAL.md](DETECTOR-EVAL.md), "Text with an outline, shadow o
 | 6. Verdicts for an estimated colour | 0 | 0 |
 | Wide group: wrong PASSes, reported only | 52 of 144, all solid outlines | 48 of 144, all solid outlines |
 
-- **FAIL (part F) does not hold.** By decision 5, PASS can then ship alone.
+- **FAIL (part F) does not hold and is not shipped** (Adam, 2026-12-24, by decision 5). Option C's PASS is the only part carried forward.
 - **PASS (part P) holds so far** and still needs rule 5. Zero wrong PASSes over about 200 pictures still allows a true rate of up to about 1.5%.
 - **Decision 8 matters for PASS:** an outline half a letter high gives a PASS although the text fails against the picture without it.
 - Nothing is wired into the page or WASM, and part 2 of the decision text stays out of `docs/DECISIONS.md`.
