@@ -57,3 +57,6 @@ and `hidden-found` by the rules of "Letters hidden behind bars". `adopt` judges 
 - `download-models.sh`: the pinned model download with a SHA-256 check.
 - `models/`: the downloaded model (gitignored).
 - `out/`: generated diagnostic pages (gitignored).
+
+`effect-cases.py <photo folder> target/detector-eval/effect-dev tools/detector-eval/truth/effect-dev.csv` draws `effect-dev`
+(text with an outline, shadow or glow) and writes its truth. The two stock photos and the pictures are never committed.

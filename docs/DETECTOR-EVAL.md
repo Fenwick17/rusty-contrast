@@ -4924,3 +4924,50 @@ Four stock photos with no text on them. They stay outside the repo and are never
 - **Nothing is changed after a result:** no constant, rule, picture or truth value. A wrong truth is handled by stop condition 5.
 - **Two rounds at most.**
 - **What success would mean.** Zero wrong PASSes over about 200 pictures that should not pass means that a true rate of up to about 1.5% is still possible. The result is a tested standard, never a guarantee.
+
+### Clarification (2026-12-24, before any picture was drawn)
+
+Approved by Adam. It settles what the registered text left open. **No registered constant, count or rule changes.** Before this was written, the script was run without
+saving pictures, to check that the photos hold enough places and that the counts are right. It works out the truth from the layers; no checker was run.
+
+| Point | Settled as |
+|---|---|
+| Strong and weak on each background | Two dark backgrounds (the night city, and the generated water drawn dark) and two bright ones (the bright building, and pale clouds). Light text is strong on the dark ones and weak on the bright ones; dark text is the opposite. The rescue case is always weak |
+| Brightness of the generated backgrounds | At least 98% of the water is under relative luminance 0.10. At least 98% of the clouds is over 0.25. **`effect-held-out` follows the same rule** |
+| Place in a photo | A random place, from the recorded seed, among those where S1 is at most 2% (strong) or over 12% (weak). The generated backgrounds follow the same rule |
+| Letter height | The drawn pixels of the tallest letter cover exactly 28, 48 or 96 rows. The word has no descenders |
+| "The first `D` px round the letters" | Distances 1 to `D`. A pixel with any letter in it counts as letter |
+| Outline width | Normal 0.08 `H` (2, 4 and 8 px). Thin is 1 or 2 px in turn. Thick is 0.12 `H` (3, 6 and 12 px) |
+| Shadow and glow | Shadow: moved 0.06 `H` right and down, blur 0.04 `H`. Glow: grown 0.06 `H`, blur 0.06 `H`. Both have 80% strength. The script stops if an effect never covers half of a pixel |
+| Effect type in two cases | Rescue: outline, shadow and glow in turn. Background's colour: outline and glow in turn, in the median colour round the text |
+| Traps | 48 of the 384 pictures, 16 of each kind, in place of ordinary ones. "Background in the fill's colour" means that the fill is the median colour of the background round the text |
+| "Pale" in the traps | A **pale picture** has a median relative luminance of at least **0.30** round the text (white text has at most 3:1 there). **Pale text** and a **pale glow** each have at least **0.50** |
+| S4, "the effect as drawn" | The pixel as it appears in the picture before the letters are added, not the effect's pure colour. The other reading changes the answer of one picture, `shadow-heavy-28-building` |
+| Near the limit | A share over 2% and under 12% |
+| Wide effects | 48 pictures: one per font, height and background, with outline, shadow and glow in turn. Outline 0.5 `H`. Shadow moved 0.42 `H`, blur 0.04 `H`. Glow grown 0.25 `H`, blur 0.125 `H`. All reach 0.5 `H`, counting two blurs. Same boxes and formats: 288 checks on top of the 2,304 |
+| Boxes | As in `shadow-cases.py`: neat is 4 px round the text, grown is a quarter of the text height, moved is neat moved down by 15% of the text height. The truth is the same for all three, and for PNG and JPEG |
+
+**What the result covers.** The main groups avoid 2% to 12% by construction: S1 is never in that range. S2 and S3 fall where they fall, and a picture with either in the range goes to the
+near-limit group. So the result covers pictures that are **not near the limit**. The near-limit group is reported as it falls, and no extra pictures are drawn for it.
+
+**Choices for `effect-dev`** (the held-out set uses others). Seed 1224. The word is "Bread". Light text `#ffffff` and `#fff3c4`, dark text `#000000` and `#1a1030`. Dark effects `#000000`
+and `#101828`, light effects `#ffffff` and `#fff8e0`, pale glows `#d8d8d8` and `#ecdcb0`. Pictures are 960 by 540 px. The fonts are installed on the machine, all under the SIL Open Font
+License 1.1, and no font file is committed: Liberation Sans Bold, Fira Sans Regular, Noto Serif Regular and Noto Sans Black.
+
+### The development set as drawn (2026-12-24, nothing scored)
+
+`tools/detector-eval/effect-cases.py` drew it, and the truth is `tools/detector-eval/truth/effect-dev.csv`: one row per picture, box and format. The counts match the registered ones:
+384 pictures and 2,304 checks, plus 48 wide pictures and 288 checks. Each case has 48 pictures, half of them weak (all of them in the rescue case), and there are 16 traps of each kind.
+
+| Group (pictures) | Should PASS | Should FAIL | Should be CAN'T CONFIRM | All |
+|---|---|---|---|---|
+| Main | 160 | 34 | 180 | 374 |
+| Near the limit | 0 | 0 | 10 | 10 |
+| Wide, reported only | 24 | 0 | 24 | 48 |
+
+The 34 that should FAIL are 24 with an effect in the background's colour, 8 pale glows on a pale picture, `shadow-heavy-28-building`, and `thin-outline-regular-96-night` (a trap whose 1 px outline
+is itself too close to the fill).
+
+**Check by arithmetic.** A separate script, sharing no code with the generator, worked out the values again for 27 pictures (3 per case and 3 wide) from the saved PNG and the source photos: the typical ratio
+and failing share at 3 px and at the last ring, S3, and S1 on the photos. **No mismatch.** On 6 of them ring 3 is mostly pure outline, so its ratio follows from two colours alone (white on
+black gives 21:1). The answers of all 432 pictures follow the registered rule. S2 and S4 were not worked out a second time. No picture was opened to look at it.
