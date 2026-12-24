@@ -866,6 +866,9 @@ fn check_gradient(
     if text.tallest_letter_px < TALLEST_LETTER_PX {
         return nothing(AreaReason::GradientTextTooSmall, tallest);
     }
+    let not_matched: Vec<bool> = (mask.copy_pixels())
+        .map(|index| text.not_matched[index])
+        .collect();
     let found = on_area(text.found, mask);
     let mut checked = measure_found(frame, mask, area, &found, config)?;
     checked.result.finding.seen_gradient = Some(text.seen);
@@ -874,6 +877,11 @@ fn check_gradient(
         return Some(checked.outlined());
     }
     let checked = about_given(&found, checked, area, config);
+    if checked.result.finding.status == Status::Fail
+        && fails_for_letters_only(frame, mask, area, &found, &not_matched, config)
+    {
+        return Some(checked.unverified(AreaReason::TextNotSeparated));
+    }
     if checked.result.finding.status != Status::Pass {
         return Some(checked);
     }
@@ -888,6 +896,30 @@ fn check_gradient(
     } else {
         checked
     })
+}
+
+/// Whether an area that fails would not fail without the letters that did not
+/// match its gradient. They were measured as background, and are never simply
+/// left out, because a shape like that can be a real thing behind the text.
+fn fails_for_letters_only(
+    frame: &Frame,
+    mask: &AreaMask,
+    area: &FlatArea,
+    found: &FoundText,
+    not_matched: &[bool],
+    config: &FlatConfig,
+) -> bool {
+    if !not_matched.contains(&true) {
+        return false;
+    }
+    let pixels: Vec<Pixel> = (found.pixels().into_iter().zip(not_matched))
+        .map(|(pixel, &not_matched)| match pixel {
+            Pixel::Background(_) if not_matched => Pixel::Edge,
+            _ => pixel,
+        })
+        .collect();
+    measure(frame, mask, area, &pixels, config)
+        .is_some_and(|without| !without.result.finding.failed)
 }
 
 /// What the text found says about a result for a given colour.
@@ -1075,6 +1107,19 @@ impl Checked {
     }
 }
 
+impl FoundText {
+    /// What each pixel of the area is.
+    fn pixels(&self) -> Vec<Pixel> {
+        (self.text.iter().zip(&self.compare_with))
+            .map(|(&is_text, &compare_with)| match compare_with {
+                _ if is_text => Pixel::Text,
+                Some(colour) => Pixel::Background(colour),
+                None => Pixel::Edge,
+            })
+            .collect()
+    }
+}
+
 /// Measure the text found, each background pixel against the text next to it.
 fn measure_found(
     frame: &Frame,
@@ -1083,13 +1128,7 @@ fn measure_found(
     found: &FoundText,
     config: &FlatConfig,
 ) -> Option<Checked> {
-    let pixels: Vec<Pixel> = (found.text.iter().zip(&found.compare_with))
-        .map(|(&is_text, &compare_with)| match compare_with {
-            _ if is_text => Pixel::Text,
-            Some(colour) => Pixel::Background(colour),
-            None => Pixel::Edge,
-        })
-        .collect();
+    let pixels = found.pixels();
     let mut checked = measure(frame, mask, area, &pixels, config)?;
     let finding = &mut checked.result.finding;
     finding.text_colours = found.colours;
