@@ -169,7 +169,8 @@ How bad a mistake is, worst first:
 
 9. **Hidden letters.** With a typed or chosen colour, a pass becomes "CAN'T CONFIRM"
    (`letters_may_be_hidden`) when something of that colour is far thicker than the strokes
-   of the text (decision "Letters hidden by their own colour"). A shape at most 10% of the tallest
+   of the text (decision "Letters hidden by their own colour"). Since 2026-12-24 the text the finder found is checked the same way,
+   also for an estimated colour. A shape at most 10% of the tallest
    letter, such as a dot, does not count (thin fix 2a, `docs/THIN-FIX-2A-RESULT.md`).
 
 10. **Rotated areas** (`docs/ROTATION-DESIGN.md`). Core and WASM take an optional `angle` (slice
@@ -202,7 +203,8 @@ Corpus: 17 images, 42 labelled lines. "Correct" means every RGB channel within 1
 
   The rest are "CAN'T CONFIRM", have no High colour, or are right for the wrong reason. The close-lines
   gap above is a separate set and is not in this table.
-- **Known wrong verdicts and colours, not fixed:** the close-lines wrong PASS; a PASS or FAIL on
+- **Known wrong verdicts and colours, not fixed:** the close-lines wrong PASS; a wrong PASS when bars of nearly the
+  text's colour behind the letters count as strokes (4 of 14 known boxes, `docs/SURE-HIDDEN-FOUND-ADOPT-RESULT.md`); a PASS or FAIL on
   outlined text that the user did not tick; a wrong FAIL with a typed colour on hairline strokes of
   about 1.2 px and less (`docs/THIN-SWEEP.md`); three background defects with `should_panic` tests
   (`docs/BACKGROUND-AUDIT.md`); a wrong High colour on 60 px hairline text (`docs/THIN-FIX-1-RESULT.md`).

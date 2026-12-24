@@ -582,7 +582,8 @@ Method, experiment and results: "Letters hidden by their own colour" in `docs/DE
 - **The fix.** When something of the text's colour is far thicker than the text's own strokes, a
   pass becomes "can't confirm" (`letters_may_be_hidden`). Only the strokes of the same text are
   the measure, so the size of the image and the weight of the font do not matter much.
-- **Only a pass can change.** A fail stands, and estimated colours are not affected.
+- **Only a pass can change.** A fail stands, and estimated colours are not affected (since 2026-12-24 they can be: see
+  "Letters hidden behind bars that the finder took for text").
 - **Adopted outside its registered rule, by Adam.** On the held-out set it cuts wrong passes from
   7,528 to 361 and keeps 98.4% of correct passes. It misses its limits for two or four hidden
   letters (3.6%, limit 2%) and for a thin script font (88% kept, limit 95%).
@@ -770,6 +771,25 @@ Rules and results: "Two lines in one box, round 2" in `docs/DETECTOR-EVAL.md` an
 - **Not fixed.** A faint line that the finder does not see can still give a wrong pass.
 - **On the page (2026-12-24).** The result says "The box may hold part of another line of text. Draw one area for each
   line." Where it is shown and heard: `docs/TWO-LINES-WORDING.md`.
+
+## Letters hidden behind bars that the finder took for text (2026-12-24)
+
+Rules and results: "Letters hidden behind bars" and "adoption check" in `docs/DETECTOR-EVAL.md`,
+`docs/SURE-HIDDEN-FOUND-RESULT.md` and `docs/SURE-HIDDEN-FOUND-ADOPT-RESULT.md`.
+
+- **The bug.** Bars of nearly the text's colour behind the letters can be joined to the text by the finder. They are then
+  never measured, and text that is partly hidden passes.
+- **The fix.** The check of "Letters hidden by their own colour" now also looks at the text that the finder found, with the
+  same limits. A pass becomes "can't confirm" (`letters_may_be_hidden`), also for an estimated colour. A fail stands.
+- **Adopted outside its registered rule 1, by Adam.** The rule asked that none of the 14 known wrong passes stay, and 4
+  stay. The fix shipped after a second check, registered first, held: on held-out pictures and the corpus it changed
+  nothing, so it lost no right pass.
+- **What it is known to do.** On the opened sets it stopped 58 wrong passes and lost no right pass. On the held-out
+  pictures it stopped none of the 51 wrong passes with a typed colour.
+- **Known gap, wrong PASS.** One JPEG picture, `trap-script-96-solid-photo-patch` (script letters, size 96, three bars),
+  still passes with the boxes neat, tight, loose and shifted, typed and estimated. Its box `cut`, not one of the 14, does
+  too. The bars supply over a quarter of the middle lines, so they count as the usual stroke
+  (`docs/SURE-HIDDEN-FOUND-DIAGNOSIS.md`). Any picture where bars do that can pass wrongly.
 
 ## Accessibility (WCAG 2.2 AA)
 

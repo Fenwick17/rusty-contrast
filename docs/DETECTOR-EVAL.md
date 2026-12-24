@@ -4820,3 +4820,9 @@ The code is reverted. **`bars-held-out` was not scored** and nothing about it is
 **Order.** This text and the judging script (`tools/detector-eval/hidden-found.py adopt`); the code of round 1; `bars-held-out` scored once with the code of `main` and once with the change, on the pictures and the truth already committed above; then the corpus. Sweep F and Adam's local pictures are not opened.
 
 **Then.** If every rule holds, the code stays and `docs/DECISIONS.md` records the decision and the gap. If one fails, the code is reverted, the work stops and all 14 stay a known gap.
+
+### Result of the adoption check (2026-12-24): every rule holds, so the code stays
+
+**A:** 0 of 2,600 right PASSes lost typed, 0 of 2,560 estimated. **B:** nothing changed in 10,240 checks. **C:** 0 of 42 and 0 of 378 changed, typed and estimated. **Reported:** 0 of 51 typed wrong PASSes on `bars-held-out` were stopped; with an estimated colour there were none to stop.
+
+So the held-out set shows that the fix does no harm, and gives no evidence that it helps. What it is known to stop is on opened sets only (round 1). Why it did not fire on the 51 was not measured. `bars-held-out` is now open. All numbers: `docs/SURE-HIDDEN-FOUND-ADOPT-RESULT.md`.
