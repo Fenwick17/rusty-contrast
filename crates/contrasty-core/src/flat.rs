@@ -762,9 +762,11 @@ fn check_area(
     // given colour; the result is never confirmed either way.
     if area.estimated && !area.outlined {
         let found = finder.in_image(Some(area.colour), memory);
-        let two_lines = found.as_ref().is_ok_and(|found| found.two_lines);
+        let (two_lines, has_patch) =
+            (found.as_ref()).map_or((false, false), |found| (found.two_lines, found.has_patch));
+        // Only a measurement of the text found can pass here.
         let checked = check_estimated(frame, area, mask, found, one_colour, config)?;
-        return Some(checked.for_one_line(two_lines));
+        return Some(checked.for_one_line(two_lines).with_patch(has_patch));
     }
     // What stands out in the image comes first, because it sees the whole of a
     // strong gradient. It must hold the given colour, and only matters when it
@@ -784,24 +786,22 @@ fn check_area(
         })
         .and_then(|found| {
             let checked = measure_found(frame, mask, area, &found, config)?;
-            Some(about_given(&found, checked, area, config))
+            Some((about_given(&found, checked, area, config), found.has_patch))
         });
-    let mut checked = match found {
-        Some(checked) => checked,
+    let (mut checked, has_patch) = match found {
+        Some(measured) => measured,
         None => {
             let plain = measure_one_colour(frame, mask, area, &one_colour, config)?;
             // Every pixel of the colour counted as text here, also any behind it.
-            if plain.result.finding.status == Status::Pass && finder.has_solid_patch(area.colour) {
-                plain.unverified(AreaReason::LettersMayBeHidden)
-            } else {
-                plain
-            }
+            let has_patch =
+                plain.result.finding.status == Status::Pass && finder.has_solid_patch(area.colour);
+            (plain.with_patch(has_patch), false)
         }
     };
     if area.outlined {
         checked = checked.outlined();
     }
-    Some(checked.for_one_line(two_lines))
+    Some(checked.for_one_line(two_lines).with_patch(has_patch))
 }
 
 fn finder_for(frame: &Frame, area: &FlatArea, config: &FlatConfig) -> TextFinder {
@@ -865,8 +865,8 @@ fn check_gradient(
     let failing = checked.result.finding.failing_pct;
     Some(if found.rejected {
         checked.unverified(AreaReason::TextNotSeparated)
-    } else if text.has_patch {
-        checked.unverified(AreaReason::LettersMayBeHidden)
+    } else if found.has_patch {
+        checked.with_patch(true)
     } else if failing > THICK_PASS_FACTOR * config.max_failing_pct {
         // Pixels that lost colour can hide a little of the background.
         checked.unverified(AreaReason::TooCloseToCall)
@@ -1038,6 +1038,17 @@ impl Checked {
         }
         self.result.finding.note = None;
         self.unverified(AreaReason::OtherTextInArea)
+    }
+
+    /// A pass is not confirmed when something with the colours of the text is
+    /// far thicker than its strokes, because letters in front of it cannot be
+    /// seen. A fail stands.
+    fn with_patch(self, has_patch: bool) -> Self {
+        if has_patch && self.result.finding.status == Status::Pass {
+            self.unverified(AreaReason::LettersMayBeHidden)
+        } else {
+            self
+        }
     }
 
     fn unverified(mut self, reason: AreaReason) -> Self {
@@ -3335,9 +3346,10 @@ mod tests {
             assert_eq!(finding.status, Status::Unverified);
             assert_eq!(finding.reason, Some(AreaReason::LettersMayBeHidden));
             assert!(!finding.failed);
-            // The rest is still measured. The luminance of 236 is 0.839, so the
-            // bar is 17.8:1 on black, and the letters more.
-            assert!((finding.worst_ratio - 17.8).abs() < 0.05);
+            // The rest is still measured. The bar lies between two strokes, and
+            // the text colour is read from what stands out most, so black is
+            // compared with 248. Its luminance is 0.9387: 19.77:1.
+            assert!((finding.worst_ratio - 19.77).abs() < 0.01);
             assert!(finding.failing_pct.abs() < f64::EPSILON);
         }
     }
@@ -3543,6 +3555,7 @@ mod tests {
             steep,
             faint: None,
             two_lines: false,
+            has_patch: false,
         }
     }
 
@@ -3582,6 +3595,7 @@ mod tests {
             steep: false,
             faint: None,
             two_lines: false,
+            has_patch: false,
         }
     }
 
