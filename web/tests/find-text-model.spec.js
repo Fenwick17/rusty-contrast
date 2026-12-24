@@ -420,6 +420,42 @@ test.describe('the find flow with a stubbed detector', () => {
     await expect(page.locator('#error')).toBeEmpty();
   });
 
+  test('after a search the page says a box may not be text', async ({ page }) => {
+    await useStubDetector(page, { status: 'ready', mode: 'boxes' });
+    await loadImage(page, photoFixturePath, '400x200');
+    const prompt = page.locator('#not-text');
+    await expect(prompt).toBeHidden();
+    await findText(page);
+    await expect(prompt).toBeVisible();
+    await expect(prompt).toHaveText(
+      'Is any box not text? The search can also box other things, such as windows or doors. Delete any box that is not text, or it will count in the result.',
+      { useInnerText: true },
+    );
+    // Next to the other question, and both stay while the user acts on them.
+    await expect(page.locator('#missing-text + #not-text')).toHaveCount(1);
+    await areaItem(page, 0).getByRole('button', { name: 'Delete Area 1' }).click();
+    await expect(page.locator('#area-list > li')).toHaveCount(1);
+    await expect(prompt).toBeVisible();
+    await expect(page.locator('#missing-text')).toBeVisible();
+
+    // A new image has not been searched yet.
+    await loadImage(page, textRowsFixturePath, '400x200');
+    await expect(prompt).toBeHidden();
+    await expect(page.locator('#missing-text')).toBeHidden();
+  });
+
+  test('areas drawn by hand do not ask whether a box is text', async ({
+    page,
+  }) => {
+    await useStubDetector(page, { status: 'ready', mode: 'boxes' });
+    await loadImage(page, textRowsFixturePath, '400x200');
+    await addArea(page);
+    await waitForChecks(page);
+    await expect(page.locator('#area-list > li')).toHaveCount(1);
+    await expect(page.locator('#not-text')).toBeHidden();
+    await expect(page.locator('#missing-text')).toBeHidden();
+  });
+
   test('works with the keyboard only', async ({ page }) => {
     await useStubDetector(page, { status: 'ready', mode: 'boxes' });
     await page.setViewportSize({ width: 1000, height: 900 });
@@ -489,6 +525,7 @@ test.describe('the find flow with a stubbed detector', () => {
       'No text found. That does not mean the image passes: add areas yourself where there is text.',
     );
     await expect(page.locator('#missing-text')).toBeVisible();
+    await expect(page.locator('#not-text')).toBeVisible();
     await expect(findButton(page)).toBeFocused();
     await expect(page.locator('#status-badge')).not.toContainText('PASS');
   });

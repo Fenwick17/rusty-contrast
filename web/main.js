@@ -109,6 +109,7 @@ const areaList = document.getElementById('area-list');
 const areasEmpty = document.getElementById('areas-empty');
 
 const missingText = document.getElementById('missing-text');
+const notText = document.getElementById('not-text');
 const addMissingButton = document.getElementById('add-missing-text');
 const estimateNote = document.getElementById('estimate-note');
 const outlineNote = document.getElementById('outline-note');
@@ -1736,6 +1737,7 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
   renderBoxes({ skipLabels: skipBoxLabels });
   renderHandles();
   missingText.hidden = !state.searched;
+  notText.hidden = !state.searched;
   outlineNote.hidden = state.areas.length === 0;
   estimateNote.hidden = !state.areas.some((area) => area.colourEstimated);
   updateCanvasLabel();

@@ -68,7 +68,22 @@ test('found lines have no accessibility violations', async ({ page }) => {
   await findText(page);
 
   await expect(page.locator('#missing-text')).toBeVisible();
+  await expect(page.locator('#not-text')).toBeVisible();
   await expectNoViolations(page, 'find text model suggestions');
+
+  // The questions under the image, on a narrow screen and in a wider font.
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.addStyleTag({
+    content: '* { font-family: "DejaVu Sans", sans-serif !important; }',
+  });
+  await page.setViewportSize({ width: 320, height: 800 });
+  await expectNoViolations(page, 'find text model suggestions, dark at 320 px');
+  const overflow = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
 });
 
 test('the no-text model state has no accessibility violations', async ({
