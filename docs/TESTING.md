@@ -1300,6 +1300,11 @@ announcement, that confirming gives the same report as typing the hex, and that 
 outline keeps its own message. Every new state is checked with axe. Run them with
 `cargo web-test explain-results`.
 
+`web/tests/cant-confirm-reasons.spec.js` draws white bars on `#767676` (4.54:1, published). It checks the
+two messages of `docs/CANT-CONFIRM-WORDING.md`, that a larger box does give the typed colour a result, the
+keyboard, axe and 320 px in the wider DejaVu Sans, and that statuses and ratios are as they were
+before the wording changed.
+
 `web/tests/thin-fail-note.spec.js` draws thin letters that darken from top to bottom, so only the
 last rows fail, and checks the note under the FAIL reason: its words, the row's description, that
 it is never announced, when it goes, axe and 320 px.

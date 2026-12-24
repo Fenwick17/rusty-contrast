@@ -694,7 +694,7 @@ the outline policy are unchanged.
 - **A typed colour over the text-share limit says why** (2026-12-18). When a pass becomes
   unverified only because the colour covers more of the box than `max_text_share`, the row
   says: "This colour covers more than 40% of the box, so it may be the background, not the
-  text. Draw the box a little larger, or check the colour." The limit is the report's
+  text. Draw the box a little larger, or check the colour." (reworded 2026-12-24, below). The limit is the report's
   (`settings.max_text_share`, added to the report settings for this; schema version 1, additive)
   and is shown as set. It is shown only for status `unverified`, reliability `low`, no reason
   code and a share above the limit; the core warning is unchanged. The advice was checked
@@ -702,6 +702,16 @@ the outline policy are unchanged.
   text colour and raises that of a background colour, so it cannot turn a background into a
   pass. Narrow screens use 0.5rem gaps in the area row so the badge fits at 320 px in wide
   fonts.
+- **Each cause of CAN'T CONFIRM says what was measured** (2026-12-24, wording only). For an estimated
+  colour that is too close to call, the page gives the failing share and no longer says that setting the
+  colour gives a result: the text-share limit can stop a typed colour too. The text-share message now gives
+  the share measured and asks for a larger box that holds more of the background. The page replaces the
+  core's message; the report and the CLI keep it. Texts: `docs/CANT-CONFIRM-WORDING.md`.
+- **The 1.1 margin for estimated colours has no recorded reason** (noted 2026-12-24). `trust()` in
+  `crates/contrasty-core/src/flat.rs` confirms a pass only when at most 5% of the background is below
+  `CLOSE_FACTOR` (1.1) times the threshold. It came with gradient text on 2026-12-12 (cba171a). It guards
+  against an estimate that is slightly off, but no note says why it is 1.1 and not another number. Do not
+  read it as a tuned or tested value. Changing it needs a new registered experiment.
 - **CAN'T CONFIRM for every measured result that cannot be confirmed** (2026-12-18). A result
   the core marks `unverified` (text-share limit, background too close, no matching pixels) now
   reads CAN'T CONFIRM, as estimated colours already did: the row badge and its name, the

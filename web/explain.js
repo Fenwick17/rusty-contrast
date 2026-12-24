@@ -43,6 +43,26 @@ export function formatRatio(value) {
 }
 
 /**
+ * A percentage with two decimals. One just over the limit can round to it, such
+ * as 5.004 to 5.00, and would then read as within the limit.
+ */
+function shareOf(percent, limit) {
+  const rounded = percent.toFixed(2);
+  if (percent > limit && Number(rounded) <= limit) {
+    return `just over ${plainNumber(limit)}%`;
+  }
+  return percent > 0 && rounded === '0.00' ? 'under 0.01%' : `${rounded}%`;
+}
+
+/** How much of the background fails, and how much may. */
+function failingShare(percent, { threshold, max_failing_pct: limit }) {
+  return (
+    `${shareOf(percent, limit)} of the background next to the text ` +
+    `is below ${plainNumber(threshold)}:1 (at most ${plainNumber(limit)}% may be).`
+  );
+}
+
+/**
  * Why an area failed, or null when it did not fail on its failing share.
  *
  * The core fails an area when its failing share is more than the limit, so the
@@ -60,18 +80,7 @@ export function failReason(areaResult, settings) {
   ) {
     return null;
   }
-  // A share just over the limit can round to it, such as 5.004 to 5.00, and
-  // would then read as within the limit.
-  const rounded = areaResult.failing_pct.toFixed(2);
-  const share =
-    Number(rounded) > settings.max_failing_pct
-      ? `${rounded}%`
-      : `just over ${plainNumber(settings.max_failing_pct)}%`;
-  return (
-    `FAIL: ${share} of the background next to the text ` +
-    `is below ${plainNumber(settings.threshold)}:1 ` +
-    `(at most ${plainNumber(settings.max_failing_pct)}% may be).`
-  );
+  return `FAIL: ${failingShare(areaResult.failing_pct, settings)}`;
 }
 
 /** Shown under the reason when very thin text fails by a little. */
@@ -102,10 +111,36 @@ export function textShareReason(areaResult, settings) {
   ) {
     return null;
   }
+  const limit = settings.max_text_share * 100;
   return (
-    `This colour covers more than ${plainNumber(settings.max_text_share * 100)}% of the box, ` +
+    `This colour covers ${shareOf(areaResult.text_share * 100, limit)} of the box ` +
+    `(at most ${plainNumber(limit)}% may be covered), ` +
     'so it may be the background, not the text. ' +
-    'Draw the box a little larger, or check the colour.'
+    'Draw the box larger so it holds more of the background, or check the colour.'
+  );
+}
+
+/**
+ * Why an estimated colour is too close to call, or null. The report's own
+ * message says that setting the colour gives a result, which the text-share
+ * limit can prevent. A typed gradient keeps the report's message: its colours
+ * are not an estimate.
+ */
+function tooCloseReason(areaResult, settings) {
+  if (areaResult?.reason !== 'too_close_to_call' || areaResult.gradient) {
+    return null;
+  }
+  // With no failing pixel, only the core's margin just above the threshold can
+  // have stopped the result, and it allows the same share as the failing limit.
+  const measured =
+    areaResult.failing_pct === 0
+      ? `None of the background next to the text is below ${plainNumber(settings.threshold)}:1, ` +
+        `but more than ${plainNumber(settings.max_failing_pct)}% of it is only just above.`
+      : failingShare(areaResult.failing_pct, settings);
+  return (
+    `${measured[0].toUpperCase()}${measured.slice(1)} ` +
+    'The text colour is estimated from the image, so this is too close to call. ' +
+    'Increase the contrast a little, or check the text by eye.'
   );
 }
 
@@ -161,13 +196,13 @@ export function hasNumbers(areaResult) {
  * The message for a result that cannot be confirmed. The report names the one
  * colour it was given; beside a gradient that would be a second, wrong answer.
  */
-export function unconfirmedMessage(areaResult, { gradient = false } = {}) {
+export function unconfirmedMessage(areaResult, { gradient = false, settings } = {}) {
   if (areaResult?.reason === 'looks_outlined') {
     return LOOKS_OUTLINED_MESSAGE;
   }
-  const otherLine = otherLineReason(areaResult);
-  if (otherLine) {
-    return otherLine;
+  const ownReason = otherLineReason(areaResult) ?? tooCloseReason(areaResult, settings);
+  if (ownReason) {
+    return ownReason;
   }
   return gradient
     ? areaResult?.message?.replace(/the text colour #[0-9a-f]{6}/, 'the gradient')
