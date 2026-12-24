@@ -137,7 +137,7 @@ def hidden(name, both, is_hidden):
 def opened():
     for name in SETS:
         both = pairs(name)
-        cases = drawn(name)
+        cases = drawn(name) if name in GRADIENTS + list(SHADOWS) else {}
         case = lambda row: cases[row["name"], row["box"]]
         if name == "gradient-large-held-out":
             the_14(both)
