@@ -768,6 +768,8 @@ Rules and results: "Two lines in one box, round 2" in `docs/DETECTOR-EVAL.md` an
 - **The cost.** About half of the right passes and a third of the right fails become "can't confirm" when the box holds part of
   a second line. The advice, one area for each line, is right there too.
 - **Not fixed.** A faint line that the finder does not see can still give a wrong pass.
+- **On the page (2026-12-24).** The result says "The box may hold part of another line of text. Draw one area for each
+  line." Where it is shown and heard: `docs/TWO-LINES-WORDING.md`.
 
 ## Accessibility (WCAG 2.2 AA)
 

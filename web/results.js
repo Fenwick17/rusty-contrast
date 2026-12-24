@@ -15,6 +15,7 @@ import {
   gradientRange,
   hasNumbers,
   notMeasuredMessage,
+  otherLineReason,
   textShareReason,
   unconfirmedMessage,
 } from './explain.js';
@@ -277,6 +278,7 @@ const CANNOT_CONFIRM = new Set([
   'text_not_separated',
   'looks_outlined',
   'letters_may_be_hidden',
+  'other_text_in_area',
   'gradient_not_matched',
   'gradient_reversed',
   'gradient_text_too_small',
@@ -367,6 +369,8 @@ function areaFailReason(report, area, areaResult) {
  * fail or a typed colour over the text-share limit, the reason. A fail can have
  * a note under its reason. The typical contrast is the middle value, so it is
  * labelled "typical" and a FAIL beside a ratio above the threshold is explained.
+ * The reason for a box with two lines is in the result, so here it only
+ * describes the row's button for a screen reader.
  */
 export function renderAreaRow(row, { report, index, area }) {
   const areaResult = report?.areas?.[index];
@@ -377,13 +381,13 @@ export function renderAreaRow(row, { report, index, area }) {
     measured ? formatRatio(areaResult.median_ratio) : '',
   );
   setBadge(row.querySelector('.badge'), areaStatus(area, areaResult));
-  setRowText(
-    row,
-    '.area-reason',
+  const shown =
     measured &&
-      (areaFailReason(report, area, areaResult) ||
-        textShareReason(areaResult, report?.settings)),
-  );
+    (areaFailReason(report, area, areaResult) ||
+      textShareReason(areaResult, report?.settings));
+  setRowText(row, '.area-reason', shown || (measured && otherLineReason(areaResult)), {
+    visible: Boolean(shown),
+  });
   setRowText(row, '.area-fail-note', measured && failNote(areaResult));
 }
 
@@ -391,11 +395,11 @@ export function renderAreaRow(row, { report, index, area }) {
  * Set or hide a paragraph under an area's row. It describes the row's button
  * even while hidden, so it is emptied as well.
  */
-function setRowText(row, selector, text) {
+function setRowText(row, selector, text, { visible = true } = {}) {
   const paragraph = row.closest('li')?.querySelector(`:scope > ${selector}`);
   if (paragraph) {
     setText(paragraph, text || '');
-    paragraph.hidden = !text;
+    paragraph.hidden = !text || !visible;
   }
 }
 
@@ -553,6 +557,10 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
   const reason = areaFailReason(report, area, areaResult);
   if (reason) {
     content.push(textNode('area-fail-reason', reason));
+  }
+  const otherLine = otherLineReason(areaResult);
+  if (otherLine) {
+    content.push(textNode('area-other-line', otherLine));
   }
   if (area.colourEstimated) {
     content.push(textNode('area-estimated', 'Colour estimated from the image.'));

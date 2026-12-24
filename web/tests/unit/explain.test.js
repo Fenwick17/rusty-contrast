@@ -17,6 +17,7 @@ import {
   gradientWords,
   hasNumbers,
   notMeasuredMessage,
+  otherLineReason,
   textShareReason,
   unconfirmedMessage,
 } from '../../explain.js';
@@ -447,4 +448,24 @@ test('a gradient that is not matched also says what the box may cover', () => {
   for (const reason of ['gradient_reversed', 'gradient_text_too_small']) {
     assert.equal(notMeasuredMessage({ reason, message: 'Not measured.' }), 'Not measured.');
   }
+});
+
+const OTHER_LINE =
+  'The box may hold part of another line of text. Draw one area for each line.';
+
+test('a box that may hold another line says to draw one area for each line', () => {
+  const result = { status: 'unverified', reason: 'other_text_in_area', message: 'Core text.' };
+  assert.equal(otherLineReason(result), OTHER_LINE);
+  assert.equal(unconfirmedMessage(result), OTHER_LINE);
+  assert.equal(unconfirmedMessage(result, { gradient: true }), OTHER_LINE);
+  assert.equal(hasNumbers({ ...result, median_ratio: 21 }), true);
+  assert.equal(textShareReason({ ...OVER_LIMIT, ...result }, SHARE_SETTINGS), null);
+});
+
+test('no other result says that the box may hold another line', () => {
+  for (const reason of ['letters_may_be_hidden', 'text_not_separated', 'looks_outlined']) {
+    assert.equal(otherLineReason({ status: 'unverified', reason }), null);
+  }
+  assert.equal(otherLineReason({ status: 'pass' }), null);
+  assert.equal(otherLineReason(undefined), null);
 });
