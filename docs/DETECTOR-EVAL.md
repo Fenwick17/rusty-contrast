@@ -4987,3 +4987,17 @@ No registered constant, count or rule changes, and nothing had been scored. The 
 | Wide, reported only | 24 | 0 | 24 | 48 |
 
 So the FAIL part rests on **33** pictures: 24 with an effect in the background's colour, 8 pale glows on a pale picture, and `thin-outline-regular-96-night`.
+
+### How round 1 is built (2026-12-24, before the code and before any scoring)
+
+This changes no constant, count or rule. It says how the registered text meets decisions that already hold, where [DECISIONS.md](DECISIONS.md) wins.
+
+- **"Today's pooled measure"** is the result that the same area gets today without the tick. It passes only when that result is PASS, so the text-share limit, a patch that may hide
+  letters, steep text and two lines block a PASS there already. A PASS also needs clean text from the finder: one colour, nothing dropped, not steep, no patch.
+- **FAIL has the two registered conditions and no more,** except where a standing decision already stops every FAIL: steep text, two lines in one box, and no pixel in the text colour. The text-share limit and a patch
+  block only a PASS, as they do today. So the pooled measure does not have to fail.
+- **Every ring needs enough pixels,** for a PASS and for a FAIL. With one ring too sparse the answer is CAN'T CONFIRM, "not enough picture to see".
+- **The rings count every pixel,** also those in the text colour outside the letters. The message of option A leaves some out; this check does not.
+- **The median of ring `D`** is the middle value of each channel, as everywhere in the finder.
+- **An estimated colour** gives CAN'T CONFIRM before anything is measured.
+- **Reach.** It is a function of its own in `effect.rs` that only the tests and the evaluation tool call. `analyse_flat`, the page, WASM and the CLI do not use it.
