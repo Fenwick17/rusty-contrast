@@ -412,7 +412,10 @@ before making any conformance statement.
 - [ ] A failing area's row reads its reason as a description; "Confirm this colour"
   moves to the colour field and announces the confirmed colour once.
 - [ ] A CAN’T CONFIRM row for a typed colour over the text-share limit reads "This colour
-  covers more than 40% of the box..." as its description, after the name.
+  covers 56.25% of the box (at most 40% may be covered)..." as its description, after the name.
+- [ ] A CAN’T CONFIRM result for an estimated colour close to the limit reads "None of the
+  background next to the text is below 4.5:1..." or "4.20% of the background..." in the open
+  result, and does not announce it. Both texts: [CANT-CONFIRM-WORDING.md](CANT-CONFIRM-WORDING.md).
 
 ### 200% zoom
 

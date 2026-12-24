@@ -222,8 +222,8 @@ test('at 320 px the confirm button fits without sideways scroll', async ({
 const SHARE_FIXTURE = 'tests/fixtures/generated/flat_white_text_on_e8e8e8_400x200.png';
 const SHARE_BOX = { x: 0, y: 0, width: 400, height: 200, colour: '#ffffff' };
 const SHARE_REASON =
-  'This colour covers more than 40% of the box, so it may be the background, not the text. ' +
-  'Draw the box a little larger, or check the colour.';
+  'This colour covers 56.25% of the box (at most 40% may be covered), so it may be the background, not the text. ' +
+  'Draw the box larger so it holds more of the background, or check the colour.';
 
 async function addOverShareArea(page) {
   await loadImage(page, path.join(repoRoot, SHARE_FIXTURE), '400x200');

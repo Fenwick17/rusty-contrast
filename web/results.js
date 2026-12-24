@@ -513,7 +513,10 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
   const nodes = [];
   if (cannotConfirm(areaResult)) {
     nodes.push(
-      textNode('area-unconfirmed', unconfirmedMessage(areaResult, { gradient })),
+      textNode(
+        'area-unconfirmed',
+        unconfirmedMessage(areaResult, { gradient, settings: report.settings }),
+      ),
     );
     if (canConfirmColour(area, areaResult)) {
       nodes.push(

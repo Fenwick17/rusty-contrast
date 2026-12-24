@@ -63,6 +63,10 @@ test('failReason shows the limit as the user set it', () => {
 });
 
 test('failReason says "just over" when the share rounds to the limit', () => {
+  assert.match(
+    failReason({ status: 'fail', failing_pct: 0.004 }, { threshold: 4.5, max_failing_pct: 0 }),
+    /^FAIL: just over 0% /,
+  );
   // 5.004 rounds to 5.00, which is not more than 5, so the number would read
   // as within the limit.
   assert.equal(
@@ -122,6 +126,55 @@ test('other reasons keep the message from the report', () => {
   );
 });
 
+const TOO_CLOSE = { status: 'unverified', reason: 'too_close_to_call', message: 'core text' };
+const TOO_CLOSE_ADVICE =
+  ' The text colour is estimated from the image, so this is too close to call. ' +
+  'Increase the contrast a little, or check the text by eye.';
+
+test('too close to call with nothing failing says so', () => {
+  // Only the margin for estimated colours can stop a result with no failing pixel.
+  assert.equal(
+    unconfirmedMessage({ ...TOO_CLOSE, failing_pct: 0 }, { settings: SETTINGS }),
+    'None of the background next to the text is below 4.5:1, but more than 5% of it is only just above.' +
+      TOO_CLOSE_ADVICE,
+  );
+});
+
+test('too close to call with some failing gives the share and the limit', () => {
+  const start = (failing_pct, settings = SETTINGS) => {
+    const message = unconfirmedMessage({ ...TOO_CLOSE, failing_pct }, { settings });
+    assert.ok(message.endsWith(TOO_CLOSE_ADVICE));
+    return message.slice(0, -TOO_CLOSE_ADVICE.length);
+  };
+  const rest = 'of the background next to the text is below 4.5:1 (at most 5% may be).';
+  assert.equal(start(4.2), `4.20% ${rest}`);
+  assert.equal(start(12.346), `12.35% ${rest}`);
+  assert.equal(start(5.004), `Just over 5% ${rest}`);
+  assert.equal(start(0.004), `Under 0.01% ${rest}`);
+  assert.equal(
+    start(4.2, { threshold: 3, max_failing_pct: 10 }),
+    '4.20% of the background next to the text is below 3:1 (at most 10% may be).',
+  );
+});
+
+test('too close to call never promises a result from setting the colour', () => {
+  for (const failing_pct of [0, 0.004, 4.2, 12.3]) {
+    for (const gradient of [false, true]) {
+      const message = unconfirmedMessage(
+        { ...TOO_CLOSE, failing_pct },
+        { gradient, settings: SETTINGS },
+      );
+      assert.doesNotMatch(message, /core text|set the|type|get a result/);
+    }
+  }
+});
+
+test('a typed gradient that is too close keeps its own message', () => {
+  // Its colours are not an estimate, and the report asks to check them.
+  const typed = { ...TOO_CLOSE, failing_pct: 4.2, gradient: { direction: 'top_to_bottom' } };
+  assert.equal(unconfirmedMessage(typed, { settings: SETTINGS }), 'core text');
+});
+
 test('the confirm button shows only for an estimated colour that looks outlined', () => {
   const result = { reason: 'looks_outlined' };
   assert.equal(canConfirmColour({ colourEstimated: true }, result), true);
@@ -162,8 +215,8 @@ const OVER_LIMIT = {
   text_share: 0.428,
 };
 const SHARE_REASON =
-  'This colour covers more than 40% of the box, so it may be the background, not the text. ' +
-  'Draw the box a little larger, or check the colour.';
+  'This colour covers 42.80% of the box (at most 40% may be covered), so it may be the background, not the text. ' +
+  'Draw the box larger so it holds more of the background, or check the colour.';
 
 test('textShareReason explains a typed colour over the text-share limit', () => {
   assert.equal(textShareReason(OVER_LIMIT, SHARE_SETTINGS), SHARE_REASON);
@@ -178,8 +231,15 @@ test('textShareReason works when the report omits the reason', () => {
 test('textShareReason shows the limit as the user set it', () => {
   assert.equal(
     textShareReason({ ...OVER_LIMIT, text_share: 0.6 }, { max_text_share: 0.55 }),
-    'This colour covers more than 55% of the box, so it may be the background, not the text. ' +
-      'Draw the box a little larger, or check the colour.',
+    'This colour covers 60.00% of the box (at most 55% may be covered), so it may be the background, not the text. ' +
+      'Draw the box larger so it holds more of the background, or check the colour.',
+  );
+});
+
+test('textShareReason says "just over" when the share rounds to the limit', () => {
+  assert.match(
+    textShareReason({ ...OVER_LIMIT, text_share: 0.40004 }, SHARE_SETTINGS),
+    /^This colour covers just over 40% of the box \(at most 40% may be covered\)/,
   );
 });
 
