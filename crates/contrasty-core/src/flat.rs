@@ -3376,10 +3376,11 @@ mod tests {
 
     #[test]
     fn the_strokes_of_a_heavy_font_hide_nothing() {
-        // Strokes 26 wide are 13 deep, so the limit is 2.25 * 13 + 1 = 30.25.
-        // Next to strokes 8 wide they would be over it.
+        // Strokes 22 wide are 11 deep, so the limit is 2.25 * 11 + 1 = 25.75.
+        // Next to strokes 8 wide they would be over it. The text is 36% of the
+        // box, under the 40% from which nothing is confirmed.
         for area in [given(250), given(248).with_estimated_colour()] {
-            let finding = script_line((26, 78), NEARLY, 0, area);
+            let finding = script_line((22, 80), NEARLY, 0, area);
             assert_eq!((finding.status, finding.reason), (Status::Pass, None));
         }
     }
