@@ -1871,7 +1871,7 @@ mod tests {
     fn a_turned_box_leaves_out_the_same_letters() {
         // A half turn: the first row is the last, and so is the first column.
         let upright = one_letter_off();
-        let bytes: Vec<u8> = (upright.chunks_exact(4).rev().flatten().copied()).collect();
+        let bytes: Vec<u8> = (upright.as_chunks::<4>().0.iter().rev().flatten().copied()).collect();
         let area = round_bars(0, gradient(0, 100, TopToBottom));
         let area = FlatArea {
             x: WIDTH as u32 - area.x - area.width,
