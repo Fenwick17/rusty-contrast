@@ -4772,3 +4772,18 @@ without a limit.
 `main` from round 2 of "Two lines in one box" are used again, because the core is the same. Heavy jobs run with `nice -n 19`. Sweep F and Adam's local pictures are not opened.
 
 **Stop.** Nothing is tuned after a result. If a rule fails, the code is reverted, the record stays and the work stops. At most two rounds; a second needs its own registered rules and new held-out pictures.
+
+### Held-out truth, written down before scoring (2026-12-24)
+
+`bars-held-out` was drawn once with `tools/detector-eval/bars-cases.py`, after the code was committed: 640 pictures, each PNG and JPEG at quality 78, 2,560 boxes. Nothing was checked on it. SHA-256 of `cases.json`
+`cd44c7799ce160dd13ca2ba3521886c4a174ba82eb474c738348f91254a958f8`, and of all picture files joined in name order `4db79e1c641d19ef587f7687a492f8f30b61b097b7f9cf66c5d185d4e78f9b6c`.
+
+| What the box is, from the drawing alone | Boxes | With bars at most 12 levels away | True verdict | Counted in |
+|---|---|---|---|---|
+| No bars | 1,280 | | PASS | Rule 4 |
+| Hidden area, bars far thicker than the strokes | 885 | 334 | FAIL | Rule 3; typed only the other 551 |
+| Hidden area, thin bars (all in the heavy font) | 72 | 30 | FAIL | Reported |
+| Bars, but at most 5% of the background fails | 323 | 116 | PASS | Reported |
+
+Each box is checked as PNG and JPEG, so rule 3 is judged on 1,102 typed and 1,770 estimated checks: at most **22** and **35** may pass. Of the 885 boxes, 204 are in the font `thin`, 193 `regular`, 179 `oblique`, 102 `heavy` and 207 `script`. No picture without bars has any background
+under the limit. The rules are judged by `tools/detector-eval/hidden-found.py opened` and `held-out`.
