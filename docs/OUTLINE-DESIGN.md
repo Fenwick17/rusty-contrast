@@ -1,6 +1,6 @@
 # Text with an outline, shadow or glow: design
 
-Written 2026-12-24. **Option A is built** (the clearer message; see "Text that depends on its outline, shadow or glow" in [DECISIONS.md](DECISIONS.md)). Option C is not built or run. Adam answered the decisions in section 7 on 2026-12-24. Text with an effect still
+Written 2026-12-24. **Option A is built** (the clearer message; see "Text that depends on its outline, shadow or glow" in [DECISIONS.md](DECISIONS.md)). Option C is built as an experiment that the page does not use; its results are at the end of section 5. Adam answered the decisions in section 7 on 2026-12-24. Text with an effect still
 never gets a pass or a fail ("Outlined text" in [DECISIONS.md](DECISIONS.md)) unless the experiment in section 5 holds.
 
 "The effect" means the outline, shadow or glow. "The fill" is the colour of the letters. "The background" is the picture
@@ -283,6 +283,27 @@ should not PASS, zero mistakes means a true rate of up to about 1.5% (3 divided 
 6. No constant or rule changes after a result. If round 2 fails, the code is reverted, option A stays and there is no third round.
 7. Heavy jobs run with `nice -n 19`. A step that takes over 20 minutes stops and is logged in [RUN-LOG.md](RUN-LOG.md).
 
+### Results of round 1 (2026-12-24)
+
+In full in [DETECTOR-EVAL.md](DETECTOR-EVAL.md), "Text with an outline, shadow or glow". The development set chose 24 px for the smallest `H`. The held-out set was scored once.
+
+| Rule | Development set | Held-out set |
+|---|---|---|
+| 1. Wrong PASS | 0 of 1,284 | 0 of 1,260 |
+| 2. Wrong FAIL on text rescued by a solid outline (none allowed) | 0 of 624 | **2 of 594, missed** |
+| 2. Wrong FAIL, all (at most 1%) | 0 of 2,046 | 14 of 2,016 (0.69%) |
+| 3. Right PASS given (at least 60%) | 87.2% | 77.0% |
+| 3. Right FAIL given (at least 60%) | 89.9% | 77.9% |
+| 4. Existing sets and the corpus | identical | identical |
+| 5. Real pictures | not run | **not run** |
+| 6. Verdicts for an estimated colour | 0 | 0 |
+| Wide group: wrong PASSes, reported only | 52 of 144, all solid outlines | 48 of 144, all solid outlines |
+
+- **FAIL (part F) does not hold.** By decision 5, PASS can then ship alone.
+- **PASS (part P) holds so far** and still needs rule 5. Zero wrong PASSes over about 200 pictures still allows a true rate of up to about 1.5%.
+- **Decision 8 matters for PASS:** an outline half a letter high gives a PASS although the text fails against the picture without it.
+- Nothing is wired into the page or WASM, and part 2 of the decision text stays out of `docs/DECISIONS.md`.
+
 ## 6. Decision text
 
 Part 1 is approved and in `docs/DECISIONS.md`. Part 2 is not in that file, and stays out until the experiment holds.
@@ -323,5 +344,5 @@ Part 1 is approved and in `docs/DECISIONS.md`. Part 2 is not in that file, and s
 
 ## What was not done
 
-No code, test or experiment was run. The test 3 and test 4 pictures were only looked at, so the outline width is an estimate by eye. Test 4b was not
+When this design was written, no code, test or experiment had been run. The test 3 and test 4 pictures were only looked at, so the outline width is an estimate by eye. Test 4b was not
 opened; its numbers are from Adam's notes and [REAL-THUMBNAIL-TEST.md](REAL-THUMBNAIL-TEST.md). How often option C would give a verdict on real thumbnails is not known.
