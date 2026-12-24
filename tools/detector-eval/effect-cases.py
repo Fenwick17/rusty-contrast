@@ -266,9 +266,9 @@ def draw_one(task):
     s1 = failing(ratios(colour, picture[around]))
     s2 = failing(ratios(colour, finished[covered]))
     s3 = failing(ratios(colour, finished[around]))
-    s4 = failing(ratios(drawn[covered], picture[covered]))
-    # The other way to read S4: the effect's own colour instead of the drawn pixel.
-    other = failing(ratios(rgb(job["effect"]), picture[covered]))
+    # The effect's own colour, not the drawn pixel (Adam's decision, 2026-12-24).
+    s4 = failing(ratios(rgb(job["effect"]), picture[covered]))
+    other = failing(ratios(drawn[covered], picture[covered]))
 
     def answer(s4):
         if max(s1, s2, s3) <= MAX_FAILING:

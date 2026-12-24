@@ -19,6 +19,7 @@ mod colour_method_c;
 mod colour_regions;
 mod confirm_limit;
 mod edge_band;
+mod effect_check;
 mod gradient;
 mod gradient_baseline;
 mod gradient_typed;
@@ -186,6 +187,12 @@ fn main() -> Result<()> {
             .context("--two-lines needs a name for the run")?;
         return two_lines::run(&repo_root, &run, &names.collect::<Vec<_>>())
             .context("checking whole sets");
+    }
+
+    // `--effect-check` scores the experimental verdicts for text with an outline,
+    // shadow or glow, on the set of effect-cases.py.
+    if std::env::args().any(|arg| arg == "--effect-check") {
+        return effect_check::run(&repo_root).context("checking text with an effect");
     }
 
     if std::env::args().any(|arg| arg == "--colour-method-c") {

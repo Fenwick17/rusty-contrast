@@ -41,6 +41,7 @@ pub use detect::{
     MIN_COMPONENT_HEIGHT, MIN_FILL_RATIO, MIN_LINE_COMPONENTS, MIN_LINE_HEIGHT, PADDING_FRACTION,
     PADDING_MIN, PHOTOGRAPHIC_WARNING, Proposal, VERTICAL_EXPAND_FRACTION, propose_text_areas,
 };
+pub use effect::{EffectCheck, EffectReason, check_effect};
 pub use flat::{
     AreaNote, AreaReason, CLASS_BACKGROUND, CLASS_EDGE, CLASS_OUTSIDE, CLASS_TEXT,
     DEFAULT_MAX_TEXT_SHARE, DEFAULT_TEXT_TOLERANCE, FlatArea, FlatAreaFinding, FlatAreaResult,

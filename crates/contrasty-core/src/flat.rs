@@ -819,7 +819,7 @@ fn check_area(
     Some(checked.for_one_line(two_lines).with_patch(has_patch))
 }
 
-fn finder_for(frame: &Frame, area: &FlatArea, config: &FlatConfig) -> TextFinder {
+pub(crate) fn finder_for(frame: &Frame, area: &FlatArea, config: &FlatConfig) -> TextFinder {
     TextFinder::new(
         frame,
         area.bounds(),
