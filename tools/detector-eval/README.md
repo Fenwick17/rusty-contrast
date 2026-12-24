@@ -43,6 +43,10 @@ the run's name. Run it once with the core of `main` (run `main`) and once with t
 `round-2`), then `python3 tools/detector-eval/two-lines.py <opened|held-out>` judges the rules of "Two
 lines in one box, round 2" in `docs/DETECTOR-EVAL.md`.
 
+`bars-cases.py` draws `bars-held-out` (letters in front of bars; it needs Lobster, SIL OFL, in
+`target/detector-eval/fonts/`), and `hidden-found.py <opened|held-out|truth>` judges the runs `round-2`
+and `hidden-found` by the rules of "Letters hidden behind bars". That set has not been scored.
+
 ## Layout
 
 - `crates/corpus/`: corpus loading, synthetic generation, resizing and the

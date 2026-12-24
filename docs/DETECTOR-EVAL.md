@@ -4690,3 +4690,107 @@ Each box is checked as PNG and JPEG, typed and estimated. The rules are judged b
 One run, nothing tuned (commit 0844b55). On the opened sets none of the 28 stays, and 11 of 255 typed (4.31%) and 2 of 228 estimated (0.88%) of the rest. On `neighbour-held-out` no sure wrong FAIL stays (of 25 typed and 24 estimated), and 4 of 276
 (1.45%) and 1 of 267 (0.37%) of the rest. On `single-held-out` no right verdict is lost. The closest rule is rule 4 on `sky-dev`, estimated: 17 of 1,712 (0.99%). Counted as in round 1, the shadow sets still lose 3.16% to 5.86%, on boxes that hold part of a
 headline. The 178 wrong PASSes of `neighbour-dev` are not touched. All numbers: `docs/SURE-TWO-LINES-2-RESULT.md`. All sets of this section are now opened.
+
+## Letters hidden behind bars, when the finder found the text (pre-registered 2026-12-24)
+
+Copied before any code, picture or run, from section 2, Fix 2, of `docs/SURE-VERDICT-DESIGN-2.md`, approved by Adam on 2026-12-23 (section 10 there). Branch `sure-hidden-found`, `main` at 6b509a4. This is round 1.
+
+**The fault.** 14 wrong PASSes, typed and estimated each, from 3 pictures of `gradient-large-held-out`. Bars behind solid script letters are joined to the letters and never measured. 10.8 to 37.8% of the background fails, and 0% is measured.
+Today's check for hidden letters runs only when the finder did not find more text than the one colour, and it looks for the text colour within 12 levels. These bars are 14 to 15 levels away.
+
+**The change.** For every PASS where the finder found the text, look for something far thicker than the strokes **in the text that was found**, not in the pixels of one colour. It is the same function (`has_patch_in`) with the same limits:
+
+- deeper than **2.25** times the usual stroke **plus 1** pixel (`PATCH_DEPTHS`), with a pixel that deep inside the area;
+- the usual stroke is the depth at **75%** of the middle lines of all that text (`USUAL_STROKE_PERCENT`);
+- not in a shape of at most **10%** of the tallest one, which is a dot (`SMALL_SHAPE`).
+
+None is new and none is tuned. **Result:** CAN'T CONFIRM, `letters_may_be_hidden`. A FAIL stays a FAIL, and no number changes. Core, WASM and CLI only. The reason already has its words, so the page needs none.
+
+### Success rules, all required
+
+"Lost" means that a right PASS became CAN'T CONFIRM.
+
+| Rule | Opened sets | New set `bars-held-out` |
+|---|---|---|
+| 1. The 14, typed and estimated | None passes | |
+| 2. The 3 hidden-letters PASSes that only the JPEG step stops | Reported. It decides whether the JPEG step can go for a PASS | |
+| 3. Hidden letters where the finder found the text | Reported | At most 2% of the boxes with a hidden area pass |
+| 4. Right PASS lost | At most 2% per set, and at most 5% for any font | At most 2%, and 5% for any font |
+| 5. Corpus | None of the 42 labelled boxes; at most 2% of the 378 box sizes (7) | |
+| 6. Safety | No FAIL changes, no new PASS, no number changes | The same |
+
+**Blind spots known from the design:** a bar no thicker than the strokes, and very heavy letters.
+
+### What each rule counts
+
+Every subset is fixed here from the drawing scripts and their `cases.json`, never from a result of the changed code. Stored files of `main` and of the count were read for this; no picture was checked. A *check* is one box in one file (PNG or JPEG) with one way to give
+the colour. Typed and estimated are always judged apart. A share on its limit holds, and a share of nothing never holds. Typed gradients count in rule 6 only: they have this check already and their code does not change.
+
+**Rule 1.** JPEG files, group `trap`, font `script`, fill `solid`, background `photo`, trap `patch`: size 128 and 96 with the boxes neat, tight, loose, shifted and word, and size 72 with neat, tight, loose and shifted. 5 + 5 + 4 = 14. All 28 checks are a PASS on `main` today.
+
+**Rule 2.** `patch-held-out`, JPEG, box grown: `script-36-4a0d16-soft-1round` typed, `script-36-fff3c4-sharp-2block` typed and estimated.
+
+**Rule 3, opened sets.** The wrong PASSes of `main` on boxes with hidden letters (`patch-dev`, `patch-held-out`) or with a trap (the six gradient sets), before and after, split by which text was measured, as stored by the count. No limit.
+
+**Rule 3, held-out.** A box has a **hidden area** when it is in a picture with bars and its true failing share is **more than 5%**, the limit of the check itself. The share is worked out from the drawing: of the pixels in the box more than 2 px from any ink, those under 4.5:1
+against the text colour. Up to 5%, PASS is the right answer by the check's own rule. Two kinds of box with a hidden area are not counted for the limit, because the fix does not claim them. They are reported apart, and so is the share of everything together:
+
+- **Thin bars** (the blind spots): the bar is not far thicker than the strokes, by the limit above. The depth of a bar is half its shorter side, rounded up. The usual stroke is measured by the drawing script on the letters alone, without the bars, by the same definition.
+- **Typed, near bars:** the colour is typed and the bars are at most 12 levels from it, the tolerance of the check. That is the ground of today's check, which does not change. For an estimated colour these bars do count.
+
+All other checks count, also those without a High colour or a verdict.
+
+**Rule 4, opened sets.** A *right PASS* is a PASS on `main` whose true verdict is PASS, on a box with nothing behind the letters and nothing thicker than them: no trap in the gradient sets, `0 hidden` in the patch sets, and in `shadow-dev` and `shadow-held-out` only plain
+pictures and boxes without a part of a headline (worked out from the drawing script as in "Two lines in one box, round 2"). In `neighbour-dev` and `neighbour-held-out` every box counts: both lines have the same font and size. The sets are the 13 of rule 4 of that section,
+`neighbour-dev`, `neighbour-held-out` and `single-held-out`: 16 sets. A *font* is a font name within one set. By the stored files of `main`, the shadow sets have so few right PASSes that none may be lost there. Right PASSes left out here (letters with a trap, headlines) are reported
+without a limit.
+
+**Rule 4, held-out.** The pictures without bars, true verdict PASS.
+
+**Rule 5.** The boxes of "Two lines in one box". A box counts when its result becomes `letters_may_be_hidden`.
+
+**Rule 6.** Every check of all 16 sets, the corpus and `bars-held-out`, typed gradients included, against `main` at full precision. The one change allowed is a PASS that becomes `letters_may_be_hidden`.
+
+### Readings, where the design does not say
+
+- **The text that was found** is the text that is measured: what the finder follows, after its letter tests, in the area and the margin round it. When the finder's text is not used, because it adds nothing to the one colour, today's check stays as it is.
+- **Other reasons stay.** Only a result that is still a PASS after every other check is changed, so `other_text_in_area` comes first.
+
+### `bars-held-out`
+
+`tools/detector-eval/bars-cases.py`, new. One line of text per picture, 640 pictures, half without bars. Each picture with bars has a twin without them on the same background.
+
+- **Fonts,** none used in a set before: `thin` Fira Sans ExtraLight, `regular` Noto Serif Regular, `oblique` DejaVu Sans Oblique, `heavy` Fira Sans Heavy, `script` Lobster (SIL OFL 1.1, for evaluation only, not in the repository).
+- **Capital letters** of 48, 72, 104 and 160 px. Two pairs of colours, light on dark and dark on light. The rest of the background is far from the limit.
+- **Bars:** 1, 2, 3 or 4, each **0.55** (the known case) or **1.0** times the height of the capitals wide, evenly spaced and moved a little at random. They never touch. They are as high as the text less 5% at both ends, and drawn behind it.
+- **Levels:** 7, 10, 12, 14, 16, 18, 21 or 24, the largest difference of a channel from the text, towards the background.
+- Half is made smaller and larger again, as in `patch-cases.py`. PNG, and JPEG at quality 78. Four boxes: tight, neat, grown (half a capital on each side) and moved (down by 15% of the height).
+
+**Likeliest to fail:** rule 1 or 3, if the bars themselves raise the usual stroke, most of all in the heavy font; and rule 4 for one font of a set, if a script has a thick knot.
+
+**Order.** This text; the tests; the code; then `bars-held-out` drawn once, its true verdicts written here and committed with the script that judges the rules; then one run, the opened sets first. `bars-held-out` is scored only if every rule holds on the opened sets. The stored results of
+`main` from round 2 of "Two lines in one box" are used again, because the core is the same. Heavy jobs run with `nice -n 19`. Sweep F and Adam's local pictures are not opened.
+
+**Stop.** Nothing is tuned after a result. If a rule fails, the code is reverted, the record stays and the work stops. At most two rounds; a second needs its own registered rules and new held-out pictures.
+
+### Held-out truth, written down before scoring (2026-12-24)
+
+`bars-held-out` was drawn once with `tools/detector-eval/bars-cases.py`, after the code was committed: 640 pictures, each PNG and JPEG at quality 78, 2,560 boxes. Nothing was checked on it. SHA-256 of `cases.json`
+`cd44c7799ce160dd13ca2ba3521886c4a174ba82eb474c738348f91254a958f8`, and of all picture files joined in name order `4db79e1c641d19ef587f7687a492f8f30b61b097b7f9cf66c5d185d4e78f9b6c`.
+
+| What the box is, from the drawing alone | Boxes | With bars at most 12 levels away | True verdict | Counted in |
+|---|---|---|---|---|
+| No bars | 1,280 | | PASS | Rule 4 |
+| Hidden area, bars far thicker than the strokes | 885 | 334 | FAIL | Rule 3; typed only the other 551 |
+| Hidden area, thin bars (all in the heavy font) | 72 | 30 | FAIL | Reported |
+| Bars, but at most 5% of the background fails | 323 | 116 | PASS | Reported |
+
+Each box is checked as PNG and JPEG, so rule 3 is judged on 1,102 typed and 1,770 estimated checks: at most **22** and **35** may pass. Of the 885 boxes, 204 are in the font `thin`, 193 `regular`, 179 `oblique`, 102 `heavy` and 207 `script`. No picture without bars has any background
+under the limit. The rules are judged by `tools/detector-eval/hidden-found.py opened` and `held-out`.
+
+### Result of round 1 (2026-12-24): rule 1 missed, so it does not ship
+
+One run of commit 60897ae over the opened sets, nothing tuned. **4 of the 14 still pass, typed and estimated:** letter size 96 with the boxes neat, tight, loose and shifted. The other 10 are "CAN'T CONFIRM". Rules 4 (opened sets), 5 and 6 hold: 58 results changed, every one a wrong PASS, and
+no right PASS was lost. Rule 2: all 3 still pass, so the JPEG step stays for a PASS. Nothing changed on `patch-dev` and `patch-held-out`. Why the four stay was not measured.
+
+The code is reverted. **`bars-held-out` was not scored** and nothing about it is known beyond its truth. While judging, `hidden-found.py` stopped at `text-variety`, whose cases have no box; that was fixed, and no rule or count changed. All numbers: `docs/SURE-HIDDEN-FOUND-RESULT.md`.
