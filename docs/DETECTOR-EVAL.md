@@ -4826,3 +4826,101 @@ The code is reverted. **`bars-held-out` was not scored** and nothing about it is
 **A:** 0 of 2,600 right PASSes lost typed, 0 of 2,560 estimated. **B:** nothing changed in 10,240 checks. **C:** 0 of 42 and 0 of 378 changed, typed and estimated. **Reported:** 0 of 51 typed wrong PASSes on `bars-held-out` were stopped; with an estimated colour there were none to stop.
 
 So the held-out set shows that the fix does no harm, and gives no evidence that it helps. What it is known to stop is on opened sets only (round 1). Why it did not fire on the 51 was not measured. `bars-held-out` is now open. All numbers: `docs/SURE-HIDDEN-FOUND-ADOPT-RESULT.md`.
+
+## Text with an outline, shadow or glow (pre-registered 2026-12-24)
+
+Registered before any code, picture or run. Approved by Adam on 2026-12-24 (section 7 of `docs/OUTLINE-DESIGN.md`). This is round 1. It starts after option A, the clearer message, is built.
+
+The method, constants, sets, truth, success rules and stop conditions below are copied from section 5 of that document. The only words that differ are the ones that say which photos are used.
+
+"The effect" means the outline, shadow or glow. "The fill" is the colour of the letters. "The background" is the picture beyond the effect. **Option A** keeps CAN'T CONFIRM for every ticked area. **Option C**, tested here, is for a ticked area with a colour the user typed or confirmed:
+
+- **PASS** when today's pooled measure passes **and** every ring from 3 px out to the search distance passes.
+- **FAIL** when every one of those rings fails **and** there is no sign, from 1 px out, of an effect that adds contrast.
+- **CAN'T CONFIRM** otherwise, with a reason: depends on the effect; effect too close to the text colour; or not enough picture to see.
+
+### Method, with every constant fixed
+
+`d` is the distance in pixels to the nearest letter pixel (diagonal steps count as one). `H` is the height of the tallest letter.
+
+| Constant | Value | Why |
+|---|---|---|
+| First ring | `d` = 3 | Today's 2 px exclusion, unchanged |
+| Last ring, `D` | `round(0.25 × H) + 3` | A quarter of a letter for the effect, 3 px for its outer blur |
+| Failing share, each ring | at most 5% to pass | Today's `max_failing_pct` |
+| Pixels needed in each ring | at least 30, and at least 20% of ring 3 | A sparse ring proves nothing |
+| "Adds contrast" | brightness more than 40 outside the range from the fill to the median of ring `D` | Today's `OWN_BRIGHTNESS` |
+| Sign of an effect, for FAIL | more than 5% of the pixels at `d` = 1 to 3 add contrast | Stricter than today's 20%, which missed a soft shadow at 18% |
+| **Smallest `H`** | **24 or 48 px** | **The only choice.** The development set picks the smaller one that meets every rule |
+
+- Rings may read outside the box, up to `D`, inside the image. They use their own window, so the finder's margin and answers do not change.
+- Letters are the shapes the finder accepts. A fill-coloured pixel outside them counts as failing background.
+- No PASS when the finder has no clean text, or for steep text, two lines, a patch that may hide letters, or a text share over the limit.
+- PASS and FAIL are judged separately (parts P and F). One can ship without the other.
+
+### Sets
+
+A new script, `effect-cases.py`, draws one line of text per picture. Each set has 4 fonts, 3 letter heights (28, 48 and 96 px), 8 cases and 4
+backgrounds: 384 pictures. Each is saved as PNG and JPEG and checked with three boxes (neat, grown, moved): 2,304 checks.
+
+- **Cases:** dark outline on light text; light outline on dark text; soft shadow; glow; thin outline (1 or 2 px); thick outline (0.12 `H`); an effect that
+  rescues weak text; an effect in the background's colour. Half of the pictures in each case where it is possible have weak contrast.
+- **Backgrounds:** two generated (uneven water; drawn clouds) and two real, text-free crops of stock photos (named under "Photos" below).
+- **Trap pictures**, spread over the cases: background in the fill's colour, a pale glow round pale text, and a one-sided shadow on a pale picture.
+- **`effect-dev`** is JPEG quality 85. **`effect-held-out`** is quality 75 with other fonts, words, colours, directions, seeds and photos. It is drawn only after the method is
+  committed.
+- **Wide effects** (0.5 `H`): 48 extra pictures per set, reported only, because note 5 may treat them as background.
+- **Real pictures, reported and judged by hand first:** the 4 outlined corpus images, and tests 3, 4 and 4b on Adam's machine (numbers only).
+
+### Truth
+
+The drawing script works it out from its own layers, before the tool runs, and it is committed before scoring. Shares are of pixels, over the first `D` px round the letters:
+
+- **S1:** fill against the picture without the effect.
+- **S2:** fill against the finished picture where the effect covers at least half.
+- **S3:** fill against the finished picture, all pixels that are not letters.
+- **S4:** the effect as drawn, where it covers at least half, against the picture without it.
+
+"Should PASS": S1, S2 and S3 are each at most 5% failing. "Should FAIL": S1, S2 and S4 are each over 5% failing. Anything else should be CAN'T CONFIRM. A PASS on
+a picture that is not "should PASS" is a **wrong PASS**, and the same goes for FAIL.
+
+A picture with S1, S2 or S3 between 2% and 12% is too near the limit to judge. The script moves it to a separate group before the tool runs. That group is reported, with its wrong
+verdicts counted, and never dropped in silence.
+
+### Success rules, on the held-out set
+
+1. **Zero wrong PASSes**, over every picture, box and format.
+2. **Wrong FAILs:** none on text rescued by a solid outline, and at most 1% of all checks that should not FAIL.
+3. **Useful:** at least 60% of "should PASS" checks get PASS (part P), and at least 60% of "should FAIL" checks get FAIL (part F).
+4. **Nothing else changes:** every existing set, and the corpus (`cargo eval-detect --gradient --real`, 378 boxes), gives identical results, because only ticked areas change.
+5. **Real pictures:** no wrong PASS or FAIL against the hand answers. Test 4b must be CAN'T CONFIRM.
+6. **Estimated colours:** a ticked area with an unconfirmed estimate never gets a PASS or FAIL.
+
+Part P needs rules 1, 3, 4, 5 and 6. Part F needs rules 2 to 6. Zero in rule 1 is not proof: with about 200 held-out pictures that
+should not PASS, zero mistakes means a true rate of up to about 1.5% (3 divided by 200) is still possible.
+
+### Order and stop conditions
+
+1. Register this text. Draw `effect-dev` and commit its truth. Write the code and tests. Run the development set.
+2. If all rules hold there, freeze and commit, draw `effect-held-out`, commit its truth, and score it **once**.
+3. **At most two rounds.** Round 2 needs its own registered text and, if the held-out set was scored, a new held-out set.
+4. Stop at once if a wrong PASS on the development set comes from the method itself, not a bug, and removing it needs a new constant. That uses up the round.
+5. Stop if the pictures' truth proves wrong. Record it, keep the old result and register a correction.
+6. No constant or rule changes after a result. If round 2 fails, the code is reverted, option A stays and there is no third round.
+7. Heavy jobs run with `nice -n 19`. A step that takes over 20 minutes stops and is logged in [RUN-LOG.md](RUN-LOG.md).
+
+### Photos
+
+Four stock photos with no text on them. They stay outside the repo and are never copied into it or committed. They are named here only by these labels.
+
+| Set | Photos |
+|---|---|
+| `effect-dev` | "bright building" and "dark busy night city" |
+| `effect-held-out` | "bright snow" and "dark smooth purple city" |
+
+### Limits on the runs and on the claim
+
+- **The held-out set is drawn and scored once.**
+- **Nothing is changed after a result:** no constant, rule, picture or truth value. A wrong truth is handled by stop condition 5.
+- **Two rounds at most.**
+- **What success would mean.** Zero wrong PASSes over about 200 pictures that should not pass means that a true rate of up to about 1.5% is still possible. The result is a tested standard, never a guarantee.
