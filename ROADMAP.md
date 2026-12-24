@@ -43,6 +43,8 @@ Images only: video, animated text and flash detection are out of scope. APCA com
 - [x] Thin text: a small FAIL with a typed colour has a note asking the user to check by eye. The verdict stays FAIL ([result](docs/THIN-FAIL-NOTE-RESULT.md))
 - [x] Overlay check: the page never measures its own drawings, and a browser test guards it ([check](docs/OVERLAY-MEASURE-CHECK.md)). Finding: "Worst point" is one single pixel, often of the photo away from the letters. It does not decide the result. Whether to reword it waits for Adam
 - [x] Typed gradients for large letters (at least 64 px tall in the image): [result](docs/GRADIENT-TYPED-LARGE-RESULT.md), [page](docs/GRADIENT-TYPED-LARGE-PAGE.md); the NVDA and Orca check is still to do
+- [x] Two CAN'T CONFIRM messages reworded to say what was measured: too close to call, and a colour that covers too much of its box (PR 121, [wording](docs/CANT-CONFIRM-WORDING.md)); the NVDA and Orca check is still to do
+- [x] "Is any box not text?" prompt after a search, asking the user to delete false boxes (PR 123, [diagnosis](docs/FALSE-BOXES-DIAGNOSIS.md)); the NVDA and Orca check is still to do
 - [ ] **Outline and shadow (reopened).** Text marked as outlined, shadowed or glowing is never a PASS or a FAIL today, only CAN'T CONFIRM, and the page cannot detect these effects itself. Most real thumbnails have outlines or shadows, so the tool gives no verdict on much of its core use case. Today's rule ("Outlined text" in `docs/DECISIONS.md`) stands until a new one is decided; options are in `docs/RUN-LOG.md`, "2026-12-17: three local web images"
 - [ ] Known wrong PASS: a neighbouring line in another colour can turn a FAIL into a PASS (178 of 800 drawn boxes; "Text from a neighbouring line" in `docs/DETECTOR-EVAL.md`)
 - [ ] Known wrong PASS: bars of nearly the text's colour behind the letters, when they count as the usual stroke (4 of 14 known boxes, one picture; [decision](docs/DECISIONS.md), "Letters hidden behind bars that the finder took for text")
@@ -78,6 +80,7 @@ Open before the app is announced or any conformance claim is made:
 Optional later (not scheduled)
 - [ ] Eyedropper for picking a text colour from the image
 - [ ] Zoom controls for precise placement
+- [ ] Frontend design, performance and size of the model download
 
 ---
 
@@ -264,6 +267,7 @@ Not scheduled. Revisit after Slice 5c.
 
 - Eyedropper for picking a text colour from the image
 - Zoom controls for precise placement
+- Frontend design, performance and size of the model download: Adam wants to improve all three
 
 ---
 
