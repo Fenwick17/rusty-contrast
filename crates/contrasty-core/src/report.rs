@@ -154,6 +154,11 @@ fn is_upright(angle: &f64) -> bool {
     *angle == 0.0
 }
 
+/// Whether a flag is left out. Serde passes it by reference.
+fn is_false(flag: &bool) -> bool {
+    !flag
+}
+
 /// Settings used for a flattened-image check.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct FlatReportSettings {
@@ -247,6 +252,11 @@ pub struct FlatAreaReport {
     /// Omitted when there is none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<AreaNote>,
+    /// True when text marked as outlined has enough contrast next to its letters
+    /// and not further out, so that it needs its outline, shadow or glow. It
+    /// never changes the result or the message. Omitted when false.
+    #[serde(skip_serializing_if = "is_false")]
+    pub depends_on_effect: bool,
     /// The colours of text that is not one colour, such as a gradient. Omitted
     /// for text of one colour.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -315,6 +325,7 @@ pub fn build_flat_report(
                     .reason
                     .map(|reason| reason.message_for(&finding.area, config.text_tolerance)),
                 note: finding.note,
+                depends_on_effect: finding.depends_on_effect,
                 text_colours: finding.text_colours.map(TextColoursReport::from),
                 gradient_parts: finding.gradient_parts.into_iter().flatten().collect(),
                 bands: area_result.bands,
@@ -428,6 +439,7 @@ mod tests {
                 failed,
                 reason: None,
                 note: None,
+                depends_on_effect: false,
                 text_colours: None,
                 gradient_parts: [None; 3],
                 seen_gradient: None,
@@ -584,6 +596,7 @@ mod tests {
                 failed: false,
                 reason: Some(AreaReason::NoTextPixels),
                 note: None,
+                depends_on_effect: false,
                 text_colours: None,
                 gradient_parts: [None; 3],
                 seen_gradient: None,
@@ -626,6 +639,25 @@ mod tests {
         assert_eq!(report.areas[0].reason, None);
         assert_eq!(report.areas[0].message, None);
         assert_eq!(report.areas[1].note, None);
+    }
+
+    #[test]
+    fn build_flat_report_says_when_text_depends_on_its_effect() {
+        let area = FlatArea::new(0, 0, 1, 1, Rgb8::WHITE).with_outline();
+        let mut plain = area_result(area, Status::Unverified, false, Vec::new());
+        plain.finding.reason = Some(AreaReason::OutlinedFillFails);
+        let mut needs_it = plain.clone();
+        needs_it.finding.depends_on_effect = true;
+
+        let result = flat_result(vec![needs_it, plain]);
+        let report = build_flat_report(&result, &FlatConfig::default(), 5);
+
+        // The reason and its message are the same with and without it.
+        assert_eq!(report.areas[0].reason, Some(AreaReason::OutlinedFillFails));
+        assert_eq!(report.areas[0].reason, report.areas[1].reason);
+        assert_eq!(report.areas[0].message, report.areas[1].message);
+        assert!(report.areas[0].depends_on_effect);
+        assert!(!report.areas[1].depends_on_effect);
     }
 
     #[test]

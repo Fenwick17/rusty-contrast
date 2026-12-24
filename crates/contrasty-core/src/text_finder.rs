@@ -309,6 +309,14 @@ impl Letters {
     }
 }
 
+/// The letters of one colour that the finder has no doubts about.
+pub(crate) struct ClearLetters {
+    /// The letter pixels, area-local and row by row. Specks are not letters.
+    pub(crate) text: Vec<bool>,
+    /// The most rows of the area that one letter covers.
+    pub(crate) tallest_px: u32,
+}
+
 /// One area of a frame and everything known about its surroundings.
 pub(crate) struct TextFinder {
     /// The area in the frame.
@@ -387,6 +395,34 @@ impl TextFinder {
     pub(crate) fn starting_from(&self, colour: Rgb8) -> Result<FoundText, NotFound> {
         let letters = self.letters(self.continue_from(bytes(colour)))?;
         Ok(self.describe(letters, colour))
+    }
+
+    /// The letters of text in one known colour. `None` when some of it does not
+    /// look like letters, changes colour or may hide letters.
+    pub(crate) fn clear_letters(&self, colour: Rgb8) -> Option<ClearLetters> {
+        let letters = self.letters(self.continue_from(bytes(colour))).ok()?;
+        let text = &letters.text;
+        if letters.rejected
+            || letters.steep
+            || self.text_colours(text).is_some()
+            || self.has_patch_in(text)
+        {
+            return None;
+        }
+        let mut shapes = vec![false; text.len()];
+        let mut tallest_px = 0;
+        for letter in self.grid.shapes(text) {
+            tallest_px = tallest_px.max(self.rows_covered(&letter));
+            for index in letter {
+                shapes[index] = true;
+            }
+        }
+        Some(ClearLetters {
+            text: (self.grid.within(self.area))
+                .map(|index| shapes[index])
+                .collect(),
+            tallest_px,
+        })
     }
 
     /// Find the text from the image alone.

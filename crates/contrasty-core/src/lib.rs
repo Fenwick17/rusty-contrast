@@ -11,6 +11,7 @@ pub mod bands;
 pub mod color;
 pub mod contrast;
 pub mod detect;
+mod effect;
 pub mod flat;
 pub mod frame;
 pub mod heatmap;
