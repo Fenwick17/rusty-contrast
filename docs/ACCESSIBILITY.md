@@ -230,7 +230,9 @@ checked by the implementation, **M** = left for the manual audit.
 - **Gradient text and unconfirmed results** (`web/results.js`): the colours of
   a gradient are given as hex text with a decorative chip each, and the text
   says which end is which. "CAN'T CONFIRM" is a word with an icon, and the
-  reason follows as normal text, never colour alone.
+  reason follows as normal text, never colour alone. The reason for a box with
+  two lines also describes the row's button
+  ([TWO-LINES-WORDING.md](TWO-LINES-WORDING.md)).
 - **Found gradient** (`web/main.js`, `web/explain.js`): a group named "Area 1 text
   colours, estimated from the image" takes the place of the colour field. No
   single colour is shown or announced beside it: the announcement, after the

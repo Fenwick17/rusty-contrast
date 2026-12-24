@@ -10,6 +10,15 @@ import { turnedBounds } from './state.js';
 export const LOOKS_OUTLINED_MESSAGE =
   'The text seems to have an outline, shadow or glow, so the estimated colour cannot be confirmed. If it has none, confirm the colour to measure it as given.';
 
+/** Shown when the box seems to hold two lines, so neither can be confirmed. */
+const OTHER_LINE_MESSAGE =
+  'The box may hold part of another line of text. Draw one area for each line.';
+
+/** Why a box that seems to hold two lines cannot be confirmed, or null. */
+export function otherLineReason(areaResult) {
+  return areaResult?.reason === 'other_text_in_area' ? OTHER_LINE_MESSAGE : null;
+}
+
 /** A setting as the user entered it: up to two decimals, no trailing zeros. */
 function plainNumber(value) {
   return String(Number(value.toFixed(2)));
@@ -155,6 +164,10 @@ export function hasNumbers(areaResult) {
 export function unconfirmedMessage(areaResult, { gradient = false } = {}) {
   if (areaResult?.reason === 'looks_outlined') {
     return LOOKS_OUTLINED_MESSAGE;
+  }
+  const otherLine = otherLineReason(areaResult);
+  if (otherLine) {
+    return otherLine;
   }
   return gradient
     ? areaResult?.message?.replace(/the text colour #[0-9a-f]{6}/, 'the gradient')
