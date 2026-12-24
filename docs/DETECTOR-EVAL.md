@@ -5044,3 +5044,85 @@ as "depends on the effect". Of the 20 "should FAIL" checks without one, 12 show 
 `patch-held-out` take about 40 minutes each, over the 20-minute limit, so only their fixed sample of 200 cases each was compared. No difference anywhere.
 
 **Next, for Adam:** the real pictures (rule 5) need paths and hand answers; the wide group needs a look (decision 8). Then the method can be frozen with 24 px and the held-out set drawn. The check stays out of the page and WASM.
+
+## A typed gradient compared with the next word (pre-registered 2026-12-24)
+
+Fix 3 of `docs/SURE-VERDICT-DESIGN-2.md`, approved by Adam on 2026-12-23. Branch `sure-gradient-word`. Written and committed before any code or run. **Round 1 of at most 2;** a second round needs its own
+registration and new held-out data.
+
+**The fault.** With a typed gradient and a box round the first word of a line that fades into the background, 42 of the checks on `gradient-large-held-out` are wrong FAILs (5.8 to 25.1% found, 0% true).
+Two causes were traced: background compared with the next word, outside the box, and letters of the word itself that did not get the colour expected at their place and were measured as background.
+
+### Method
+
+- **A. Compare only with text inside the box.** Each background pixel is compared with the gradient's colour at the nearest text pixel **inside the area**. Text outside the area only keeps its own blurred edge
+  (the edge radius, 2 px) from being measured, as today.
+- **B. Letters that were not matched.** Take the pixels that stand out, are not matched, and are not a blurred edge of matched text. Their shapes go through the finder's own letter tests. If the area fails with
+  the shapes that pass measured as background, as today, and does not fail when they and their blurred edges are left out, the result is CAN'T CONFIRM, `text_not_separated`.
+  They are never left out of the numbers: the numbers stay those with them.
+
+| Constant | Value | From |
+|---|---|---|
+| Stands out | more than 48 levels from its surroundings | `STANDS_OUT` |
+| Blurred edge of matched text | 2 px | `EDGE`, as for everything that stands out |
+| A shape | 8-connected, at least 8 pixels | `MIN_SHAPE_PIXELS` |
+| Letter tests | sharp edges, stroke depth, straight runs, colour edges inside | `letters_in`, on the difference from the expected gradient, as for the typed text itself |
+| Blurred edge of an unmatched letter, left out in the second measurement | the edge radius, 2 px | `FlatConfig` |
+
+Nothing is new or tuned. Settled here, because the design leaves it open: shapes are looked for in the finder's whole window, so a letter cut by the box is judged whole; the letter tests see the unmatched shapes alone; if
+leaving them out leaves nothing to measure, the FAIL stays; an area ticked as outlined, steep text and every PASS are not touched by B.
+
+### Rules, all required
+
+"Typed gradient" means the checks with a gradient typed as drawn. "Lost" means that a verdict that is right with the code of `main` is no longer given. Every comparison is with `main` at c73fc18.
+
+| Rule | Opened sets | `first-word-held-out` |
+|---|---|---|
+| 1. The 42 | None is a FAIL | At most 1% of the true PASSes is a FAIL |
+| 2. Wrong PASS on typed gradients | 0 | 0 |
+| 3. Right verdicts lost | At most 1% of the PASS and 3% of the FAIL | At most 2% and 5% |
+| 4. Nothing outside the box | The same numbers for every box with the whole line inside it | |
+| 5. Other areas | Typed and estimated single colours are identical | |
+| 6. The registered rules of typed gradients | All still hold | |
+
+- **Opened sets with a typed gradient:** `gradient-dev`, `gradient-held-out`, `steep-dev` and `gradient-large-held-out`, PNG and JPEG. Rule 3 is judged over them together and also reported for each set.
+- **Rule 4** is judged on the `neat`, `tight` and `loose` boxes of the readable and low groups, which hold the whole line, so no text lies outside. Numbers means everything measured, without the verdict and its reason,
+  because B changes only those. The trap group is reported.
+- **Rule 5:** all drawn sets and the corpus (42 labelled boxes and 378 box sizes), every row identical. `patch-dev` and `patch-held-out` take about 40 minutes each, over the 20-minute limit, so they are checked on
+  the fixed sample of 200 cases of `cargo eval-detect --gradient --patch`.
+- **Rule 6** is rules 3 to 6 of "Typed gradients on large letters" above, on the photos, the design sets and `gradient-large-held-out`.
+- **Order:** this text; the tests and the code; the opened sets once. Only if rules 1 to 6 hold there: the generator and the truth of `first-word-held-out` are committed, and it is scored once with each code.
+
+**`first-word-held-out`.** Three words, "Blue sky day", on 1280 x 720, JPEG quality 78. Five fonts not used in any set (Adwaita Mono Bold, Bitstream Vera Serif Bold, Fira Sans Condensed SemiBold, DejaVu Serif Condensed Bold
+Italic, Open Sans SemiBold), capitals of 72, 88 and 110 px, four directions, a flat and an uneven dark background, and two gradients: one that stays readable and one that fades into the background. One box round
+each word, 8 px away from it. Its truth is worked out from the drawn layers as in `gradient-cases.py`. As many true FAILs as true PASSes: boxes of the readable gradient are dropped at random, from the
+recorded seed, until the two are equal.
+
+**Stop.** One run. Nothing is tuned after a result. If any rule fails, the code is reverted and the result written down. **One wrong PASS is enough to stop it,** because this is the only one of the three fixes that can create a PASS.
+
+**Likeliest to fail:** rule 1, if an unmatched letter does not pass the letter tests, and rule 3 for FAILs, because faint letters near the end of a fading line look the same as letters in the wrong place.
+
+### Round 1 (2026-12-24): rules 1, 4 and 6 missed, reverted
+
+One run on the opened sets, nothing tuned. The code is on this branch in git history (422d3ae and d673306) and is reverted, so `crates/` is the same as on `main`. **`first-word-held-out` was not drawn**, so it is still unused.
+
+| Rule | Limit | Result | |
+|---|---|---|---|
+| 1. The 42 | None is a FAIL | **11 are still FAIL.** 13 are now PASS, 18 CAN'T CONFIRM | **missed** |
+| 2. Wrong PASS on typed gradients | 0 | 0 of 7,800 checks | holds |
+| 3. Right PASS lost | 1% | 0 of 1,949 | holds |
+| 3. Right FAIL lost | 3% | 10 of 1,909 (0.52%) | holds |
+| 4. Same numbers with the whole line in the box | none differs | **15 of 3,000 differ** (and 4 of 900 traps, reported) | **missed** |
+| 5. Typed and estimated single colours | identical | 0 of 83,824 differ; the 378 corpus boxes and the two patch samples are identical | holds |
+| 6. The registered rules of typed gradients | hold | **Photos: 122 of 132 verdicts right, 132 on `main`.** The other rules hold | **missed** |
+
+- **The 11 that stay** have exactly the same failing share as before (5.83 to 25.10%), so part A changes nothing there and part B did not fire. Six are the heavy font, three the
+  bold serif and two the mono. Why their letters were not recognised was not measured.
+- **The 10 lost photo verdicts** are all on gradP1-v (rule 3 of "Typed gradients on large letters"). They are true FAILs, about 21% failing at 4.5:1, that part B turned into CAN'T CONFIRM. So a real picture can hold shapes that
+  stand out, look like letters and are not the text. The drawn sets show the same in 10 of 1,909 checks.
+- **The 15 of rule 4** are all true FAILs that stay FAILs, on lines that fade into the uneven background. The failing share is the same to three decimals. The likely reason, not checked, is that the background itself has the
+  gradient's last colour there, so pieces of it outside the box had counted as text. Then the design's own rule would not cover them, but the rule as registered here does, and it is missed.
+- **What it did well:** of the 42, 31 are no longer wrong, 4 other right PASSes were gained, and no wrong PASS appeared.
+
+**Then.** The 42 stay a known fault. A second and last round needs Adam's decision, its own registration, a cause for the 11 first,
+and a way to keep the photo's FAILs.
