@@ -1,7 +1,7 @@
 # Text with an outline, shadow or glow: design
 
-Written 2026-12-24. **Nothing here is built, run or decided.** It is for Adam to approve, change or reject.
-Today's rule ("Outlined text" in [DECISIONS.md](DECISIONS.md)) stands until then.
+Written 2026-12-24. **Nothing here is built or run.** Adam answered the decisions in section 7 on 2026-12-24. Text with an effect still
+never gets a pass or a fail ("Outlined text" in [DECISIONS.md](DECISIONS.md)) unless the experiment in section 5 holds.
 
 "The effect" means the outline, shadow or glow. "The fill" is the colour of the letters. "The background" is the picture
 beyond the effect. T is the required ratio (4.5, or 3 for large text).
@@ -177,7 +177,7 @@ the tool cannot tell the two apart reliably. Proposed wording instead:
 > CAN'T CONFIRM: without its outline, shadow or glow, this text would not have enough contrast with the picture. Check by eye that
 > the effect goes all the way round every letter.
 
-The exact "Likely fail" wording stays available as Adam's choice (decision 2). The message needs the ring measure of option C; today's
+Adam chose this wording; "Likely fail" is not used (decision 2). The message needs the ring measure of option C; today's
 `outlined_fill_fails` comes from the pooled measure, so in a picture like test 4b it depends on the size of the box.
 
 **B. Measure the fill against the background beyond the halo, and call a verdict only when the halo extent is clear.** Simple to explain, and strict.
@@ -211,7 +211,7 @@ If C works, a later step can use it for areas the page itself finds outlined (`l
 
 ## 5. Experiment plan (written, not run)
 
-To be copied into [DETECTOR-EVAL.md](DETECTOR-EVAL.md), with the date, before any code is written. It tests option C.
+Registered on 2026-12-24 in [DETECTOR-EVAL.md](DETECTOR-EVAL.md), "Text with an outline, shadow or glow", before any code was written. It tests option C.
 
 ### Method, with every constant fixed
 
@@ -239,7 +239,7 @@ backgrounds: 384 pictures. Each is saved as PNG and JPEG and checked with three 
 
 - **Cases:** dark outline on light text; light outline on dark text; soft shadow; glow; thin outline (1 or 2 px); thick outline (0.12 `H`); an effect that
   rescues weak text; an effect in the background's colour. Half of the pictures in each case where it is possible have weak contrast.
-- **Backgrounds:** two generated (uneven water; drawn clouds) and two real, text-free crops of Adam's own photos.
+- **Backgrounds:** two generated (uneven water; drawn clouds) and two real, text-free crops of stock photos (decision 10).
 - **Trap pictures**, spread over the cases: background in the fill's colour, a pale glow round pale text, and a one-sided shadow on a pale picture.
 - **`effect-dev`** is JPEG quality 85. **`effect-held-out`** is quality 75 with other fonts, words, colours, directions, seeds and photos. It is drawn only after the method is
   committed.
@@ -283,9 +283,9 @@ should not PASS, zero mistakes means a true rate of up to about 1.5% (3 divided 
 6. No constant or rule changes after a result. If round 2 fails, the code is reverted, option A stays and there is no third round.
 7. Heavy jobs run with `nice -n 19`. A step that takes over 20 minutes stops and is logged in [RUN-LOG.md](RUN-LOG.md).
 
-## 6. Proposed decision text
+## 6. Decision text
 
-For `docs/DECISIONS.md`, **only if Adam approves**. It is not in that file now.
+Part 1 is approved and in `docs/DECISIONS.md`. Part 2 is not in that file, and stays out until the experiment holds.
 
 **Part 1, with option A:**
 
@@ -305,21 +305,21 @@ For `docs/DECISIONS.md`, **only if Adam approves**. It is not in that file now.
 > - **A fail is possible when the effect does not help:** the colour fails at every one of those distances and nothing next to the letters adds contrast.
 > - **Everything else stays "CAN'T CONFIRM"**, including text that only its effect makes readable.
 
-## 7. Decisions for Adam
+## 7. Decisions (Adam, 2026-12-24)
 
-| # | Decision | Recommendation |
+| # | Question | Answer |
 |---|---|---|
-| 1 | What does the tool do with text that only its effect rescues? | Always CAN'T CONFIRM. W3C's notes support an outline, but set no width and do not cover soft effects |
-| 2 | Wording for that case: "Likely fail, check by eye", or "without its outline, shadow or glow..." | The second. "Likely fail" contradicts G18 for solid outlines |
-| 3 | Approve decision text part 1 (option A)? | Yes. It cannot add a wrong verdict |
-| 4 | Register and run the experiment for option C? | Yes, after option A. It is the only option that gives verdicts at low risk |
-| 5 | May the tool give FAIL for ticked text, or only PASS? | Test both and judge them apart. Ship PASS alone if FAIL misses its rule |
-| 6 | Verdicts for estimated colours on ticked areas? | No. The user must confirm the colour first |
-| 7 | May the measurement read a little outside the box (ticked areas only)? | Yes. The model's boxes are too tight to show the picture beyond a thick outline |
-| 8 | Is an effect wider than a quarter of the letter height background, like a panel? | Yes. It fits note 5 for solid ones. Look at the wide group's results before confirming it for soft ones |
-| 9 | Draw the new picture sets (384 pictures each, plus 48 wide)? | Yes. `shadow-cases.py` has no truth for text with an effect |
-| 10 | Which photos? The plan needs 4 text-free photos of Adam's own, 2 per set, that may be used for drawing | Adam names them. They stay on his machine unless he says otherwise |
-| 11 | Change areas that are not ticked? | Not now. Look again if option C holds |
+| 1 | What does the tool do with text that only its effect rescues? | Always CAN'T CONFIRM |
+| 2 | Which wording for that case? | "without its outline, shadow or glow, this text would not have enough contrast with the picture. Check by eye that the effect goes all the way round every letter." No "Likely fail" |
+| 3 | Approve decision text part 1 (option A)? | Yes |
+| 4 | Register and run the experiment for option C? | Yes, after option A |
+| 5 | May the tool give FAIL for ticked text, or only PASS? | Test PASS and FAIL separately. Ship PASS alone if FAIL misses its rule |
+| 6 | Verdicts for estimated colours on ticked areas? | No verdict until the user types or confirms the colour |
+| 7 | May the measurement read a little outside the box? | Yes, ticked areas only |
+| 8 | Is an effect wider than a quarter of the letter height background, like a panel? | Yes, with a look at the wide group's results before confirming it for soft effects |
+| 9 | Draw the new picture sets? | Yes: two of 384 pictures, plus 48 wide ones in each |
+| 10 | Which photos? | Four stock photos with no text on them, kept outside the repo and never committed. Development set: "bright building" and "dark busy night city". Held-out set: "bright snow" and "dark smooth purple city" |
+| 11 | Change areas that are not ticked? | No, not now |
 
 ## What was not done
 
