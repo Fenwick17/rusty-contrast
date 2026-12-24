@@ -462,7 +462,7 @@ at least one estimated colour must be within 16 per channel of the truth in
 remaining tests use a stub of `./detector.js` served through `page.route` (see
 `web/tests/detector-stub.js`): the download question, cancel, a second press, a
 second search, skipped overlaps, missing text, the question about boxes that are
-not text (only while a found box is left), no text found, missing files, an
+not text (its words, and that it shows only while a found box is left), no text found, missing files, an
 unsupported browser, a worker failure and an image too small.
 
 `web/tests/find-text-model-accessibility.spec.js` runs axe in the download

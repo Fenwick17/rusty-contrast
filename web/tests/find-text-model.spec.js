@@ -428,7 +428,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await findText(page);
     await expect(prompt).toBeVisible();
     await expect(prompt).toHaveText(
-      'Is any box not text? The search can also box other things, such as windows or doors. Delete any box that is not text, or it will count in the result.',
+      'Is any box not text? The search can also box things in the picture that are not text. Delete any box that is not text, or it will count in the result.',
       { useInnerText: true },
     );
     // Next to the other question, and both stay while a found box is left.

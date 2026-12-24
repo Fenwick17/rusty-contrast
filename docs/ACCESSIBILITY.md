@@ -356,8 +356,10 @@ before making any conformance statement.
   Check it." marker disappears; clear it and confirm the line is UNVERIFIED.
 - Press Find text again and confirm nothing is added and the message says so.
   Press Add missing text and move the new box with the arrow keys.
-- Read on from the image after a search. Confirm "Is any box not text?" is read
-  after "Is any text missing?", then delete every box. Confirm the question goes
+- Read on from the image after a search. Confirm "Is any box not text? The search
+  can also box things in the picture that are not text. Delete any box that is
+  not text, or it will count in the result." is read after "Is any text
+  missing?", then delete every box. Confirm the question goes
   and focus is on Add area.
 
 - Rotated areas: focus an area box and press `]`, `[`, Shift+`]` and
