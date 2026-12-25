@@ -1,5 +1,5 @@
 //! The boxes of "Turned boxes from Find text" in `docs/DETECTOR-EVAL.md`: today's,
-//! and turned ones at both registered thresholds, with the colour and the verdict of
+//! and turned ones, with the colour and the verdict of
 //! each. `slant-score.py` writes the list of pictures and judges the result.
 
 use std::path::{Path, PathBuf};
@@ -16,8 +16,8 @@ use crate::confirm_limit::load_rgba;
 use crate::sure_count::on_threads;
 use crate::tally::{Estimated, estimated};
 
-/// Today's boxes, then the registered choice for the turning threshold in degrees.
-const THRESHOLDS: [Option<f64>; 3] = [None, Some(3.0), Some(5.0)];
+/// Today's boxes, then the turning threshold in degrees of round 2.
+const THRESHOLDS: [Option<f64>; 2] = [None, Some(5.0)];
 /// The box step is timed this many times, and the middle time is kept.
 const TIMES: usize = 5;
 

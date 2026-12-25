@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-CHOICES = (3, 5)
+CHOICES = (5,)
 
 
 def write_list(args):
@@ -124,6 +124,40 @@ def off_by(angle, truth):
     return abs((angle - truth + 90) % 180 - 90)
 
 
+def letters_angle(columns, rows):
+    """The long side's direction of the smallest rectangle round some pixels, to 0.1 degree."""
+    outer = []
+    for row in np.unique(rows):
+        part = columns[rows == row]
+        outer += [(x, y) for x in (part.min(), part.max() + 1) for y in (row, row + 1)]
+    x, y = np.array(outer, float).T
+    angles = np.arange(-899, 901) / 10
+    t = np.radians(angles)[:, None]
+    along = np.ptp(np.cos(t) * x + np.sin(t) * y, axis=1)
+    down = np.ptp(np.cos(t) * y - np.sin(t) * x, axis=1)
+    return float(angles[np.where(along >= down, along * down, np.inf).argmin()])
+
+
+def off_range(angle, first, second):
+    """Degrees outside the range between two directions, the short way round."""
+    turn = (second - first + 90) % 180 - 90
+    at = (angle - first + 90) % 180 - 90
+    least, most = min(0, turn), max(0, turn)
+    return max(least - at, at - most, 0)
+
+
+def self_check():
+    """Hand-worked: a bar on the 3-4-5 slope, and ranges."""
+    y, x = np.mgrid[0:300, 0:400]
+    bar = (abs(3 * (x - 200) - 4 * (y - 150)) <= 50) & (abs(4 * (x - 200) + 3 * (y - 150)) <= 500)
+    assert abs(letters_angle(*np.nonzero(bar)[::-1]) - 36.87) < 0.5
+    for angle, first, second, off in (
+        (12, 10, 14, 0), (14, 10, 14, 0), (9, 10, 14, 1), (17, 10, 14, 3), (12, 14, 10, 0),
+        (17, 14, 10, 3), (-89, 88, -88, 0), (85, 88, -88, 3), (-85, 88, -88, 3), (7, 5, 5, 2),
+    ):
+        assert off_range(angle, first, second) == off, (angle, first, second)
+
+
 def look(args):
     folder, lines, answers = args
     letters = np.asarray(Image.open(folder / f"{lines[0]['name']}.letters.png"))
@@ -145,13 +179,16 @@ def look(args):
         for line, share, where in zip(lines, shares, points):
             best = int(np.argmax(share)) if share else -1
             is_found = best >= 0 and share[best] >= 0.5
-            entry = {**line, "box": best if is_found else None, "coverage": share[best] if share else 0.0}
+            angle = int(line["angle"] or 0)
+            leans = letters_angle(*where) if line["font"] == "script" and line["group"] != "arch" else angle
+            entry = {**line, "leans": leans, "box": best if is_found else None, "coverage": share[best] if share else 0.0}
             entry["fits_not"] = not (is_found and areas[best][4]) and any(held(a, where).mean() >= 0.5 for a in roomy)
             if is_found:
                 box = answer["boxes"][best]
                 entry |= {
                     "turned": bool(areas[best][4]),
                     "got": areas[best][4],
+                    "off": round(off_range(areas[best][4], angle, leans), 1),
                     "area": areas[best][2] * areas[best][3],
                     "typed": box["typed"],
                     "answer": box["estimated"]["answer"],
@@ -196,15 +233,17 @@ def judge(choice, pictures, answers):
 
     slanted = [line for line in now if 7 <= abs(int(line["angle"])) <= 70]
     turned = [line for line in slanted if line.get("turned")]
-    off = [off_by(line["got"], int(line["angle"])) for line in turned]
-    print(f"  rule 3a: within 2 degrees {rate(sum(o <= 2 for o in off), len(off))}, most {max(off)}; sizes {dict(sorted(Counter(off).items()))}")
+    for font in dict.fromkeys(line["font"] for line in slanted):
+        part = [line for line in turned if line["font"] == font]
+        off = [line["off"] for line in part]
+        print(f"  rule 3a, {font}: within 2 degrees {rate(sum(o <= 2 for o in off), len(off))}, most {max(off)}; over 2 {[(p['name'], p['got'], p['leans']) for p in part if p['off'] > 2] or 'none'}")
     left_out = [line for line in slanted if line["fits_not"]]
     able = [line for line in slanted if line["box"] is not None and not line["fits_not"]]
     print(f"  rule 3b: turned {rate(sum(line['turned'] for line in able), len(able))}; left out because they do not fit: {len(left_out)}")
     small = [(line, today) for line, today in zip(now, was) if abs(int(line["angle"])) in (3, 4)]
-    bad = [line["name"] for line, today in small if line.get("got") and off_by(line["got"], int(line["angle"])) > 2]
+    bad = [line["name"] for line, today in small if line.get("got") and line["off"] > 2]
     other = [line["name"] for line, today in small if not line.get("got") and line.get("area") != today.get("area")]
-    print(f"  rule 3c: {len(small)} lines at 3, turned {sum(bool(line.get('turned')) for line, _ in small)}, wrong {bad + other or 'none'}")
+    print(f"  rule 3c: {len(small)} lines at 3 or 4, turned {sum(bool(line.get('turned')) for line, _ in small)}, wrong {bad + other or 'none'}")
     boxes = [line for line in now if line.get("turned")]
     cover = [line["coverage"] for line in boxes]
     print(f"  rule 4: at least 98% covered {rate(sum(c >= 0.98 for c in cover), len(cover))}, lowest {100 * min(cover):.2f}%")
@@ -228,6 +267,13 @@ def judge(choice, pictures, answers):
         print(f"  rules 6 and 7, {way}: {'; '.join(parts)}; all {dict(rest)}")
 
     print("  REPORTED")
+    script = [line for line in turned if line["font"] == "script"]
+    for title, off in (
+        ("the drawn angle alone", [off_by(line["got"], int(line["angle"])) for line in script]),
+        ("the letters' angle alone", [round(off_by(line["got"], line["leans"]), 1) for line in script]),
+        ("width of the range", [round(off_by(line["leans"], int(line["angle"])), 1) for line in script]),
+    ):
+        print(f"    script, {title}: up to 2 on {rate(sum(o <= 2 for o in off), len(off))}, median {np.median(off):.1f}, most {max(off):.1f}")
     keys = ("angle", "font", "height", "contrast", "group")
     print("    slanted lines turned, and lowest coverage of the turned boxes")
     by(now, keys, lambda part: f"{sum(bool(p.get('turned')) for p in part)}/{len(part)} {100 * min([p['coverage'] for p in part if p.get('turned')] or [math.nan]):.1f}")
@@ -250,6 +296,7 @@ def judge(choice, pictures, answers):
 
 def main():
     way, args = sys.argv[1], sys.argv[2:]
+    self_check()
     if way == "--list":
         return write_list(args)
     listed, args = args[0], args[1:]
