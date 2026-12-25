@@ -305,7 +305,7 @@ margin in `contrasty-core` once Adam has tested real images.
    "Publishing"), and compression of the `.wasm` still needs a check once deployed;
    report export; fix suggestions; APCA toggle; an optional PWA; the manual
    NVDA/Orca audit (including the rotate keys `[` and `]`); rotated areas slice 4
-   (detector oriented boxes, deferred); tighten the
+   (detector oriented boxes; designed, registered and being built); tighten the
    `.cargo/mutants.toml` exclusion so it names the function or mutation.
 
 ## Standing rules
