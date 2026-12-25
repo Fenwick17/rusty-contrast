@@ -17,6 +17,7 @@ import {
   gradientRange,
   gradientWords,
   hasNumbers,
+  mayBeOnlyShareLimited,
   notMeasuredMessage,
   otherLineReason,
   passMessage,
@@ -199,15 +200,36 @@ test('a typed gradient that is too close keeps its own message', () => {
   assert.equal(unconfirmedMessage(typed, { settings: SETTINGS }), 'core text');
 });
 
-test('the confirm button shows only for an estimated colour that looks outlined', () => {
-  const result = { reason: 'looks_outlined' };
-  assert.equal(canConfirmColour({ colourEstimated: true }, result), true);
-  assert.equal(canConfirmColour({ colourEstimated: false }, result), false);
-  assert.equal(
-    canConfirmColour({ colourEstimated: true }, { reason: 'outlined_fill_fails' }),
-    false,
-  );
-  assert.equal(canConfirmColour({ colourEstimated: true }, undefined), false);
+test('the confirm button shows for an estimated colour that looks outlined or is marked so', () => {
+  const estimated = { colourEstimated: true };
+  for (const reason of ['looks_outlined', 'outlined_fill_passes', 'outlined_fill_fails']) {
+    assert.equal(canConfirmColour(estimated, { reason }), true);
+    assert.equal(canConfirmColour({ colourEstimated: false }, { reason }), false);
+    assert.equal(canConfirmColour({ colourSuggested: true }, { reason }), false);
+  }
+  assert.equal(canConfirmColour(estimated, { reason: 'too_close_to_call' }), false);
+  assert.equal(canConfirmColour(estimated, undefined), false);
+});
+
+test('only marked text in a typed colour over the limit is looked at again', () => {
+  const area = { outlined: true };
+  const result = { ...OVER_LIMIT, reason: 'outlined_fill_passes' };
+  assert.equal(mayBeOnlyShareLimited(area, result, SHARE_SETTINGS), true);
+  for (const marker of ['estimated', 'suggested']) {
+    assert.equal(mayBeOnlyShareLimited({ ...area, [marker]: true }, result, SHARE_SETTINGS), false);
+  }
+  assert.equal(mayBeOnlyShareLimited({}, result, SHARE_SETTINGS), false);
+  for (const change of [{ text_share: 0.4 }, { reason: 'outlined_fill_fails' }, { reason: null }]) {
+    assert.equal(mayBeOnlyShareLimited(area, { ...result, ...change }, SHARE_SETTINGS), false);
+  }
+});
+
+test('marked text gets the share reason only when the limit alone stops it', () => {
+  const result = { ...OVER_LIMIT, reason: 'outlined_fill_passes' };
+  assert.equal(textShareReason(result, SHARE_SETTINGS), null);
+  assert.equal(textShareReason(result, SHARE_SETTINGS, { onlyLimit: true }), SHARE_REASON);
+  const under = { ...result, text_share: 0.4 };
+  assert.equal(textShareReason(under, SHARE_SETTINGS, { onlyLimit: true }), null);
 });
 
 // A ratio is cut down to two decimals, never rounded up, so a failing ratio

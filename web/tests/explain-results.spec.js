@@ -182,7 +182,7 @@ test('confirming is the same as typing the same colour', async ({ page }, testIn
   await expect(page.locator('#report-json')).toHaveText(confirmed);
 });
 
-test('ticked outline text keeps its own message and has no confirm button', async ({
+test('ticked outline text keeps its own message and its confirm button', async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -197,7 +197,7 @@ test('ticked outline text keeps its own message and has no confirm button', asyn
     `On its own, the text colour ${FILL} has enough contrast with what is around it.`,
   );
   await expect(message).not.toContainText('set the text colour yourself');
-  await expect(confirmButton(item)).toHaveCount(0);
+  await expect(confirmButton(item)).toBeVisible();
   await expect(outline).toBeFocused();
   await expectNoViolations(page, 'ticked outline');
 });

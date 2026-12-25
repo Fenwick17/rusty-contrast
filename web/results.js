@@ -1,6 +1,7 @@
 // Result rendering helpers: status badges, per-area numbers and warnings.
 
 import {
+  CONFIRM_HINT,
   FAILS_NEARLY_EVERYWHERE,
   ONE_COLOUR_NOTE,
   WORST_PIXEL_LABEL,
@@ -14,6 +15,7 @@ import {
   foundGradient,
   gradientRange,
   hasNumbers,
+  isMarkedOutlined,
   notMeasuredMessage,
   otherLineReason,
   passMessage,
@@ -371,9 +373,10 @@ function areaFailReason(report, area, areaResult) {
  * a note under its reason. The typical contrast is the middle value, so it is
  * labelled "typical" and a FAIL beside a ratio above the threshold is explained.
  * The reason for a box with two lines is in the result, so here it only
- * describes the row's button for a screen reader.
+ * describes the row's button for a screen reader. `onlyShareLimited` is true
+ * when only the text-share limit stops text marked as outlined.
  */
-export function renderAreaRow(row, { report, index, area }) {
+export function renderAreaRow(row, { report, index, area, onlyShareLimited }) {
   const areaResult = report?.areas?.[index];
   const measured = canMeasure(area) && hasNumbers(areaResult);
   setText(row.querySelector('.area-ratio-label'), measured ? 'typical' : '');
@@ -385,7 +388,7 @@ export function renderAreaRow(row, { report, index, area }) {
   const shown =
     measured &&
     (areaFailReason(report, area, areaResult) ||
-      textShareReason(areaResult, report?.settings));
+      textShareReason(areaResult, report?.settings, { onlyLimit: onlyShareLimited }));
   setRowText(row, '.area-reason', shown || (measured && otherLineReason(areaResult)), {
     visible: Boolean(shown),
   });
@@ -519,10 +522,24 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
         unconfirmedMessage(areaResult, { gradient, settings: report.settings }),
       ),
     );
-    if (canConfirmColour(area, areaResult)) {
-      nodes.push(
-        resultButton(container, 'confirm-colour', 'Confirm this colour', number),
+    // Two colours are shown for a gradient, so there is no one to confirm.
+    if (canConfirmColour(area, areaResult) && !gradient) {
+      const button = resultButton(
+        container,
+        'confirm-colour',
+        'Confirm this colour',
+        number,
       );
+      // The message of an unmarked area says what confirming does.
+      if (isMarkedOutlined(areaResult)) {
+        const hint = textNode('area-confirm-hint', CONFIRM_HINT);
+        hint.id = `area-${area.id}-confirm-hint`;
+        button.setAttribute('aria-describedby', hint.id);
+        nodes.push(hint);
+      } else {
+        button.removeAttribute('aria-describedby');
+      }
+      nodes.push(button);
     }
   }
   const passed = passMessage(areaResult);

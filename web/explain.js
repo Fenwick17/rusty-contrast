@@ -123,12 +123,15 @@ export function failNote(areaResult) {
  * than the text-share limit, or null. The core marks such a pass unverified
  * with low reliability and no reason code; its warning gives the numbers. The
  * limit is the one the report used, as a percentage.
+ *
+ * Text marked as outlined has a reason code of its own, which does not say
+ * whether the limit is what stopped it. `onlyLimit` is true when it is.
  */
-export function textShareReason(areaResult, settings) {
+export function textShareReason(areaResult, settings, { onlyLimit = false } = {}) {
   if (
     areaResult?.status !== 'unverified' ||
     areaResult.reliability !== 'low' ||
-    areaResult.reason != null ||
+    (areaResult.reason != null && !onlyLimit) ||
     typeof areaResult.text_share !== 'number' ||
     typeof settings?.max_text_share !== 'number' ||
     !(areaResult.text_share > settings.max_text_share)
@@ -141,6 +144,21 @@ export function textShareReason(areaResult, settings) {
     `(at most ${plainNumber(limit)}% may be covered), ` +
     'so it may be the background, not the text. ' +
     'Draw the box larger, by about a quarter of the letter height on each side, or check the colour.'
+  );
+}
+
+/**
+ * True when the text-share limit may be all that stops a pass for text marked as
+ * outlined. The report cannot tell, so the page then checks that area again
+ * without the limit. `requested` is the area as it was sent.
+ */
+export function mayBeOnlyShareLimited(requested, areaResult, settings) {
+  return (
+    requested?.outlined === true &&
+    !requested.estimated &&
+    !requested.suggested &&
+    areaResult?.reason === 'outlined_fill_passes' &&
+    textShareReason(areaResult, settings, { onlyLimit: true }) !== null
   );
 }
 
@@ -340,7 +358,19 @@ export function gradientRange(areaResult, settings) {
   );
 }
 
+/** Beside the "Confirm this colour" button of text marked as outlined. */
+export const CONFIRM_HINT =
+  'Confirm the estimated colour if it matches the letters. It is then checked as if you typed it.';
+
+/** True for a result of text that the user marked as outlined. */
+export function isMarkedOutlined(areaResult) {
+  return ['outlined_fill_passes', 'outlined_fill_fails'].includes(areaResult?.reason);
+}
+
 /** True when the page should offer "Confirm this colour" for the area. */
 export function canConfirmColour(area, areaResult) {
-  return area?.colourEstimated === true && areaResult?.reason === 'looks_outlined';
+  return (
+    area?.colourEstimated === true &&
+    (areaResult?.reason === 'looks_outlined' || isMarkedOutlined(areaResult))
+  );
 }

@@ -31,7 +31,7 @@ import { detectText, detectorSupport, modelStatus } from './detector.js';
 import { mapDownloadError } from './detector-helpers.js';
 import { initDetectorUi } from './detector-ui.js';
 import { friendlyError } from './errors.js';
-import { foundGradient, gradientWords } from './explain.js';
+import { foundGradient, gradientWords, mayBeOnlyShareLimited } from './explain.js';
 import {
   GRADIENT_COLOURS_NOTE,
   GRADIENT_COLOUR_ERROR,
@@ -143,6 +143,8 @@ const state = {
   // The area ids the report covers, in its order. Areas can be added or deleted
   // while a check runs, so a result is never matched to an area by position.
   reportIds: [],
+  // The places in the report of marked text that only the text-share limit stops.
+  onlyShareLimited: new Set(),
   heatmap: false,
   stale: false,
   error: null,
@@ -2391,6 +2393,7 @@ function syncList(skipInput) {
         report: requestIndex >= 0 ? state.report : null,
         index: requestIndex,
         area,
+        onlyShareLimited: state.onlyShareLimited.has(requestIndex),
       });
       renderAreaResult(result, {
         report: requestIndex >= 0 ? state.report : null,
@@ -2759,6 +2762,31 @@ async function runAnalysis() {
   }
 }
 
+/**
+ * Which marked areas only the text-share limit stops, as their places in the
+ * report. Each area it can be is checked again without the limit, and only this
+ * answer is kept: the result and the report on the page stay as they are.
+ */
+async function findOnlyShareLimited(json, report) {
+  const request = JSON.parse(json);
+  const found = new Set();
+  for (const [index, area] of request.areas.entries()) {
+    if (!mayBeOnlyShareLimited(area, report.areas[index], report.settings)) {
+      continue;
+    }
+    const alone = JSON.stringify({ ...request, areas: [area], max_text_share: 1 });
+    try {
+      const { report: again } = await callCore('analyseFlat', alone);
+      if (again.areas[0].status === 'pass') {
+        found.add(index);
+      }
+    } catch {
+      // The area keeps its result; only the advice is missing.
+    }
+  }
+  return found;
+}
+
 /** Check the areas in one request and show the result, if it is still wanted. */
 async function analyse(request) {
   try {
@@ -2769,7 +2797,13 @@ async function analyse(request) {
     if (state.lastRequest !== request) {
       return;
     }
+    // Before the result is shown, so the advice comes with it.
+    const onlyShareLimited = await findOnlyShareLimited(request.json, report);
+    if (state.lastRequest !== request) {
+      return;
+    }
     state.report = report;
+    state.onlyShareLimited = onlyShareLimited;
     state.reportIds = request.ids;
     state.heatmap = true;
     state.stale = false;

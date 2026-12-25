@@ -14,6 +14,7 @@ import {
   saveScreenshot,
   setAreaFields,
 } from './helpers.js';
+import { useStubEstimate } from './estimate-stub.js';
 
 const REAL_DIR = path.join(repoRoot, 'tests/corpus/real');
 
@@ -135,10 +136,11 @@ const BLACK_OUTLINE = [['#000000', 5]];
  * them, the widest first: a black outline of 5 px unless told otherwise. White is
  * 21:1 on black, 1.32:1 on #e0e0e0, 2.16:1 on #b0b0b0 and 10.36:1 on #404040.
  * The bars are 40 high, so distances up to 40 / 4 + 3 = 13 px are checked.
+ * `across` is the width of a bar.
  */
-async function loadBars(page, background, bands = BLACK_OUTLINE) {
+async function loadBars(page, background, bands = BLACK_OUTLINE, across = 8) {
   await page.goto('/');
-  const url = await page.evaluate(([fill, around]) => {
+  const url = await page.evaluate(([fill, around, bar]) => {
     const canvas = document.createElement('canvas');
     canvas.width = 188;
     canvas.height = 100;
@@ -148,11 +150,11 @@ async function loadBars(page, background, bands = BLACK_OUTLINE) {
     for (const [colour, wider] of [...around, ['#ffffff', 0]]) {
       context.fillStyle = colour;
       for (let x = 30; x < 180; x += 30) {
-        context.fillRect(x - wider, 30 - wider, 8 + 2 * wider, 40 + 2 * wider);
+        context.fillRect(x - wider, 30 - wider, bar + 2 * wider, 40 + 2 * wider);
       }
     }
     return canvas.toDataURL('image/png');
-  }, [background, bands]);
+  }, [background, bands, across]);
   await page.setInputFiles('#file', {
     name: 'bars.png',
     mimeType: 'image/png',
@@ -162,8 +164,8 @@ async function loadBars(page, background, bands = BLACK_OUTLINE) {
   await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
 }
 
-async function addBars(page, background, { bands, box = BARS } = {}) {
-  await loadBars(page, background, bands);
+async function addBars(page, background, { bands, across, box = BARS } = {}) {
+  await loadBars(page, background, bands, across);
   const item = await addArea(page);
   await setAreaFields(item, box);
   return item;
@@ -394,4 +396,208 @@ test('an estimated colour keeps the other message', async ({ page }, testInfo) =
   // A colour the user types is their own.
   await setAreaFields(areaItem(page), { colour: '#fffffe' });
   await expect(message).toHaveText(DEPENDS_ON_EFFECT);
+});
+
+/** Load the bars with one area of an areas file, for the markers it can hold. */
+async function loadMarkedBars(page, testInfo, { background = '#404040', across, ...area }) {
+  await loadBars(page, background, undefined, across);
+  const file = testInfo.outputPath('marked-bars.areas.json');
+  const image = { name: 'bars.png', width: 188, height: 100 };
+  fs.writeFileSync(
+    file,
+    JSON.stringify({ schema_version: 1, image, settings: {}, areas: [{ ...BARS, ...area }] }),
+  );
+  await page.setInputFiles('#load-areas', file);
+  await page.getByRole('button', { name: 'Replace areas' }).click();
+  await openArea(areaItem(page));
+  return areaItem(page);
+}
+
+async function expectAccessible(page) {
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations).toEqual([]);
+}
+
+async function expectNoSidewaysScroll(page) {
+  const [scroll, client] = await page.evaluate(() => [
+    document.documentElement.scrollWidth,
+    document.documentElement.clientWidth,
+  ]);
+  expect(scroll).toBeLessThanOrEqual(client);
+}
+
+test('a colour picked from the suggestions never passes for marked text', async ({ page }) => {
+  // White is the letters and black the outline; both pass on #404040 or on each other.
+  await useStubEstimate(page, {
+    colour: '#ffffff',
+    confidence: 'low',
+    score: 0.1,
+    runner_up: 0.09,
+    candidates: [
+      { colour: '#ffffff', score: 0.1 },
+      { colour: '#000000', score: 0.09 },
+    ],
+  });
+  await loadBars(page, '#404040');
+  const item = await addArea(page);
+  const { colour, ...box } = BARS;
+  await setAreaFields(item, box);
+  await outlineBox(page).check();
+  await item.getByRole('button', { name: /option 1/ }).click();
+
+  await expect(item.locator('[data-field="colour"]')).toHaveValue(colour);
+  await expect(item.locator('.area-select .badge')).toContainText('CAN’T CONFIRM');
+  await expect(item.locator('.area-unconfirmed')).toContainText(
+    `On its own, the text colour ${colour} has enough contrast`,
+  );
+  await expect(item.locator('.area-passed')).toHaveCount(0);
+  await expect(confirmButton(item)).toHaveCount(0);
+  expect((await readReport(page)).areas[0].status).toBe('unverified');
+});
+
+// Bars 16 wide: 5 x 16 x 40 = 3,200 text pixels. They are 58.82% of a tight box
+// of 136 x 40. A quarter of the letter height is 10 px: with that on each side
+// the box is 156 x 60 and they are 34.18%.
+const TIGHT = { x: 30, y: 30, width: 136, height: 40, colour: '#ffffff' };
+const SHARE_REASON =
+  'This colour covers 58.82% of the box (at most 40% may be covered), so it may be the background, not the text. ' +
+  'Draw the box larger, by about a quarter of the letter height on each side, or check the colour.';
+
+test('marked text that only the 40% limit stops is told to draw a larger box, and that works', async ({
+  page,
+}) => {
+  const item = await addBars(page, '#404040', { across: 16, box: TIGHT });
+  await outlineBox(page).focus();
+  await page.keyboard.press('Space');
+  const row = item.locator('.area-select');
+  const reason = item.locator(':scope > .area-reason');
+  await expect(item.locator('.area-unconfirmed')).toContainText('has enough contrast');
+  await expect(reason).toHaveText(SHARE_REASON);
+  await expect(reason).toBeVisible();
+  await expect(row).toHaveAccessibleDescription(SHARE_REASON);
+  await expect(row.locator('.badge')).toContainText('CAN’T CONFIRM');
+  await expect(outlineBox(page)).toBeFocused();
+  const live = page.locator('[aria-live], [role="status"], [role="alert"]');
+  for (const text of await live.allTextContents()) {
+    expect(text).not.toContain('Draw the box larger');
+  }
+  // The second look changes nothing in the report.
+  const report = await readReport(page);
+  expect(report.settings.max_text_share).toBe(0.4);
+  expect(report.areas).toHaveLength(1);
+  expect(report.areas[0].status).toBe('unverified');
+  expect(report.areas[0].reason).toBe('outlined_fill_passes');
+  await expectAccessible(page);
+
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.addStyleTag({ content: '* { font-family: "DejaVu Sans" !important; }' });
+  await expect(reason).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await expectAccessible(page);
+  await saveScreenshot(page, 'outlined-share-320');
+
+  await setAreaFields(item, { x: 20, y: 20 });
+  await setAreaFields(item, { width: 156, height: 60 });
+  await expect(item.locator('.area-passed')).toHaveText(PASSES);
+  await expect(reason).toBeHidden();
+  await expect(row).toHaveAccessibleDescription('');
+});
+
+test('marked text over the limit gets no such advice when something else stops it', async ({
+  page,
+}) => {
+  // The black outline is 7 px wide and fills the gaps of 14 px, so all of the
+  // tight box passes at 21:1. Further out white is 1.32:1 on #e0e0e0.
+  const item = await addBars(page, '#e0e0e0', {
+    bands: [['#000000', 7]],
+    across: 16,
+    box: TIGHT,
+  });
+  const reason = item.locator(':scope > .area-reason');
+  // Not marked, the limit is the reason.
+  await expect(reason).toHaveText(SHARE_REASON);
+  await outlineBox(page).check();
+  await expect(item.locator('.area-unconfirmed')).toContainText('has enough contrast');
+  await expect(reason).toBeHidden();
+  await expect(item.locator('.area-select')).toHaveAccessibleDescription('');
+  const [area] = (await readReport(page)).areas;
+  expect(area.reason).toBe('outlined_fill_passes');
+  expect(area.reliability).toBe('low');
+});
+
+const CONFIRM_HINT =
+  'Confirm the estimated colour if it matches the letters. It is then checked as if you typed it.';
+const confirmButton = (item) =>
+  item.getByRole('button', { name: 'Confirm this colour (Area 1)' });
+
+test('an estimated colour of marked text can be confirmed with the keyboard', async ({
+  page,
+}, testInfo) => {
+  const item = await loadMarkedBars(page, testInfo, { colour_estimated: true, outlined: true });
+  const button = confirmButton(item);
+  const hint = item.locator('.area-confirm-hint');
+  await expect(item.locator('.area-unconfirmed')).toContainText('has enough contrast');
+  await expect(hint).toHaveText(CONFIRM_HINT);
+  await expect(button).toHaveAccessibleDescription(CONFIRM_HINT);
+  // Read in order: the message, the hint, the button, the figures.
+  await expect(
+    item.locator('.area-unconfirmed + .area-confirm-hint + .confirm-colour + .area-stats'),
+  ).toHaveCount(1);
+  await expectAccessible(page);
+
+  // Tab reaches it from the checkbox, and drawing the result again keeps the focus.
+  await outlineBox(page).focus();
+  for (let i = 0; i < 6 && !(await button.evaluate((it) => it === document.activeElement)); i += 1) {
+    await page.keyboard.press('Tab');
+  }
+  await expect(button).toBeFocused();
+  await page.locator('#large-text').evaluate((input) => input.click());
+  await expect.poll(async () => (await readReport(page)).settings.threshold).toBe(3);
+  await expect(button).toBeFocused();
+  const said = page.locator('#area-announcements');
+  await expect(said).not.toContainText('confirm');
+
+  await page.keyboard.press('Enter');
+  await expect(item.locator('.area-passed')).toHaveText(PASSES);
+  const field = item.locator('[data-field="colour"]');
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue('#ffffff');
+  await expect(said).toHaveText('Area 1 text colour confirmed as #ffffff.');
+  await expect(button).toHaveCount(0);
+  await expect(hint).toHaveCount(0);
+  await expect(item.locator('[data-role="colour-estimated"]')).toBeHidden();
+  await expect(outlineBox(page)).toBeChecked();
+  await expectAccessible(page);
+});
+
+test('the confirm button and its hint fit a 320 px viewport', async ({ page }, testInfo) => {
+  const item = await loadMarkedBars(page, testInfo, { colour_estimated: true, outlined: true });
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.addStyleTag({ content: '* { font-family: "DejaVu Sans" !important; }' });
+  for (const part of [confirmButton(item), item.locator('.area-confirm-hint')]) {
+    await part.scrollIntoViewIfNeeded();
+    const box = await part.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    expect(box.height).toBeGreaterThanOrEqual(24);
+  }
+  await expectNoSidewaysScroll(page);
+  await expectAccessible(page);
+  await saveScreenshot(page, 'outlined-confirm-320');
+});
+
+test('an estimate over the limit is confirmed first and then told to draw a larger box', async ({
+  page,
+}, testInfo) => {
+  const item = await loadMarkedBars(page, testInfo, {
+    ...TIGHT,
+    across: 16,
+    colour_estimated: true,
+    outlined: true,
+  });
+  const reason = item.locator(':scope > .area-reason');
+  await expect(confirmButton(item)).toBeVisible();
+  await expect(reason).toBeHidden();
+  await confirmButton(item).click();
+  await expect(reason).toHaveText(SHARE_REASON);
 });
