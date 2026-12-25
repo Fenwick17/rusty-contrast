@@ -178,6 +178,8 @@ angle field and keyboard shortcuts.
 
 ## 4. Detector: a later, separate slice (decision 6)
 
+Update 2026-12-25: the full design of this slice is in [ROTATED-BOXES-DESIGN.md](ROTATED-BOXES-DESIGN.md), which replaces the outline below.
+
 For now the detector makes only upright boxes. Later:
 
 - `boxes_from_map` fits an oriented box to each connected component (the
