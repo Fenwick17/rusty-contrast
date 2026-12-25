@@ -5314,3 +5314,97 @@ Typical ratio (the median) and failing share at 4.5:1, before and after. Boxes a
 | `photo-text-cyan.jpg` `#5a7ba4` | 1136, 391, 144, 48 | 1140, 391, 140, 48 | 1.390 to 1.380 | 100.00 to 100.00 | 1.390 to 1.380 | 100.00 to 100.00 |
 
 The largest change is the small box at the top right of `photo-contrast-2.jpg`: 3.345 to 1.348. All of its background fails before and after. The old box held 4 extra columns on its left, which the search had not asked for.
+
+## Turned boxes from Find text (pre-registered 2026-12-25)
+
+Registered before any picture, code or run. Approved by Adam on 2026-12-25. "Sections 2 to 4", "section 4" and "section 9" are those of [ROTATED-BOXES-DESIGN.md](ROTATED-BOXES-DESIGN.md).
+
+### Section 8 of the design, as written, with one change
+
+The one change is Adam's: the turning threshold is not fixed at 5 degrees. It is chosen from {3, 5}, as the outline experiment chose its smallest letter height.
+
+Nothing here has been run. When Adam approves it, this section is copied into `docs/DETECTOR-EVAL.md`, which is where experiments are registered, before any code is written.
+
+**Method:** sections 2 to 4, with these constants: a turning threshold from the fixed set {3, 5} degrees, 5 degrees (merge and overlap), 24 map pixels, 3 to 1, 0.85, unclip 1.2, whole degrees. All existing thresholds stay. **The turning threshold is chosen on `slant-dev` only: the smaller of the two that meets every rule.**
+
+#### Sets
+
+| Set | Contents |
+|---|---|
+| Corpus | The 17 real and 6 synthetic images, unchanged. No line in them is known to be slanted |
+| `variety` | The 300 drawn files of `text-variety-cases.py`. Already seen, so only a check: 220 files with level text, 80 turned, stacked or tilted |
+| `slant-dev` | New, 192 pictures |
+| `slant-held-out` | New, 192 pictures with other fonts, words, angles and colours. Drawn after the method is frozen and scored **once** |
+| Adam's pictures | Only if he supplies them. Described by label and numbers, never copied or committed. He writes down each line's angle and verdict before the run |
+
+Each new set, at 1280x720, saved as JPEG quality 85:
+
+| Group | Pictures | Made of |
+|---|---|---|
+| One line | 144 | 3 fonts (bold sans, regular serif, script) x 2 capital heights (32 and 72 px) x 12 angles x strong or weak contrast |
+| Two parallel lines | 24 | 2 fonts x 2 heights x 6 angles, pitch 1.3 times the font size |
+| Two lines at different angles | 12 | One level and one slanted, with no letters or tight boxes touching |
+| Reported only | 12 | 4 arches, 4 of short words only, 4 lines close to an edge |
+
+- **Angles, `slant-dev`:** 0, 3, -3, 7, -7, 15, -15, 30, -30, 45, -60, 90. **Held-out:** 0, 4, -4, 8, -8, 20, -20, 35, -35, 50, -70, -90. The two-line groups use the six angles from 7 to 30 degrees (held-out: 8 to 35), both directions.
+- **Backgrounds:** two generated ones, a dark water and a pale cloud, shared evenly over fonts, heights, angles and contrast.
+- **Contrast:** strong means every background pixel within one capital height of the text is at least 6:1; weak means every one is at most 3.5:1. So at 4.5:1 the true verdict is PASS or FAIL whichever box is used. Pictures near the limit are not covered.
+- **Truth** comes from the drawing script: the angle, the letter pixels (at least half covered) and the verdict. It is committed before anything is scored. Fonts must have a free licence and are not committed.
+
+#### Success rules, all required
+
+A box *belongs to* a line when it holds at least half of the line's letter pixels. A line is *found* when a box belongs to it. "Slanted" means a true angle of 7 to 70 degrees either way.
+
+| Rule | Limit |
+|---|---|
+| 1. Corpus | The `detector_boxes` JSON is identical, byte for byte, on all 23 images, and so is every colour and verdict |
+| 2. Drawn level and vertical text | Boxes identical for all 220 level `variety` files, and for the one-line pictures at 0, 90 and -90 degrees |
+| 3a. Angle, slanted lines that got a turned box | Within **2 degrees** on at least 95%, and never more than 5 off |
+| 3b. Slanted lines that are found | At least 90% get a turned box. Lines that do not fit (section 4) are left out and counted |
+| 3c. True slant of 3 or 4 degrees | Either today's box, or an angle within 2 degrees |
+| 4. The box covers the line | At least 98% of the letter pixels in at least 95% of turned boxes, and never under 90% |
+| 5. Lines found | No line that today's code finds is lost, no box belongs to two lines that today's code keeps apart, and the page's overlap rule skips no more lines than today |
+| 6. Wrong verdicts | **0 new wrong PASS and 0 new wrong FAIL** against today's box on the same line, with the true colour typed and with the estimated colour |
+| 7. Right verdicts | No fewer right PASSes, and no fewer right FAILs, than today, typed and estimated apart |
+
+Rules 3 to 7 are judged on `slant-dev` and `slant-held-out` separately, leaving out the "reported only" group. Fonts, heights and angles are also reported one by one.
+
+If Adam supplies pictures: the angle is within 3 degrees of his, and no verdict becomes wrong by his answers.
+
+**Reported, no limit:** lines the model misses, by angle; turned boxes that do not fit; box area against today's; Low, None and wrong High colours; arches; short words; time per image.
+
+**Not needed:** the sets measured on hand-placed boxes (gradient, sky, patch, outline). They never call `boxes_from_map`, and the measuring code does not change.
+
+#### Order
+
+1. Register the text. Draw `slant-dev` and commit its truth.
+2. **Look before building.** Run today's code on `slant-dev` and record what the model gives: lines missed by angle, shapes per line, and letter coverage on the level pictures.
+3. Write the tests, with rectangles worked out by hand (such as a bar with a 3-4-5 slope), then the code.
+4. Rules 1 and 2 first, then `variety`, then `slant-dev`.
+5. If every rule holds: freeze and commit, draw `slant-held-out`, commit its truth, score it once.
+6. Then Adam's pictures, and the browser test.
+
+#### Stop conditions
+
+- **The model misses more than a quarter of the slanted lines in step 2.** Turned boxes would not solve the problem. Stop and report.
+- **Today's boxes miss rule 4's coverage on the level pictures.** The cause is then not the turning. Stop and ask Adam.
+- **Rule 1 or 2 fails and it is not a plain bug.** The round is over.
+- **A new wrong PASS** that needs a new constant to remove. The round is over.
+- **A drawn truth proves wrong.** Record it, keep the old result and register a correction.
+- No constant, rule, picture or truth changes after a result.
+- **At most two rounds.** Round 2 needs its own registered text, and a new held-out set if the first was scored. If round 2 fails, the code is reverted, upright boxes stay, and there is no round 3.
+- One long run at a time, under `nice -n 19`.
+
+### Readings fixed before drawing
+
+Section 8 leaves these open. They add no rule and change none.
+
+- **Angle:** clockwise on screen, as in the Angle field. 90 reads downwards.
+- **Letter pixels:** at least half covered by the letters. A box holds a pixel when the pixel's centre is inside it, after the page's rounding of `x`, `y`, `width` and `height` to whole pixels.
+- **Judged pictures:** the 180 that are not in the "reported only" group. They hold 156 slanted lines: 96 alone, 48 in parallel pairs, 12 beside a level line.
+- **Missed, in step 2:** a slanted line that no box from today's code belongs to. More than 39 of the 156 is more than a quarter. Because one tall box can hold two lines, the share of each line's letter pixels that lies under the model's own shapes is reported next to it.
+- **Shapes per line:** the shapes that pass today's score and size tests, each counted for the line with the most letter pixels under it.
+- **Level pictures, in step 2:** the 12 one-line pictures at 0 degrees. With 12 boxes, "at least 95%" means all 12. A line with no box is reported as missed, not as badly covered. The 12 pictures at 90 degrees, and the level lines beside a slanted one, are reported apart.
+- **Contrast:** the 6:1 and 3.5:1 limits are checked over the **whole** picture, not only within one capital height, so the verdict holds for any box.
+- **Positions:** one-line pictures sit at a random place (fixed seed) where the unturned box, with room for its growth, fits in the image. Only the 4 edge pictures break this.
+- **Today's code** means the app's own WASM and model in Chromium, with the page's canvas resize (`node/thin_text.mjs`).

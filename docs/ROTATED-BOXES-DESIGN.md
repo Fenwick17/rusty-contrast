@@ -1,6 +1,6 @@
 # Turned boxes from Find text: design
 
-Written 2026-12-25. **Design only: no code, tests or experiments have been run for it.** This is slice 4 of [ROTATION-DESIGN.md](ROTATION-DESIGN.md), and replaces the outline in its section 4.
+Written 2026-12-25. **Design only: no app code has been written for it.** Approved by Adam and registered on 2026-12-25 in [DETECTOR-EVAL.md](DETECTOR-EVAL.md), "Turned boxes from Find text". Where that text differs from section 8, it wins. This is slice 4 of [ROTATION-DESIGN.md](ROTATION-DESIGN.md), and replaces the outline in its section 4.
 
 **Why now.** Adam reported from real use that Find text finds slanted text but draws an upright box, which has to be turned by hand. How common slanted text is has not been counted. No example picture was supplied for this document.
 
@@ -225,3 +225,10 @@ If Adam supplies pictures: the angle is within 3 degrees of his, and no verdict 
 | 9 | Is the plan approved? | **Approve section 8 as written**, then register it and start with step 2, which changes no code in the app |
 
 The expected change is `text_model.rs`, the WASM description and tests, a browser test, and the evaluation tool's scoring.
+
+### Adam's answers (2026-12-25)
+
+| # | Answer |
+|---|---|
+| 1 | **Changed.** The turning threshold is chosen from the fixed set {3, 5} degrees, on `slant-dev` only: the smaller that meets every rule. Merging and overlap stay at 5 degrees |
+| 2 to 9 | As recommended |

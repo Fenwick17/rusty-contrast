@@ -180,8 +180,8 @@ How bad a mistake is, worst first:
    2). The page (slice 3) has a rotate handle, an "Angle (degrees)" field and the `[` and `]`
    keys (placeholders until Adam's NVDA and Orca test), announces key turns, and estimates and
    checks overlap for turned areas. Drawing still makes an upright box. Slices 1 to 3 are merged
-   (PR 65 to 67). Detector oriented boxes (slice 4) are deferred until real images show that
-   slanted text is common. The `[` and `]` keys still need Adam's manual NVDA and Orca test.
+   (PR 65 to 67). Slice 4 (turned boxes from the detector) is designed and registered; see
+   docs/ROTATED-BOXES-DESIGN.md. The `[` and `]` keys still need Adam's manual NVDA and Orca test.
 
 On the page an area still holds one colour. Text in several colours is found as a whole when
 the colour is estimated. With a typed colour, a second colour counts as text only
