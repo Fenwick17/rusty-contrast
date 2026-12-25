@@ -5071,7 +5071,7 @@ The first font choices (Open Sans Bold, Adwaita Sans) and two words ("Island", "
 
 Drawn and scored **once** with the frozen method and 24 px. The truth was committed before scoring. Nothing was changed afterwards. Every answer is in `target/detector-eval/effect-check-held-out.csv`.
 
-**Part F (FAIL) does not hold: rule 2 is missed. Part P (PASS) holds in every rule that was run. Rule 5, the real pictures, is not run yet.**
+**Part F (FAIL) does not hold: rule 2 is missed. Part P (PASS) holds in every rule.** Rule 5, the real pictures, was run on 2026-12-25, after the drawn set.
 
 | Rule | Limit | Part | Result | |
 |---|---|---|---|---|
@@ -5081,7 +5081,7 @@ Drawn and scored **once** with the frozen method and 24 px. The truth was commit
 | 3. "Should PASS" that got PASS | 60% | P | 77.0% (739 of 960) | holds |
 | 3. "Should FAIL" that got FAIL | 60% | F | 77.9% (159 of 204) | holds |
 | 4. Existing sets and the corpus | identical | both | identical (below) | holds |
-| 5. Real pictures | none wrong | both | **not run** (below) | open |
+| 5. Real pictures | none wrong | both | no PASS and no wrong verdict on 12 areas (below) | holds |
 | 6. Verdicts for an estimated colour | 0 | both | 0 of 2,592 | holds |
 
 **What zero means.** Zero wrong PASSes over about 200 pictures that should not pass (210 here) still allows a true rate of up to about 1.5%.
@@ -5125,9 +5125,9 @@ does better (292 of 320) than the neat one (223 of 320). Of the 45 "should FAIL"
 **Rule 4.** Today's code was compared with the code from before option C (3fdeeca): 14 drawn sets and the corpus lines (91,624 checks, every verdict, reason and number), and the 378 corpus boxes of
 `cargo eval-detect --gradient --real`. No difference anywhere. `patch-dev` and `patch-held-out` were not run again: they take about 40 minutes each, and only tests changed in `crates/` since their sample was compared.
 
-**Rule 5 is not run.** The areas files of tests 3, 4 and 4b do not hold what the check needs: none has the effect box ticked, test 3 has no colour, and the colours of tests 4 and 4b are saved as estimates. By rule 6 an
-estimate never gets a verdict, so a run would prove nothing. The 4 outlined corpus images have no hand answers written down, and the registered text wants those first. Test 4b without its shadow (not ticked) was checked: its
-result is FAIL, and every number is the same with the code from before option C, with the colour typed and estimated.
+**Rule 5 waited for its settings.** When the held-out set was scored, the areas files of tests 3, 4 and 4b were older copies without a tick or a typed colour. Adam saved them again that evening. All three are now
+ticked with the colours below; the colour of test 4b is still marked as an estimate and was run as typed, as Adam asked. Test 4b without its shadow (not ticked) was checked separately: its result is FAIL, and every
+number is the same with the code from before option C, with the colour typed and estimated.
 
 **Decided by Adam (2026-12-24), before any real picture is run:**
 
@@ -5152,6 +5152,28 @@ result is FAIL, and every number is the same with the code from before option C,
 
 - **How the corpus lines are judged.** Any PASS is a wrong PASS and fails rule 5. A FAIL or CAN'T CONFIRM is not a miss, also where it differs from the hand answer, because FAIL is not shipped. Every FAIL is
   reported with its numbers and not judged. Tests 3, 4 and 4b are judged against their hand answers, and a PASS on test 4b is a wrong PASS.
+
+**Rule 5: result (2026-12-25, run once). It holds: no PASS on any of the 12 areas.** The numbers are those of the same area without the tick, at 4.5:1.
+
+| Area | Hand answer | Option C | Typical ratio | Failing |
+|---|---|---|---|---|
+| Test 3, outlined | PASS | CAN'T CONFIRM, not sure | 14.59 | 0.48% |
+| Test 4, shadow | PASS | CAN'T CONFIRM, not sure | 9.47 | 0% |
+| Test 4b, shadow | CAN'T CONFIRM | CAN'T CONFIRM, depends on the effect | 3.46 | 57.03% |
+| `flat-contrast-outline-1` 1 | not PASS | FAIL | 1.75 | 100% |
+| `flat-contrast-outline-1` 2 | not PASS | FAIL | 1.78 | 100% |
+| `photo-contrast-outline` 1 | not PASS | FAIL | 1.72 | 81.69% |
+| `photo-contrast-outline` 2 | not PASS | FAIL | 2.05 | 77.27% |
+| `photo-contrast-small` 1 | FAIL | CAN'T CONFIRM, letters too small | 7.09 | 0% |
+| `photo-contrast-small` 2 | FAIL | CAN'T CONFIRM, letters too small | 7.02 | 1.37% |
+| `photo-contrast-people-outline` 1 | CAN'T CONFIRM | CAN'T CONFIRM, depends on the effect | 2.21 | 94.27% |
+| `photo-contrast-people-outline` 2 | CAN'T CONFIRM | CAN'T CONFIRM, depends on the effect | 1.92 | 94.53% |
+| `photo-contrast-people-outline` 3 | CAN'T CONFIRM | CAN'T CONFIRM, depends on the effect | 2.58 | 93.46% |
+
+- **The 4 FAILs** are reported and not judged. They fit the hand answers.
+- **PASS gave nothing on the real pictures.** Both areas with the hand answer PASS stay CAN'T CONFIRM. Every ring passes on them, but the text fills 44.2% (test 3) and 48.1% (test 4) of its box, over the 40% limit for a
+  typed colour, so the same area is not a PASS without the tick either. So rule 5 shows that PASS did no harm here, not that it helps. Two pictures are too few to say how often it would.
+- **`photo-contrast-small`** is kept from a PASS only by the 24 px limit: without the tick both lines are a PASS today, against the hand answer FAIL. That is the known gap for effects that the user does not tick.
 
 **Stop.** Part F missed a rule, so nothing more is tried. Round 2, the last one, needs its own registered text and a new held-out set with two new text-free photos. The check stays out of the page and WASM.
 

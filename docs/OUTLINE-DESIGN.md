@@ -295,12 +295,13 @@ In full in [DETECTOR-EVAL.md](DETECTOR-EVAL.md), "Text with an outline, shadow o
 | 3. Right PASS given (at least 60%) | 87.2% | 77.0% |
 | 3. Right FAIL given (at least 60%) | 89.9% | 77.9% |
 | 4. Existing sets and the corpus | identical | identical |
-| 5. Real pictures | not run | **not run** |
+| 5. Real pictures (12 areas, 2026-12-25) | not run | no PASS, no wrong verdict |
 | 6. Verdicts for an estimated colour | 0 | 0 |
 | Wide group: wrong PASSes, reported only | 52 of 144, all solid outlines | 48 of 144, all solid outlines |
 
 - **FAIL (part F) does not hold and is not shipped** (Adam, 2026-12-24, by decision 5). Option C's PASS is the only part carried forward.
-- **PASS (part P) holds so far** and still needs rule 5. Zero wrong PASSes over about 200 pictures still allows a true rate of up to about 1.5%.
+- **PASS (part P) holds in every rule.** Zero wrong PASSes over about 200 pictures still allows a true rate of up to about 1.5%.
+- **On the real pictures PASS did no harm and gave nothing.** Tests 3 and 4 should PASS and stay CAN'T CONFIRM, because the text fills 44% and 48% of its box, over the 40% limit for a typed colour.
 - **Decision 8 matters for PASS:** an outline half a letter high gives a PASS although the text fails against the picture without it.
 - Nothing is wired into the page or WASM, and part 2 of the decision text stays out of `docs/DECISIONS.md`.
 
