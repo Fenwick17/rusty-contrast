@@ -5258,3 +5258,29 @@ One run on the opened sets, nothing tuned. The code is on this branch in git his
 
 **Then.** The 42 stay a known fault. A second and last round needs Adam's decision, its own registration, a cause for the 11 first,
 and a way to keep the photo's FAILs.
+
+## Classical boxes past the right and bottom edge (registered 2026-12-25)
+
+**The bug.** Step 6 of `detect.rs` says a padded box is clamped to the image. `Rect::expand` does that at the left and top only, so a box can end past the right or bottom edge. The property test
+`proposals_stay_inside_the_image_and_do_not_overlap` found it at random: 7 of 9,800,000 random pictures, so about one test run in 5,500. The 48x91 picture with seed 1811599787 fails every time.
+
+**The fix.** Cut the padded box at the right and bottom edge. No threshold, no padding size and no model changes.
+
+**Known before this was written.** A trial in a scratch copy, on the corpus images: 24 of 133 boxes went past the edge before and none after; each new box was the old one cut at the edge, and the count, colours, confidence and
+warnings were the same. So rule 1 is expected to hold. No contrast result had been measured. Cutting cannot change whether two boxes overlap, because every tight box is inside the image. It can change the order by area, and so which of two is kept.
+
+### Rules, all required
+
+| Rule | Limit |
+|---|---|
+| 1. Corpus boxes | Every box equals the old box cut at the right and bottom edge. The count, colours, confidence and warnings are unchanged |
+| 2a. `cargo eval-detect --gradient --real` | Identical before and after |
+| 2b. The classical boxes themselves | No verdict gets worse. Every difference in verdict or ratio is reported, before and after |
+| 3. Tests | The 48x91 picture, a box past the right edge and a box past the bottom edge, with hand-worked values, fail before the fix and pass after |
+| Reported, no limit | Any picture where a different one of two overlapping boxes is kept: the corpus, and 9,800,000 random pictures from the test's own recipe |
+
+- **Why 2b.** 2a measures the 42 labelled lines at several box sizes. It never uses a classical box, so it can only show that nothing else moved.
+- **How 2b measures.** Each box as the page uses it: the old one slid back inside at its full size (`clampArea`), the new one as returned. The box's own colour is measured both as an estimate and as a typed colour, at 4.5:1.
+- **Worse** means any change of verdict (PASS, FAIL, CAN'T CONFIRM), because most of these boxes have no hand-made truth to excuse one. A ratio that changes without changing the verdict is listed, not judged.
+
+**Stop.** One run. If a rule fails, the fix is reverted and the result written down.
