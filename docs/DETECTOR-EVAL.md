@@ -5454,3 +5454,17 @@ Today's code on `slant-dev`, with no turning code written. **Neither stop condit
 - **No box is empty of letters.**
 - **What this does not show.** These are clean pictures with two smooth backgrounds and nothing else in them. No misses here does not mean no misses on real thumbnails; Adam's own pictures are still needed for that.
 - **How it was run:** the app's WASM built from `main` at da58024, `node/thin_text.mjs` in four parts, then `slant-look.py`. On the 155 pictures with one shape and one box, the script's own copy of the box step matches the app's box exactly. No step came near 20 minutes.
+
+### Step 3, readings fixed before the code was run (2026-12-25)
+
+Points that sections 2 to 4 leave open. They add no constant or rule and change none.
+
+- **Slant** is tested on the fitted angle, before rounding. The reason given for the 24 px test (4.8 degrees is "still under 5") is only true that way. Every later step uses the whole degrees.
+- **Lengths** are in image pixels, except the 24 map pixels, which are measured along the long side in the map.
+- **A shape that fails only the 0.85 test** counts as level, not undecided, so it does not join a turned line.
+- **A joined line** is measured as today: each shape is measured at the line's angle and grown by its own size, and the box goes round them all. With an angle of 0 this is today's rule. A short word that joins does not change the line's angle.
+- **One pass, first match**, in the order the shapes are found, as in today's `merge_lines`. The longer of two lines gives the frame, and the first one on a tie.
+- **Rounding** is the page's: `x`, `y`, `width` and `height` each to the nearest whole pixel. The fit limit is checked after it. In the overlap step a side is rounded down, so each cut is at least one pixel and the passes come to an end.
+- **A cut that would push a box out of the image** (its middle moves) is not made. The pair is left alone, like a cut that makes a box too small.
+- **Verdicts** (rules 6 and 7) are taken for each box alone, at 4.5:1. Pairs that the page would skip are counted under rule 5 only. A line's box is the one that holds the most of its letter pixels.
+- **How it is run:** the maps come from the app's WASM and model in Chromium, as in step 2. The evaluation tool then runs the core's box step on them with the threshold off, at 3 and at 5, and checks that "off" gives the app's own boxes. Colours and verdicts use the core and the evaluation tool's picture reader for all three.
