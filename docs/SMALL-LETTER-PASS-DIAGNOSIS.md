@@ -10,6 +10,8 @@
 4. **A narrower rule is nearly free, but nothing shows that it helps.** "Under 24 px and the finder sees an outline" loses 16 right PASSes and stops 1 wrong one. The recorded sets have no outlined text that small.
 5. **Recommended:** leave the verdicts alone, and check the hand answer first.
 
+**Note, 2026-12-25: correction of a hand answer, made after the run.** Adam's hand answer for `photo-contrast-small.jpg` lines 1 and 2 was FAIL. He gave it before the run, from the impression that white on blue fails. The measured contrast is 6.88:1 against the plain blue (about `#3056a7`), and Adam agrees that the correct hand answer under the 4.5:1 rule is PASS. He has not yet taken an eyedropper reading. Option C gave CAN'T CONFIRM on both lines, so this is a missed PASS, not a wrong PASS. The result of rule 5 is unchanged, and nothing else in rule 5 changed. The earlier answers stay as they were recorded.
+
 ## How this was counted
 
 - The recorded boxes and pictures were checked again with today's core, by a small program outside the repo. Its verdicts match the record of 2026-12-22 on every check except those that two later fixes changed on purpose (two lines in one box, hidden letters). All 5,184 outline checks match the earlier run.

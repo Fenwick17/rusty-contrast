@@ -305,6 +305,8 @@ In full in [DETECTOR-EVAL.md](DETECTOR-EVAL.md), "Text with an outline, shadow o
 - **Decision 8 matters for PASS:** an outline half a letter high gives a PASS although the text fails against the picture without it.
 - Nothing is wired into the page or WASM, and part 2 of the decision text stays out of `docs/DECISIONS.md`.
 
+**Note, 2026-12-25: correction of a hand answer, made after the run.** Adam's hand answer for `photo-contrast-small.jpg` lines 1 and 2 was FAIL. He gave it before the run, from the impression that white on blue fails. The measured contrast is 6.88:1 against the plain blue (about `#3056a7`), and Adam agrees that the correct hand answer under the 4.5:1 rule is PASS. He has not yet taken an eyedropper reading. Option C gave CAN'T CONFIRM on both lines, so this is a missed PASS, not a wrong PASS. The result of rule 5 is unchanged, and nothing else in rule 5 changed. The earlier answers stay as they were recorded.
+
 ## 6. Decision text
 
 Part 1 is approved and in `docs/DECISIONS.md`. Part 2 is not in that file, and stays out until the experiment holds.
