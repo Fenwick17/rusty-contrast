@@ -433,6 +433,12 @@ before making any conformance statement.
   contrast with the picture at every distance checked from the letters, so the result does not depend
   on the outline, shadow or glow. Check by eye that the text is easy to read." in the open result,
   before the figures. Ticking the box does not announce it, and the focus stays on the checkbox.
+- [ ] Ticked text that only the 40% limit stops reads "This colour covers 58.82% of the box... Draw
+  the box larger, by about a quarter of the letter height on each side, or check the colour." as the
+  description of its row, after the name, and does not announce it.
+- [ ] Ticked text with an estimated colour has "Confirm this colour (Area 1)" in the open result, with
+  the description "Confirm the estimated colour if it matches the letters. It is then checked as if
+  you typed it." Pressing it moves to the colour field and announces the confirmed colour once.
 
 ### 200% zoom
 

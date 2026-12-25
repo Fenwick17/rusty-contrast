@@ -1301,7 +1301,7 @@ so its failing share is 100% by hand. It checks the reason on the row, as the ro
 and in the details, the 3:1 wording, and 320 px. With `photo-contrast-small.jpg` and the fill
 `#fffdff` loaded as an estimate it checks the confirm message, the button, focus, the
 announcement, that confirming gives the same report as typing the hex, and that the ticked
-outline keeps its own message. Every new state is checked with axe. Run them with
+outline keeps its own message and the button. Every new state is checked with axe. Run them with
 `cargo web-test explain-results`.
 
 **Text that depends on its effect.** The tests in `effect.rs` draw block letters 40 px high with a halo or outline of known
@@ -1313,7 +1313,8 @@ is announced, and that an estimated colour keeps the old message.
 **A pass for text that does not need its effect.** The same drawings give each answer of the check in `effect.rs`: a pass, text
 that depends on its effect, text that is not sure, and text that fails everywhere, which stays unverified. They also check an estimated and a suggested
 colour, letters of 23 and 24 px and the text-share limit. `outlined-text.spec.js` checks the message for each on the page, with
-focus, axe and 320 px. In `outlined.rs` a marked corpus line passes only when it passes unmarked, and none with a real outline does.
+focus, axe and 320 px. It also checks that a suggested colour never passes, that the larger-box advice shows only when the 40% limit
+alone stops the text and that following it gives a pass, and the confirm button with the keyboard. In `outlined.rs` a marked corpus line passes only when it passes unmarked, and none with a real outline does.
 
 `web/tests/cant-confirm-reasons.spec.js` draws white bars on `#767676` (4.54:1, published). It checks the
 two messages of `docs/CANT-CONFIRM-WORDING.md`, that a larger box does give the typed colour a result, the

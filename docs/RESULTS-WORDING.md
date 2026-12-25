@@ -55,3 +55,10 @@ table. The tests check their shares with hand-built values; the corpus was not r
 | "PASS: the text colour has enough contrast with the picture at every distance checked from the letters, so the result does not depend on the outline, shadow or glow. Check by eye that the text is easy to read." | In the open result, above the three figures, when text marked as having an effect gets a PASS (`effect_not_needed`) | "CAN'T CONFIRM" with "On its own, the text colour ... has enough contrast with what is around it. ..." |
 
 This one is not wording only: the verdict is new ("A pass for text that does not need its effect" in `docs/DECISIONS.md`). It is plain text and is not announced. The status on the row is icon and word, as for any PASS.
+
+Two more texts for marked areas, wording only:
+
+| Text | When it appears | Before |
+|---|---|---|
+| "This colour covers 58.82% of the box (at most 40% may be covered), ... Draw the box larger, by about a quarter of the letter height on each side, or check the colour." | Under the row, when only the 40% limit stops a marked area in a typed colour. It describes the row's button, as for an area that is not marked | Only "On its own, the text colour ...", which stays in the open result |
+| "Confirm the estimated colour if it matches the letters. It is then checked as if you typed it." and the button "Confirm this colour" | In the open result, after the message, when a marked area has an estimated colour. The hint describes the button | No button; the user had to type the colour again |

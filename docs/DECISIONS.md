@@ -839,8 +839,12 @@ Part 2 of the section above. It is option C of `docs/OUTLINE-DESIGN.md`; experim
 - **Solid effects wider than the search distance count as background**, like a panel (decision 8). So text on an outline half a letter wide can pass although it fails against the picture
   without it (48 of 144 such checks in the held-out set).
 - **Marked areas in a colour the user typed or confirmed only.** An estimate gives no pass. Neither does a colour picked from the low-confidence suggestions, until the
-  user types one: a suggestion can be the outline's colour. Areas that are not marked are unchanged.
+  user types one: a suggestion can be the outline's colour (confirmed by Adam). Areas that are not marked are unchanged.
+- **The page offers "Confirm this colour" for a marked area with an estimate**, with a short hint, as for an estimate that looks outlined. It makes the colour a typed one. It is
+  not offered while the page shows the two colours of a gradient.
 - **Letters of at least 24 px**, the height that the development set chose. **The 40% text-share limit stays**, so a tight box round bold text gets no pass.
+  Where only that limit stops a marked area, its row gives the same advice as for a typed colour: draw the box larger. The report cannot tell whether other things stop it too, so the page
+  checks such an area again without the limit and shows the advice only if that is a pass. The result and the saved report are not changed.
 - **A typed gradient** gets no pass here.
 - **It can still be wrong.** Zero wrong PASSes in 1,260 held-out checks (about 200 pictures) allows a true rate of up to about 1.5%. The message asks for a check by eye.
 - **Report.** The status is `pass`, with no reason and the additive note `effect_not_needed`. The page has the words. The request to the WASM module has an optional `suggested`,
