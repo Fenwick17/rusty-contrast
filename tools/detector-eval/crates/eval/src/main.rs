@@ -32,6 +32,7 @@ mod score;
 mod sure_count;
 mod tally;
 mod thin_truth;
+mod turned_boxes;
 mod two_lines;
 
 use std::collections::BTreeMap;
@@ -69,6 +70,18 @@ fn main() -> Result<()> {
     // A run checks a sample with a time limit; `--full` is for GitHub.
     if std::env::args().any(|arg| arg == "--gradient") {
         return gradient::run(&repo_root, &paths).context("evaluating gradient text");
+    }
+
+    // `--turned-boxes <list> <output>` gives today's and the turned model boxes, with
+    // the list that `slant-score.py --list` writes.
+    if let Some(index) = std::env::args().position(|arg| arg == "--turned-boxes") {
+        let file = |at| {
+            std::env::args()
+                .nth(index + at)
+                .context("--turned-boxes needs two files")
+        };
+        return turned_boxes::run(Path::new(&file(1)?), Path::new(&file(2)?))
+            .context("turned boxes");
     }
 
     // `--local-image` runs the colour diagnostic on explicit boxes on a local
