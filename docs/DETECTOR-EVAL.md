@@ -35,6 +35,7 @@ cargo eval-detect
 | `--local-image <path> --box x,y,w,h --truth <hex>` | The colour diagnostic on an image outside the corpus |
 | `--box-robustness` | The 360 moved-box stress test |
 | `--text-variety` | Fonts, gradients and turned text, baseline (draw the cases first) |
+| `--turned-boxes <list> <output>` | Today's and turned model boxes, for `slant-score.py` |
 | `--colour-drift` | Text whose colour varies, both rounds (draw the cases first, see that section) |
 | `--box-robustness-jk` | The same test for the stricter High rules (Methods J and K) |
 
@@ -5468,3 +5469,43 @@ Points that sections 2 to 4 leave open. They add no constant or rule and change 
 - **A cut that would push a box out of the image** (its middle moves) is not made. The pair is left alone, like a cut that makes a box too small.
 - **Verdicts** (rules 6 and 7) are taken for each box alone, at 4.5:1. Pairs that the page would skip are counted under rule 5 only. A line's box is the one that holds the most of its letter pixels.
 - **How it is run:** the maps come from the app's WASM and model in Chromium, as in step 2. The evaluation tool then runs the core's box step on them with the threshold off, at 3 and at 5, and checks that "off" gives the app's own boxes. Colours and verdicts use the core and the evaluation tool's picture reader for all three.
+
+### Round 1 on `slant-dev`: result (2026-12-25)
+
+**Round 1 fails at both thresholds, so neither is chosen.** Rules 3a and 3c are missed at 3 and at 5 degrees, and rule 1 also at 3. Nothing was changed after a result, `slant-held-out` is not drawn, and Adam's pictures were not used. The code stays off by default, so the app is as before.
+
+| Rule | Threshold 3 | Threshold 5 |
+|---|---|---|
+| 1. Corpus identical (23 images, 51 boxes) | **Missed:** 4 images change | Holds |
+| 2. Level and vertical (220 files, and 24 pictures at 0 and 90) | Holds, all identical | Holds, all identical |
+| 3a. Within 2 degrees on at least 95%, never more than 5 off | **Missed:** 146 of 155 (94.2%), most 5 | **Missed:** 146 of 155 (94.2%), most 5 |
+| 3b. At least 90% turned | Holds: 155 of 156 | Holds: 155 of 156 |
+| 3c. True slant of 3 (24 lines) | **Missed:** 1 of the 8 turned is 5 off | **Missed:** the only one turned is 5 off |
+| 4. Letters covered | Holds: 163 of 163 at 98% or more, lowest 99.79% | Holds: 156 of 156, lowest 99.79% |
+| 5. Lines lost; boxes on two lines; skipped by the page | Holds: 0; 0 (today 16 pictures); 0 (today 1) | Holds: the same |
+| 6. New wrong PASS, new wrong FAIL | Holds: 0 and 0, typed and estimated | Holds: the same |
+| 7. Right PASS, right FAIL | Holds: 108 and 108, as today, typed and estimated | Holds: the same |
+
+- **One cause: the script font.** All 9 angles that are more than 2 degrees off, and the line of rule 3c, are Pacifico, in the words "Garden show" and "Harbour day". Script is 26 of 35 within 2 degrees; bold and serif are 120 of 120. The likely reason is
+  that these words have tall letters or tails at only one end, so the smallest rectangle leans. The model is not at fault: a rectangle round the drawn letters themselves leans the same way, by 5.2 to 5.4 degrees where the core gives 3 to 5 (the 9 of these 10 lines that are one shape).
+- **Not a bug.** On the 86 one-line pictures with one shape, a separate brute-force fit in steps of 0.1 degree agrees with the core to within its rounding (0.5 degrees).
+- **Rule 1 at 3 degrees:** `photo-contrast-7.jpg`, `photo-contrast-people.jpg`, `photo-contrast-people-outline.jpg` and `photo-text-cyan.jpg` get a box turned by 3 to 5 degrees, from level or from vertical. That is the method as registered, so it is not a plain bug either. It ends the choice of 3; 5 was still scored, because both had to be reported.
+- **Rules 6 and 7 show no gain, and could not.** Today's boxes already give the right verdict on every line, because the contrast limits hold over the whole picture. This set can show harm, not that turned boxes stop a hidden failure.
+
+**Reported, no limit** (threshold 5; at 3 only the lines at 3 degrees differ)
+
+| Item | Result |
+|---|---|
+| Lines the model misses, by angle | None, at any angle |
+| Turned boxes that do not fit | None of the judged lines. All 4 edge lines, which keep today's upright box |
+| Box area against today's (median) | 0.58 at 7 degrees, 0.27 at 15, 0.20 at 30, 0.19 at 45, 0.22 at 60 |
+| Colours | 216 of 216 judged lines right with High confidence, before and after |
+| Arches | The two shallow ones stay upright. The two half arches are turned by -21 and -22 degrees and hold every letter |
+| Short words | "I am" at 15 degrees is turned by 19. "to go", "a" and "on" stay upright |
+| `variety`, tilted files | 44 of 44 turned, within 1 degree. Vertical and stacked files are unchanged |
+| Two lines at different angles | The 12 slanted lines are turned; the 12 level ones keep an upright box |
+| Box step, per picture | 1.9 ms before and after (middle), with 16 pictures at a time |
+
+- **By angle, more than 2 degrees off:** 1 of 21 at 7, 0 of 22 at -7, 2 of 22 at 15, 1 of 22 at -15, 1 of 22 at 30, 1 of 22 at -30, 2 of 12 at 45, 1 of 12 at -60. By height: 4 of 77 at 32 px, 5 of 78 at 72 px. The one slanted line that is not turned is script at 7 degrees.
+- **How it was run:** step 2's maps had been deleted, so the model ran again with the same WASM. All 192 pictures gave the same boxes as in step 2, and the core with the threshold off gives the app's own boxes on all 515 pictures. No step came near 20 minutes.
+- **Next:** a second and last round needs its own registered text. Whether to write one is Adam's decision.
