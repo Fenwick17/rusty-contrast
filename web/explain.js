@@ -34,19 +34,29 @@ export function passMessage(areaResult) {
     : null;
 }
 
-/** When text the user marked as outlined can pass. */
-const WHEN_MARKED_PASSES =
-  "This page cannot see the outline, shadow or glow itself. It gives a PASS only when a colour you typed or confirmed has enough contrast with the picture at every distance checked from the letters, so the effect is not needed. Otherwise the result is CAN'T CONFIRM.";
+/** What the page says about an effect that it cannot see. */
+const CANNOT_SEE_EFFECT =
+  'This page cannot see the effect, so it cannot confirm the result. Check by eye that';
 
 /**
- * The message for marked text that is not confirmed: what was measured, then when
- * such text can pass. The report has its own, older words. A gradient is not named
- * by one of its colours.
+ * The message for marked text that is not confirmed: what was measured, then what
+ * to do. The report has its own, older words. A gradient has no one colour to name
+ * or to confirm. `unconfirmedColour` is true for an estimate or a suggestion.
  */
-function markedMessage({ reason, colour, gradient: typed }, gradient) {
-  const fill = gradient || typed ? 'the gradient' : `the text colour ${colour}`;
-  const has = reason === 'outlined_fill_passes' ? 'has' : 'does not have';
-  return `On its own, ${fill} ${has} enough contrast with what is around it. ${WHEN_MARKED_PASSES}`;
+function markedMessage({ reason, colour, gradient: typed }, { gradient, unconfirmedColour }) {
+  const isGradient = gradient || Boolean(typed);
+  const fill = isGradient ? 'the gradient' : colour;
+  if (reason === 'outlined_fill_fails') {
+    return (
+      `On its own, ${fill} does not have enough contrast with the picture. ` +
+      `${CANNOT_SEE_EFFECT} the effect goes all the way round every letter.`
+    );
+  }
+  const next =
+    unconfirmedColour && !isGradient
+      ? 'Type or confirm the text colour so it can get a PASS.'
+      : `${CANNOT_SEE_EFFECT} the text is easy to read.`;
+  return `On its own, ${fill} has enough contrast with the picture. ${next}`;
 }
 
 /** Shown when the box seems to hold two lines, so neither can be confirmed. */
@@ -253,7 +263,10 @@ export function hasNumbers(areaResult) {
  * The message for a result that cannot be confirmed. `gradient` is true when the
  * page shows the two colours of a gradient that was found.
  */
-export function unconfirmedMessage(areaResult, { gradient = false, settings } = {}) {
+export function unconfirmedMessage(
+  areaResult,
+  { gradient = false, unconfirmedColour = false, settings } = {},
+) {
   if (areaResult?.reason === 'looks_outlined') {
     return LOOKS_OUTLINED_MESSAGE;
   }
@@ -261,7 +274,7 @@ export function unconfirmedMessage(areaResult, { gradient = false, settings } = 
     return DEPENDS_ON_EFFECT_MESSAGE;
   }
   if (isMarkedOutlined(areaResult)) {
-    return markedMessage(areaResult, gradient);
+    return markedMessage(areaResult, { gradient, unconfirmedColour });
   }
   return (
     otherLineReason(areaResult) ??

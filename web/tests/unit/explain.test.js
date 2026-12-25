@@ -144,9 +144,7 @@ test('a pass of text with an effect says that it does not depend on it', () => {
   assert.equal(passMessage(undefined), null);
 });
 
-test('marked text says what was measured and when it can pass', () => {
-  const rule =
-    "This page cannot see the outline, shadow or glow itself. It gives a PASS only when a colour you typed or confirmed has enough contrast with the picture at every distance checked from the letters, so the effect is not needed. Otherwise the result is CAN'T CONFIRM.";
+test('marked text says what was measured and what to do next', () => {
   const passes = {
     status: 'unverified',
     reason: 'outlined_fill_passes',
@@ -154,14 +152,27 @@ test('marked text says what was measured and when it can pass', () => {
     message: 'core text',
   };
   const fails = { ...passes, reason: 'outlined_fill_fails' };
-  const has = 'has enough contrast with what is around it.';
-  const hasNot = 'does not have enough contrast with what is around it.';
-  assert.equal(unconfirmedMessage(passes), `On its own, the text colour #ff9000 ${has} ${rule}`);
-  assert.equal(unconfirmedMessage(fails), `On its own, the text colour #ff9000 ${hasNot} ${rule}`);
-  // A gradient that was found, and one that was typed, name no single colour.
-  assert.equal(unconfirmedMessage(passes, { gradient: true }), `On its own, the gradient ${has} ${rule}`);
-  const typed = { ...fails, gradient: { direction: 'top_to_bottom' } };
-  assert.equal(unconfirmedMessage(typed), `On its own, the gradient ${hasNot} ${rule}`);
+  const cannot =
+    'This page cannot see the effect, so it cannot confirm the result. Check by eye that';
+  const failing = `does not have enough contrast with the picture. ${cannot} the effect goes all the way round every letter.`;
+  const passing = `has enough contrast with the picture. ${cannot} the text is easy to read.`;
+  const guess = { unconfirmedColour: true };
+  for (const options of [{}, guess]) {
+    assert.equal(unconfirmedMessage(fails, options), `On its own, #ff9000 ${failing}`);
+  }
+  assert.equal(
+    unconfirmedMessage(passes, guess),
+    'On its own, #ff9000 has enough contrast with the picture. Type or confirm the text colour so it can get a PASS.',
+  );
+  // The user has already typed or confirmed this one.
+  assert.equal(unconfirmedMessage(passes), `On its own, #ff9000 ${passing}`);
+  // A gradient has no one colour to name or to confirm: one found, then one typed.
+  const found = { ...guess, gradient: true };
+  assert.equal(unconfirmedMessage(passes, found), `On its own, the gradient ${passing}`);
+  assert.equal(unconfirmedMessage(fails, found), `On its own, the gradient ${failing}`);
+  const typed = { gradient: { direction: 'top_to_bottom' } };
+  assert.equal(unconfirmedMessage({ ...passes, ...typed }), `On its own, the gradient ${passing}`);
+  assert.equal(unconfirmedMessage({ ...fails, ...typed }), `On its own, the gradient ${failing}`);
 });
 
 test('other reasons keep the message from the report', () => {

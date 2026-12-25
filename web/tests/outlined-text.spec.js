@@ -35,8 +35,15 @@ async function loadLines(page, testInfo, name, colour) {
   await openArea(areaItem(page));
 }
 
-const WHEN_IT_PASSES =
-  "This page cannot see the outline, shadow or glow itself. It gives a PASS only when a colour you typed or confirmed has enough contrast with the picture at every distance checked from the letters, so the effect is not needed. Otherwise the result is CAN'T CONFIRM.";
+// The messages for marked text that is not confirmed.
+const CANNOT_SEE =
+  'This page cannot see the effect, so it cannot confirm the result. Check by eye that';
+const fillFails = (colour) =>
+  `On its own, ${colour} does not have enough contrast with the picture. ${CANNOT_SEE} the effect goes all the way round every letter.`;
+const fillPasses = (colour) =>
+  `On its own, ${colour} has enough contrast with the picture. ${CANNOT_SEE} the text is easy to read.`;
+const toConfirm = (colour) =>
+  `On its own, ${colour} has enough contrast with the picture. Type or confirm the text colour so it can get a PASS.`;
 
 const outlineBox = (page, number = 1) =>
   page.getByRole('checkbox', {
@@ -49,13 +56,13 @@ for (const { name, colour, before, message } of [
     name: 'photo-contrast-people-outline.jpg',
     colour: '#ff0101',
     before: 'FAIL',
-    message: 'does not have enough contrast with what is around it',
+    message: fillFails('#ff0101'),
   },
   {
     name: 'photo-contrast-small.jpg',
     colour: '#fffdff',
     before: 'PASS',
-    message: 'has enough contrast with what is around it',
+    message: fillPasses('#fffdff'),
   },
 ]) {
   test(`outlined text that would ${before} cannot be confirmed`, async ({
@@ -70,10 +77,7 @@ for (const { name, colour, before, message } of [
     await page.keyboard.press('Space');
     await expect(badge).toContainText('CAN’T CONFIRM');
     await expect(outlineBox(page)).toBeFocused();
-    await expect(item.locator('.area-unconfirmed')).toContainText(message);
-    await expect(item.locator('.area-unconfirmed')).toContainText(
-      WHEN_IT_PASSES,
-    );
+    await expect(item.locator('.area-unconfirmed')).toHaveText(message);
     await expect(page.locator('#status-summary')).toContainText('1 can’t confirm');
     const report = await readReport(page);
     expect(report.areas[0].status).toBe('unverified');
@@ -343,9 +347,7 @@ for (const { name, background, bands, box, plain } of [
     await expect(badge).toContainText(plain);
     await outlineBox(page).check();
     await expect(badge).toContainText('CAN’T CONFIRM');
-    await expect(item.locator('.area-unconfirmed')).toContainText(
-      'On its own, the text colour #ffffff does not have enough contrast with what is around it.',
-    );
+    await expect(item.locator('.area-unconfirmed')).toHaveText(fillFails('#ffffff'));
     await expect(item.locator('.area-passed')).toHaveCount(0);
     const [area] = (await readReport(page)).areas;
     expect(area.status).toBe('unverified');
@@ -373,9 +375,7 @@ for (const [marker, name] of [
     await page.getByRole('button', { name: 'Replace areas' }).click();
     const item = areaItem(page);
     await openArea(item);
-    await expect(item.locator('.area-unconfirmed')).toContainText(
-      'On its own, the text colour #ffffff has enough contrast with what is around it.',
-    );
+    await expect(item.locator('.area-unconfirmed')).toHaveText(toConfirm('#ffffff'));
     await expect(item.locator('.area-select .badge')).toContainText('CAN’T CONFIRM');
     await setAreaFields(item, { colour: '#fffffe' });
     await expect(item.locator('.area-passed')).toHaveText(PASSES);
@@ -395,7 +395,7 @@ test('an estimated colour keeps the other message', async ({ page }, testInfo) =
   await page.getByRole('button', { name: 'Replace areas' }).click();
   await openArea(areaItem(page));
   const message = areaItem(page).locator('.area-unconfirmed');
-  await expect(message).toContainText('On its own, the text colour #ffffff');
+  await expect(message).toHaveText(fillFails('#ffffff'));
   // A colour the user types is their own.
   await setAreaFields(areaItem(page), { colour: '#fffffe' });
   await expect(message).toHaveText(DEPENDS_ON_EFFECT);
@@ -450,9 +450,7 @@ test('a colour picked from the suggestions never passes for marked text', async 
 
   await expect(item.locator('[data-field="colour"]')).toHaveValue(colour);
   await expect(item.locator('.area-select .badge')).toContainText('CAN’T CONFIRM');
-  await expect(item.locator('.area-unconfirmed')).toContainText(
-    `On its own, the text colour ${colour} has enough contrast`,
-  );
+  await expect(item.locator('.area-unconfirmed')).toHaveText(toConfirm(colour));
   await expect(item.locator('.area-passed')).toHaveCount(0);
   await expect(confirmButton(item)).toHaveCount(0);
   expect((await readReport(page)).areas[0].status).toBe('unverified');
@@ -474,7 +472,7 @@ test('marked text that only the 40% limit stops is told to draw a larger box, an
   await page.keyboard.press('Space');
   const row = item.locator('.area-select');
   const reason = item.locator(':scope > .area-reason');
-  await expect(item.locator('.area-unconfirmed')).toContainText('has enough contrast');
+  await expect(item.locator('.area-unconfirmed')).toHaveText(fillPasses('#ffffff'));
   await expect(reason).toHaveText(SHARE_REASON);
   await expect(reason).toBeVisible();
   await expect(row).toHaveAccessibleDescription(SHARE_REASON);
@@ -483,7 +481,7 @@ test('marked text that only the 40% limit stops is told to draw a larger box, an
   const live = page.locator('[aria-live], [role="status"], [role="alert"]');
   for (const text of await live.allTextContents()) {
     expect(text).not.toContain('Draw the box larger');
-    expect(text).not.toContain('cannot see the outline');
+    expect(text).not.toContain('cannot see the effect');
   }
   // The second look changes nothing in the report.
   const report = await readReport(page);
@@ -521,7 +519,7 @@ test('marked text over the limit gets no such advice when something else stops i
   // Not marked, the limit is the reason.
   await expect(reason).toHaveText(SHARE_REASON);
   await outlineBox(page).check();
-  await expect(item.locator('.area-unconfirmed')).toContainText('has enough contrast');
+  await expect(item.locator('.area-unconfirmed')).toHaveText(fillPasses('#ffffff'));
   await expect(reason).toBeHidden();
   await expect(item.locator('.area-select')).toHaveAccessibleDescription('');
   const [area] = (await readReport(page)).areas;
@@ -540,10 +538,7 @@ test('an estimated colour of marked text can be confirmed with the keyboard', as
   const item = await loadMarkedBars(page, testInfo, { colour_estimated: true, outlined: true });
   const button = confirmButton(item);
   const hint = item.locator('.area-confirm-hint');
-  await expect(item.locator('.area-unconfirmed')).toContainText('has enough contrast');
-  await expect(item.locator('.area-unconfirmed')).toHaveText(
-    `On its own, the text colour #ffffff has enough contrast with what is around it. ${WHEN_IT_PASSES}`,
-  );
+  await expect(item.locator('.area-unconfirmed')).toHaveText(toConfirm('#ffffff'));
   await expect(hint).toHaveText(CONFIRM_HINT);
   await expect(button).toHaveAccessibleDescription(CONFIRM_HINT);
   // Read in order: the message, the hint, the button, the figures.
@@ -581,7 +576,7 @@ test('the confirm button and its hint fit a 320 px viewport', async ({ page }, t
   const item = await loadMarkedBars(page, testInfo, { colour_estimated: true, outlined: true });
   await page.setViewportSize({ width: 320, height: 800 });
   await page.addStyleTag({ content: '* { font-family: "DejaVu Sans" !important; }' });
-  await expect(item.locator('.area-unconfirmed')).toContainText(WHEN_IT_PASSES);
+  await expect(item.locator('.area-unconfirmed')).toHaveText(toConfirm('#ffffff'));
   for (const part of [
     item.locator('.area-unconfirmed'),
     confirmButton(item),

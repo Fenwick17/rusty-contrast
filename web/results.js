@@ -74,6 +74,14 @@ function areaWarnings(report, index) {
   return report.warnings.filter((warning) => warning.startsWith(prefix));
 }
 
+/**
+ * True for a warning about the text-share limit alone. The row says the same in
+ * plain words when it matters, so it is only among the measurement details.
+ */
+function isShareWarning(warning) {
+  return /^area \d+: text share [\d.]+% exceeds the [\d.]+% limit$/.test(warning);
+}
+
 function setBadge(badge, status) {
   const kind = badgeStatus(status);
   if (badge.dataset.status === kind) {
@@ -158,7 +166,7 @@ export function renderOverall(elements, { report, areaCount, stale }) {
   }
 
   if (warnings) {
-    const next = report?.warnings ?? [];
+    const next = (report?.warnings ?? []).filter((warning) => !isShareWarning(warning));
     if (warningsHeading) {
       warningsHeading.hidden = next.length === 0;
     }
@@ -452,6 +460,7 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     canSwapGradient(area, report?.areas?.[index]),
     hasColourSuggestions(area),
     area.colourEstimated,
+    area.colourSuggested,
     area.oneColour,
     foundGradient(area, report?.areas?.[index]) !== null,
   ];
@@ -519,7 +528,11 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     nodes.push(
       textNode(
         'area-unconfirmed',
-        unconfirmedMessage(areaResult, { gradient, settings: report.settings }),
+        unconfirmedMessage(areaResult, {
+          gradient,
+          unconfirmedColour: area.colourEstimated === true || area.colourSuggested === true,
+          settings: report.settings,
+        }),
       ),
     );
     // Two colours are shown for a gradient, so there is no one to confirm.
@@ -562,7 +575,9 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     nodes.push(textColoursNote(areaResult.text_colours));
   }
 
-  const warnings = areaWarnings(report, index);
+  const areaOwn = areaWarnings(report, index);
+  const shareWarnings = areaOwn.filter(isShareWarning);
+  const warnings = areaOwn.filter((warning) => !isShareWarning(warning));
   if (warnings.length > 0) {
     nodes.push(warningList(warnings));
   }
@@ -596,6 +611,9 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     ...definition('Reliability', areaResult.reliability),
   );
   content.push(extra);
+  if (shareWarnings.length > 0) {
+    content.push(warningList(shareWarnings));
+  }
   const oldTable = details.querySelector(':scope > .regions-scroll');
   if (failsNearlyEverywhere(areaResult, report)) {
     content.push(textNode('regions-everywhere', FAILS_NEARLY_EVERYWHERE));

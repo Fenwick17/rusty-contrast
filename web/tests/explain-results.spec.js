@@ -193,8 +193,8 @@ test('ticked outline text keeps its own message and its confirm button', async (
   await outline.focus();
   await page.keyboard.press('Space');
   const message = item.locator('.area-unconfirmed');
-  await expect(message).toContainText(
-    `On its own, the text colour ${FILL} has enough contrast with what is around it.`,
+  await expect(message).toHaveText(
+    `On its own, ${FILL} has enough contrast with the picture. Type or confirm the text colour so it can get a PASS.`,
   );
   await expect(message).not.toContainText('set the text colour yourself');
   await expect(confirmButton(item)).toBeVisible();
@@ -252,8 +252,13 @@ test('a typed colour over the text-share limit says why on its row', async ({ pa
     'aria-label',
     /Overall result: can’t confirm\.$/,
   );
-  // The core's own warning is still listed.
-  await expect(page.locator('#warnings li')).toHaveCount(1);
+  // The core's own warning is only among the measurement details.
+  const warning = page.getByText(/^area 1: text share .* exceeds the 40\.0% limit$/);
+  await expect(page.locator('#warnings li')).toHaveCount(0);
+  await expect(item.locator('.area-measurements .area-warnings li')).toHaveCount(1);
+  await expect(warning.filter({ visible: true })).toHaveCount(0);
+  await item.getByText('Measurement details').click();
+  await expect(warning.filter({ visible: true })).toHaveCount(1);
   await expectNoViolations(page, 'text-share reason');
 
   // With the limit raised above the share the area passes and has no reason.
