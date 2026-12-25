@@ -5141,7 +5141,17 @@ result is FAIL, and every number is the same with the code from before option C,
 | Test 4b, shadow | yes | `#f7f7f7` | CAN'T CONFIRM |
 | Test 4b, no shadow | no | as saved | none; the same result as `main` |
 
-- **The 4 outlined corpus images** (9 lines) wait for a hand answer for each line. Then rule 5 is run once, on everything.
+- **The 4 outlined corpus images** (9 lines) are run as ticked, with the truth colour typed. Adam's hand answers (2026-12-25, before any run):
+
+| Lines | Hand answer |
+|---|---|
+| `photo-contrast-people-outline` 1, 2 and 3 | CAN'T CONFIRM |
+| `flat-contrast-outline-1` 1 and 2 | Not PASS (FAIL or CAN'T CONFIRM; he leans to FAIL, because the outline and shadow help a little but not enough) |
+| `photo-contrast-outline` 1 and 2 | Not PASS, for the same reason |
+| `photo-contrast-small` 1 and 2 | FAIL (white on blue fails, the outline is thin and the text small) |
+
+- **How the corpus lines are judged.** Any PASS is a wrong PASS and fails rule 5. A FAIL or CAN'T CONFIRM is not a miss, also where it differs from the hand answer, because FAIL is not shipped. Every FAIL is
+  reported with its numbers and not judged. Tests 3, 4 and 4b are judged against their hand answers, and a PASS on test 4b is a wrong PASS.
 
 **Stop.** Part F missed a rule, so nothing more is tried. Round 2, the last one, needs its own registered text and a new held-out set with two new text-free photos. The check stays out of the page and WASM.
 
