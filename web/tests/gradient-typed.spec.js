@@ -419,8 +419,8 @@ test('outlined gradient text is never confirmed and names no single colour', asy
   const item = await areaOver(page, TO_100);
   await typeGradient(item, '#000000', '#646464');
   await item.getByRole('checkbox', { name: /outline, shadow or glow/ }).check();
-  await expect(item.locator('.area-unconfirmed')).toContainText(
-    'On its own, the gradient has enough contrast with what is around it.',
+  await expect(item.locator('.area-unconfirmed')).toHaveText(
+    'On its own, the gradient has enough contrast with the picture. This page cannot see the effect, so it cannot confirm the result. Check by eye that the text is easy to read.',
   );
   await expect(item.locator('.badge')).toContainText('CAN’T CONFIRM');
   await expectNoViolations(page, 'outlined typed gradient');

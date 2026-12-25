@@ -31,7 +31,7 @@ const ROOMY = { x: 3, y: 3, width: 150, height: 54 };
 const TIGHT = { x: 10, y: 10, width: 136, height: 40 };
 const SHARE_REASON =
   'This colour covers 58.82% of the box (at most 40% may be covered), so it may be the background, not the text. ' +
-  'Draw the box larger so it holds more of the background, or check the colour.';
+  'Draw the box larger, by about a quarter of the letter height on each side, or check the colour.';
 
 async function loadBars(page) {
   await page.goto('/');

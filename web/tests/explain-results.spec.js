@@ -182,7 +182,7 @@ test('confirming is the same as typing the same colour', async ({ page }, testIn
   await expect(page.locator('#report-json')).toHaveText(confirmed);
 });
 
-test('ticked outline text keeps its own message and has no confirm button', async ({
+test('ticked outline text keeps its own message and its confirm button', async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -193,11 +193,11 @@ test('ticked outline text keeps its own message and has no confirm button', asyn
   await outline.focus();
   await page.keyboard.press('Space');
   const message = item.locator('.area-unconfirmed');
-  await expect(message).toContainText(
-    `On its own, the text colour ${FILL} has enough contrast with what is around it.`,
+  await expect(message).toHaveText(
+    `On its own, ${FILL} has enough contrast with the picture. Type or confirm the text colour so it can get a PASS.`,
   );
   await expect(message).not.toContainText('set the text colour yourself');
-  await expect(confirmButton(item)).toHaveCount(0);
+  await expect(confirmButton(item)).toBeVisible();
   await expect(outline).toBeFocused();
   await expectNoViolations(page, 'ticked outline');
 });
@@ -223,7 +223,7 @@ const SHARE_FIXTURE = 'tests/fixtures/generated/flat_white_text_on_e8e8e8_400x20
 const SHARE_BOX = { x: 0, y: 0, width: 400, height: 200, colour: '#ffffff' };
 const SHARE_REASON =
   'This colour covers 56.25% of the box (at most 40% may be covered), so it may be the background, not the text. ' +
-  'Draw the box larger so it holds more of the background, or check the colour.';
+  'Draw the box larger, by about a quarter of the letter height on each side, or check the colour.';
 
 async function addOverShareArea(page) {
   await loadImage(page, path.join(repoRoot, SHARE_FIXTURE), '400x200');
@@ -252,8 +252,13 @@ test('a typed colour over the text-share limit says why on its row', async ({ pa
     'aria-label',
     /Overall result: can’t confirm\.$/,
   );
-  // The core's own warning is still listed.
-  await expect(page.locator('#warnings li')).toHaveCount(1);
+  // The core's own warning is only among the measurement details.
+  const warning = page.getByText(/^area 1: text share .* exceeds the 40\.0% limit$/);
+  await expect(page.locator('#warnings li')).toHaveCount(0);
+  await expect(item.locator('.area-measurements .area-warnings li')).toHaveCount(1);
+  await expect(warning.filter({ visible: true })).toHaveCount(0);
+  await item.getByText('Measurement details').click();
+  await expect(warning.filter({ visible: true })).toHaveCount(1);
   await expectNoViolations(page, 'text-share reason');
 
   // With the limit raised above the share the area passes and has no reason.

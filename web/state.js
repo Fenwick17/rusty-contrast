@@ -629,6 +629,8 @@ export function canMeasure(area) {
  * The optional fields are sent only when set, so an upright area without
  * markers gives the same request JSON as before rotation existed. `angle`
  * (degrees clockwise about the box centre) is sent only when it is not 0.
+ * `suggested` matters only for text with an outline, shadow or glow: a
+ * suggestion the user picked can be the effect itself, so it gives no pass.
  */
 export function requestArea(area) {
   return {
@@ -639,6 +641,7 @@ export function requestArea(area) {
     ...(hasTypedGradient(area) ? { gradient: area.gradient } : { colour: area.colour }),
     ...(area.outlined ? { outlined: true } : {}),
     ...(area.colourEstimated ? { estimated: true } : {}),
+    ...(area.outlined && area.colourSuggested ? { suggested: true } : {}),
     ...(typeof area.angle === 'number' && area.angle !== 0
       ? { angle: area.angle }
       : {}),

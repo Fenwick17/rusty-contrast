@@ -420,7 +420,8 @@ before making any conformance statement.
 - [ ] A failing area's row reads its reason as a description; "Confirm this colour"
   moves to the colour field and announces the confirmed colour once.
 - [ ] A CAN’T CONFIRM row for a typed colour over the text-share limit reads "This colour
-  covers 56.25% of the box (at most 40% may be covered)..." as its description, after the name.
+  covers 56.25% of the box (at most 40% may be covered)... Draw the box larger, by about a quarter
+  of the letter height on each side, or check the colour." as its description, after the name.
 - [ ] A CAN’T CONFIRM result for an estimated colour close to the limit reads "None of the
   background next to the text is below 4.5:1..." or "4.20% of the background..." in the open
   result, and does not announce it. Both texts: [CANT-CONFIRM-WORDING.md](CANT-CONFIRM-WORDING.md).
@@ -428,6 +429,20 @@ before making any conformance statement.
   glow, this text would not have enough contrast with the picture. Check by eye that the effect goes
   all the way round every letter." in the open result, before the figures. Ticking the box does not
   announce it, and the focus stays on the checkbox.
+- [ ] Ticked text that passes without the help of its effect reads "PASS: the text colour has enough
+  contrast with the picture at every distance checked from the letters, so the result does not depend
+  on the outline, shadow or glow. Check by eye that the text is easy to read." in the open result,
+  before the figures. Ticking the box does not announce it, and the focus stays on the checkbox.
+- [ ] Other ticked text that is not confirmed reads one of the three short messages in
+  [RESULTS-WORDING.md](RESULTS-WORDING.md) ("On its own, #ffffff ..."), in the open result, before the
+  figures. The colour is clear when it is read, and nothing is announced.
+- [ ] "area 1: text share 58.8% exceeds the 40.0% limit" is read only inside "Measurement details".
+- [ ] Ticked text that only the 40% limit stops reads "This colour covers 58.82% of the box... Draw
+  the box larger, by about a quarter of the letter height on each side, or check the colour." as the
+  description of its row, after the name, and does not announce it.
+- [ ] Ticked text with an estimated colour has "Confirm this colour (Area 1)" in the open result, with
+  the description "Confirm the estimated colour if it matches the letters. It is then checked as if
+  you typed it." Pressing it moves to the colour field and announces the confirmed colour once.
 
 ### 200% zoom
 

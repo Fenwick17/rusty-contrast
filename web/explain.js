@@ -19,6 +19,46 @@ export const LOOKS_OUTLINED_MESSAGE =
 export const DEPENDS_ON_EFFECT_MESSAGE =
   "CAN'T CONFIRM: without its outline, shadow or glow, this text would not have enough contrast with the picture. Check by eye that the effect goes all the way round every letter.";
 
+/**
+ * Shown when text the user marked as outlined passes without the help of its
+ * outline, shadow or glow. The report marks it with the note
+ * `effect_not_needed`.
+ */
+export const EFFECT_NOT_NEEDED_MESSAGE =
+  'PASS: the text colour has enough contrast with the picture at every distance checked from the letters, so the result does not depend on the outline, shadow or glow. Check by eye that the text is easy to read.';
+
+/** The message that goes with a pass, or null. The core decides when there is one. */
+export function passMessage(areaResult) {
+  return areaResult?.status === 'pass' && areaResult.note === 'effect_not_needed'
+    ? EFFECT_NOT_NEEDED_MESSAGE
+    : null;
+}
+
+/** What the page says about an effect that it cannot see. */
+const CANNOT_SEE_EFFECT =
+  'This page cannot see the effect, so it cannot confirm the result. Check by eye that';
+
+/**
+ * The message for marked text that is not confirmed: what was measured, then what
+ * to do. The report has its own, older words. A gradient has no one colour to name
+ * or to confirm. `unconfirmedColour` is true for an estimate or a suggestion.
+ */
+function markedMessage({ reason, colour, gradient: typed }, { gradient, unconfirmedColour }) {
+  const isGradient = gradient || Boolean(typed);
+  const fill = isGradient ? 'the gradient' : colour;
+  if (reason === 'outlined_fill_fails') {
+    return (
+      `On its own, ${fill} does not have enough contrast with the picture. ` +
+      `${CANNOT_SEE_EFFECT} the effect goes all the way round every letter.`
+    );
+  }
+  const next =
+    unconfirmedColour && !isGradient
+      ? 'Type or confirm the text colour so it can get a PASS.'
+      : `${CANNOT_SEE_EFFECT} the text is easy to read.`;
+  return `On its own, ${fill} has enough contrast with the picture. ${next}`;
+}
+
 /** Shown when the box seems to hold two lines, so neither can be confirmed. */
 const OTHER_LINE_MESSAGE =
   'The box may hold part of another line of text. Draw one area for each line.';
@@ -108,12 +148,15 @@ export function failNote(areaResult) {
  * than the text-share limit, or null. The core marks such a pass unverified
  * with low reliability and no reason code; its warning gives the numbers. The
  * limit is the one the report used, as a percentage.
+ *
+ * Text marked as outlined has a reason code of its own, which does not say
+ * whether the limit is what stopped it. `onlyLimit` is true when it is.
  */
-export function textShareReason(areaResult, settings) {
+export function textShareReason(areaResult, settings, { onlyLimit = false } = {}) {
   if (
     areaResult?.status !== 'unverified' ||
     areaResult.reliability !== 'low' ||
-    areaResult.reason != null ||
+    (areaResult.reason != null && !onlyLimit) ||
     typeof areaResult.text_share !== 'number' ||
     typeof settings?.max_text_share !== 'number' ||
     !(areaResult.text_share > settings.max_text_share)
@@ -125,7 +168,22 @@ export function textShareReason(areaResult, settings) {
     `This colour covers ${shareOf(areaResult.text_share * 100, limit)} of the box ` +
     `(at most ${plainNumber(limit)}% may be covered), ` +
     'so it may be the background, not the text. ' +
-    'Draw the box larger so it holds more of the background, or check the colour.'
+    'Draw the box larger, by about a quarter of the letter height on each side, or check the colour.'
+  );
+}
+
+/**
+ * True when the text-share limit may be all that stops a pass for text marked as
+ * outlined. The report cannot tell, so the page then checks that area again
+ * without the limit. `requested` is the area as it was sent.
+ */
+export function mayBeOnlyShareLimited(requested, areaResult, settings) {
+  return (
+    requested?.outlined === true &&
+    !requested.estimated &&
+    !requested.suggested &&
+    areaResult?.reason === 'outlined_fill_passes' &&
+    textShareReason(areaResult, settings, { onlyLimit: true }) !== null
   );
 }
 
@@ -202,23 +260,27 @@ export function hasNumbers(areaResult) {
 }
 
 /**
- * The message for a result that cannot be confirmed. The report names the one
- * colour it was given; beside a gradient that would be a second, wrong answer.
+ * The message for a result that cannot be confirmed. `gradient` is true when the
+ * page shows the two colours of a gradient that was found.
  */
-export function unconfirmedMessage(areaResult, { gradient = false, settings } = {}) {
+export function unconfirmedMessage(
+  areaResult,
+  { gradient = false, unconfirmedColour = false, settings } = {},
+) {
   if (areaResult?.reason === 'looks_outlined') {
     return LOOKS_OUTLINED_MESSAGE;
   }
   if (areaResult?.depends_on_effect === true) {
     return DEPENDS_ON_EFFECT_MESSAGE;
   }
-  const ownReason = otherLineReason(areaResult) ?? tooCloseReason(areaResult, settings);
-  if (ownReason) {
-    return ownReason;
+  if (isMarkedOutlined(areaResult)) {
+    return markedMessage(areaResult, { gradient, unconfirmedColour });
   }
-  return gradient
-    ? areaResult?.message?.replace(/the text colour #[0-9a-f]{6}/, 'the gradient')
-    : areaResult?.message;
+  return (
+    otherLineReason(areaResult) ??
+    tooCloseReason(areaResult, settings) ??
+    areaResult?.message
+  );
 }
 
 /** The message for a result without numbers. The report has its own shorter text. */
@@ -325,7 +387,19 @@ export function gradientRange(areaResult, settings) {
   );
 }
 
+/** Beside the "Confirm this colour" button of text marked as outlined. */
+export const CONFIRM_HINT =
+  'Confirm the estimated colour if it matches the letters. It is then checked as if you typed it.';
+
+/** True for a result of text that the user marked as outlined. */
+export function isMarkedOutlined(areaResult) {
+  return ['outlined_fill_passes', 'outlined_fill_fails'].includes(areaResult?.reason);
+}
+
 /** True when the page should offer "Confirm this colour" for the area. */
 export function canConfirmColour(area, areaResult) {
-  return area?.colourEstimated === true && areaResult?.reason === 'looks_outlined';
+  return (
+    area?.colourEstimated === true &&
+    (areaResult?.reason === 'looks_outlined' || isMarkedOutlined(areaResult))
+  );
 }

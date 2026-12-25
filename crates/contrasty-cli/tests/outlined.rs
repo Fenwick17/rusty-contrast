@@ -5,7 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
-use contrasty_core::{AreaReason, FlatArea, FlatConfig, Frame, Rgb8, Status, analyse_flat};
+use contrasty_core::{
+    AreaNote, AreaReason, FlatArea, FlatConfig, Frame, Rgb8, Status, analyse_flat,
+};
 
 #[derive(serde::Deserialize)]
 struct Colours {
@@ -16,6 +18,8 @@ struct Colours {
 struct Picture {
     file: String,
     fill: String,
+    /// Set when the text has an outline.
+    outline: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -41,8 +45,15 @@ fn read(name: &str) -> String {
     std::fs::read_to_string(corpus_file(name)).expect("a corpus file")
 }
 
-/// Check every line of one picture and give the reasons of the marked ones.
-fn check_picture(Picture { file, fill }: &Picture) -> Vec<AreaReason> {
+/// Check every line of one picture and give the reasons of the marked ones, or
+/// `None` for a pass.
+fn check_picture(
+    Picture {
+        file,
+        fill,
+        outline,
+    }: &Picture,
+) -> Vec<Option<AreaReason>> {
     let image = image::open(corpus_file(&format!("real/{file}")))
         .expect("the corpus image")
         .to_rgba8();
@@ -67,9 +78,20 @@ fn check_picture(Picture { file, fill }: &Picture) -> Vec<AreaReason> {
         assert_eq!(marked.median_ratio, plain.median_ratio, "{file}");
         assert_eq!(marked.failing_pct, plain.failing_pct, "{file}");
         assert_eq!(marked.text_pixel_count, plain.text_pixel_count, "{file}");
-        // Never a pass or a fail, with the reason the share calls for.
-        assert_eq!(marked.status, Status::Unverified, "{file}");
+        // Never a fail.
         assert!(!marked.failed, "{file}");
+        if marked.status == Status::Pass {
+            // Only a line that passes without the mark. None with a real outline
+            // does: their letters are too small, or the picture fails somewhere
+            // near them (rule 5 in docs/DETECTOR-EVAL.md).
+            assert_eq!(plain.status, Status::Pass, "{file}");
+            assert_eq!(marked.reason, None, "{file}");
+            assert_eq!(marked.note, Some(AreaNote::EffectNotNeeded), "{file}");
+            assert_eq!(*outline, None, "{file}");
+            return None;
+        }
+        // Otherwise it has the reason that the share calls for.
+        assert_eq!(marked.status, Status::Unverified, "{file}");
         let reason = if marked.failing_pct > config.max_failing_pct {
             AreaReason::OutlinedFillFails
         } else {
@@ -77,7 +99,7 @@ fn check_picture(Picture { file, fill }: &Picture) -> Vec<AreaReason> {
         };
         assert_eq!(marked.reason, Some(reason), "{file}");
         assert!(!plain.depends_on_effect, "{file}");
-        reason
+        Some(reason)
     };
     lines.areas.iter().map(check_line).collect()
 }
@@ -85,7 +107,7 @@ fn check_picture(Picture { file, fill }: &Picture) -> Vec<AreaReason> {
 #[test]
 fn marking_text_as_outlined_changes_no_number() {
     let colours: Colours = toml::from_str(&read("colours.toml")).expect("the colours");
-    let reasons: Vec<AreaReason> = std::thread::scope(|scope| {
+    let reasons: Vec<Option<AreaReason>> = std::thread::scope(|scope| {
         let pictures: Vec<_> = (colours.image.iter())
             .map(|picture| scope.spawn(|| check_picture(picture)))
             .collect();
@@ -93,8 +115,9 @@ fn marking_text_as_outlined_changes_no_number() {
             .flat_map(|picture| picture.join().expect("a checked picture"))
             .collect()
     });
-    // All 42 labelled lines were checked, and both reasons came up.
+    // All 42 labelled lines were checked, and every answer came up.
     assert_eq!(reasons.len(), 42);
-    assert!(reasons.contains(&AreaReason::OutlinedFillPasses));
-    assert!(reasons.contains(&AreaReason::OutlinedFillFails));
+    assert!(reasons.contains(&None));
+    assert!(reasons.contains(&Some(AreaReason::OutlinedFillPasses)));
+    assert!(reasons.contains(&Some(AreaReason::OutlinedFillFails)));
 }

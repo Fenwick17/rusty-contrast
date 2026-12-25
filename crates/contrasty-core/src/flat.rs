@@ -38,7 +38,7 @@ use serde::Serialize;
 use crate::bands::{BAND_NON_TEXT, Severity, classify};
 use crate::color::{Rgb8, contrast_ratio};
 use crate::contrast::percentile;
-use crate::effect::depends_on_effect;
+use crate::effect::{depends_on_effect, passes_with_effect};
 use crate::frame::Frame;
 use crate::memory::AreaMemory;
 use crate::palette::{count_colours, pack, unpack};
@@ -264,6 +264,10 @@ pub enum AreaNote {
     /// The area fails by a little and its text is very thin, so blurred strokes
     /// may make the failing share look higher than it is.
     ThinTextFail,
+    /// The user marked the text as having an outline, shadow or glow, and its
+    /// colour passes at every distance measured from the letters, so the pass does
+    /// not depend on that effect.
+    EffectNotNeeded,
 }
 
 /// A user-supplied area and the colour of the text inside it.
@@ -288,7 +292,9 @@ pub struct FlatArea {
     /// gave them. The text must match it, or the area is not measured.
     pub gradient: Option<Gradient>,
     /// Whether the user says the text has an outline, shadow or glow. Such text
-    /// is measured but is always [`Status::Unverified`].
+    /// never fails. It passes only in a colour that the user typed or confirmed,
+    /// and only when it does not need the effect; otherwise it is
+    /// [`Status::Unverified`].
     pub outlined: bool,
     /// Whether `colour` was estimated from the image.
     ///
@@ -297,6 +303,10 @@ pub struct FlatArea {
     /// image as well, and a pass needs that to be clear. Otherwise the area is
     /// [`Status::Unverified`] with a reason.
     pub estimated: bool,
+    /// Whether `colour` is a guess that the user picked from a few and has not
+    /// confirmed. It is measured as a colour the user gave, but text with an
+    /// outline, shadow or glow does not pass in it: the guess can be the effect.
+    pub suggested: bool,
     /// How far the box is turned about its centre, in degrees, clockwise on
     /// screen, from -180 to 180. At 0 the area is the box.
     pub angle: f64,
@@ -314,6 +324,7 @@ impl FlatArea {
             gradient: None,
             outlined: false,
             estimated: false,
+            suggested: false,
             angle: 0.0,
         }
     }
@@ -349,6 +360,13 @@ impl FlatArea {
     #[must_use]
     pub const fn with_estimated_colour(mut self) -> Self {
         self.estimated = true;
+        self
+    }
+
+    /// Mark the colour as a guess that the user picked and has not confirmed.
+    #[must_use]
+    pub const fn with_suggested_colour(mut self) -> Self {
+        self.suggested = true;
         self
     }
 
@@ -766,7 +784,7 @@ fn check_area(
 ) -> Option<Checked> {
     let finder = finder_for(frame, area, config);
     // The user has said what an outlined text is, so its fill is measured like a
-    // given colour; the result is never confirmed either way.
+    // given colour; the result is not confirmed for an estimate.
     if area.estimated && !area.outlined {
         let found = finder.in_image(Some(area.colour), memory);
         let (two_lines, has_patch) =
@@ -805,8 +823,15 @@ fn check_area(
             (plain.with_patch(has_patch), false)
         }
     };
+    let fill_fails = checked.result.finding.failed;
+    checked = checked.for_one_line(two_lines).with_patch(has_patch);
     if area.outlined {
-        checked = checked.outlined();
+        let finding = &mut checked.result.finding;
+        if passes_with_effect(frame, area, &finder, finding, config) {
+            finding.note = Some(AreaNote::EffectNotNeeded);
+            return Some(checked);
+        }
+        checked = checked.outlined(fill_fails);
         let finding = &mut checked.result.finding;
         // The rings are only as good as the letters they are measured from.
         let is_clear = !area.estimated
@@ -816,7 +841,7 @@ fn check_area(
             && finding.text_share <= config.max_text_share;
         finding.depends_on_effect = is_clear && depends_on_effect(frame, area, &finder, config);
     }
-    Some(checked.for_one_line(two_lines).with_patch(has_patch))
+    Some(checked)
 }
 
 pub(crate) fn finder_for(frame: &Frame, area: &FlatArea, config: &FlatConfig) -> TextFinder {
@@ -871,7 +896,8 @@ fn check_gradient(
     checked.result.finding.seen_gradient = Some(text.seen);
     checked.result.finding.tallest_letter_px = tallest;
     if area.outlined {
-        return Some(checked.outlined());
+        let fill_fails = checked.result.finding.failed;
+        return Some(checked.outlined(fill_fails));
     }
     let checked = about_given(&found, checked, area, config);
     if checked.result.finding.status != Status::Pass {
@@ -1035,9 +1061,10 @@ fn trust(found: &FoundText, checked: &Checked, config: &FlatConfig) -> Trust {
 }
 
 impl Checked {
-    /// Text with an outline, shadow or glow is measured but never confirmed.
-    fn outlined(self) -> Self {
-        let reason = if self.result.finding.failed {
+    /// Text with an outline, shadow or glow that is measured and not confirmed.
+    /// `fill_fails` is whether its colour fails on its own.
+    fn outlined(self, fill_fails: bool) -> Self {
+        let reason = if fill_fails {
             AreaReason::OutlinedFillFails
         } else {
             AreaReason::OutlinedFillPasses
@@ -2382,7 +2409,7 @@ mod tests {
     }
 
     #[test]
-    fn outlined_text_never_passes() {
+    fn outlined_text_too_small_to_judge_never_passes() {
         // White on black is exactly 21:1, the best possible contrast.
         let result = outlined_result(Rgb8::WHITE, Rgb8::BLACK);
         let finding = result.areas[0].finding;

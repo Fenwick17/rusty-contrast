@@ -531,7 +531,8 @@ Written and committed before the rule was run on any corpus image. Neither the r
 
 ## Outlined text (2026-12-12)
 
-- **Text with an outline, shadow or glow is never a pass or a fail.** Adam's decision (shadows and glows get the same treatment for now; the interface may be fine-tuned later): the fill colour is measured as usual, but the result is "CAN'T CONFIRM" with a message that says whether the fill would have enough contrast on its own, that the tool cannot confirm WCAG colour contrast for text with these effects, and that the user must use their own judgement.
+- **Changed on 2026-12-25:** a pass is possible when the text does not need the effect ("A pass for text that does not need its effect" below). The rest stands.
+- **Text with an outline, shadow or glow is never a pass or a fail.** Adam's decision (shadows and glows get the same treatment for now; the interface may be fine-tuned later): the fill colour is measured as usual, but the result is "CAN'T CONFIRM" with a message that says whether the fill would have enough contrast on its own. (The page's words were changed on 2026-12-25; see `docs/RESULTS-WORDING.md`.)
 - **The user says which text has an effect.** Each area has a "This text has an outline, shadow or glow" checkbox. The page cannot detect these: the enclosure and outward-walk experiments failed (`docs/DETECTOR-EVAL.md`). A note under the areas says so, because an unticked outlined line can still show PASS or FAIL.
 - **The rule is in core, so the saved report agrees with the page.** `FlatArea::outlined` gives `Status::Unverified`, `failed: false` and the reason `outlined_fill_fails` or `outlined_fill_passes`. Another failing area still makes the overall result fail. The numbers, regions and failing-area overlay are unchanged.
 - **Areas file.** An optional, additive `outlined: true`, which covers all three effects. The schema version stays 1.
@@ -806,15 +807,15 @@ Rules and results: "Letters hidden behind bars" and "adoption check" in `docs/DE
 
 Adds to "Outlined text (2026-12-12)". Evidence and W3C quotes: `docs/OUTLINE-DESIGN.md`.
 
-- **Still never a pass or a fail.** Text the user marks as having an outline, shadow or glow stays "CAN'T CONFIRM".
+- **Still never a pass or a fail.** Text the user marks as having an outline, shadow or glow stays "CAN'T CONFIRM". (Replaced on 2026-12-25 for a pass, see part 2 below.)
 - **The page says when the text depends on the effect.** When the text colour has enough contrast close to the letters and not further
   out, the message says that without the effect it would not have enough contrast, and asks the user to check it by eye.
 - **It does not say "fail".** WCAG technique G18 suggests a thin outline or a halo as a way to meet 1.4.3.
 - **How the page knows.** The background is judged in rings, each 1 px further from the letters, from 3 px to a quarter of the letter
   height plus 3 px, also a little outside the box. A ring passes when at most 5% of it is below the required ratio. The message shows when the first ring
   passes and any later one fails. A ring needs at least 30 pixels and 20% of the first ring's.
-- **What the rings do not decide.** They choose the message and nothing else. The status, ratios, failing share, regions and reason codes are as before,
-  and option C's verdicts are not built.
+- **What these rings do not decide.** They choose the message and nothing else. The status, ratios, failing share, regions and reason codes are as before.
+  The pass of part 2 has rings of its own.
 - **When it is not known, today's message stays:** letters under 24 px high, letters that are not clear (dropped shapes, a steep colour change, two lines, something that may
   hide letters, too much of the box in the text colour), text that is not one colour, a typed gradient, and an estimated colour until the user types or confirms it.
 - **Outlines of 1 or 2 px are not seen.** They lie inside the 2 px that is never measured, and blur can hide one of 3 px. The message
@@ -825,6 +826,31 @@ Adds to "Outlined text (2026-12-12)". Evidence and W3C quotes: `docs/OUTLINE-DES
 - **Report.** An optional, additive `depends_on_effect: true`, left out otherwise. The report keeps its old `message`, and the page
   shows the new one. The CLI has no way to mark text as outlined, so its output is unchanged.
 - **Status:** built (2026-12-24): `effect.rs` in core and `web/explain.js`. The NVDA and Orca check is still to do.
+
+## A pass for text that does not need its effect (2026-12-25)
+
+Part 2 of the section above. It is option C of `docs/OUTLINE-DESIGN.md`; experiment and results: "Text with an outline, shadow or glow" in `docs/DETECTOR-EVAL.md`.
+
+- **A pass is possible when the effect is not needed.** The area must pass as it would without the mark, its letters must be clear, and the text colour must have
+  enough contrast in every ring from 3 px to a quarter of the letter height plus 3 px, also a little outside the box. In a ring at most 5% may be below the required ratio.
+- **A fail is not shipped (Adam).** It missed rule 2 on the held-out set: 2 wrong FAILs on text that a solid outline rescues, and none is allowed. Where option C would give
+  a fail, the page keeps "CAN'T CONFIRM".
+- **Everything else stays "CAN'T CONFIRM"**, including text that only its effect makes readable. For the rest the page now says when marked text can pass, in place of the
+  old sentence that it never can. The page has the new words; the report's `message` keeps the old ones, because core was not changed for it.
+- **Solid effects wider than the search distance count as background**, like a panel (decision 8). So text on an outline half a letter wide can pass although it fails against the picture
+  without it (48 of 144 such checks in the held-out set).
+- **Marked areas in a colour the user typed or confirmed only.** An estimate gives no pass. Neither does a colour picked from the low-confidence suggestions, until the
+  user types one: a suggestion can be the outline's colour (confirmed by Adam). Areas that are not marked are unchanged.
+- **The page offers "Confirm this colour" for a marked area with an estimate**, with a short hint, as for an estimate that looks outlined. It makes the colour a typed one. It is
+  not offered while the page shows the two colours of a gradient.
+- **Letters of at least 24 px**, the height that the development set chose. **The 40% text-share limit stays**, so a tight box round bold text gets no pass.
+  Where only that limit stops a marked area, its row gives the same advice as for a typed colour: draw the box larger. The report cannot tell whether other things stop it too, so the page
+  checks such an area again without the limit and shows the advice only if that is a pass. The result and the saved report are not changed.
+- **A typed gradient** gets no pass here.
+- **It can still be wrong.** Zero wrong PASSes in 1,260 held-out checks (about 200 pictures) allows a true rate of up to about 1.5%. The message asks for a check by eye.
+- **Report.** The status is `pass`, with no reason and the additive note `effect_not_needed`. The page has the words. The request to the WASM module has an optional `suggested`,
+  sent only for a marked area. The areas file is unchanged.
+- **Status:** built (2026-12-25): `effect.rs` and `flat.rs` in core, `web/explain.js` and `web/results.js`. The NVDA and Orca check is still to do.
 
 ## Accessibility (WCAG 2.2 AA)
 

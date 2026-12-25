@@ -1,7 +1,6 @@
 # Text with an outline, shadow or glow: design
 
-Written 2026-12-24. **Option A is built** (the clearer message; see "Text that depends on its outline, shadow or glow" in [DECISIONS.md](DECISIONS.md)). Option C is built as an experiment that the page does not use; its results are at the end of section 5. Adam answered the decisions in section 7 on 2026-12-24. Text with an effect still
-never gets a pass or a fail ("Outlined text" in [DECISIONS.md](DECISIONS.md)) unless the experiment in section 5 holds.
+Written 2026-12-24. **Option A is built** (the clearer message; see "Text that depends on its outline, shadow or glow" in [DECISIONS.md](DECISIONS.md)). **Option C's PASS is built too** (2026-12-25; see "A pass for text that does not need its effect" there). Its FAIL missed its rule and is not used; the results are at the end of section 5. Adam answered the decisions in section 7 on 2026-12-24. Text with an effect never gets a fail.
 
 "The effect" means the outline, shadow or glow. "The fill" is the colour of the letters. "The background" is the picture
 beyond the effect. T is the required ratio (4.5, or 3 for large text).
@@ -303,13 +302,13 @@ In full in [DETECTOR-EVAL.md](DETECTOR-EVAL.md), "Text with an outline, shadow o
 - **PASS (part P) holds in every rule.** Zero wrong PASSes over about 200 pictures still allows a true rate of up to about 1.5%.
 - **On the real pictures PASS did no harm and gave nothing.** Tests 3 and 4 should PASS and stay CAN'T CONFIRM, because the text fills 44% and 48% of its box, over the 40% limit for a typed colour.
 - **Decision 8 matters for PASS:** an outline half a letter high gives a PASS although the text fails against the picture without it.
-- Nothing is wired into the page or WASM, and part 2 of the decision text stays out of `docs/DECISIONS.md`.
+- When this was written nothing was wired into the page or WASM. **Since 2026-12-25 the PASS is**, and part 2 is in `docs/DECISIONS.md` without the fail.
 
 **Note, 2026-12-25: correction of a hand answer, made after the run.** Adam's hand answer for `photo-contrast-small.jpg` lines 1 and 2 was FAIL. He gave it before the run, from the impression that white on blue fails. The measured contrast is 6.88:1 against the plain blue (about `#3056a7`), and Adam agrees that the correct hand answer under the 4.5:1 rule is PASS. He has not yet taken an eyedropper reading. Option C gave CAN'T CONFIRM on both lines, so this is a missed PASS, not a wrong PASS. The result of rule 5 is unchanged, and nothing else in rule 5 changed. The earlier answers stay as they were recorded.
 
 ## 6. Decision text
 
-Part 1 is approved and in `docs/DECISIONS.md`. Part 2 is not in that file, and stays out until the experiment holds.
+Part 1 is approved and in `docs/DECISIONS.md`. So is part 2 since 2026-12-25, for a pass only and with the limits Adam set; the text below is the draft.
 
 **Part 1, with option A:**
 

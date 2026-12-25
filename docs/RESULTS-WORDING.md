@@ -47,3 +47,33 @@ With the sentence there is no table and no "Failing regions in Area 1" region to
 The first version asked only for part 2. The box of a region can cover the area while many pixels in it pass, because failing pixels that are near each other join into one region. On three corpus lines the sentence showed with
 only 35.3% (`photo-contrast-5.jpg`), 36.8% (`photo-contrast-6.jpg`) and 54.7% (`photo-contrast-1.jpg`) of the background failing, and a PASS could have shown it too. Adam added parts 1 and 3, so these three lines keep the
 table. The tests check their shares with hand-built values; the corpus was not run again.
+
+## Text that does not need its outline, shadow or glow (2026-12-25)
+
+| Text | When it appears | Before |
+|---|---|---|
+| "PASS: the text colour has enough contrast with the picture at every distance checked from the letters, so the result does not depend on the outline, shadow or glow. Check by eye that the text is easy to read." | In the open result, above the three figures, when text marked as having an effect gets a PASS (`effect_not_needed`) | "CAN'T CONFIRM" with one of the messages for marked text below |
+
+This one is not wording only: the verdict is new ("A pass for text that does not need its effect" in `docs/DECISIONS.md`). It is plain text and is not announced. The status on the row is icon and word, as for any PASS.
+
+Two more texts for marked areas, wording only:
+
+| Text | When it appears | Before |
+|---|---|---|
+| "This colour covers 58.82% of the box (at most 40% may be covered), ... Draw the box larger, by about a quarter of the letter height on each side, or check the colour." | Under the row, when only the 40% limit stops a marked area in a typed colour. It describes the row's button, as for an area that is not marked | Only the message below, which stays in the open result |
+| "Confirm the estimated colour if it matches the letters. It is then checked as if you typed it." and the button "Confirm this colour" | In the open result, after the message, when a marked area has an estimated colour. The hint describes the button | No button; the user had to type the colour again |
+
+The message for marked text that is not confirmed, in the open result above the figures:
+
+| When | Text |
+|---|---|
+| The colour fails (`outlined_fill_fails`) | "On its own, #f7f7f7 does not have enough contrast with the picture. This page cannot see the effect, so it cannot confirm the result. Check by eye that the effect goes all the way round every letter." |
+| The colour passes and is an estimate or a suggestion (`outlined_fill_passes`) | "On its own, #f7f7f7 has enough contrast with the picture. Type or confirm the text colour so it can get a PASS." |
+| The colour passes, is typed or confirmed, and still gets no PASS, such as for small letters (`outlined_fill_passes`) | "On its own, #f7f7f7 has enough contrast with the picture. This page cannot see the effect, so it cannot confirm the result. Check by eye that the text is easy to read." |
+
+- **A gradient** reads "the gradient" in place of the colour, and never asks to confirm: it has no one colour.
+- **"On its own", not "without its effect"**, because the picture was measured with the effect in it. Pale text with a pale glow on a dark picture fails there and would pass without the glow.
+- **"So it can get a PASS"** promises nothing: the PASS has other conditions.
+- **Before:** one longer text for all three. A PASS, the 40% advice and text that depends on its effect keep their own messages. "Full report (JSON)" and the CLI keep the core's older words.
+
+The report's warning "area 1: text share 58.8% exceeds the 40.0% limit" now shows only inside "Measurement details" of its area. Before, it was also under "Warnings" and in the open result. Other warnings stay where they were.

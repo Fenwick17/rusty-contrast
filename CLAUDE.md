@@ -126,9 +126,11 @@ How bad a mistake is, worst first:
    After every search the page shows "Is any text missing?" with an "Add missing
    text" button.
 6. **Outlined text.** The user ticks "This text has an outline, shadow or glow"
-   on an area (`outlined` in code and files covers all three). Its result is then always "CAN'T CONFIRM" (core status unverified), never a pass
-   or fail, with a message saying whether the fill would pass on its own. The
-   page cannot detect these effects.
+   on an area (`outlined` in code and files covers all three). It then never fails. It
+   passes only in a typed or confirmed colour (not a suggestion) that passes at every distance from the
+   letters, for letters of at least 24 px (`effect_not_needed`, `docs/OUTLINE-DESIGN.md` option C, whose
+   FAIL missed its rule and is not shipped). Otherwise it is "CAN'T CONFIRM", with a message saying whether
+   the fill would pass on its own or needs the effect. The page cannot detect these effects.
 7. **Areas file** (`schema_version` 1, additive only): `colour` may be null;
    optional `colour_estimated`, `colour_suggested` and `outlined` booleans; optional `angle`; and
    optional `gradient` (`from`, `to`, `direction`), which takes the place of a colour.
@@ -289,8 +291,8 @@ margin in `contrasty-core` once Adam has tested real images.
    not the cause; `docs/RUN-LOG.md` "2026-12-12: text missed on `photo-contrast-1.jpg`"), script text
    between large headline lines (the neighbouring line's letters sit inside the
    box). A contrast-enhanced second detection pass was proposed but never run.
-6. Outline and shadow, reopened in `ROADMAP.md`: such text never gets a PASS or FAIL today, and most
-   real thumbnails have these effects. Today's rule stands until Adam decides a new one.
+6. Outline and shadow, reopened in `ROADMAP.md`: such text never gets a FAIL and
+   rarely a PASS (none of the 12 real areas checked), and most real thumbnails have these effects.
 7. Mixed-colour test image: `colours.toml` supports an optional per-line
    `line_fills` array and the eval tool reads it, but the web manifest unit test
    and the CLI truth test do not yet. Finish that before adding a multi-colour

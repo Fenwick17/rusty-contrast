@@ -28,8 +28,8 @@ Supported input formats: PNG and JPEG. Heatmap output is PNG.
   whether any text is missing and offers to add an area for it.
 - Turn an area to fit slanted text, with the rotate handle, the angle field or the
   `[` and `]` keys.
-- Mark text that has an outline, shadow or glow. Its result is then never a pass or
-  a fail, because the page cannot measure those effects.
+- Mark text that has an outline, shadow or glow. It then never
+  fails, and passes only when it does not need the effect to be readable.
 - Save the areas to a small JSON file and load them again. The file holds the
   boxes, colours and settings, never the image.
 

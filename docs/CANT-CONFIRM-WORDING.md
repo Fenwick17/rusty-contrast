@@ -25,9 +25,11 @@ Then, always:
 
 ## A typed colour that covers too much of the box
 
-> This colour covers 47.48% of the box (at most 40% may be covered), so it may be the background, not the text. Draw the box larger so it holds more of the background, or check the colour.
+> This colour covers 47.48% of the box (at most 40% may be covered), so it may be the background, not the text. Draw the box larger, by about a quarter of the letter height on each side, or check the colour.
 
-- **Before:** "This colour covers more than 40% of the box, so it may be the background, not the text. Draw the box a little larger, or check the colour."
+- **Changed on 2026-12-25:** it now says how much larger. Before: "Draw the box larger so it holds more of the background, or check the colour." The amount is from
+  `docs/TEXT-SHARE-LIMIT-DIAGNOSIS.md`: boxes grown by a quarter of the letter height gave the two real lines a PASS.
+- **Before that:** "This colour covers more than 40% of the box, so it may be the background, not the text. Draw the box a little larger, or check the colour."
 - **Where:** under the row of the area, open or closed, as before. A screen reader reads it as the description of the row's button.
 - A larger box is safe advice: it lowers the share of a real text colour and raises that of a background colour (`docs/CONFIRM-LIMIT-NOTE.md`, "Checking the advice").
 

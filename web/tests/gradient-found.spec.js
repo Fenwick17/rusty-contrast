@@ -233,8 +233,8 @@ test('text with colours in no order keeps the one colour field', async ({ page }
 test('an outlined gradient is not described by one of its colours', async ({ page }) => {
   const item = await found(page);
   await item.getByRole('checkbox', { name: /outline, shadow or glow/ }).check();
-  await expect(item.locator('.area-unconfirmed')).toContainText(
-    'On its own, the gradient has enough contrast with what is around it.',
+  await expect(item.locator('.area-unconfirmed')).toHaveText(
+    'On its own, the gradient has enough contrast with the picture. This page cannot see the effect, so it cannot confirm the result. Check by eye that the text is easy to read.',
   );
   await expect(group(item)).toBeVisible();
   expect((await item.innerText()).match(HEX)).toHaveLength(2);

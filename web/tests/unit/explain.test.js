@@ -17,8 +17,10 @@ import {
   gradientRange,
   gradientWords,
   hasNumbers,
+  mayBeOnlyShareLimited,
   notMeasuredMessage,
   otherLineReason,
+  passMessage,
   textShareReason,
   unconfirmedMessage,
 } from '../../explain.js';
@@ -127,13 +129,55 @@ test('text that depends on its effect gets its own message', () => {
   for (const reason of ['outlined_fill_passes', 'outlined_fill_fails']) {
     const result = { status: 'unverified', reason, message: 'core text' };
     assert.equal(unconfirmedMessage({ ...result, depends_on_effect: true }), message);
-    assert.equal(unconfirmedMessage(result), 'core text');
+    assert.notEqual(unconfirmedMessage(result), message);
   }
+});
+
+test('a pass of text with an effect says that it does not depend on it', () => {
+  const message =
+    'PASS: the text colour has enough contrast with the picture at every distance checked from the letters, so the result does not depend on the outline, shadow or glow. Check by eye that the text is easy to read.';
+  assert.equal(passMessage({ status: 'pass', note: 'effect_not_needed' }), message);
+  // Any other pass has no message, and the note means nothing without a pass.
+  assert.equal(passMessage({ status: 'pass' }), null);
+  assert.equal(passMessage({ status: 'pass', note: 'thin_text_fail' }), null);
+  assert.equal(passMessage({ status: 'unverified', note: 'effect_not_needed' }), null);
+  assert.equal(passMessage(undefined), null);
+});
+
+test('marked text says what was measured and what to do next', () => {
+  const passes = {
+    status: 'unverified',
+    reason: 'outlined_fill_passes',
+    colour: '#ff9000',
+    message: 'core text',
+  };
+  const fails = { ...passes, reason: 'outlined_fill_fails' };
+  const cannot =
+    'This page cannot see the effect, so it cannot confirm the result. Check by eye that';
+  const failing = `does not have enough contrast with the picture. ${cannot} the effect goes all the way round every letter.`;
+  const passing = `has enough contrast with the picture. ${cannot} the text is easy to read.`;
+  const guess = { unconfirmedColour: true };
+  for (const options of [{}, guess]) {
+    assert.equal(unconfirmedMessage(fails, options), `On its own, #ff9000 ${failing}`);
+  }
+  assert.equal(
+    unconfirmedMessage(passes, guess),
+    'On its own, #ff9000 has enough contrast with the picture. Type or confirm the text colour so it can get a PASS.',
+  );
+  // The user has already typed or confirmed this one.
+  assert.equal(unconfirmedMessage(passes), `On its own, #ff9000 ${passing}`);
+  // A gradient has no one colour to name or to confirm: one found, then one typed.
+  const found = { ...guess, gradient: true };
+  assert.equal(unconfirmedMessage(passes, found), `On its own, the gradient ${passing}`);
+  assert.equal(unconfirmedMessage(fails, found), `On its own, the gradient ${failing}`);
+  const typed = { gradient: { direction: 'top_to_bottom' } };
+  assert.equal(unconfirmedMessage({ ...passes, ...typed }), `On its own, the gradient ${passing}`);
+  assert.equal(unconfirmedMessage({ ...fails, ...typed }), `On its own, the gradient ${failing}`);
 });
 
 test('other reasons keep the message from the report', () => {
   assert.equal(
-    unconfirmedMessage({ reason: 'outlined_fill_passes', message: 'core text' }),
+    unconfirmedMessage({ reason: 'letters_may_be_hidden', message: 'core text' }),
     'core text',
   );
 });
@@ -187,15 +231,36 @@ test('a typed gradient that is too close keeps its own message', () => {
   assert.equal(unconfirmedMessage(typed, { settings: SETTINGS }), 'core text');
 });
 
-test('the confirm button shows only for an estimated colour that looks outlined', () => {
-  const result = { reason: 'looks_outlined' };
-  assert.equal(canConfirmColour({ colourEstimated: true }, result), true);
-  assert.equal(canConfirmColour({ colourEstimated: false }, result), false);
-  assert.equal(
-    canConfirmColour({ colourEstimated: true }, { reason: 'outlined_fill_fails' }),
-    false,
-  );
-  assert.equal(canConfirmColour({ colourEstimated: true }, undefined), false);
+test('the confirm button shows for an estimated colour that looks outlined or is marked so', () => {
+  const estimated = { colourEstimated: true };
+  for (const reason of ['looks_outlined', 'outlined_fill_passes', 'outlined_fill_fails']) {
+    assert.equal(canConfirmColour(estimated, { reason }), true);
+    assert.equal(canConfirmColour({ colourEstimated: false }, { reason }), false);
+    assert.equal(canConfirmColour({ colourSuggested: true }, { reason }), false);
+  }
+  assert.equal(canConfirmColour(estimated, { reason: 'too_close_to_call' }), false);
+  assert.equal(canConfirmColour(estimated, undefined), false);
+});
+
+test('only marked text in a typed colour over the limit is looked at again', () => {
+  const area = { outlined: true };
+  const result = { ...OVER_LIMIT, reason: 'outlined_fill_passes' };
+  assert.equal(mayBeOnlyShareLimited(area, result, SHARE_SETTINGS), true);
+  for (const marker of ['estimated', 'suggested']) {
+    assert.equal(mayBeOnlyShareLimited({ ...area, [marker]: true }, result, SHARE_SETTINGS), false);
+  }
+  assert.equal(mayBeOnlyShareLimited({}, result, SHARE_SETTINGS), false);
+  for (const change of [{ text_share: 0.4 }, { reason: 'outlined_fill_fails' }, { reason: null }]) {
+    assert.equal(mayBeOnlyShareLimited(area, { ...result, ...change }, SHARE_SETTINGS), false);
+  }
+});
+
+test('marked text gets the share reason only when the limit alone stops it', () => {
+  const result = { ...OVER_LIMIT, reason: 'outlined_fill_passes' };
+  assert.equal(textShareReason(result, SHARE_SETTINGS), null);
+  assert.equal(textShareReason(result, SHARE_SETTINGS, { onlyLimit: true }), SHARE_REASON);
+  const under = { ...result, text_share: 0.4 };
+  assert.equal(textShareReason(under, SHARE_SETTINGS, { onlyLimit: true }), null);
 });
 
 // A ratio is cut down to two decimals, never rounded up, so a failing ratio
@@ -228,7 +293,7 @@ const OVER_LIMIT = {
 };
 const SHARE_REASON =
   'This colour covers 42.80% of the box (at most 40% may be covered), so it may be the background, not the text. ' +
-  'Draw the box larger so it holds more of the background, or check the colour.';
+  'Draw the box larger, by about a quarter of the letter height on each side, or check the colour.';
 
 test('textShareReason explains a typed colour over the text-share limit', () => {
   assert.equal(textShareReason(OVER_LIMIT, SHARE_SETTINGS), SHARE_REASON);
@@ -244,7 +309,7 @@ test('textShareReason shows the limit as the user set it', () => {
   assert.equal(
     textShareReason({ ...OVER_LIMIT, text_share: 0.6 }, { max_text_share: 0.55 }),
     'This colour covers 60.00% of the box (at most 55% may be covered), so it may be the background, not the text. ' +
-      'Draw the box larger so it holds more of the background, or check the colour.',
+      'Draw the box larger, by about a quarter of the letter height on each side, or check the colour.',
   );
 });
 
@@ -393,18 +458,6 @@ test('a found gradient replaces an estimated colour only', () => {
   }
   // A moved area keeps the last colours until it has new ones.
   assert.equal(foundGradient({ ...area, x: 2 }, result), ACROSS);
-});
-
-test('a message about one colour says "the gradient" beside a gradient', () => {
-  const areaResult = {
-    reason: 'outlined_fill_passes',
-    message: 'On its own, the text colour #ff9000 has enough contrast.',
-  };
-  assert.equal(
-    unconfirmedMessage(areaResult, { gradient: true }),
-    'On its own, the gradient has enough contrast.',
-  );
-  assert.equal(unconfirmedMessage(areaResult), areaResult.message);
 });
 
 test('the one-colour note says what the app does', () => {

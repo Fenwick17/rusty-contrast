@@ -60,8 +60,8 @@ test('the Warnings heading shows only when there is a warning', async ({
   page,
 }) => {
   const heading = page.locator('#results-panel h3');
-  // White text fills 56.25% of this box, over the 40% limit, so the report
-  // warns that the result is unreliable (see tests/cases.toml).
+  // White text fills 56.25% of this box, over the 40% limit (see
+  // tests/cases.toml). That warning is only among the measurement details.
   await loadImage(
     page,
     path.join(
@@ -79,7 +79,40 @@ test('the Warnings heading shows only when there is a warning', async ({
     height: 200,
     colour: '#ffffff',
   });
-  await expect(page.locator('#warnings li')).toHaveCount(1);
+  await expect(item.locator('.area-measurements .area-warnings li')).toHaveCount(1);
+  await expect(page.locator('#warnings li')).toHaveCount(0);
+  await expect(heading).toBeHidden();
+
+  // White on #ececec: 19 apart, so the report warns that they are close.
+  const url = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 200;
+    canvas.height = 100;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#ececec';
+    context.fillRect(0, 0, 200, 100);
+    context.fillStyle = '#ffffff';
+    for (let x = 30; x < 170; x += 30) {
+      context.fillRect(x, 30, 8, 40);
+    }
+    return canvas.toDataURL('image/png');
+  });
+  await page.setInputFiles('#file', {
+    name: 'close.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(url.split(',')[1], 'base64'),
+  });
+  await expect(page.locator('#image-status')).toContainText('Loaded 200x100');
+  await setAreaFields(await addArea(page), {
+    x: 20,
+    y: 20,
+    width: 160,
+    height: 60,
+    colour: '#ffffff',
+  });
+  await expect(page.locator('#warnings li')).toHaveText(
+    'area 1: measured background #ececec is within 32 of text colour #ffffff',
+  );
   await expect(heading).toBeVisible();
   await expect(heading).toHaveText('Warnings');
   await expectNoViolations(page);

@@ -1,6 +1,7 @@
 // Result rendering helpers: status badges, per-area numbers and warnings.
 
 import {
+  CONFIRM_HINT,
   FAILS_NEARLY_EVERYWHERE,
   ONE_COLOUR_NOTE,
   WORST_PIXEL_LABEL,
@@ -14,8 +15,10 @@ import {
   foundGradient,
   gradientRange,
   hasNumbers,
+  isMarkedOutlined,
   notMeasuredMessage,
   otherLineReason,
+  passMessage,
   textShareReason,
   unconfirmedMessage,
 } from './explain.js';
@@ -69,6 +72,14 @@ function areaWarnings(report, index) {
   }
   const prefix = `area ${index + 1}:`;
   return report.warnings.filter((warning) => warning.startsWith(prefix));
+}
+
+/**
+ * True for a warning about the text-share limit alone. The row says the same in
+ * plain words when it matters, so it is only among the measurement details.
+ */
+function isShareWarning(warning) {
+  return /^area \d+: text share [\d.]+% exceeds the [\d.]+% limit$/.test(warning);
 }
 
 function setBadge(badge, status) {
@@ -155,7 +166,7 @@ export function renderOverall(elements, { report, areaCount, stale }) {
   }
 
   if (warnings) {
-    const next = report?.warnings ?? [];
+    const next = (report?.warnings ?? []).filter((warning) => !isShareWarning(warning));
     if (warningsHeading) {
       warningsHeading.hidden = next.length === 0;
     }
@@ -370,9 +381,10 @@ function areaFailReason(report, area, areaResult) {
  * a note under its reason. The typical contrast is the middle value, so it is
  * labelled "typical" and a FAIL beside a ratio above the threshold is explained.
  * The reason for a box with two lines is in the result, so here it only
- * describes the row's button for a screen reader.
+ * describes the row's button for a screen reader. `onlyShareLimited` is true
+ * when only the text-share limit stops text marked as outlined.
  */
-export function renderAreaRow(row, { report, index, area }) {
+export function renderAreaRow(row, { report, index, area, onlyShareLimited }) {
   const areaResult = report?.areas?.[index];
   const measured = canMeasure(area) && hasNumbers(areaResult);
   setText(row.querySelector('.area-ratio-label'), measured ? 'typical' : '');
@@ -384,7 +396,7 @@ export function renderAreaRow(row, { report, index, area }) {
   const shown =
     measured &&
     (areaFailReason(report, area, areaResult) ||
-      textShareReason(areaResult, report?.settings));
+      textShareReason(areaResult, report?.settings, { onlyLimit: onlyShareLimited }));
   setRowText(row, '.area-reason', shown || (measured && otherLineReason(areaResult)), {
     visible: Boolean(shown),
   });
@@ -448,6 +460,7 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     canSwapGradient(area, report?.areas?.[index]),
     hasColourSuggestions(area),
     area.colourEstimated,
+    area.colourSuggested,
     area.oneColour,
     foundGradient(area, report?.areas?.[index]) !== null,
   ];
@@ -515,14 +528,36 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     nodes.push(
       textNode(
         'area-unconfirmed',
-        unconfirmedMessage(areaResult, { gradient, settings: report.settings }),
+        unconfirmedMessage(areaResult, {
+          gradient,
+          unconfirmedColour: area.colourEstimated === true || area.colourSuggested === true,
+          settings: report.settings,
+        }),
       ),
     );
-    if (canConfirmColour(area, areaResult)) {
-      nodes.push(
-        resultButton(container, 'confirm-colour', 'Confirm this colour', number),
+    // Two colours are shown for a gradient, so there is no one to confirm.
+    if (canConfirmColour(area, areaResult) && !gradient) {
+      const button = resultButton(
+        container,
+        'confirm-colour',
+        'Confirm this colour',
+        number,
       );
+      // The message of an unmarked area says what confirming does.
+      if (isMarkedOutlined(areaResult)) {
+        const hint = textNode('area-confirm-hint', CONFIRM_HINT);
+        hint.id = `area-${area.id}-confirm-hint`;
+        button.setAttribute('aria-describedby', hint.id);
+        nodes.push(hint);
+      } else {
+        button.removeAttribute('aria-describedby');
+      }
+      nodes.push(button);
     }
+  }
+  const passed = passMessage(areaResult);
+  if (passed) {
+    nodes.push(textNode('area-passed', passed));
   }
   nodes.push(stats, textNode('area-pixel-note', WORST_PIXEL_NOTE));
   const range = gradientRange(areaResult, report.settings);
@@ -540,7 +575,9 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     nodes.push(textColoursNote(areaResult.text_colours));
   }
 
-  const warnings = areaWarnings(report, index);
+  const areaOwn = areaWarnings(report, index);
+  const shareWarnings = areaOwn.filter(isShareWarning);
+  const warnings = areaOwn.filter((warning) => !isShareWarning(warning));
   if (warnings.length > 0) {
     nodes.push(warningList(warnings));
   }
@@ -574,6 +611,9 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     ...definition('Reliability', areaResult.reliability),
   );
   content.push(extra);
+  if (shareWarnings.length > 0) {
+    content.push(warningList(shareWarnings));
+  }
   const oldTable = details.querySelector(':scope > .regions-scroll');
   if (failsNearlyEverywhere(areaResult, report)) {
     content.push(textNode('regions-everywhere', FAILS_NEARLY_EVERYWHERE));
