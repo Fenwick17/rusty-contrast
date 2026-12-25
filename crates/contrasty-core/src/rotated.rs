@@ -11,7 +11,7 @@ use crate::report::AreaBox;
 ///
 /// Whole quarter turns are exact, so a box turned by 90 or 180 degrees keeps the
 /// pixel centres that lie on its edges, on both sides alike.
-fn sin_cos(angle: f64) -> (f64, f64) {
+pub(crate) fn sin_cos(angle: f64) -> (f64, f64) {
     let quarters = angle / 90.0;
     if quarters.fract() == 0.0 {
         return match (quarters as i64).rem_euclid(4) {

@@ -150,7 +150,7 @@ pub struct AreaBox {
 }
 
 /// Whether an angle leaves a box as it is. Serde passes it by reference.
-fn is_upright(angle: &f64) -> bool {
+pub(crate) fn is_upright(angle: &f64) -> bool {
     *angle == 0.0
 }
 
