@@ -270,7 +270,10 @@ fn propose_text_areas_impl(
         }
     }
 
-    let proposals: Vec<Proposal> = lines.iter().map(|line| line.proposal()).collect();
+    let proposals: Vec<Proposal> = lines
+        .iter()
+        .map(|line| line.proposal().cut_to(frame.width(), frame.height()))
+        .collect();
     let mut order: Vec<usize> = (0..proposals.len()).collect();
     order.sort_by(|&a, &b| {
         confidence_rank(proposals[b].confidence)
@@ -382,6 +385,18 @@ impl Line {
             glyph_count: self.glyph_count,
             confidence,
             reason,
+        }
+    }
+}
+
+impl Proposal {
+    /// Cut off what the padding put past the right and bottom edge of the image.
+    /// The box must start inside the image; padding already stops at 0.
+    fn cut_to(self, image_width: u32, image_height: u32) -> Self {
+        Self {
+            width: self.width.min(image_width - self.x),
+            height: self.height.min(image_height - self.y),
+            ..self
         }
     }
 }
