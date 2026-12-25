@@ -458,3 +458,15 @@ test('requestArea carries a loaded angle and the markers to the analysis', () =>
     angle: -30,
   });
 });
+
+test('requestArea says when outlined text has a suggested colour', () => {
+  const area = { id: 1, x: 1, y: 2, width: 3, height: 4, colour: '#000000', colourSuggested: true };
+  const plain = { x: 1, y: 2, width: 3, height: 4, colour: '#000000' };
+  assert.deepEqual(requestArea({ ...area, outlined: true }), {
+    ...plain,
+    outlined: true,
+    suggested: true,
+  });
+  // It makes no difference to other text, so that request stays as it was.
+  assert.deepEqual(requestArea(area), plain);
+});

@@ -19,6 +19,21 @@ export const LOOKS_OUTLINED_MESSAGE =
 export const DEPENDS_ON_EFFECT_MESSAGE =
   "CAN'T CONFIRM: without its outline, shadow or glow, this text would not have enough contrast with the picture. Check by eye that the effect goes all the way round every letter.";
 
+/**
+ * Shown when text the user marked as outlined passes without the help of its
+ * outline, shadow or glow. The report marks it with the note
+ * `effect_not_needed`.
+ */
+export const EFFECT_NOT_NEEDED_MESSAGE =
+  'PASS: the text colour has enough contrast with the picture at every distance checked from the letters, so the result does not depend on the outline, shadow or glow. Check by eye that the text is easy to read.';
+
+/** The message that goes with a pass, or null. The core decides when there is one. */
+export function passMessage(areaResult) {
+  return areaResult?.status === 'pass' && areaResult.note === 'effect_not_needed'
+    ? EFFECT_NOT_NEEDED_MESSAGE
+    : null;
+}
+
 /** Shown when the box seems to hold two lines, so neither can be confirmed. */
 const OTHER_LINE_MESSAGE =
   'The box may hold part of another line of text. Draw one area for each line.';
@@ -125,7 +140,7 @@ export function textShareReason(areaResult, settings) {
     `This colour covers ${shareOf(areaResult.text_share * 100, limit)} of the box ` +
     `(at most ${plainNumber(limit)}% may be covered), ` +
     'so it may be the background, not the text. ' +
-    'Draw the box larger so it holds more of the background, or check the colour.'
+    'Draw the box larger, by about a quarter of the letter height on each side, or check the colour.'
   );
 }
 

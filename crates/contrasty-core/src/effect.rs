@@ -1,17 +1,16 @@
 //! Whether some text needs its outline, shadow or glow to have enough contrast.
 //!
-//! The user says that text has such an effect, and it is then never a pass or a
-//! fail. This module only decides which message goes with that: it never
-//! changes a status, a ratio or a reason ("Text that depends on its outline,
-//! shadow or glow" in `docs/DECISIONS.md`).
+//! The user says that text has such an effect. It is then never a fail, and a
+//! pass only when the effect makes no difference to it ("Text that depends on its
+//! outline, shadow or glow" in `docs/DECISIONS.md`).
 //!
 //! Where a soft effect ends is not known, so it is never asked. The background
 //! is judged in rings instead, each one pixel further from the letters. Text
 //! depends on its effect when its colour passes in the first ring and fails in
 //! any later one.
 //!
-//! [`check_effect`] is an experiment with the same rings that does give verdicts.
-//! The page does not use it.
+//! [`check_effect`] gives the verdicts of the experiment in `docs/DETECTOR-EVAL.md`.
+//! The page uses its pass and not its fail, which missed a rule there.
 
 use std::ops::RangeInclusive;
 
@@ -196,7 +195,7 @@ fn passes_then_fails(rings: &[Ring], max_failing_pct: f64) -> bool {
 pub enum EffectReason {
     /// The area is not marked as having an effect, or its text is a gradient.
     NotAsked,
-    /// The colour is an estimate that the user has not confirmed.
+    /// The colour is an estimate or a suggestion that the user has not confirmed.
     ColourNotConfirmed,
     /// No letters of the text's colour were found.
     NoLetters,
@@ -225,8 +224,8 @@ pub struct EffectCheck {
 /// give a verdict when the effect makes no difference to it.
 ///
 /// This is option C of "Text with an outline, shadow or glow" in
-/// `docs/DETECTOR-EVAL.md`, an experiment. Only the evaluation tool calls it:
-/// [`analyse_flat`] never gives such an area a verdict.
+/// `docs/DETECTOR-EVAL.md`. Only the evaluation tool calls it: [`analyse_flat`]
+/// gives such an area the same pass, and never a fail.
 ///
 /// - **Pass:** the area passes as it would without the mark, its letters are
 ///   clear, and the text colour passes in every ring round them.
@@ -250,33 +249,58 @@ pub fn check_effect(
         ..*area
     };
     let today = analyse_flat(frame, &[plain], config)?.areas[0].finding;
-    let judged = if area.gradient.is_some() || !area.outlined {
-        Err(EffectReason::NotAsked)
-    } else if area.estimated {
-        Err(EffectReason::ColourNotConfirmed)
-    } else {
-        let finder = finder_for(frame, area, config);
-        match finder.accepted_letters(area.colour) {
-            None => Err(EffectReason::NoLetters),
-            Some(letters) if letters.tallest_px() < smallest_letter_px => {
-                Err(EffectReason::LettersTooSmall)
-            }
-            Some(letters) if area.angle == 0.0 => {
-                let place = (frame, area.bounds());
-                judge(place, area.colour, &finder, &letters, &today, config)
-            }
-            Some(letters) => {
-                let upright = Upright::new(frame, area.bounds());
-                let place = (&upright, upright.area);
-                judge(place, area.colour, &finder, &letters, &today, config)
-            }
-        }
-    };
+    let finder = finder_for(frame, area, config);
+    let judged = verdict_for(frame, area, &finder, &today, config, smallest_letter_px);
     let (status, reason) = match judged {
         Ok(status) => (status, None),
         Err(reason) => (Status::Unverified, Some(reason)),
     };
     Ok(EffectCheck { status, reason })
+}
+
+/// Whether `area`, which the user marked as having an outline, shadow or glow,
+/// passes at every distance from its letters. `unmarked` is the result of the
+/// same area without its mark.
+pub(crate) fn passes_with_effect(
+    frame: &Frame,
+    area: &FlatArea,
+    finder: &TextFinder,
+    unmarked: &FlatAreaFinding,
+    config: &FlatConfig,
+) -> bool {
+    // The rings take time, and no pass is possible without this.
+    unmarked.status == Status::Pass
+        && verdict_for(frame, area, finder, unmarked, config, MIN_LETTER_HEIGHT) == Ok(Status::Pass)
+}
+
+/// The verdict of [`check_effect`]. `today` is the result of the same area without
+/// its mark.
+fn verdict_for(
+    frame: &Frame,
+    area: &FlatArea,
+    finder: &TextFinder,
+    today: &FlatAreaFinding,
+    config: &FlatConfig,
+    smallest_letter_px: u32,
+) -> Result<Status, EffectReason> {
+    if area.gradient.is_some() || !area.outlined {
+        return Err(EffectReason::NotAsked);
+    }
+    if area.estimated || area.suggested {
+        return Err(EffectReason::ColourNotConfirmed);
+    }
+    let letters = (finder.accepted_letters(area.colour)).ok_or(EffectReason::NoLetters)?;
+    if letters.tallest_px() < smallest_letter_px {
+        return Err(EffectReason::LettersTooSmall);
+    }
+    if area.angle == 0.0 {
+        let place = (frame, area.bounds());
+        judge(place, area.colour, finder, &letters, today, config)
+    } else {
+        let upright = Upright::new(frame, area.bounds());
+        let place = (&upright, upright.area);
+        judge(place, area.colour, finder, &letters, today, config)
+    }
 }
 
 /// The verdict for an upright area of a picture. `today` is the result of the
@@ -369,6 +393,7 @@ fn adds_contrast(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::flat::AreaNote;
     use crate::test_letters::lift;
 
     // The letters L, I, F and T: 40 high with strokes 8 thick, at x 30 to 149
@@ -493,8 +518,144 @@ mod tests {
         assert!(!depends(&bytes, plain));
     }
 
+    /// The answer of the check itself: status, reason, note and whether it says
+    /// that the text depends on its effect.
+    type Shown = (Status, Option<AreaReason>, Option<AreaNote>, bool);
+    const SHOWN_PASS: Shown = (Status::Pass, None, Some(AreaNote::EffectNotNeeded), false);
+    /// The answers of today, which say what the fill does on its own.
+    const FILL_PASSES: Shown = (
+        Status::Unverified,
+        Some(AreaReason::OutlinedFillPasses),
+        None,
+        false,
+    );
+    const FILL_FAILS: Shown = (
+        Status::Unverified,
+        Some(AreaReason::OutlinedFillFails),
+        None,
+        false,
+    );
+
+    fn shown_with(bytes: &[u8], area: FlatArea, config: &FlatConfig) -> Shown {
+        let finding = check_with(bytes, area, config);
+        assert!(!finding.failed, "ticked text never fails");
+        (
+            finding.status,
+            finding.reason,
+            finding.note,
+            finding.depends_on_effect,
+        )
+    }
+
+    fn shown(bytes: &[u8], area: FlatArea) -> Shown {
+        shown_with(bytes, area, &FlatConfig::default())
+    }
+
     #[test]
-    fn it_changes_no_other_answer() {
+    fn the_check_passes_text_that_does_not_need_its_effect() {
+        // Rings 3 to 5 are 21:1 and the rest are 10.36:1.
+        assert_eq!(shown(&with_effect(0, 5, 0x40), ticked()), SHOWN_PASS);
+        // The same picture, turned a quarter.
+        let upright = with_effect(0, 5, 0x40);
+        let turned = draw(|x, y| upright[((SIZE - 1 - x) * SIZE + y) * 4]);
+        assert_eq!(shown(&turned, ticked().with_angle(90.0)), SHOWN_PASS);
+    }
+
+    #[test]
+    fn the_check_does_not_confirm_text_that_needs_its_effect() {
+        // 21:1 near and 1.32:1 further out. Between the L and the I, 18 x 29 px of
+        // the 124 x 44 box is bare background: over 9% of it fails.
+        let expected = (
+            Status::Unverified,
+            Some(AreaReason::OutlinedFillFails),
+            None,
+            true,
+        );
+        assert_eq!(shown(&with_effect(0, 5, 0xe0), ticked()), expected);
+    }
+
+    #[test]
+    fn the_check_does_not_confirm_what_it_is_not_sure_of() {
+        // The halo of 13 px fills every ring at 13.19:1, but most of a box of the
+        // whole picture is 2.16:1.
+        let bytes = with_effect(0x30, 13, 0xb0);
+        let all = FlatArea::new(0, 0, SIZE as u32, SIZE as u32, Rgb8::WHITE).with_outline();
+        assert_eq!(shown(&bytes, all), FILL_FAILS);
+        // 1.81:1 near and 16.29:1 further out: the glow may fill the letters in.
+        // Only the glow is in the box.
+        assert_eq!(shown(&with_effect(0xc0, 6, 0x20), ticked()), FILL_FAILS);
+    }
+
+    #[test]
+    fn the_check_never_fails_text_with_an_effect() {
+        // Every ring is 2.16:1, for which `check_effect` gives a fail.
+        let bytes = with_effect(0, 0, 0xb0);
+        assert_eq!(verdict(&bytes, ticked()), FAIL);
+        assert_eq!(shown(&bytes, ticked()), FILL_FAILS);
+        // Without the mark it is a fail.
+        let plain = check(&bytes, FlatArea::new(28, 68, 124, 44, Rgb8::WHITE));
+        assert_eq!(plain.status, Status::Fail);
+    }
+
+    #[test]
+    fn the_check_passes_only_a_colour_that_the_user_typed_or_confirmed() {
+        let bytes = with_effect(0, 5, 0x40);
+        let estimated = ticked().with_estimated_colour();
+        assert_eq!(shown(&bytes, estimated), FILL_PASSES);
+        // One of the page's guesses, which can be the outline.
+        let suggested = ticked().with_suggested_colour();
+        assert_eq!(shown(&bytes, suggested), FILL_PASSES);
+        assert_eq!(
+            verdict(&bytes, suggested),
+            cannot(EffectReason::ColourNotConfirmed)
+        );
+    }
+
+    #[test]
+    fn a_suggested_colour_changes_nothing_else() {
+        let same = |bytes: &[u8], area: FlatArea| {
+            let given = check(bytes, area);
+            let suggested = check(bytes, area.with_suggested_colour());
+            let expected = FlatAreaFinding {
+                area: suggested.area,
+                ..given
+            };
+            assert_eq!(suggested, expected);
+        };
+        let plain = FlatArea::new(28, 68, 124, 44, Rgb8::WHITE);
+        for background in [0x40, 0xb0] {
+            same(&with_effect(0, 0, background), plain);
+        }
+        same(&with_effect(0, 5, 0xe0), ticked());
+    }
+
+    #[test]
+    fn the_check_passes_no_letters_under_24_px() {
+        // Bars with a black outline on #404040: 21:1 and 10.36:1.
+        for (height, expected) in [(24, SHOWN_PASS), (23, FILL_PASSES)] {
+            let (mut bytes, area) = bars(height);
+            for value in &mut bytes {
+                if *value == 0xe0 {
+                    *value = 0x40;
+                }
+            }
+            assert_eq!(shown(&bytes, area), expected, "{height}");
+        }
+    }
+
+    #[test]
+    fn the_check_passes_no_colour_that_covers_too_much_of_the_box() {
+        // The letters cover more than 10% and less than 40% of the box.
+        let bytes = with_effect(0, 5, 0x40);
+        let config = FlatConfig {
+            max_text_share: 0.1,
+            ..FlatConfig::default()
+        };
+        assert_eq!(shown_with(&bytes, ticked(), &config), FILL_PASSES);
+    }
+
+    #[test]
+    fn marking_text_changes_no_number() {
         for bytes in [
             with_effect(0x30, 6, 0xb0),
             with_effect(0x30, 0, 0xb0),
@@ -502,14 +663,6 @@ mod tests {
         ] {
             let plain = check(&bytes, FlatArea::new(28, 68, 124, 44, Rgb8::WHITE));
             let ticked = check(&bytes, ticked());
-            let expected = if plain.failing_pct > 5.0 {
-                AreaReason::OutlinedFillFails
-            } else {
-                AreaReason::OutlinedFillPasses
-            };
-            assert_eq!(ticked.status, Status::Unverified);
-            assert_eq!(ticked.reason, Some(expected));
-            assert!(!ticked.failed);
             assert_eq!(ticked.worst_ratio, plain.worst_ratio);
             assert_eq!(ticked.median_ratio, plain.median_ratio);
             assert_eq!(ticked.failing_pct, plain.failing_pct);

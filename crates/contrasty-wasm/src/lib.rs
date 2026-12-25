@@ -77,12 +77,16 @@ struct AreaRequest {
     colour: Option<String>,
     /// Two colours and a direction, given by the user.
     gradient: Option<GradientRequest>,
-    /// The text has an outline, shadow or glow, so its result cannot be confirmed.
+    /// The text has an outline, shadow or glow, so it never fails, and passes only
+    /// when it does not need that effect.
     #[serde(default)]
     outlined: bool,
     /// The colour was estimated from the image, not given by the user.
     #[serde(default)]
     estimated: bool,
+    /// The colour is a guess that the user picked and has not confirmed.
+    #[serde(default)]
+    suggested: bool,
     /// Degrees the box is turned about its centre, clockwise on screen. A
     /// missing angle is 0.
     #[serde(default)]
@@ -704,6 +708,7 @@ fn parse_request(json: &str) -> Result<ParsedRequest, String> {
             };
             flat.outlined = area.outlined;
             flat.estimated = area.estimated;
+            flat.suggested = area.suggested;
             Ok(flat.with_angle(area.angle))
         })
         .collect::<Result<Vec<_>, String>>()?;
@@ -1023,7 +1028,7 @@ mod tests {
     }
 
     #[test]
-    fn outlined_text_is_unverified_in_the_report() {
+    fn small_outlined_text_is_unverified_in_the_report() {
         // White text on black passes when it is not outlined.
         let rgba = image(10, 10, [0, 0, 0], (4, 4, 2, 2), [255, 255, 255]);
         for (outlined, status) in [("true", "unverified"), ("false", "pass")] {
@@ -1042,10 +1047,16 @@ mod tests {
     }
 
     #[test]
-    fn text_that_depends_on_its_effect_is_marked_in_the_report() {
+    fn text_with_an_effect_says_in_the_report_whether_it_needs_it() {
         // A white bar 8 wide and 40 high. The first 5 px round it are black
         // (21:1) and the rest is #e0e0e0 (1.32:1) or #404040 (10.36:1).
-        for (background, depends) in [(0xe0, true), (0x40, false)] {
+        // A suggested colour does not pass. The box is 40 x 60, so the pale part is
+        // over half of it and the fill fails there.
+        for (background, suggested, passes) in [
+            (0xe0, false, false),
+            (0x40, false, true),
+            (0x40, true, false),
+        ] {
             let mut rgba = Vec::new();
             for y in 0..80_i32 {
                 for x in 0..60_i32 {
@@ -1059,19 +1070,29 @@ mod tests {
                     rgba.extend([grey, grey, grey, 0xff]);
                 }
             }
-            let json = r##"{"areas":[{"x":10,"y":10,"width":40,"height":60,"colour":"#ffffff","outlined":true}]}"##;
-            let output = analyse_flat_impl(&rgba, 60, 80, json).expect("analysis succeeds");
+            let json = format!(
+                r##"{{"areas":[{{"x":10,"y":10,"width":40,"height":60,"colour":"#ffffff","outlined":true,"suggested":{suggested}}}]}}"##
+            );
+            let output = analyse_flat_impl(&rgba, 60, 80, &json).expect("analysis succeeds");
             let report: serde_json::Value =
                 serde_json::from_str(&output.report_json).expect("valid JSON");
             let area = &report["areas"][0];
-            assert_eq!(area["status"], "unverified");
-            // The report keeps its own message, and leaves the field out.
-            let message = area["message"].as_str().expect("message");
-            assert!(message.starts_with("On its own, the text colour #ffffff"));
+            if passes {
+                assert_eq!(area["status"], "pass");
+                assert_eq!(area["note"], "effect_not_needed");
+                assert_eq!(area.get("reason"), None);
+                assert_eq!(area.get("message"), None);
+            } else {
+                assert_eq!(area["status"], "unverified");
+                assert_eq!(area.get("note"), None);
+                // The report keeps its own message, and leaves the field out.
+                let message = area["message"].as_str().expect("message");
+                assert!(message.starts_with("On its own, the text colour #ffffff"));
+            }
             assert_eq!(
                 area.get("depends_on_effect")
                     .and_then(serde_json::Value::as_bool),
-                depends.then_some(true)
+                (background == 0xe0).then_some(true)
             );
         }
     }

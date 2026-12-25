@@ -16,6 +16,7 @@ import {
   hasNumbers,
   notMeasuredMessage,
   otherLineReason,
+  passMessage,
   textShareReason,
   unconfirmedMessage,
 } from './explain.js';
@@ -523,6 +524,10 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
         resultButton(container, 'confirm-colour', 'Confirm this colour', number),
       );
     }
+  }
+  const passed = passMessage(areaResult);
+  if (passed) {
+    nodes.push(textNode('area-passed', passed));
   }
   nodes.push(stats, textNode('area-pixel-note', WORST_PIXEL_NOTE));
   const range = gradientRange(areaResult, report.settings);

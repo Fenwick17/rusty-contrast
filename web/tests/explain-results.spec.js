@@ -223,7 +223,7 @@ const SHARE_FIXTURE = 'tests/fixtures/generated/flat_white_text_on_e8e8e8_400x20
 const SHARE_BOX = { x: 0, y: 0, width: 400, height: 200, colour: '#ffffff' };
 const SHARE_REASON =
   'This colour covers 56.25% of the box (at most 40% may be covered), so it may be the background, not the text. ' +
-  'Draw the box larger so it holds more of the background, or check the colour.';
+  'Draw the box larger, by about a quarter of the letter height on each side, or check the colour.';
 
 async function addOverShareArea(page) {
   await loadImage(page, path.join(repoRoot, SHARE_FIXTURE), '400x200');

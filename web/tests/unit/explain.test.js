@@ -19,6 +19,7 @@ import {
   hasNumbers,
   notMeasuredMessage,
   otherLineReason,
+  passMessage,
   textShareReason,
   unconfirmedMessage,
 } from '../../explain.js';
@@ -131,6 +132,17 @@ test('text that depends on its effect gets its own message', () => {
   }
 });
 
+test('a pass of text with an effect says that it does not depend on it', () => {
+  const message =
+    'PASS: the text colour has enough contrast with the picture at every distance checked from the letters, so the result does not depend on the outline, shadow or glow. Check by eye that the text is easy to read.';
+  assert.equal(passMessage({ status: 'pass', note: 'effect_not_needed' }), message);
+  // Any other pass has no message, and the note means nothing without a pass.
+  assert.equal(passMessage({ status: 'pass' }), null);
+  assert.equal(passMessage({ status: 'pass', note: 'thin_text_fail' }), null);
+  assert.equal(passMessage({ status: 'unverified', note: 'effect_not_needed' }), null);
+  assert.equal(passMessage(undefined), null);
+});
+
 test('other reasons keep the message from the report', () => {
   assert.equal(
     unconfirmedMessage({ reason: 'outlined_fill_passes', message: 'core text' }),
@@ -228,7 +240,7 @@ const OVER_LIMIT = {
 };
 const SHARE_REASON =
   'This colour covers 42.80% of the box (at most 40% may be covered), so it may be the background, not the text. ' +
-  'Draw the box larger so it holds more of the background, or check the colour.';
+  'Draw the box larger, by about a quarter of the letter height on each side, or check the colour.';
 
 test('textShareReason explains a typed colour over the text-share limit', () => {
   assert.equal(textShareReason(OVER_LIMIT, SHARE_SETTINGS), SHARE_REASON);
@@ -244,7 +256,7 @@ test('textShareReason shows the limit as the user set it', () => {
   assert.equal(
     textShareReason({ ...OVER_LIMIT, text_share: 0.6 }, { max_text_share: 0.55 }),
     'This colour covers 60.00% of the box (at most 55% may be covered), so it may be the background, not the text. ' +
-      'Draw the box larger so it holds more of the background, or check the colour.',
+      'Draw the box larger, by about a quarter of the letter height on each side, or check the colour.',
   );
 });
 
