@@ -47,3 +47,11 @@ With the sentence there is no table and no "Failing regions in Area 1" region to
 The first version asked only for part 2. The box of a region can cover the area while many pixels in it pass, because failing pixels that are near each other join into one region. On three corpus lines the sentence showed with
 only 35.3% (`photo-contrast-5.jpg`), 36.8% (`photo-contrast-6.jpg`) and 54.7% (`photo-contrast-1.jpg`) of the background failing, and a PASS could have shown it too. Adam added parts 1 and 3, so these three lines keep the
 table. The tests check their shares with hand-built values; the corpus was not run again.
+
+## Text that does not need its outline, shadow or glow (2026-12-25)
+
+| Text | When it appears | Before |
+|---|---|---|
+| "PASS: the text colour has enough contrast with the picture at every distance checked from the letters, so the result does not depend on the outline, shadow or glow. Check by eye that the text is easy to read." | In the open result, above the three figures, when text marked as having an effect gets a PASS (`effect_not_needed`) | "CAN'T CONFIRM" with "On its own, the text colour ... has enough contrast with what is around it. ..." |
+
+This one is not wording only: the verdict is new ("A pass for text that does not need its effect" in `docs/DECISIONS.md`). It is plain text and is not announced. The status on the row is icon and word, as for any PASS.

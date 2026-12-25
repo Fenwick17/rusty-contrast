@@ -1265,8 +1265,8 @@ cargo web-test
   with "Run workflow". It shows the results and has no limits to keep up to date: compare
   a branch with `main`, where wrong passes are a known gap for outlined text, close lines and
   some typed colours.
-- **Text with an outline, shadow or glow (experiment).** `cargo eval-detect --effect-check` scores the verdicts of `check_effect`, which the page
-  does not use, on `effect-dev`. Draw it first: `python3 tools/detector-eval/effect-cases.py dev <photo folder> target/detector-eval/effect-dev`.
+- **Text with an outline, shadow or glow (experiment).** `cargo eval-detect --effect-check` scores the verdicts of `check_effect` on `effect-dev`. The page
+  uses its PASS and not its FAIL. Draw it first: `python3 tools/detector-eval/effect-cases.py dev <photo folder> target/detector-eval/effect-dev`.
   With `--held-out` it scores `effect-held-out`, which was drawn and scored once.
 - **New sets.** A few hundred boxes are enough to tell a big change from a small one: with 400
   boxes, a 3.5% error rate is known to about 2 points either way. Draw few letters over 150 px
@@ -1309,6 +1309,11 @@ width, so the rings that pass and fail are known, and use the ratios in section 
 `crates/contrasty-cli/tests/outlined.rs` checks that marking any of the 42 corpus lines as outlined changes no number.
 `web/tests/outlined-text.spec.js` draws bars with a 5 px outline and checks the message, focus, axe, 320 px, that nothing
 is announced, and that an estimated colour keeps the old message.
+
+**A pass for text that does not need its effect.** The same drawings give each answer of the check in `effect.rs`: a pass, text
+that depends on its effect, text that is not sure, and text that fails everywhere, which stays unverified. They also check an estimated and a suggested
+colour, letters of 23 and 24 px and the text-share limit. `outlined-text.spec.js` checks the message for each on the page, with
+focus, axe and 320 px. In `outlined.rs` a marked corpus line passes only when it passes unmarked, and none with a real outline does.
 
 `web/tests/cant-confirm-reasons.spec.js` draws white bars on `#767676` (4.54:1, published). It checks the
 two messages of `docs/CANT-CONFIRM-WORDING.md`, that a larger box does give the typed colour a result, the
