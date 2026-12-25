@@ -50,7 +50,7 @@ Images only: video, animated text and flash detection are out of scope. APCA com
 - [ ] **Outline and shadow (reopened).** Text marked as outlined, shadowed or glowing is never a FAIL, and a PASS only when it does not need the effect, and the page cannot detect these effects itself. Most real thumbnails have outlines or shadows, so the tool gives no verdict on much of its core use case. Today's rules ("Outlined text" and "A pass for text that does not need its effect" in `docs/DECISIONS.md`) stand until new ones are decided; options are in `docs/RUN-LOG.md`, "2026-12-17: three local web images"
 - [ ] Known wrong PASS: a neighbouring line in another colour can turn a FAIL into a PASS (178 of 800 drawn boxes; "Text from a neighbouring line" in `docs/DETECTOR-EVAL.md`)
 - [ ] Known wrong PASS: bars of nearly the text's colour behind the letters, when they count as the usual stroke (4 of 14 known boxes, one picture; [decision](docs/DECISIONS.md), "Letters hidden behind bars that the finder took for text")
-- [ ] Rotated areas, slice 4: oriented boxes from the detector (deferred until real images show slanted text is common)
+- [ ] Detector draws turned boxes for slanted text (rotation slice 4). Added 2026-12-25: Adam reported from real use that Find text finds slanted text but draws an upright box, which has to be turned by hand. This meets the condition in `docs/ROTATION-DESIGN.md` for starting slice 4. [Design and experiment plan](docs/ROTATED-BOXES-DESIGN.md) written; nothing built or run, decisions wait for Adam
 - [ ] Overlapping areas
 - [ ] Slice 6: web polish, hosting and the manual accessibility audit (the Netlify build is done)
 - [ ] Slice 7: APCA toggle
