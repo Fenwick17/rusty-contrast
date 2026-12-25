@@ -1634,7 +1634,7 @@ mod tests {
                 let hash = x.wrapping_mul(0x9e37_79b1)
                     ^ y.wrapping_mul(0x85eb_ca77)
                     ^ seed.wrapping_mul(0xc2b2_ae3d);
-                let colour = if hash % 17 == 0 {
+                let colour = if hash.is_multiple_of(17) {
                     Rgb8::WHITE
                 } else {
                     background
