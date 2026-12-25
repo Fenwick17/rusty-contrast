@@ -433,6 +433,11 @@ before making any conformance statement.
   contrast with the picture at every distance checked from the letters, so the result does not depend
   on the outline, shadow or glow. Check by eye that the text is easy to read." in the open result,
   before the figures. Ticking the box does not announce it, and the focus stays on the checkbox.
+- [ ] Other ticked text that is not confirmed reads "On its own, the text colour #ffffff has enough
+  contrast with what is around it. This page cannot see the outline, shadow or glow itself. It gives a
+  PASS only when a colour you typed or confirmed has enough contrast with the picture at every
+  distance checked from the letters, so the effect is not needed. Otherwise the result is CAN'T
+  CONFIRM." in the open result, before the figures. It is not too long to follow, and is not announced.
 - [ ] Ticked text that only the 40% limit stops reads "This colour covers 58.82% of the box... Draw
   the box larger, by about a quarter of the letter height on each side, or check the colour." as the
   description of its row, after the name, and does not announce it.

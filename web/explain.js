@@ -34,6 +34,21 @@ export function passMessage(areaResult) {
     : null;
 }
 
+/** When text the user marked as outlined can pass. */
+const WHEN_MARKED_PASSES =
+  "This page cannot see the outline, shadow or glow itself. It gives a PASS only when a colour you typed or confirmed has enough contrast with the picture at every distance checked from the letters, so the effect is not needed. Otherwise the result is CAN'T CONFIRM.";
+
+/**
+ * The message for marked text that is not confirmed: what was measured, then when
+ * such text can pass. The report has its own, older words. A gradient is not named
+ * by one of its colours.
+ */
+function markedMessage({ reason, colour, gradient: typed }, gradient) {
+  const fill = gradient || typed ? 'the gradient' : `the text colour ${colour}`;
+  const has = reason === 'outlined_fill_passes' ? 'has' : 'does not have';
+  return `On its own, ${fill} ${has} enough contrast with what is around it. ${WHEN_MARKED_PASSES}`;
+}
+
 /** Shown when the box seems to hold two lines, so neither can be confirmed. */
 const OTHER_LINE_MESSAGE =
   'The box may hold part of another line of text. Draw one area for each line.';
@@ -235,8 +250,8 @@ export function hasNumbers(areaResult) {
 }
 
 /**
- * The message for a result that cannot be confirmed. The report names the one
- * colour it was given; beside a gradient that would be a second, wrong answer.
+ * The message for a result that cannot be confirmed. `gradient` is true when the
+ * page shows the two colours of a gradient that was found.
  */
 export function unconfirmedMessage(areaResult, { gradient = false, settings } = {}) {
   if (areaResult?.reason === 'looks_outlined') {
@@ -245,13 +260,14 @@ export function unconfirmedMessage(areaResult, { gradient = false, settings } = 
   if (areaResult?.depends_on_effect === true) {
     return DEPENDS_ON_EFFECT_MESSAGE;
   }
-  const ownReason = otherLineReason(areaResult) ?? tooCloseReason(areaResult, settings);
-  if (ownReason) {
-    return ownReason;
+  if (isMarkedOutlined(areaResult)) {
+    return markedMessage(areaResult, gradient);
   }
-  return gradient
-    ? areaResult?.message?.replace(/the text colour #[0-9a-f]{6}/, 'the gradient')
-    : areaResult?.message;
+  return (
+    otherLineReason(areaResult) ??
+    tooCloseReason(areaResult, settings) ??
+    areaResult?.message
+  );
 }
 
 /** The message for a result without numbers. The report has its own shorter text. */

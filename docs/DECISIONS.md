@@ -532,7 +532,7 @@ Written and committed before the rule was run on any corpus image. Neither the r
 ## Outlined text (2026-12-12)
 
 - **Changed on 2026-12-25:** a pass is possible when the text does not need the effect ("A pass for text that does not need its effect" below). The rest stands.
-- **Text with an outline, shadow or glow is never a pass or a fail.** Adam's decision (shadows and glows get the same treatment for now; the interface may be fine-tuned later): the fill colour is measured as usual, but the result is "CAN'T CONFIRM" with a message that says whether the fill would have enough contrast on its own, that the tool cannot confirm WCAG colour contrast for text with these effects, and that the user must use their own judgement.
+- **Text with an outline, shadow or glow is never a pass or a fail.** Adam's decision (shadows and glows get the same treatment for now; the interface may be fine-tuned later): the fill colour is measured as usual, but the result is "CAN'T CONFIRM" with a message that says whether the fill would have enough contrast on its own. (The page's words were changed on 2026-12-25; see `docs/RESULTS-WORDING.md`.)
 - **The user says which text has an effect.** Each area has a "This text has an outline, shadow or glow" checkbox. The page cannot detect these: the enclosure and outward-walk experiments failed (`docs/DETECTOR-EVAL.md`). A note under the areas says so, because an unticked outlined line can still show PASS or FAIL.
 - **The rule is in core, so the saved report agrees with the page.** `FlatArea::outlined` gives `Status::Unverified`, `failed: false` and the reason `outlined_fill_fails` or `outlined_fill_passes`. Another failing area still makes the overall result fail. The numbers, regions and failing-area overlay are unchanged.
 - **Areas file.** An optional, additive `outlined: true`, which covers all three effects. The schema version stays 1.
@@ -835,7 +835,8 @@ Part 2 of the section above. It is option C of `docs/OUTLINE-DESIGN.md`; experim
   enough contrast in every ring from 3 px to a quarter of the letter height plus 3 px, also a little outside the box. In a ring at most 5% may be below the required ratio.
 - **A fail is not shipped (Adam).** It missed rule 2 on the held-out set: 2 wrong FAILs on text that a solid outline rescues, and none is allowed. Where option C would give
   a fail, the page keeps "CAN'T CONFIRM".
-- **Everything else stays "CAN'T CONFIRM"** with the messages it had, including text that only its effect makes readable.
+- **Everything else stays "CAN'T CONFIRM"**, including text that only its effect makes readable. For the rest the page now says when marked text can pass, in place of the
+  old sentence that it never can. The page has the new words; the report's `message` keeps the old ones, because core was not changed for it.
 - **Solid effects wider than the search distance count as background**, like a panel (decision 8). So text on an outline half a letter wide can pass although it fails against the picture
   without it (48 of 144 such checks in the held-out set).
 - **Marked areas in a colour the user typed or confirmed only.** An estimate gives no pass. Neither does a colour picked from the low-confidence suggestions, until the

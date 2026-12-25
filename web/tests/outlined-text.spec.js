@@ -35,6 +35,9 @@ async function loadLines(page, testInfo, name, colour) {
   await openArea(areaItem(page));
 }
 
+const WHEN_IT_PASSES =
+  "This page cannot see the outline, shadow or glow itself. It gives a PASS only when a colour you typed or confirmed has enough contrast with the picture at every distance checked from the letters, so the effect is not needed. Otherwise the result is CAN'T CONFIRM.";
+
 const outlineBox = (page, number = 1) =>
   page.getByRole('checkbox', {
     name: `This text has an outline, shadow or glow (Area ${number})`,
@@ -69,7 +72,7 @@ for (const { name, colour, before, message } of [
     await expect(outlineBox(page)).toBeFocused();
     await expect(item.locator('.area-unconfirmed')).toContainText(message);
     await expect(item.locator('.area-unconfirmed')).toContainText(
-      'cannot confirm WCAG colour contrast for text with these effects. Use your own judgement.',
+      WHEN_IT_PASSES,
     );
     await expect(page.locator('#status-summary')).toContainText('1 can’t confirm');
     const report = await readReport(page);
@@ -480,6 +483,7 @@ test('marked text that only the 40% limit stops is told to draw a larger box, an
   const live = page.locator('[aria-live], [role="status"], [role="alert"]');
   for (const text of await live.allTextContents()) {
     expect(text).not.toContain('Draw the box larger');
+    expect(text).not.toContain('cannot see the outline');
   }
   // The second look changes nothing in the report.
   const report = await readReport(page);
@@ -537,6 +541,9 @@ test('an estimated colour of marked text can be confirmed with the keyboard', as
   const button = confirmButton(item);
   const hint = item.locator('.area-confirm-hint');
   await expect(item.locator('.area-unconfirmed')).toContainText('has enough contrast');
+  await expect(item.locator('.area-unconfirmed')).toHaveText(
+    `On its own, the text colour #ffffff has enough contrast with what is around it. ${WHEN_IT_PASSES}`,
+  );
   await expect(hint).toHaveText(CONFIRM_HINT);
   await expect(button).toHaveAccessibleDescription(CONFIRM_HINT);
   // Read in order: the message, the hint, the button, the figures.
@@ -574,7 +581,12 @@ test('the confirm button and its hint fit a 320 px viewport', async ({ page }, t
   const item = await loadMarkedBars(page, testInfo, { colour_estimated: true, outlined: true });
   await page.setViewportSize({ width: 320, height: 800 });
   await page.addStyleTag({ content: '* { font-family: "DejaVu Sans" !important; }' });
-  for (const part of [confirmButton(item), item.locator('.area-confirm-hint')]) {
+  await expect(item.locator('.area-unconfirmed')).toContainText(WHEN_IT_PASSES);
+  for (const part of [
+    item.locator('.area-unconfirmed'),
+    confirmButton(item),
+    item.locator('.area-confirm-hint'),
+  ]) {
     await part.scrollIntoViewIfNeeded();
     const box = await part.boundingBox();
     expect(box.x).toBeGreaterThanOrEqual(0);

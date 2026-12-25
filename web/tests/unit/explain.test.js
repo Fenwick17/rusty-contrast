@@ -129,7 +129,7 @@ test('text that depends on its effect gets its own message', () => {
   for (const reason of ['outlined_fill_passes', 'outlined_fill_fails']) {
     const result = { status: 'unverified', reason, message: 'core text' };
     assert.equal(unconfirmedMessage({ ...result, depends_on_effect: true }), message);
-    assert.equal(unconfirmedMessage(result), 'core text');
+    assert.notEqual(unconfirmedMessage(result), message);
   }
 });
 
@@ -144,9 +144,29 @@ test('a pass of text with an effect says that it does not depend on it', () => {
   assert.equal(passMessage(undefined), null);
 });
 
+test('marked text says what was measured and when it can pass', () => {
+  const rule =
+    "This page cannot see the outline, shadow or glow itself. It gives a PASS only when a colour you typed or confirmed has enough contrast with the picture at every distance checked from the letters, so the effect is not needed. Otherwise the result is CAN'T CONFIRM.";
+  const passes = {
+    status: 'unverified',
+    reason: 'outlined_fill_passes',
+    colour: '#ff9000',
+    message: 'core text',
+  };
+  const fails = { ...passes, reason: 'outlined_fill_fails' };
+  const has = 'has enough contrast with what is around it.';
+  const hasNot = 'does not have enough contrast with what is around it.';
+  assert.equal(unconfirmedMessage(passes), `On its own, the text colour #ff9000 ${has} ${rule}`);
+  assert.equal(unconfirmedMessage(fails), `On its own, the text colour #ff9000 ${hasNot} ${rule}`);
+  // A gradient that was found, and one that was typed, name no single colour.
+  assert.equal(unconfirmedMessage(passes, { gradient: true }), `On its own, the gradient ${has} ${rule}`);
+  const typed = { ...fails, gradient: { direction: 'top_to_bottom' } };
+  assert.equal(unconfirmedMessage(typed), `On its own, the gradient ${hasNot} ${rule}`);
+});
+
 test('other reasons keep the message from the report', () => {
   assert.equal(
-    unconfirmedMessage({ reason: 'outlined_fill_passes', message: 'core text' }),
+    unconfirmedMessage({ reason: 'letters_may_be_hidden', message: 'core text' }),
     'core text',
   );
 });
@@ -427,18 +447,6 @@ test('a found gradient replaces an estimated colour only', () => {
   }
   // A moved area keeps the last colours until it has new ones.
   assert.equal(foundGradient({ ...area, x: 2 }, result), ACROSS);
-});
-
-test('a message about one colour says "the gradient" beside a gradient', () => {
-  const areaResult = {
-    reason: 'outlined_fill_passes',
-    message: 'On its own, the text colour #ff9000 has enough contrast.',
-  };
-  assert.equal(
-    unconfirmedMessage(areaResult, { gradient: true }),
-    'On its own, the gradient has enough contrast.',
-  );
-  assert.equal(unconfirmedMessage(areaResult), areaResult.message);
 });
 
 test('the one-colour note says what the app does', () => {

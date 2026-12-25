@@ -52,7 +52,7 @@ table. The tests check their shares with hand-built values; the corpus was not r
 
 | Text | When it appears | Before |
 |---|---|---|
-| "PASS: the text colour has enough contrast with the picture at every distance checked from the letters, so the result does not depend on the outline, shadow or glow. Check by eye that the text is easy to read." | In the open result, above the three figures, when text marked as having an effect gets a PASS (`effect_not_needed`) | "CAN'T CONFIRM" with "On its own, the text colour ... has enough contrast with what is around it. ..." |
+| "PASS: the text colour has enough contrast with the picture at every distance checked from the letters, so the result does not depend on the outline, shadow or glow. Check by eye that the text is easy to read." | In the open result, above the three figures, when text marked as having an effect gets a PASS (`effect_not_needed`) | "CAN'T CONFIRM" with the message for marked text below |
 
 This one is not wording only: the verdict is new ("A pass for text that does not need its effect" in `docs/DECISIONS.md`). It is plain text and is not announced. The status on the row is icon and word, as for any PASS.
 
@@ -60,5 +60,13 @@ Two more texts for marked areas, wording only:
 
 | Text | When it appears | Before |
 |---|---|---|
-| "This colour covers 58.82% of the box (at most 40% may be covered), ... Draw the box larger, by about a quarter of the letter height on each side, or check the colour." | Under the row, when only the 40% limit stops a marked area in a typed colour. It describes the row's button, as for an area that is not marked | Only "On its own, the text colour ...", which stays in the open result |
+| "This colour covers 58.82% of the box (at most 40% may be covered), ... Draw the box larger, by about a quarter of the letter height on each side, or check the colour." | Under the row, when only the 40% limit stops a marked area in a typed colour. It describes the row's button, as for an area that is not marked | Only the message below, which stays in the open result |
 | "Confirm the estimated colour if it matches the letters. It is then checked as if you typed it." and the button "Confirm this colour" | In the open result, after the message, when a marked area has an estimated colour. The hint describes the button | No button; the user had to type the colour again |
+
+The message for marked text that is not confirmed (`outlined_fill_passes`, `outlined_fill_fails`), in the open result above the figures:
+
+> On its own, the text colour #ffffff has enough contrast with what is around it. This page cannot see the outline, shadow or glow itself. It gives a PASS only when a colour you typed or confirmed has enough contrast with the picture at every distance checked from the letters, so the effect is not needed. Otherwise the result is CAN'T CONFIRM.
+
+- The first sentence is as before. It says "does not have" when the colour fails, and "the gradient" for a gradient.
+- **Before**, the rest said that the effect changes how the text looks, or may make it easier to read, and that the tool can never confirm such text. That is no longer true.
+- Text that depends on its effect keeps its own message. "Full report (JSON)" and the CLI keep the core's older words.
