@@ -62,4 +62,5 @@ and `hidden-found` by the rules of "Letters hidden behind bars". `adopt` judges 
 (text with an outline, shadow or glow) and writes its truth; `held-out` instead of `dev` draws `effect-held-out`. The stock photos and the pictures are never committed.
 `slant-cases.py dev target/detector-eval/slant-dev tools/detector-eval/truth/slant-dev.csv` draws `slant-dev` (text at known angles, for turned boxes)
 and writes its truth; `slant-check.py target/detector-eval/slant-dev tools/detector-eval/truth/slant-dev.csv` checks that truth from the saved pictures.
+`slant-look.py` reports what today's code gives on it: `--jobs` writes the job files for `node/thin_text.mjs`, then a second call reads the results.
 The pictures are never committed.

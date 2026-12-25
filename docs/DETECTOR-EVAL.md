@@ -5425,3 +5425,32 @@ Section 8 leaves these open. They add no rule and change none.
 - **Contrast over the whole picture:** strong is 8.4:1 to 13.4:1, weak is 2.1:1 to 3.4:1. The first try stopped before any truth was written, because the weak colour on the water reached 3.67:1. It was made darker.
 - **Reported only:** two shallow arches (60 degrees of a circle) and two half arches; "I am", "to go", "a" and "on"; and four 72 px lines 10 px from the left or right edge, whose unturned box does not fit.
 - **Checked by arithmetic** with `slant-check.py`, which reads only the saved JPEG and the clean background. On all 192 pictures the letter pixels are within 0.8% of the truth. All 196 angles it can read are within 0.25 degrees.
+
+### Step 2, look before building: result (2026-12-25)
+
+Today's code on `slant-dev`, with no turning code written. **Neither stop condition is met.**
+
+| Stop condition | Limit | Result |
+|---|---|---|
+| Slanted lines missed | More than 39 of 156 | **0 of 156** |
+| Letter coverage on the 12 level pictures | Under 98% on any | **100% on all 12** |
+
+| Angle | Judged lines | Missed | Shapes per line | Lowest coverage | Box area against the line's own box (one-line pictures, median) |
+|---|---|---|---|---|---|
+| 0 | 24 | 0 | 1 | 98.21% | 1.35 |
+| 3 and -3 | 24 | 0 | 1 | 100% | 1.87 at 3 |
+| 7 and -7 | 44 | 0 | 1 | 97.18% | 2.70 at 7 |
+| 15 and -15 | 44 | 0 | 1, and 2 on one line | 100% | 4.30 at 15 |
+| 30 and -30 | 44 | 0 | 1 | 100% | 6.64 at 30 |
+| 45 | 12 | 0 | 1 | 100% | 7.17 |
+| -60 | 12 | 0 | 1 | 100% | 6.55 |
+| 90 | 12 | 0 | 1 | 100% | 1.38 |
+
+- **The model keeps the slant and the lines apart.** Of the 216 judged lines, 215 are one shape. The other, a 32 px weak line at 15 degrees, is two. All 12 "reported only" lines are found, one shape each.
+- **Today's boxes do not.** In all 16 parallel pictures at 15 and 30 degrees, the two lines are separate shapes but come out as one box. Both lines count as found, because that box holds both. At 7 degrees each line has its own box, but
+  three lines at 72 px fall just under 98% (97.90, 97.23 and 97.18%), the only ones that do.
+- **Shapes are smaller than the letters,** as expected from this kind of model. At the middle line they hold 65% of the letter pixels, and on 6 lines just under half (lowest 46.8%). This is not a miss: measured along the line, every shape reaches over at least 87% of its length (middle 93%) and about 64% of its height. That
+  length and height check was added after the run and is not registered. It covers every line except the arches and the short words.
+- **No box is empty of letters.**
+- **What this does not show.** These are clean pictures with two smooth backgrounds and nothing else in them. No misses here does not mean no misses on real thumbnails; Adam's own pictures are still needed for that.
+- **How it was run:** the app's WASM built from `main` at da58024, `node/thin_text.mjs` in four parts, then `slant-look.py`. On the 155 pictures with one shape and one box, the script's own copy of the box step matches the app's box exactly. No step came near 20 minutes.

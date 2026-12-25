@@ -9,7 +9,8 @@
 // "runs": [{ "name", "long", "tile", "overlap" }], "repeats", "dump" }. "long" is the
 // longer side the model sees (larger than the image means enlarging). With "tile"
 // the resized picture is cut into overlapping squares and the maps are joined by
-// their maximum. Each run has a new page, so its memory is its own. The images
+// their maximum. "dump" stores the maps and the pictures, or with "maps" only the
+// maps. Each run has a new page, so its memory is its own. The images
 // are served to the page from this computer and go nowhere else.
 
 import fs from 'node:fs';
@@ -145,7 +146,7 @@ async function measure({ index, run, repeats, dump }) {
   };
   if (dump) {
     result.map = await window.base64(map);
-    result.seen = await window.base64(context.getImageData(0, 0, fullWidth, fullHeight).data);
+    if (dump !== 'maps') result.seen = await window.base64(context.getImageData(0, 0, fullWidth, fullHeight).data);
   }
   return result;
 }
@@ -177,7 +178,7 @@ async function estimate({ index, areas, truth, dump }) {
     Object.assign(found, { status, reason });
     output.free();
   }
-  return { estimates, picture: dump ? await window.base64(data) : undefined };
+  return { estimates, picture: dump && dump !== 'maps' ? await window.base64(data) : undefined };
 }
 
 const results = [];
@@ -202,7 +203,7 @@ try {
       if (map) {
         const base = path.join(out, `${image.name}-${run.name}`);
         fs.writeFileSync(`${base}.f32`, Buffer.from(map, 'base64'));
-        fs.writeFileSync(`${base}.rgba`, Buffer.from(seen, 'base64'));
+        if (seen) fs.writeFileSync(`${base}.rgba`, Buffer.from(seen, 'base64'));
       }
       results.push({ image: image.name, run: run.name, ...found });
     }
