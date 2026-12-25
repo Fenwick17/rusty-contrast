@@ -453,8 +453,6 @@ struct DetectorBoxesJson {
 /// original-image pixels, clamped to the image and sorted by `y` then `x`.
 /// Overlapping suggestions are resolved by `contrasty_core::boxes_from_map`
 /// before they are returned, so the boxes may touch but not share pixels.
-/// Every box is upright: the core can turn boxes with slanted text, and this
-/// export leaves that off.
 /// Errors are returned as a [`JsError`] with a readable message; this function
 /// never panics on bad input.
 ///
@@ -1407,30 +1405,6 @@ mod tests {
         assert!((boxes[1]["y"].as_f64().expect("y") - 3.5).abs() < 1e-12);
         assert!((boxes[1]["width"].as_f64().expect("width") - 4.8).abs() < 1e-12);
         assert!((boxes[1]["height"].as_f64().expect("height") - 4.4).abs() < 1e-12);
-    }
-
-    #[test]
-    fn detector_boxes_stay_upright_for_slanted_text() {
-        // Ten blocks of 4 x 3, corner to corner, cover 40 x 30 from (10, 10). The
-        // unclip distance is (40 * 30 * 1.2) / (2 * 70) = 10.2857, so the upright
-        // box is cut at the left and the top of the image.
-        let mut map = vec![0.0f32; 80 * 60];
-        for block in 0..10 {
-            for y in 0..3 {
-                for x in 0..4 {
-                    map[(10 + 3 * block + y) * 80 + 10 + 4 * block + x] = 0.75;
-                }
-            }
-        }
-        let json = detector_boxes_impl(&map, 80, 60, 80, 60).expect("valid map");
-        let boxes: serde_json::Value = serde_json::from_str(&json).expect("valid JSON");
-        let boxes = boxes["boxes"].as_array().expect("boxes array");
-        assert_eq!(boxes.len(), 1);
-        let grown = |key: &str| boxes[0][key].as_f64().expect("a number");
-        assert_eq!((grown("x"), grown("y")), (0.0, 0.0));
-        assert!((grown("width") - (50.0 + 1440.0 / 140.0)).abs() < 1e-9);
-        assert!((grown("height") - (40.0 + 1440.0 / 140.0)).abs() < 1e-9);
-        assert!(boxes[0].get("angle").is_none());
     }
 
     #[test]

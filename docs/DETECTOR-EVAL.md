@@ -35,7 +35,6 @@ cargo eval-detect
 | `--local-image <path> --box x,y,w,h --truth <hex>` | The colour diagnostic on an image outside the corpus |
 | `--box-robustness` | The 360 moved-box stress test |
 | `--text-variety` | Fonts, gradients and turned text, baseline (draw the cases first) |
-| `--turned-boxes <list> <output>` | Today's and turned model boxes, for `slant-score.py` |
 | `--colour-drift` | Text whose colour varies, both rounds (draw the cases first, see that section) |
 | `--box-robustness-jk` | The same test for the stricter High rules (Methods J and K) |
 
@@ -5565,3 +5564,44 @@ Each font has to pass 3a by itself, which is stricter for bold and serif than on
 5. A plain bug in the scoring script may be fixed, and is recorded with both results. A change to the core code ends the round.
 6. If every rule holds on both sets, the code stays in, **off by default**. Turning it on is a separate decision, after Adam's own pictures and the browser test.
 
+### Round 2: result (2026-12-25)
+
+**Round 2 fails on `slant-held-out`, so turned boxes are not adopted and there is no round 3.** Every rule held on `slant-dev`, as expected. On the held-out set, scored once, serif and script miss 3a and one script line misses 3c. The turning code is taken out, and the app keeps its upright boxes.
+
+| Rule (5 degrees) | `slant-dev` | `slant-held-out` |
+|---|---|---|
+| 1. Corpus identical | Holds: 23 images, 51 boxes | (one check for both sets) |
+| 2. Level and vertical text identical | Holds: 220 files, 24 pictures | Holds: 24 pictures |
+| 3a. Bold, 2 degrees on 95%, at most 5 off | Holds: 60 of 60 | Holds: 60 of 60 |
+| 3a. Serif, the same | Holds: 60 of 60 | **Missed:** 55 of 60 (91.7%), most 3 |
+| 3a. Script, the same, from the range | Holds: 35 of 35 | **Missed:** 29 of 36 (80.6%), most 5 |
+| 3b. At least 90% turned | Holds: 155 of 156 | Holds: 156 of 156 |
+| 3c. True slant of 3 or 4, none wrong | Holds: 1 of 24 turned | **Missed:** 1 of the 4 turned is over 2 degrees off |
+| 4. Letters covered | Holds: 156 of 156, lowest 99.79% | Holds: 160 of 160, lowest 100% |
+| 5. Lines lost; boxes on two lines; skipped | Holds: 0; 0 (today 16); 0 (today 1) | Holds: 0; 0 (today 16); 1 (today 1) |
+| 6. New wrong PASS, new wrong FAIL | Holds: 0 and 0, typed and estimated | Holds: 0 and 0, typed and estimated |
+| 7. Right PASS, right FAIL, typed | Holds: 108 and 108, as today | Holds: 107 (today 105) and 108 (as today) |
+| 7. The same, estimated | Holds: 108 and 108, as today | Holds: 107 and 108, as today |
+
+- **The new reading for script did not help, and its reason was incomplete.** In all 7 script lines that miss 3a, the letters' own rectangle is within 0.2 degrees of the drawn angle, so the range is almost no wider than one angle. What leans is the **model's shape**: it leans by 3 to 5 degrees more than the letters do.
+  It is seen in serif too, and round 1's "the model is not at fault" holds only for its own words and fonts.
+- **Which words:** 9 of the 13 misses are "Family trip", 3 are "Coffee shop" and 1 is "Spring fair". The first two have their tails mostly towards one end. That fits the misses but was not tested.
+- **Not a bug.** On the 91 one-line pictures with one shape, a separate brute-force fit agrees with the core to within its rounding (0.5 degrees).
+- **What worked:** the boxes held every letter, joined no lines and gave no new wrong verdict. In one parallel pair, both lines went from CAN'T CONFIRM to a right PASS. These do not change the outcome: the angle rule was registered and failed.
+
+**Reported, no limit** (`slant-held-out`)
+
+| Item | Result |
+|---|---|
+| Script against the drawn angle alone; the letters' angle alone | 28 and 26 of 36 within 2 degrees; most 5 off for both |
+| Width of the script range | Middle 0.1 degree, most 6.5 |
+| Lines the model misses | None, at any angle |
+| Turned boxes that do not fit | Only the 4 edge lines |
+| Box area against today's (median) | 0.58 at 8 degrees, 0.28 at 20, 0.23 at 35, 0.27 at 50, 0.37 at 70 |
+| Colours, High | Right 184 to 182, wrong 31 to 33, all on 32 px text or script. Two lines turned from right to wrong |
+| Wrong verdicts today, unchanged | 1 wrong FAIL with a typed colour (32 px serif at -90) |
+| Arches; short words | Half arches turned by -21 and -22; "we go" by 21 (true 20), "by me" by -20 (true -20), the other two upright |
+| Box step, per picture | 1.9 ms today, 1.8 ms with turning (middle) |
+
+- **How it was run:** the core code did not change after round 1. The truth was committed (a31d6ea) before the model ran. `slant-check.py` found the letter pixels within 2.9% and 195 of 196 angles within 1 degree. The other, 32 px script at -90, was drawn again at -90 and matches to 4 pixels, so the check was wrong there and not the truth. No step was stopped.
+- **The code** of both rounds, with the scoring script and the evaluation flag, is last in commit a31d6ea. The drawing script and both truth files stay.

@@ -21,9 +21,6 @@ use std::cmp::Ordering;
 
 use serde::{Deserialize, Serialize};
 
-use crate::report::{AreaBox, is_upright};
-use crate::rotated::{Turned, boxes_overlap, sin_cos};
-
 /// The default cap for the longer image side before detection.
 ///
 /// This is the cap used by the evaluation tool. It is also the size at which
@@ -103,23 +100,6 @@ const MAX_RESOLVED_OVERLAP_FRACTION: f64 = 0.5;
 /// fraction of its original extent on the resolving axis.
 const MIN_RESOLVED_BOX_FRACTION: f64 = 0.5;
 
-/// A shape shorter than this along its long side, in map pixels, is too short to
-/// show a direction. A 2 px bump at one end of a 24 px shape tilts it by 4.8
-/// degrees.
-const MIN_TURNED_LENGTH: f64 = 24.0;
-
-/// A shape is too square to show a direction when its long side is under this
-/// many times its short side.
-const MIN_TURNED_ASPECT: f64 = 3.0;
-
-/// A shape is turned only when its turned rectangle covers at most this share of
-/// its upright one. A real slant saves far more; a letter that sticks out does not.
-const MAX_TURNED_AREA_SHARE: f64 = 0.85;
-
-/// Two turned lines can be joined, or share out an overlap, when their angles
-/// differ by at most this many degrees.
-const MAX_ANGLE_DIFFERENCE: f64 = 5.0;
-
 /// Tuning for the DBNet post-process.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
@@ -132,10 +112,6 @@ pub struct DetectorParams {
     pub box_threshold: f64,
     /// DBNet unclip ratio. Zero disables the outward offset.
     pub unclip_ratio: f64,
-    /// The smallest slant, in degrees from level and from vertical, at which a
-    /// line gets a turned box. `None`, the default, keeps every box upright.
-    /// Registered in `docs/DETECTOR-EVAL.md`, "Turned boxes from Find text".
-    pub turn_threshold: Option<f64>,
 }
 
 impl Default for DetectorParams {
@@ -144,15 +120,11 @@ impl Default for DetectorParams {
             pixel_threshold: DEFAULT_PIXEL_THRESHOLD,
             box_threshold: DEFAULT_BOX_THRESHOLD,
             unclip_ratio: DEFAULT_UNCLIP_RATIO,
-            turn_threshold: None,
         }
     }
 }
 
 /// One detected line box, in original-image pixels.
-///
-/// `x`, `y`, `width` and `height` are the box before it is turned, as in
-/// [`AreaBox`]. A turned box has whole pixels and fits in the image before the turn.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ModelBox {
     /// Left edge.
@@ -165,10 +137,6 @@ pub struct ModelBox {
     pub height: f64,
     /// Mean probability of the component(s) that produced the box.
     pub score: f64,
-    /// How far the box is turned about its centre, in whole degrees, clockwise
-    /// on screen, over -90 and up to 90. Left out of the JSON at 0.
-    #[serde(default, skip_serializing_if = "is_upright")]
-    pub angle: f64,
 }
 
 /// Why a model input or probability map could not be processed.
@@ -196,7 +164,7 @@ pub enum TextModelError {
     /// The probability map contains NaN or an infinity.
     #[error("probability map contains a non-finite value at index {index}")]
     NonFiniteMap { index: usize },
-    /// A threshold, also the turning one, or the unclip ratio is NaN or infinite.
+    /// A threshold or the unclip ratio is NaN or infinite.
     #[error("detector thresholds and unclip ratio must be finite")]
     NonFiniteParams,
 }
@@ -280,10 +248,6 @@ pub fn prepare_input(rgba: &[u8], width: u32, height: u32) -> Result<Vec<f32>, T
 /// original image, clamped to it, merged into lines, and sorted by `y` then
 /// `x`. The result is deterministic.
 ///
-/// With [`DetectorParams::turn_threshold`], a line that clearly slants gets a box
-/// turned with it, if that box fits in the image before the turn. All other
-/// shapes go through the same steps as without it.
-///
 /// # Errors
 ///
 /// Returns [`TextModelError::EmptyMap`] or [`TextModelError::EmptyImage`] for
@@ -308,9 +272,6 @@ pub fn boxes_from_map(
     if !params.pixel_threshold.is_finite()
         || !params.box_threshold.is_finite()
         || !params.unclip_ratio.is_finite()
-        || params
-            .turn_threshold
-            .is_some_and(|slant| !slant.is_finite())
     {
         return Err(TextModelError::NonFiniteParams);
     }
@@ -336,9 +297,7 @@ pub fn boxes_from_map(
 
     let mut visited = vec![false; map_len];
     let mut stack: Vec<usize> = Vec::new();
-    let mut shapes = Vec::new();
-    // The first and last pixel of the current shape in each row of the map.
-    let mut rows = vec![(map_width, 0); map_height_usize];
+    let mut boxes = Vec::new();
     let scale_x = f64::from(original_width) / f64::from(map_width);
     let scale_y = f64::from(original_height) / f64::from(map_height);
 
@@ -361,8 +320,6 @@ pub fn boxes_from_map(
             min_y = min_y.min(y);
             max_x = max_x.max(x);
             max_y = max_y.max(y);
-            let row = &mut rows[y as usize];
-            *row = (row.0.min(x), row.1.max(x));
             sum += f64::from(map[index]);
             count += 1;
             for (dx, dy) in NEIGHBOURS {
@@ -384,19 +341,6 @@ pub fn boxes_from_map(
                 }
             }
         }
-
-        let hull = params.turn_threshold.map(|_| {
-            let corners = (min_y..=max_y).flat_map(|y| {
-                let (first, last) = rows[y as usize];
-                [(first, y), (last + 1, y), (first, y + 1), (last + 1, y + 1)]
-            });
-            convex_hull(
-                corners
-                    .map(|(x, y)| (f64::from(x) * scale_x, f64::from(y) * scale_y))
-                    .collect(),
-            )
-        });
-        rows[min_y as usize..=max_y as usize].fill((map_width, 0));
 
         let score = sum / count as f64;
         if score < params.box_threshold {
@@ -427,27 +371,23 @@ pub fn boxes_from_map(
             width: (x1 - x0) * scale_x,
             height: (y1 - y0) * scale_y,
             score,
-            angle: 0.0,
         };
-        let image = (original_width, original_height);
-        shapes.push(Shape {
-            upright: has_line_size(candidate.width, candidate.height, image).then_some(candidate),
-            hull: hull.unwrap_or_default(),
-            score,
-        });
+        if candidate.width < MIN_BOX_SIDE || candidate.height < MIN_BOX_SIDE {
+            continue;
+        }
+        if candidate.width * candidate.height
+            > MAX_BOX_AREA_SHARE * f64::from(original_width) * f64::from(original_height)
+        {
+            continue;
+        }
+        let aspect = candidate.width.max(candidate.height) / candidate.width.min(candidate.height);
+        if aspect > MAX_BOX_ASPECT {
+            continue;
+        }
+        boxes.push(candidate);
     }
 
-    let mut turned = match params.turn_threshold {
-        Some(threshold) => take_turned_lines(
-            &mut shapes,
-            threshold,
-            params.unclip_ratio,
-            (scale_x, scale_y),
-            (original_width, original_height),
-        ),
-        None => Vec::new(),
-    };
-    let mut merged = merge_lines(shapes.iter().filter_map(|shape| shape.upright).collect());
+    let mut merged = merge_lines(boxes);
     merged.retain_mut(|candidate| {
         let Some(clamped) = clamp_box(*candidate, original_width, original_height) else {
             return false;
@@ -456,483 +396,8 @@ pub fn boxes_from_map(
         true
     });
     resolve_overlaps(&mut merged);
-    resolve_turned_overlaps(&mut turned, (original_width, original_height));
-    merged.append(&mut turned);
     sort_boxes(&mut merged);
     Ok(merged)
-}
-
-/// Whether a box of this size can be a line of text in the image.
-fn has_line_size(width: f64, height: f64, image: (u32, u32)) -> bool {
-    width >= MIN_BOX_SIDE
-        && height >= MIN_BOX_SIDE
-        && width * height <= MAX_BOX_AREA_SHARE * f64::from(image.0) * f64::from(image.1)
-        && width.max(height) / width.min(height) <= MAX_BOX_ASPECT
-}
-
-/// One shape of the map that is probable enough to be text.
-struct Shape {
-    /// Its upright box, unless that cannot be a line of text.
-    upright: Option<ModelBox>,
-    /// The convex hull of its pixels in the image. Empty when nothing is turned.
-    hull: Vec<(f64, f64)>,
-    score: f64,
-}
-
-/// The convex hull of some points, in order round it.
-fn convex_hull(mut points: Vec<(f64, f64)>) -> Vec<(f64, f64)> {
-    points.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1)));
-    points.dedup();
-    let half = |points: &mut dyn Iterator<Item = (f64, f64)>| {
-        let mut side: Vec<(f64, f64)> = Vec::new();
-        for point in points {
-            while let [.., a, b] = side[..] {
-                let cross = (b.0 - a.0) * (point.1 - a.1) - (b.1 - a.1) * (point.0 - a.0);
-                if cross > 0.0 {
-                    break;
-                }
-                side.pop();
-            }
-            side.push(point);
-        }
-        // The last point starts the other side.
-        side.pop();
-        side
-    };
-    let mut hull = half(&mut points.iter().copied());
-    hull.append(&mut half(&mut points.iter().rev().copied()));
-    hull
-}
-
-/// How far some points reach in one direction, from least to most.
-fn reach(points: &[(f64, f64)], (x, y): (f64, f64)) -> (f64, f64) {
-    points
-        .iter()
-        .map(|point| point.0 * x + point.1 * y)
-        .fold((f64::INFINITY, f64::NEG_INFINITY), |(least, most), at| {
-            (least.min(at), most.max(at))
-        })
-}
-
-/// The same direction of a line as an angle over -90 and up to 90 degrees.
-fn line_angle(angle: f64) -> f64 {
-    let angle = angle % 180.0;
-    if angle > 90.0 {
-        angle - 180.0
-    } else if angle <= -90.0 {
-        angle + 180.0
-    } else {
-        angle
-    }
-}
-
-/// The smallest rectangle round a shape, at any angle.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Fitted {
-    /// The angle of the long side, not rounded.
-    angle: f64,
-    long: f64,
-    short: f64,
-}
-
-/// The smallest rectangle round a convex hull. It always has a side along an edge
-/// of the hull. Of equally small ones, the least turned is taken.
-fn smallest_rectangle(hull: &[(f64, f64)]) -> Option<Fitted> {
-    /// Differences under this share are rounding.
-    const SAME: f64 = 1e-9;
-    let mut best: Option<Fitted> = None;
-    for (index, from) in hull.iter().enumerate() {
-        let to = hull[(index + 1) % hull.len()];
-        let edge = (to.0 - from.0, to.1 - from.1);
-        let length = edge.0.hypot(edge.1);
-        let along = (edge.0 / length, edge.1 / length);
-        let side = |direction| {
-            let (least, most) = reach(hull, direction);
-            most - least
-        };
-        let (width, height) = (side(along), side((-along.1, along.0)));
-        let angle = along.1.atan2(along.0).to_degrees();
-        let (angle, across) = (line_angle(angle), line_angle(angle + 90.0));
-        let is_square = (width - height).abs() <= SAME * width;
-        let is_wide = if is_square {
-            angle.abs() <= across.abs()
-        } else {
-            width > height
-        };
-        let fitted = Fitted {
-            angle: if is_wide { angle } else { across },
-            long: width.max(height),
-            short: width.min(height),
-        };
-        let is_better = best.is_none_or(|best| {
-            let (area, least) = (fitted.long * fitted.short, best.long * best.short);
-            if (area - least).abs() <= SAME * least {
-                fitted.angle.abs() < best.angle.abs()
-            } else {
-                area < least
-            }
-        });
-        if is_better {
-            best = Some(fitted);
-        }
-    }
-    best
-}
-
-/// What a shape shows about the direction of its text.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Direction {
-    /// It slants by this many whole degrees.
-    Slanted(f64),
-    /// It is long enough to show that it is level or upright.
-    Level,
-    /// It is too short or too square to tell.
-    Undecided,
-}
-
-/// The direction of a shape. `scale` is the size of a map pixel in the image.
-fn direction(hull: &[(f64, f64)], scale: (f64, f64), threshold: f64) -> Direction {
-    let Some(fitted) = smallest_rectangle(hull) else {
-        return Direction::Undecided;
-    };
-    let (sin, cos) = sin_cos(fitted.angle);
-    let length_in_map = fitted.long * (cos / scale.0).hypot(sin / scale.1);
-    if length_in_map < MIN_TURNED_LENGTH || fitted.long < MIN_TURNED_ASPECT * fitted.short {
-        return Direction::Undecided;
-    }
-    let slant = fitted.angle.abs().min(90.0 - fitted.angle.abs());
-    let (left, right) = reach(hull, (1.0, 0.0));
-    let (top, bottom) = reach(hull, (0.0, 1.0));
-    let upright_area = (right - left) * (bottom - top);
-    if slant < threshold || fitted.long * fitted.short > MAX_TURNED_AREA_SHARE * upright_area {
-        return Direction::Level;
-    }
-    Direction::Slanted(line_angle(fitted.angle.round()))
-}
-
-/// A box in a turned frame: how far it reaches along the text and down.
-#[derive(Debug, Clone, Copy)]
-struct Reach {
-    along: (f64, f64),
-    down: (f64, f64),
-}
-
-impl Reach {
-    /// A shape measured at an angle and grown by the unclip formula.
-    fn of(hull: &[(f64, f64)], angle: f64, unclip_ratio: f64) -> Self {
-        let (sin, cos) = sin_cos(angle);
-        let (along, down) = (reach(hull, (cos, sin)), reach(hull, (-sin, cos)));
-        let (width, height) = (along.1 - along.0, down.1 - down.0);
-        let distance = width * height * unclip_ratio / (2.0 * (width + height));
-        Self {
-            along: (along.0 - distance, along.1 + distance),
-            down: (down.0 - distance, down.1 + distance),
-        }
-    }
-
-    fn width(self) -> f64 {
-        self.along.1 - self.along.0
-    }
-
-    fn height(self) -> f64 {
-        self.down.1 - self.down.0
-    }
-
-    /// The smallest box round both.
-    fn with(self, other: Self) -> Self {
-        let join = |a: (f64, f64), b: (f64, f64)| (a.0.min(b.0), a.1.max(b.1));
-        Self {
-            along: join(self.along, other.along),
-            down: join(self.down, other.down),
-        }
-    }
-
-    /// Whether two boxes are on one line: the two distance rules of
-    /// [`merge_lines`].
-    fn is_on_line_with(self, other: Self) -> bool {
-        let centre = |reach: Self| (reach.down.0 + reach.down.1) / 2.0;
-        let taller = self.height().max(other.height());
-        let shorter = self.height().min(other.height());
-        let gap = (other.along.0 - self.along.1)
-            .max(self.along.0 - other.along.1)
-            .max(0.0);
-        (centre(self) - centre(other)).abs() <= taller * MERGE_VERTICAL_CENTRE_FRACTION
-            && gap <= shorter * MERGE_HORIZONTAL_GAP_FACTOR
-    }
-}
-
-/// A turned line: the numbers of its shapes, and its angle in whole degrees.
-struct Line {
-    members: Vec<usize>,
-    angle: f64,
-}
-
-impl Line {
-    /// Its box at an angle, round every shape grown by its own size.
-    fn reach(&self, shapes: &[Shape], angle: f64, unclip_ratio: f64) -> Reach {
-        let grown = |&index: &usize| Reach::of(&shapes[index].hull, angle, unclip_ratio);
-        let first = grown(&self.members[0]);
-        self.members[1..].iter().map(grown).fold(first, Reach::with)
-    }
-
-    /// Fit the angle again to all of the shapes.
-    fn fit(&mut self, shapes: &[Shape]) {
-        let points = self
-            .members
-            .iter()
-            .flat_map(|&index| shapes[index].hull.iter().copied());
-        if let Some(fitted) = smallest_rectangle(&convex_hull(points.collect())) {
-            self.angle = line_angle(fitted.angle.round());
-        }
-    }
-
-    /// Its box in whole pixels, or `None` if that does not fit in the image
-    /// before it is turned.
-    fn to_box(&self, shapes: &[Shape], unclip_ratio: f64, image: (u32, u32)) -> Option<ModelBox> {
-        let reach = self.reach(shapes, self.angle, unclip_ratio);
-        let (sin, cos) = sin_cos(self.angle);
-        let along = (reach.along.0 + reach.along.1) / 2.0;
-        let down = (reach.down.0 + reach.down.1) / 2.0;
-        let centre = (cos * along - sin * down, sin * along + cos * down);
-        let score = |&index: &usize| shapes[index].score;
-        let box_ = ModelBox {
-            x: whole(centre.0 - reach.width() / 2.0),
-            y: whole(centre.1 - reach.height() / 2.0),
-            width: whole(reach.width()),
-            height: whole(reach.height()),
-            score: self.members.iter().map(score).fold(0.0, f64::max),
-            angle: self.angle,
-        };
-        fits(&box_, image).then_some(box_)
-    }
-}
-
-/// The nearest whole pixel, never written as `-0`.
-fn whole(value: f64) -> f64 {
-    value.round() + 0.0
-}
-
-/// Whether a box fits in the image before it is turned.
-fn fits(box_: &ModelBox, image: (u32, u32)) -> bool {
-    box_.x >= 0.0
-        && box_.y >= 0.0
-        && box_.x + box_.width <= f64::from(image.0)
-        && box_.y + box_.height <= f64::from(image.1)
-}
-
-/// How far apart the directions of two lines are, from 0 to 90 degrees.
-fn angle_difference(a: f64, b: f64) -> f64 {
-    line_angle(a - b).abs()
-}
-
-/// Take the slanted lines out of the shapes and give their turned boxes. The
-/// shapes that are left get upright boxes, also those of a line whose turned box
-/// does not fit in the image.
-fn take_turned_lines(
-    shapes: &mut Vec<Shape>,
-    threshold: f64,
-    unclip_ratio: f64,
-    scale: (f64, f64),
-    image: (u32, u32),
-) -> Vec<ModelBox> {
-    let mut lines: Vec<Line> = Vec::new();
-    let mut undecided = Vec::new();
-    let mut taken = vec![false; shapes.len()];
-    for (index, shape) in shapes.iter().enumerate() {
-        let angle = match direction(&shape.hull, scale, threshold) {
-            Direction::Slanted(angle) => angle,
-            Direction::Level => continue,
-            Direction::Undecided => {
-                undecided.push(index);
-                continue;
-            }
-        };
-        let own = Reach::of(&shape.hull, angle, unclip_ratio);
-        if !has_line_size(own.width(), own.height(), image) {
-            taken[index] = true;
-            continue;
-        }
-        let joined = lines.iter_mut().find(|line| {
-            let length = line.reach(shapes, line.angle, unclip_ratio).width();
-            let frame = if length >= own.width() {
-                line.angle
-            } else {
-                angle
-            };
-            angle_difference(line.angle, angle) <= MAX_ANGLE_DIFFERENCE
-                && (line.reach(shapes, frame, unclip_ratio)).is_on_line_with(Reach::of(
-                    &shape.hull,
-                    frame,
-                    unclip_ratio,
-                ))
-        });
-        if let Some(line) = joined {
-            line.members.push(index);
-            line.fit(shapes);
-        } else {
-            lines.push(Line {
-                members: vec![index],
-                angle,
-            });
-        }
-    }
-    for index in undecided {
-        if shapes[index].upright.is_none() {
-            continue;
-        }
-        let joined = lines.iter_mut().find(|line| {
-            (line.reach(shapes, line.angle, unclip_ratio)).is_on_line_with(Reach::of(
-                &shapes[index].hull,
-                line.angle,
-                unclip_ratio,
-            ))
-        });
-        if let Some(line) = joined {
-            line.members.push(index);
-        }
-    }
-
-    let mut boxes = Vec::new();
-    for line in &lines {
-        if let Some(box_) = line.to_box(shapes, unclip_ratio, image) {
-            boxes.push(box_);
-            for &index in &line.members {
-                taken[index] = true;
-            }
-        }
-    }
-    let mut taken = taken.into_iter();
-    shapes.retain(|_| taken.next() != Some(true));
-    boxes
-}
-
-/// A turned box, which has whole pixels, as an area.
-fn to_area(box_: &ModelBox) -> AreaBox {
-    AreaBox {
-        x: box_.x as u32,
-        y: box_.y as u32,
-        width: box_.width as u32,
-        height: box_.height as u32,
-        angle: box_.angle,
-    }
-}
-
-/// The top and the left of a box in the image, after it is turned.
-fn top_left(box_: &ModelBox) -> (f64, f64) {
-    if box_.angle == 0.0 {
-        return (box_.y, box_.x);
-    }
-    let corners = Turned::new(to_area(box_)).corners();
-    (reach(&corners, (0.0, 1.0)).0, reach(&corners, (1.0, 0.0)).0)
-}
-
-/// Top to bottom, then left to right.
-fn page_order(a: &ModelBox, b: &ModelBox) -> Ordering {
-    let (a, b) = (top_left(a), top_left(b));
-    a.0.total_cmp(&b.0).then_with(|| a.1.total_cmp(&b.1))
-}
-
-/// Share out the overlap of turned boxes at nearly the same angle, with the limits
-/// and the number of passes of [`resolve_overlaps`]. Other pairs are left alone.
-fn resolve_turned_overlaps(boxes: &mut [ModelBox], image: (u32, u32)) {
-    let mut working: Vec<(ModelBox, (f64, f64))> = boxes
-        .iter()
-        .map(|box_| (*box_, (box_.width, box_.height)))
-        .collect();
-    for _ in 0..MAX_OVERLAP_PASSES {
-        working.sort_by(|a, b| page_order(&a.0, &b.0));
-        let mut changed = false;
-        for first in 0..working.len() {
-            for second in (first + 1)..working.len() {
-                if let Some((a, b)) = share_overlap(working[first], working[second], image) {
-                    working[first].0 = a;
-                    working[second].0 = b;
-                    changed = true;
-                }
-            }
-        }
-        if !changed {
-            break;
-        }
-    }
-    for (target, (box_, _)) in boxes.iter_mut().zip(working) {
-        *target = box_;
-    }
-}
-
-/// Two overlapping turned boxes after each gave up half of the overlap on the side
-/// that faces the other, or `None` when they are left alone. Each box comes with
-/// its width and height before any overlap was shared out.
-fn share_overlap(
-    (first, first_original): (ModelBox, (f64, f64)),
-    (second, second_original): (ModelBox, (f64, f64)),
-    image: (u32, u32),
-) -> Option<(ModelBox, ModelBox)> {
-    let (first_area, second_area) = (to_area(&first), to_area(&second));
-    if angle_difference(first.angle, second.angle) > MAX_ANGLE_DIFFERENCE
-        || !boxes_overlap(first_area, second_area)
-    {
-        return None;
-    }
-    // Measured in the frame of the longer box.
-    let (sin, cos) = sin_cos(if first.width >= second.width {
-        first.angle
-    } else {
-        second.angle
-    });
-    let corners = [first_area, second_area].map(|area| Turned::new(area).corners());
-    let overlap_along = |direction| {
-        let (a, b) = (reach(&corners[0], direction), reach(&corners[1], direction));
-        a.1.min(b.1) - a.0.max(b.0)
-    };
-    let (along, down) = ((cos, sin), (-sin, cos));
-    // The smaller overlap is shared out. A tie takes the one along the text.
-    let is_along = overlap_along(along) <= overlap_along(down);
-    let axis = if is_along { along } else { down };
-    let overlap = overlap_along(axis);
-    let side = |width, height| if is_along { width } else { height };
-    let sides = [&first, &second].map(|box_| side(box_.width, box_.height));
-    if overlap > sides[0].min(sides[1]) * MAX_RESOLVED_OVERLAP_FRACTION {
-        return None;
-    }
-    // From the first box to the second.
-    let centre = |corners: &[(f64, f64); 4]| {
-        let (least, most) = reach(corners, axis);
-        least + most
-    };
-    let facing = if centre(&corners[0]) <= centre(&corners[1]) {
-        axis
-    } else {
-        (-axis.0, -axis.1)
-    };
-    let cut = |box_: ModelBox, original: (f64, f64), facing: (f64, f64)| {
-        let old = side(box_.width, box_.height);
-        // Rounded down, so that every cut is at least one pixel.
-        let new = (old - overlap / 2.0).floor();
-        if new < MIN_BOX_SIDE || new < side(original.0, original.1) * MIN_RESOLVED_BOX_FRACTION {
-            return None;
-        }
-        // The box's own side can point the other way, as at 88 and -89 degrees.
-        let (sin, cos) = sin_cos(box_.angle);
-        let own = if is_along { (cos, sin) } else { (-sin, cos) };
-        let back = (own.0 * facing.0 + own.1 * facing.1).signum() * (old - new) / 2.0;
-        let (width, height) = if is_along {
-            (new, box_.height)
-        } else {
-            (box_.width, new)
-        };
-        let result = ModelBox {
-            x: whole(box_.x + (box_.width - width) / 2.0 - own.0 * back),
-            y: whole(box_.y + (box_.height - height) / 2.0 - own.1 * back),
-            width,
-            height,
-            ..box_
-        };
-        fits(&result, image).then_some(result)
-    };
-    let first = cut(first, first_original, facing)?;
-    let second = cut(second, second_original, (-facing.0, -facing.1))?;
-    Some((first, second))
 }
 
 /// The eight 8-connected neighbours, in a fixed order.
@@ -1031,9 +496,9 @@ fn clamp_box(mut box_: ModelBox, original_width: u32, original_height: u32) -> O
     Some(box_)
 }
 
-/// Sort top to bottom, then left to right. A turned box goes by its bounds.
+/// Sort top to bottom, then left to right.
 fn sort_boxes(boxes: &mut [ModelBox]) {
-    boxes.sort_by(page_order);
+    boxes.sort_by(|a, b| a.y.total_cmp(&b.y).then_with(|| a.x.total_cmp(&b.x)));
 }
 
 /// Resolve overlapping model boxes by moving their shared boundary to the
@@ -1193,7 +658,6 @@ mod tests {
             width,
             height,
             score,
-            angle: 0.0,
         }
     }
 
@@ -1403,7 +867,6 @@ mod tests {
             pixel_threshold: 0.25,
             box_threshold: 0.5,
             unclip_ratio: 1.2,
-            turn_threshold: None,
         };
         let mut map = map_with(8, 4, &[(2, 1, 2, 2, 0.75)]);
         map[11] = 0.25;
@@ -1423,7 +886,6 @@ mod tests {
             pixel_threshold: 0.3,
             box_threshold: 0.5,
             unclip_ratio: 1.2,
-            turn_threshold: None,
         };
         let map = map_with(8, 4, &[(2, 1, 2, 2, 0.5)]);
         let boxes = boxes_from_map(&map, 8, 4, 8, 4, params).expect("valid map");
@@ -1450,7 +912,6 @@ mod tests {
             pixel_threshold: 0.3,
             box_threshold: 0.6,
             unclip_ratio: 3.0,
-            turn_threshold: None,
         };
         let vertical = map_with(12, 12, &[(5, 1, 1, 10, 0.75)]);
         assert!(
@@ -1472,7 +933,6 @@ mod tests {
             pixel_threshold: 0.3,
             box_threshold: 0.6,
             unclip_ratio: 0.0,
-            turn_threshold: None,
         };
         let small = map_with(8, 8, &[(1, 1, 2, 2, 0.75)]);
         assert!(
@@ -1514,7 +974,6 @@ mod tests {
             pixel_threshold: 0.3,
             box_threshold: 0.6,
             unclip_ratio: 0.0,
-            turn_threshold: None,
         };
         let map = map_with(10, 10, &[(0, 0, 9, 10, 0.75)]);
         let boxes = boxes_from_map(&map, 10, 10, 10, 10, params).expect("valid map");
@@ -1531,7 +990,6 @@ mod tests {
             pixel_threshold: 0.3,
             box_threshold: 0.6,
             unclip_ratio: 0.0,
-            turn_threshold: None,
         };
         let map = map_with(10, 100, &[(0, 0, 2, 100, 0.75)]);
         let kept = boxes_from_map(&map, 10, 100, 1000, 4, params).expect("valid map");
@@ -2009,424 +1467,6 @@ mod tests {
         let second_bottom = second.y + second.height;
         first.x.max(second.x) < first_right.min(second_right)
             && first.y.max(second.y) < first_bottom.min(second_bottom)
-    }
-
-    // Turned boxes. The slanted bar is a stair of blocks 4 wide and 3 high, each
-    // starting at the far corner of the one before, so its hull is a bar along
-    // the 3-4-5 slope. Seen along that slope, n blocks are 5n long, and the free
-    // corners of a block, (4, 0) and (0, 3), are 2.4 to either side: 4.8 high.
-
-    fn stair(map: &mut [f32], width: u32, start: (u32, u32), blocks: std::ops::Range<u32>) {
-        for block in blocks {
-            for y in 0..3 {
-                for x in 0..4 {
-                    let (x, y) = (start.0 + 4 * block + x, start.1 + 3 * block + y);
-                    map[(y * width + x) as usize] = 0.75;
-                }
-            }
-        }
-    }
-
-    fn turning(threshold: f64) -> DetectorParams {
-        DetectorParams {
-            turn_threshold: Some(threshold),
-            ..DetectorParams::default()
-        }
-    }
-
-    fn turned_box(x: f64, y: f64, width: f64, height: f64, angle: f64) -> ModelBox {
-        ModelBox {
-            angle,
-            ..box_(x, y, width, height, 0.75)
-        }
-    }
-
-    fn assert_fitted(points: &[(f64, f64)], angle: f64, long: f64, short: f64) {
-        let fitted = smallest_rectangle(&convex_hull(points.to_vec())).expect("a hull");
-        assert!((fitted.angle - angle).abs() < 1e-6, "{fitted:?}");
-        assert!((fitted.long - long).abs() < 1e-9, "{fitted:?}");
-        assert!((fitted.short - short).abs() < 1e-9, "{fitted:?}");
-    }
-
-    #[test]
-    fn the_hull_keeps_only_the_outer_corners() {
-        let points = vec![
-            (2.0, 2.0),
-            (4.0, 0.0),
-            (0.0, 0.0),
-            (2.0, 0.0),
-            (4.0, 4.0),
-            (0.0, 4.0),
-            (0.0, 0.0),
-        ];
-        assert_eq!(
-            convex_hull(points),
-            [(0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]
-        );
-    }
-
-    #[test]
-    fn the_smallest_rectangle_of_a_3_4_5_bar_is_the_bar() {
-        // 50 along (4, 3) / 5 is (40, 30), and 10 across it is (-6, 8).
-        // atan(3 / 4) = 36.8698976 degrees.
-        let bar = [(0.0, 0.0), (40.0, 30.0), (34.0, 38.0), (-6.0, 8.0)];
-        assert_fitted(&bar, 36.869_897_6, 50.0, 10.0);
-        // A point inside changes nothing.
-        let mut more = bar.to_vec();
-        more.push((20.0, 20.0));
-        assert_fitted(&more, 36.869_897_6, 50.0, 10.0);
-        // Rising instead of falling, and steep: atan(4 / 3) = 53.1301024.
-        assert_fitted(&bar.map(|(x, y)| (x, -y)), -36.869_897_6, 50.0, 10.0);
-        assert_fitted(&bar.map(|(x, y)| (y, x)), 53.130_102_4, 50.0, 10.0);
-        // Turned by half a turn it is the same bar.
-        assert_fitted(&bar.map(|(x, y)| (-x, -y)), 36.869_897_6, 50.0, 10.0);
-    }
-
-    #[test]
-    fn an_upright_bar_reads_as_90_degrees_and_a_square_as_level() {
-        let bar = |width, height| [(0.0, 0.0), (width, 0.0), (width, height), (0.0, height)];
-        assert_fitted(&bar(2.0, 10.0), 90.0, 10.0, 2.0);
-        assert_fitted(&bar(10.0, 2.0), 0.0, 10.0, 2.0);
-        assert_fitted(&bar(10.0, 10.0), 0.0, 10.0, 10.0);
-    }
-
-    #[test]
-    fn of_equally_small_rectangles_the_least_turned_is_taken() {
-        // Every rectangle on a side of a right triangle has twice its area: 4 x 3
-        // on the short sides, and 5 x 2.4 on the long one, at -36.87 degrees.
-        assert_fitted(&[(0.0, 0.0), (4.0, 0.0), (0.0, 3.0)], 0.0, 4.0, 3.0);
-        assert_fitted(&[(0.0, 3.0), (4.0, 3.0), (4.0, 0.0)], 0.0, 4.0, 3.0);
-    }
-
-    #[test]
-    fn line_angles_run_from_over_minus_90_to_90() {
-        assert_eq!(line_angle(-90.0), 90.0);
-        assert_eq!(line_angle(90.0), 90.0);
-        assert_eq!(line_angle(91.0), -89.0);
-        assert_eq!(line_angle(-91.0), 89.0);
-        assert_eq!(line_angle(180.0), 0.0);
-        assert_eq!(angle_difference(88.0, -89.0), 3.0);
-        assert_eq!(angle_difference(-10.0, 10.0), 20.0);
-    }
-
-    /// The corners of a bar along `(x, y)`, with its other side along `(-y, x)`.
-    fn bar(x: f64, y: f64, across: f64) -> [(f64, f64); 4] {
-        let (u, v) = (-y * across, x * across);
-        [(0.0, 0.0), (x, y), (x + u, y + v), (u, v)]
-    }
-
-    #[test]
-    fn a_short_or_nearly_square_shape_has_no_direction() {
-        let one = (1.0, 1.0);
-        // 20 x 5 along the 3-4-5 slope: under 24 long.
-        assert_eq!(
-            direction(&bar(16.0, 12.0, 0.25), one, 5.0),
-            Direction::Undecided
-        );
-        // 25 x 5: long enough, and five times as long as high.
-        let long = bar(20.0, 15.0, 0.2);
-        assert_eq!(direction(&long, one, 5.0), Direction::Slanted(37.0));
-        // The same shape where a map pixel is 2 image pixels: 12.5 map pixels.
-        assert_eq!(direction(&long, (2.0, 2.0), 5.0), Direction::Undecided);
-        // Where it is only 2 wide, the map length is |(10, 15)| = 18.03; where it is
-        // only 2 high, |(20, 7.5)| = 21.36; both are too short.
-        assert_eq!(direction(&long, (2.0, 1.0), 5.0), Direction::Undecided);
-        assert_eq!(direction(&long, (1.0, 2.0), 5.0), Direction::Undecided);
-        // 35 x 10 is 3.5 to 1, and 25 x 10 only 2.5 to 1.
-        let wide = bar(28.0, 21.0, 10.0 / 35.0);
-        assert_eq!(direction(&wide, one, 5.0), Direction::Slanted(37.0));
-        assert_eq!(
-            direction(&bar(20.0, 15.0, 0.4), one, 5.0),
-            Direction::Undecided
-        );
-        assert_eq!(direction(&[], one, 5.0), Direction::Undecided);
-    }
-
-    #[test]
-    fn a_small_slant_from_level_or_from_vertical_is_level() {
-        // Slope 1 in 16 is 3.576 degrees. The bar is 96.2 x 8.0 = 771, against
-        // 96.5 x 14 = 1351 upright.
-        let one = (1.0, 1.0);
-        let slight = bar(96.0, 6.0, 1.0 / 12.0);
-        assert_eq!(direction(&slight, one, 3.0), Direction::Slanted(4.0));
-        assert_eq!(direction(&slight, one, 5.0), Direction::Level);
-        // The angle is tested before it is rounded to 4.
-        assert_eq!(direction(&slight, one, 4.0), Direction::Level);
-        // 90 - 3.576 = 86.424, the same slant from vertical.
-        let steep = slight.map(|(x, y)| (y, x));
-        assert_eq!(direction(&steep, one, 3.0), Direction::Slanted(86.0));
-        assert_eq!(direction(&steep, one, 5.0), Direction::Level);
-    }
-
-    #[test]
-    fn a_slant_that_saves_little_area_is_level() {
-        // The long edge from (80, 0) to (0, 10) slants by 7.1 degrees. The point
-        // (2, 0) is 780 / 80.62 from it, so the rectangle there has an area of
-        // 780, which is 97.5% of the upright 80 x 10.
-        let points = [(2.0, 0.0), (80.0, 0.0), (0.0, 10.0), (0.0, 2.0)];
-        let hull = convex_hull(points.to_vec());
-        assert_fitted(
-            &points,
-            -7.125_016_3,
-            6500.0f64.sqrt(),
-            780.0 / 6500.0f64.sqrt(),
-        );
-        assert_eq!(direction(&hull, (1.0, 1.0), 5.0), Direction::Level);
-    }
-
-    #[test]
-    fn a_slanted_bar_gets_a_turned_box_in_whole_pixels() {
-        // 12 blocks from (20, 20) end at (68, 56), so the middle is (44, 38). The
-        // slope is 36.87 degrees, which rounds to 37 (sin 0.6018150, cos 0.7986355).
-        // At 37 degrees the corners reach from 0 to 48 cos + 36 sin = 59.99984 along,
-        // and down from -4 sin - 11 (4 sin - 3 cos) = -2.53215 to 3 cos = 2.39591:
-        // 4.92806. The growth is 59.99984 * 4.92806 * 0.6 / 64.92790 = 2.73241, so
-        // the box is 65.465 x 10.393 and starts at (44 - 32.732, 38 - 5.196).
-        let mut map = map_with(128, 96, &[]);
-        stair(&mut map, 128, (20, 20), 0..12);
-        let boxes = boxes_from_map(&map, 128, 96, 128, 96, turning(5.0)).expect("valid map");
-        assert_eq!(boxes, [turned_box(11.0, 33.0, 65.0, 10.0, 37.0)]);
-    }
-
-    #[test]
-    fn nothing_is_turned_by_default() {
-        // The same bar covers 48 x 36 upright. The growth is
-        // 48 * 36 * 1.2 / (2 * 84) = 12.342857.
-        let mut map = map_with(128, 96, &[]);
-        stair(&mut map, 128, (20, 20), 0..12);
-        let boxes = boxes_from_map(&map, 128, 96, 128, 96, default_params()).expect("valid map");
-        assert_eq!(boxes.len(), 1);
-        let growth = 2073.6 / 168.0;
-        assert_box(
-            &boxes[0],
-            20.0 - growth,
-            20.0 - growth,
-            48.0 + 2.0 * growth,
-            36.0 + 2.0 * growth,
-            0.75,
-        );
-        assert_eq!(boxes[0].angle, 0.0);
-    }
-
-    #[test]
-    fn the_angle_is_measured_in_image_pixels() {
-        // The map is 120 x 90 and the image 120 x 120, so blocks of 4 x 3 are 4 x 4
-        // and the bar slants by 45 degrees: 48 * sqrt(2) = 67.882 long and
-        // 4 * sqrt(2) = 5.657 high. The growth is 384 * 0.6 / 73.539 = 3.133, so
-        // the box is 74.148 x 11.923. It starts at (30, 20 * 4 / 3) in the image,
-        // so its middle is (54, 50.667).
-        let mut map = map_with(120, 90, &[]);
-        stair(&mut map, 120, (30, 20), 0..12);
-        let boxes = boxes_from_map(&map, 120, 90, 120, 120, turning(5.0)).expect("valid map");
-        assert_eq!(boxes, [turned_box(17.0, 45.0, 74.0, 12.0, 45.0)]);
-    }
-
-    #[test]
-    fn a_turned_box_that_does_not_fit_stays_upright() {
-        // From (0, 0) the middle is (24, 18), under half of 65 from the left edge.
-        let mut map = map_with(128, 96, &[]);
-        stair(&mut map, 128, (0, 0), 0..12);
-        let turned = boxes_from_map(&map, 128, 96, 128, 96, turning(5.0)).expect("valid map");
-        let upright = boxes_from_map(&map, 128, 96, 128, 96, default_params()).expect("valid map");
-        assert_eq!(turned.len(), 1);
-        // The growth is 12.342857 as above, cut at the left and the top.
-        let growth = 2073.6 / 168.0;
-        assert_box(&turned[0], 0.0, 0.0, 48.0 + growth, 36.0 + growth, 0.75);
-        assert_eq!(turned, upright);
-    }
-
-    #[test]
-    fn the_fit_limit_includes_the_edges() {
-        let image = (100, 50);
-        assert!(fits(&turned_box(0.0, 0.0, 100.0, 50.0, 10.0), image));
-        assert!(!fits(&turned_box(-1.0, 0.0, 100.0, 50.0, 10.0), image));
-        assert!(!fits(&turned_box(0.0, -1.0, 100.0, 50.0, 10.0), image));
-        assert!(!fits(&turned_box(1.0, 0.0, 100.0, 50.0, 10.0), image));
-        assert!(!fits(&turned_box(0.0, 1.0, 100.0, 50.0, 10.0), image));
-    }
-
-    #[test]
-    fn two_parts_of_a_slanted_line_become_one_box() {
-        // Blocks 0 to 7 and 10 to 17: a gap of 10 along the slope, under 1.5 times
-        // the height of about 10. Each part is 39.99990 x 4.88264 at 37 degrees and
-        // grows by 2.61088. Together they reach 32 blocks' width: 40 cos + 30 sin =
-        // 49.99987 further along and 0.11354 further up, so the box is
-        // 95.2215 x 10.2179 about (20 + 36, 20 + 27).
-        let mut map = map_with(128, 96, &[]);
-        stair(&mut map, 128, (20, 20), 0..8);
-        stair(&mut map, 128, (20, 20), 10..18);
-        let boxes = boxes_from_map(&map, 128, 96, 128, 96, turning(5.0)).expect("valid map");
-        assert_eq!(boxes, [turned_box(8.0, 42.0, 95.0, 10.0, 37.0)]);
-    }
-
-    #[test]
-    fn slanted_lines_side_by_side_stay_apart() {
-        // The second bar is 24 lower, which is 24 cos = 19.2 across the slope: more
-        // than half the height of 10. Its middle is 24 lower too.
-        let mut map = map_with(128, 96, &[]);
-        stair(&mut map, 128, (20, 20), 0..12);
-        stair(&mut map, 128, (20, 44), 0..12);
-        let boxes = boxes_from_map(&map, 128, 96, 128, 96, turning(5.0)).expect("valid map");
-        assert_eq!(
-            boxes,
-            [
-                turned_box(11.0, 33.0, 65.0, 10.0, 37.0),
-                turned_box(11.0, 57.0, 65.0, 10.0, 37.0),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_short_word_joins_a_slanted_line() {
-        // A 6 x 6 square from (73, 58) is too short to show a direction. Measured
-        // from (20, 20) at 37 degrees it is 6 (cos + sin) = 8.40270 each way about
-        // (69.398, -0.95759), and grows by 0.3 * 8.40270 = 2.52081, so it starts at
-        // 62.676: just before the bar's end at 62.732. Together they reach from
-        // -2.73241 to 76.12017 along and from -7.67975 to 5.76458 down: 78.853 x
-        // 13.444 about (49.8813, 41.3182).
-        let mut map = map_with(128, 96, &[(73, 58, 6, 6, 0.875)]);
-        stair(&mut map, 128, (20, 20), 0..12);
-        let boxes = boxes_from_map(&map, 128, 96, 128, 96, turning(5.0)).expect("valid map");
-        let expected = ModelBox {
-            score: 0.875,
-            ..turned_box(10.0, 35.0, 79.0, 13.0, 37.0)
-        };
-        assert_eq!(boxes, [expected]);
-    }
-
-    #[test]
-    fn a_short_word_away_from_the_line_keeps_its_upright_box() {
-        // The square at (100, 10) is far above the bar. Its growth is
-        // 6 * 6 * 1.2 / 24 = 1.8. It is higher, so it comes first.
-        let mut map = map_with(128, 96, &[(100, 10, 6, 6, 0.75)]);
-        stair(&mut map, 128, (20, 20), 0..12);
-        let boxes = boxes_from_map(&map, 128, 96, 128, 96, turning(5.0)).expect("valid map");
-        assert_eq!(boxes.len(), 2);
-        assert_box(&boxes[0], 98.2, 8.2, 9.6, 9.6, 0.75);
-        assert_eq!(boxes[1], turned_box(11.0, 33.0, 65.0, 10.0, 37.0));
-    }
-
-    #[test]
-    fn a_turned_box_is_sorted_by_its_bounds() {
-        // Turned by 90 degrees about (130, 60), 60 x 20 reaches from y 30 to 90 and
-        // from x 120 to 140.
-        let turned = turned_box(100.0, 50.0, 60.0, 20.0, 90.0);
-        let above = box_(125.0, 30.0, 10.0, 5.0, 0.75);
-        let below = box_(0.0, 40.0, 10.0, 5.0, 0.75);
-        let mut boxes = [below, above, turned];
-        sort_boxes(&mut boxes);
-        assert_eq!(boxes, [turned, above, below]);
-    }
-
-    fn shared(a: ModelBox, b: ModelBox) -> [ModelBox; 2] {
-        let mut boxes = [a, b];
-        resolve_turned_overlaps(&mut boxes, (400, 400));
-        sort_boxes(&mut boxes);
-        boxes
-    }
-
-    #[test]
-    fn turned_lines_share_out_a_small_overlap() {
-        // Two 60 x 20 boxes at 20 degrees (sin 0.3420, cos 0.9397), centred on
-        // (100, 100) and (94, 116). The second is 6 sin + 16 cos = 17.0872 lower
-        // across the text, so they overlap by 2.9128. Each gives up 1.4564 and is
-        // rounded down to 18, and its middle moves 1 away, by (0.3420, -0.9397):
-        // to (100.342, 99.060) and (93.658, 116.940).
-        assert_eq!(
-            shared(
-                turned_box(70.0, 90.0, 60.0, 20.0, 20.0),
-                turned_box(64.0, 106.0, 60.0, 20.0, 20.0),
-            ),
-            [
-                turned_box(70.0, 90.0, 60.0, 18.0, 20.0),
-                turned_box(64.0, 108.0, 60.0, 18.0, 20.0),
-            ]
-        );
-        // Centred on (100, 100) and (153, 119): 53 cos + 19 sin = 56.3021 apart
-        // along the text, an overlap of 3.6979. Each gives up 1.8490 and becomes
-        // 58 long, about (99.060, 99.658) and (153.940, 119.342).
-        assert_eq!(
-            shared(
-                turned_box(70.0, 90.0, 60.0, 20.0, 20.0),
-                turned_box(123.0, 109.0, 60.0, 20.0, 20.0),
-            ),
-            [
-                turned_box(70.0, 90.0, 58.0, 20.0, 20.0),
-                turned_box(125.0, 109.0, 58.0, 20.0, 20.0),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_box_gives_up_the_side_that_faces_the_other_at_either_end_of_the_scale() {
-        // Both boxes stand upright, centred on (100, 100) and (84, 100), and
-        // overlap by 4 across. At -90 degrees the box's own sides point the other
-        // way from those at 90. Each loses 2, and its middle moves 1 away.
-        let boxes = shared(
-            turned_box(70.0, 90.0, 60.0, 20.0, 90.0),
-            turned_box(54.0, 90.0, 60.0, 20.0, -90.0),
-        );
-        assert_eq!(
-            boxes,
-            [
-                turned_box(53.0, 91.0, 60.0, 18.0, -90.0),
-                turned_box(71.0, 91.0, 60.0, 18.0, 90.0),
-            ]
-        );
-    }
-
-    #[test]
-    fn some_turned_overlaps_are_left_alone() {
-        let first = turned_box(70.0, 90.0, 60.0, 20.0, 20.0);
-        // Centred 2 left and 6 down: 2 sin + 6 cos = 6.32 across the text, so the
-        // overlap is 13.68, over half of 20.
-        let near = turned_box(68.0, 96.0, 60.0, 20.0, 20.0);
-        assert_eq!(shared(first, near), [first, near]);
-        // The overlap that was shared out above, with 6 degrees between the boxes.
-        let other = turned_box(64.0, 106.0, 60.0, 20.0, 26.0);
-        let mut boxes = [first, other];
-        resolve_turned_overlaps(&mut boxes, (400, 400));
-        assert_eq!(boxes, [first, other]);
-        // Boxes that only touch: 20 apart at 90 degrees.
-        let upright = turned_box(70.0, 90.0, 60.0, 20.0, 90.0);
-        let touching = turned_box(50.0, 90.0, 60.0, 20.0, 90.0);
-        assert_eq!(shared(upright, touching), [touching, upright]);
-    }
-
-    #[test]
-    fn a_cut_that_pushes_a_box_out_of_the_image_is_not_made() {
-        // At 45 degrees, centred on (39, 61) and (30, 70): 18 / sqrt(2) = 12.73
-        // across the text, an overlap of 7.27. Each would become 16 high, and the
-        // middle of the second would move 1.41 to the left, so x would be -1.
-        let first = turned_box(9.0, 51.0, 60.0, 20.0, 45.0);
-        let at_edge = turned_box(0.0, 60.0, 60.0, 20.0, 45.0);
-        let mut boxes = [first, at_edge];
-        resolve_turned_overlaps(&mut boxes, (400, 400));
-        assert_eq!(boxes, [first, at_edge]);
-    }
-
-    #[test]
-    fn a_turning_threshold_that_is_not_a_number_is_an_error() {
-        let map = map_with(8, 4, &[]);
-        assert_eq!(
-            boxes_from_map(&map, 8, 4, 8, 4, turning(f64::NAN)),
-            Err(TextModelError::NonFiniteParams)
-        );
-    }
-
-    #[test]
-    fn level_text_is_the_same_with_and_without_turning() {
-        // Two parts of a level line, a short word and a second line that overlaps.
-        let blobs = [
-            (4, 10, 40, 8, 0.75),
-            (50, 11, 30, 7, 0.875),
-            (90, 10, 8, 8, 0.75),
-            (4, 22, 60, 8, 0.75),
-        ];
-        let map = map_with(128, 96, &blobs);
-        let on = boxes_from_map(&map, 128, 96, 200, 150, turning(3.0)).expect("valid map");
-        let off = boxes_from_map(&map, 128, 96, 200, 150, default_params()).expect("valid map");
-        assert_eq!(on, off);
     }
 
     proptest! {

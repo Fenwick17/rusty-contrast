@@ -1,6 +1,6 @@
 # Turned boxes from Find text: design
 
-Written 2026-12-25. **Built on 2026-12-25, off by default: round 1 of the experiment failed** (script fonts give a leaning angle), so the app still draws upright boxes. Approved by Adam and registered on 2026-12-25 in [DETECTOR-EVAL.md](DETECTOR-EVAL.md), "Turned boxes from Find text". Where that text differs from section 8, it wins. This is slice 4 of [ROTATION-DESIGN.md](ROTATION-DESIGN.md), and replaces the outline in its section 4.
+Written 2026-12-25. **Tried and not adopted (2026-12-25): both rounds of the experiment failed**, because the model's shape leans on some words. The code was taken out and the app draws upright boxes. There is no round 3. Approved by Adam and registered on 2026-12-25 in [DETECTOR-EVAL.md](DETECTOR-EVAL.md), "Turned boxes from Find text". Where that text differs from section 8, it wins. This is slice 4 of [ROTATION-DESIGN.md](ROTATION-DESIGN.md), and replaces the outline in its section 4.
 
 **Why now.** Adam reported from real use that Find text finds slanted text but draws an upright box, which has to be turned by hand. How common slanted text is has not been counted. No example picture was supplied for this document.
 
