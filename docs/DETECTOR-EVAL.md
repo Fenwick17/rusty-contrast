@@ -5408,3 +5408,20 @@ Section 8 leaves these open. They add no rule and change none.
 - **Contrast:** the 6:1 and 3.5:1 limits are checked over the **whole** picture, not only within one capital height, so the verdict holds for any box.
 - **Positions:** one-line pictures sit at a random place (fixed seed) where the unturned box, with room for its growth, fits in the image. Only the 4 edge pictures break this.
 - **Today's code** means the app's own WASM and model in Chromium, with the page's canvas resize (`node/thin_text.mjs`).
+
+### `slant-dev` as drawn (2026-12-25, before any scoring)
+
+`python3 tools/detector-eval/slant-cases.py dev target/detector-eval/slant-dev tools/detector-eval/truth/slant-dev.csv` (fixed seed) draws the pictures. They are not committed. The truth file is, one row per line, with a fingerprint of each picture.
+
+| Group | Pictures | Lines | Fonts | 32 px, 72 px | Strong, weak | Water, cloud |
+|---|---|---|---|---|---|---|
+| One line | 144 | 144 | 48 each | 72, 72 | 72, 72 | 72, 72 |
+| Two parallel lines | 24 | 48 | Bold 12, serif 12 | 12, 12 | 12, 12 | 12, 12 |
+| Two lines at different angles | 12 | 24 | 4 each | 6, 6 | 6, 6 | 6, 6 |
+| Reported only | 12 | 12 | Bold 6, serif 6 | 4, 8 | 6, 6 | 6, 6 |
+
+- **Judged lines at each angle:** 24 at 0 degrees; 12 each at 3, -3, 45, -60 and 90; 22 each at 7, -7, 15, -15, 30 and -30.
+- **Fonts,** all SIL Open Font License 1.1, none committed: Liberation Sans Bold, Noto Serif Regular, Pacifico Regular (script).
+- **Contrast over the whole picture:** strong is 8.4:1 to 13.4:1, weak is 2.1:1 to 3.4:1. The first try stopped before any truth was written, because the weak colour on the water reached 3.67:1. It was made darker.
+- **Reported only:** two shallow arches (60 degrees of a circle) and two half arches; "I am", "to go", "a" and "on"; and four 72 px lines 10 px from the left or right edge, whose unturned box does not fit.
+- **Checked by arithmetic** with `slant-check.py`, which reads only the saved JPEG and the clean background. On all 192 pictures the letter pixels are within 0.8% of the truth. All 196 angles it can read are within 0.25 degrees.

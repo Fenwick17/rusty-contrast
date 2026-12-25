@@ -60,3 +60,6 @@ and `hidden-found` by the rules of "Letters hidden behind bars". `adopt` judges 
 
 `effect-cases.py dev <photo folder> target/detector-eval/effect-dev tools/detector-eval/truth/effect-dev.csv` draws `effect-dev`
 (text with an outline, shadow or glow) and writes its truth; `held-out` instead of `dev` draws `effect-held-out`. The stock photos and the pictures are never committed.
+`slant-cases.py dev target/detector-eval/slant-dev tools/detector-eval/truth/slant-dev.csv` draws `slant-dev` (text at known angles, for turned boxes)
+and writes its truth; `slant-check.py target/detector-eval/slant-dev tools/detector-eval/truth/slant-dev.csv` checks that truth from the saved pictures.
+The pictures are never committed.
