@@ -1,6 +1,6 @@
-"""Draw `effect-dev` for "Text with an outline, shadow or glow" in docs/DETECTOR-EVAL.md.
+"""Draw the sets for "Text with an outline, shadow or glow" in docs/DETECTOR-EVAL.md.
 
-Usage: python3 effect-cases.py <photo folder> <output folder | -> [truth file]
+Usage: python3 effect-cases.py <dev|held-out> <photo folder> <output folder | -> [truth file]
 Run from the repository root. Needs Pillow and NumPy. With "-" no picture is saved.
 The truth is worked out from the layers of each picture; no checker is run. The photos
 and the pictures are never committed.
@@ -27,17 +27,49 @@ def script(name):
 shadow = script("shadow-cases")
 sky, variety, rgb, SIZE = shadow.sky, shadow.variety, shadow.rgb, shadow.SIZE
 
-WORDS = "Bread"
-FONTS = {
-    "bold": "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
-    "regular": "/usr/share/fonts/TTF/FiraSans-Regular.ttf",
-    "serif": "/usr/share/fonts/noto/NotoSerif-Regular.ttf",
-    "heavy": "/usr/share/fonts/noto/NotoSans-Black.ttf",
+SETS = {
+    "dev": {
+        "words": ("Bread",),
+        "fonts": {
+            "bold": "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
+            "regular": "/usr/share/fonts/TTF/FiraSans-Regular.ttf",
+            "serif": "/usr/share/fonts/noto/NotoSerif-Regular.ttf",
+            "heavy": "/usr/share/fonts/noto/NotoSans-Black.ttf",
+        },
+        # Dark backgrounds first.
+        "places": ("night", "water", "building", "clouds"),
+        "photos": {"night": "cityscape-night.jpg", "building": "building-bright.jpg"},
+        "light": ("#ffffff", "#fff3c4"),
+        "dark": ("#000000", "#1a1030"),
+        "light_effect": ("#ffffff", "#fff8e0"),
+        "dark_effect": ("#000000", "#101828"),
+        "pale_glow": ("#d8d8d8", "#ecdcb0"),
+        # Where a shadow falls: right and down.
+        "directions": ((1, 1),),
+        "quality": 85,
+        "seed": 1224,
+    },
+    "held-out": {
+        "words": ("Little", "Milk", "Harvest", "Animal"),
+        "fonts": {
+            "bold": "/usr/share/fonts/TTF/OpenSans-ExtraBold.ttf",
+            "regular": "/usr/share/fonts/cantarell/Cantarell-VF.otf",
+            "serif": "/usr/share/fonts/liberation/LiberationSerif-Regular.ttf",
+            "heavy": "target/detector-eval/fonts/PassionOne-Regular.ttf",
+        },
+        "places": ("purple", "water", "snow", "clouds"),
+        "photos": {"purple": "city-purple.jpg", "snow": "snow-bright.jpg"},
+        "light": ("#f4f9ff", "#ffe27a"),
+        "dark": ("#0a1f3c", "#3a0d0d"),
+        "light_effect": ("#f2f2f2", "#e8f4ff"),
+        "dark_effect": ("#141414", "#2b0f2e"),
+        "pale_glow": ("#cfdde6", "#e6c8d2"),
+        "directions": ((-1, 1), (-1, -1), (1, -1)),
+        "quality": 75,
+        "seed": 5021,
+    },
 }
 HEIGHTS = (28, 48, 96)
-# Dark backgrounds first.
-PLACES = ("night", "water", "building", "clouds")
-PHOTOS = {"night": "cityscape-night.jpg", "building": "building-bright.jpg"}
 WATER_SHADE = 0.4
 CASES = (
     "dark-outline",
@@ -49,10 +81,6 @@ CASES = (
     "rescue",
     "background-colour",
 )
-LIGHT, DARK = ("#ffffff", "#fff3c4"), ("#000000", "#1a1030")
-LIGHT_EFFECT, DARK_EFFECT = ("#ffffff", "#fff8e0"), ("#000000", "#101828")
-PALE_GLOW = ("#d8d8d8", "#ecdcb0")
-QUALITY, SEED = 85, 1224
 # The strength of a shadow or glow, and the checker's own numbers.
 STRENGTH, NEEDED, MAX_FAILING = 0.8, 4.5, 5
 # A picture with a share between these is too near the limit to judge.
@@ -77,12 +105,12 @@ def dilate(mask, radius):
     return mask
 
 
-def lettering(path, height):
+def lettering(path, height, word):
     """The font whose tallest letter covers exactly `height` rows of pixels."""
 
     def tallest(font):
         rows = []
-        for letter in set(WORDS):
+        for letter in set(word):
             image = Image.new("L", (300, 300))
             ImageDraw.Draw(image).text((100, 100), letter, font=font, fill=255)
             _, top, _, bottom = image.getbbox()
@@ -105,13 +133,14 @@ def failing(values):
     return 100 * float((values < NEEDED).mean()) if values.size else 0.0
 
 
-def plan():
+def plan(chosen):
     """One dictionary for each picture, with nothing drawn yet."""
+    places = chosen["places"]
     jobs = []
     for c, case in enumerate(CASES + ("wide",)):
-        for f, font in enumerate(FONTS):
+        for f, font in enumerate(chosen["fonts"]):
             for h, height in enumerate(HEIGHTS):
-                for p, place in enumerate(PLACES):
+                for p, place in enumerate(places):
                     dark, half = p < 2, (f // 2 + h + p) % 2
                     strong = (f + h + p) % 2 == 0
                     if case == "rescue":
@@ -133,6 +162,9 @@ def plan():
                         "wide": round(0.5 * height),
                     }.get(case, round(0.08 * height))
                     tint = (f // 2 + h + c) % 2
+                    # Each word once per font and per place, for each case and height.
+                    word = (f ^ (0, 2, 3, 1)[p]) + h + c
+                    direction = chosen["directions"][(f + 2 * h + c) % len(chosen["directions"])]
                     jobs.append(
                         {
                             "case": case,
@@ -143,13 +175,17 @@ def plan():
                             "light": light,
                             "kind": kind,
                             "width": width if kind == "outline" else None,
-                            "colour": (LIGHT if light else DARK)[tint],
-                            "effect": (DARK_EFFECT if light else LIGHT_EFFECT)[(f + c) % 2],
+                            "colour": chosen["light" if light else "dark"][tint],
+                            "effect": chosen["dark_effect" if light else "light_effect"][
+                                (f + c) % 2
+                            ],
                             "trap": None,
+                            "word": chosen["words"][word % len(chosen["words"])],
+                            "direction": direction,
                         }
                     )
 
-    random = np.random.default_rng(SEED)
+    random = np.random.default_rng(chosen["seed"])
 
     def trap(name, count, allowed):
         """Turn `count` pictures into traps, spread over fonts, heights and places."""
@@ -170,13 +206,13 @@ def plan():
             8,
             lambda j, s=strong: j["case"] == "glow" and j["light"] and j["strong"] == s,
         )
-    pale = lambda j: j["light"] and j["kind"] == "shadow" and j["place"] in PLACES[2:]
+    pale = lambda j: j["light"] and j["kind"] == "shadow" and j["place"] in places[2:]
     trap("one-sided-shadow", 12, lambda j: j["case"] == "shadow" and pale(j))
     trap("one-sided-shadow", 4, lambda j: j["case"] == "rescue" and pale(j))
     for number, job in enumerate(jobs):
         job["number"] = number
         if job["trap"] == "pale-glow":
-            job["effect"] = PALE_GLOW[number // 4 % 2]
+            job["effect"] = chosen["pale_glow"][number // 4 % 2]
             assert variety.luminance(rgb(job["colour"])) >= PALE_TEXT
             assert variety.luminance(rgb(job["effect"])) >= PALE_TEXT
     return jobs
@@ -189,8 +225,9 @@ def coverage(job, ink):
     wide = job["case"] == "wide"
     # A wide shadow or glow reaches 0.5 of the height: its step plus two blurs.
     if job["kind"] == "shadow":
+        right, down = job["direction"]
         step, blur = round((0.42 if wide else 0.06) * job["height"]), 0.04
-        shape = np.roll(ink, (step, step), (0, 1))
+        shape = np.roll(ink, (step * down, step * right), (0, 1))
     else:
         step = round((0.25 if wide else 0.06) * job["height"])
         shape, blur = dilate(ink, step), (0.125 if wide else 0.06)
@@ -200,19 +237,20 @@ def coverage(job, ink):
 
 
 def draw_one(task):
-    photos, out, job = task
-    random = np.random.default_rng((SEED, job["number"]))
-    font = lettering(FONTS[job["font"]], job["height"])
-    left, top, right, bottom = font.getbbox(WORDS)
+    chosen, photos, out, job = task
+    seed, word = chosen["seed"], job["word"]
+    random = np.random.default_rng((seed, job["number"]))
+    font = lettering(chosen["fonts"][job["font"]], job["height"], word)
+    left, top, right, bottom = font.getbbox(word)
     clear = round(0.6 * job["height"]) + 12
     place, colour = job["place"], rgb(job["colour"])
 
-    if place in PHOTOS:
-        source = np.asarray(Image.open(photos / PHOTOS[place]).convert("RGB"), float)
+    if place in chosen["photos"]:
+        source = np.asarray(Image.open(photos / chosen["photos"][place]).convert("RGB"), float)
     elif place == "water":
-        source = WATER_SHADE * shadow.water(SEED + job["number"])
+        source = WATER_SHADE * shadow.water(seed + job["number"])
     else:
-        source = sky.drawn_clouds(SEED + 2 * job["number"])
+        source = sky.drawn_clouds(seed + 2 * job["number"])
     source = np.round(source)
     light = variety.luminance(source)
     if place == "water":
@@ -222,7 +260,7 @@ def draw_one(task):
 
     # The letters and the pixels the truth counts, in a window just large enough.
     window = Image.new("L", (right - left + 2 * clear, bottom - top + 2 * clear))
-    ImageDraw.Draw(window).text((clear - left, clear - top), WORDS, font=font, fill=255)
+    ImageDraw.Draw(window).text((clear - left, clear - top), word, font=font, fill=255)
     reach = round(0.25 * job["height"]) + 3
     small = np.asarray(window)
     counted = (dilate(small, reach) > 0) & (small == 0)
@@ -298,7 +336,7 @@ def draw_one(task):
     if out:
         image = Image.fromarray(finished.astype(np.uint8))
         image.save(out / f"{name}.png")
-        image.save(out / f"{name}.jpg", quality=QUALITY)
+        image.save(out / f"{name}.jpg", quality=chosen["quality"])
 
     record = {
         "name": name,
@@ -307,7 +345,7 @@ def draw_one(task):
         "font": job["font"],
         "height": job["height"],
         "place": place,
-        "crop": f"{crop_x} {crop_y}" if place in PHOTOS else "",
+        "crop": f"{crop_x} {crop_y}" if place in chosen["photos"] else "",
         "contrast": "strong" if job["strong"] else "weak",
         "trap": job["trap"] or "",
         "colour": job["colour"],
@@ -327,6 +365,10 @@ def draw_one(task):
         "last_ring_failing": ring(reach)[1],
         "answer": answer(s4),
     }
+    if len(chosen["words"]) > 1:
+        record |= {"word": word}
+    if len(chosen["directions"]) > 1:
+        record |= {"direction": "{} {}".format(*job["direction"]) if job["kind"] == "shadow" else ""}
     records = []
     for box, (l, t, r, b) in boxes.items():
         assert l >= 0 and t >= 0 and r <= SIZE[0] and b <= SIZE[1]
@@ -338,16 +380,16 @@ def draw_one(task):
 
 
 def main():
-    photos = Path(sys.argv[1])
-    out = None if sys.argv[2] == "-" else Path(sys.argv[2])
+    chosen, photos = SETS[sys.argv[1]], Path(sys.argv[2])
+    out = None if sys.argv[3] == "-" else Path(sys.argv[3])
     if out:
         out.mkdir(parents=True, exist_ok=True)
     with ProcessPoolExecutor() as pool:
-        results = list(pool.map(draw_one, [(photos, out, job) for job in plan()]))
+        results = list(pool.map(draw_one, [(chosen, photos, out, job) for job in plan(chosen)]))
     records = [record for part, _ in results for record in part]
     pictures = [part[0] for part, _ in results]
-    if len(sys.argv) > 3:
-        with open(sys.argv[3], "w", newline="") as file:
+    if len(sys.argv) > 4:
+        with open(sys.argv[4], "w", newline="") as file:
             table = csv.DictWriter(file, records[0], lineterminator="\n")
             table.writeheader()
             table.writerows(records)

@@ -190,9 +190,11 @@ fn main() -> Result<()> {
     }
 
     // `--effect-check` scores the experimental verdicts for text with an outline,
-    // shadow or glow, on the set of effect-cases.py.
+    // shadow or glow, on the development set of effect-cases.py. With `--held-out`
+    // it scores the held-out set.
     if std::env::args().any(|arg| arg == "--effect-check") {
-        return effect_check::run(&repo_root).context("checking text with an effect");
+        let held_out = std::env::args().any(|arg| arg == "--held-out");
+        return effect_check::run(&repo_root, held_out).context("checking text with an effect");
     }
 
     if std::env::args().any(|arg| arg == "--colour-method-c") {

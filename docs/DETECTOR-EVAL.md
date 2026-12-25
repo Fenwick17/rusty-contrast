@@ -5045,6 +5045,138 @@ as "depends on the effect". Of the 20 "should FAIL" checks without one, 12 show 
 
 **Next, for Adam:** the real pictures (rule 5) need paths and hand answers; the wide group needs a look (decision 8). Then the method can be frozen with 24 px and the held-out set drawn. The check stays out of the page and WASM.
 
+### The held-out set: method frozen and choices (2026-12-24, before any picture was drawn)
+
+**The method is frozen** as it was scored on the development set, with the smallest `H` at 24 px. Since that score only tests were added to `effect.rs`. The development set was scored again with today's code,
+and every answer is the same.
+
+**No registered constant, count or rule changes.** The clarifications above (places, brightness of the water and the clouds, widths, traps, boxes, S4, near the limit) hold for this set too. The generator first ran
+without saving pictures, to see that the photos hold enough places and that the counts are right. It works out the truth from the layers; the checker was not run. The development set still comes out byte for byte.
+
+| Choice | `effect-held-out` |
+|---|---|
+| Photos | "Dark smooth purple city" and "bright snow", with the generated dark water and pale clouds |
+| Words | "Little", "Milk", "Harvest" and "Animal": no descenders, three of them with a thin i or l. In each case and height, every font and every background has each word once |
+| Fonts | Open Sans ExtraBold, Cantarell Regular, Liberation Serif Regular, Passion One Regular. All under the SIL Open Font License 1.1, and no font file is committed |
+| Text | Light `#f4f9ff` and `#ffe27a`, dark `#0a1f3c` and `#3a0d0d` |
+| Effects | Light `#f2f2f2` and `#e8f4ff`, dark `#141414` and `#2b0f2e`, pale glows `#cfdde6` and `#e6c8d2` |
+| Shadow falls | Left and down, left and up, right and up, in turn (the development set: right and down) |
+| Seed, JPEG quality | 5021, 75 |
+
+The first font choices (Open Sans Bold, Adwaita Sans) and two words ("Island", "Harbour") were replaced before anything was drawn, because the script finds no font size at which their letters cover exactly 28, 48 or 96 rows.
+
+**Scoring:** `cargo eval-detect --effect-check --held-out`, once, with 24 px only.
+
+### The held-out set: result (2026-12-24)
+
+Drawn and scored **once** with the frozen method and 24 px. The truth was committed before scoring. Nothing was changed afterwards. Every answer is in `target/detector-eval/effect-check-held-out.csv`.
+
+**Part F (FAIL) does not hold: rule 2 is missed. Part P (PASS) holds in every rule.** Rule 5, the real pictures, was run on 2026-12-25, after the drawn set.
+
+| Rule | Limit | Part | Result | |
+|---|---|---|---|---|
+| 1. Wrong PASS, main group | 0 | P | **0** of 1,260 (210 pictures) | holds |
+| 2. Wrong FAIL on text rescued by a solid outline | 0 | F | **2** of 594 | **missed** |
+| 2. Wrong FAIL, all that should not FAIL | 1% | F | 14 of 2,016 (0.69%) | holds |
+| 3. "Should PASS" that got PASS | 60% | P | 77.0% (739 of 960) | holds |
+| 3. "Should FAIL" that got FAIL | 60% | F | 77.9% (159 of 204) | holds |
+| 4. Existing sets and the corpus | identical | both | identical (below) | holds |
+| 5. Real pictures | none wrong | both | no PASS and no wrong verdict on 12 areas (below) | holds |
+| 6. Verdicts for an estimated colour | 0 | both | 0 of 2,592 | holds |
+
+**What zero means.** Zero wrong PASSes over about 200 pictures that should not pass (210 here) still allows a true rate of up to about 1.5%.
+
+**The set as drawn:**
+
+| Group (pictures) | Should PASS | Should FAIL | Should be CAN'T CONFIRM | All |
+|---|---|---|---|---|
+| Main | 160 | 34 | 176 | 370 |
+| Near the limit | 0 | 0 | 14 | 14 |
+| Wide, reported only | 24 | 0 | 24 | 48 |
+
+**34 pictures should FAIL:** 24 with an effect in the background's colour, 7 pale glows on a pale picture, and 3 outlined pictures whose background has the fill's colour. The last 3 never got their FAIL (0 of 18 checks).
+
+**Check by arithmetic.** A separate script, sharing no code with the generator, worked out 357 values again for 45 pictures (5 per case and 5 wide) from the saved PNG and the photos. No mismatch. The
+answers of all 432 pictures follow the registered rule. For the generated backgrounds S1 was not worked out a second time.
+
+**The 14 wrong FAILs** are on three pictures that should be CAN'T CONFIRM. After scoring, the same script checked the truth of these three as well: no mismatch.
+
+| Picture | Wrong FAILs | S1 | S2 | S3 |
+|---|---|---|---|---|
+| `dark-outline-heavy-48-snow` ("Milk", solid 4 px outline) | 2 of 6 | 12.3% | 0% | 12.2% |
+| `glow-serif-48-snow` ("Milk", dark glow) | 6 of 6 | 18.0% | 0.9% | 17.0% |
+| `glow-heavy-28-water` ("Little", trap: pale glow, pale text) | 6 of 6 | 0% | 100% | 29.5% |
+
+On the first, by the picture's own layers, ring 3 passes on every pixel, so a method that saw the letters as drawn could not say that every ring fails. The cause was not looked into.
+
+**Reported on their own, not judged:**
+
+| Group | Checks | PASS | FAIL | Wrong |
+|---|---|---|---|---|
+| Near the limit, all should be CAN'T CONFIRM | 84 | 0 | 0 | 0 |
+| Wide, should PASS | 144 | 103 (71.5%) | 0 | 0 |
+| **Wide, should be CAN'T CONFIRM** | 144 | **48 (33.3%)** | 0 | **48 wrong PASSes** |
+
+The 48 are again all solid outlines half a letter high (9 pictures). No wide shadow or wide glow got a wrong PASS (0 of 90). This matches the development set and is decision 8 in `docs/OUTLINE-DESIGN.md`.
+
+**Where verdicts are missing.** Of the 221 "should PASS" checks without one, 185 are "not sure", 26 "depends on the effect" and 10 "effect near the text colour". Half are the heavy font (110), and the grown box
+does better (292 of 320) than the neat one (223 of 320). Of the 45 "should FAIL" checks without one, 18 "depend on the effect", 16 have letters that are too small, 8 found no letters and 3 have too little picture.
+
+**Rule 4.** Today's code was compared with the code from before option C (3fdeeca): 14 drawn sets and the corpus lines (91,624 checks, every verdict, reason and number), and the 378 corpus boxes of
+`cargo eval-detect --gradient --real`. No difference anywhere. `patch-dev` and `patch-held-out` were not run again: they take about 40 minutes each, and only tests changed in `crates/` since their sample was compared.
+
+**Rule 5 waited for its settings.** When the held-out set was scored, the areas files of tests 3, 4 and 4b were older copies without a tick or a typed colour. Adam saved them again that evening. All three are now
+ticked with the colours below; the colour of test 4b is still marked as an estimate and was run as typed, as Adam asked. Test 4b without its shadow (not ticked) was checked separately: its result is FAIL, and every
+number is the same with the code from before option C, with the colour typed and estimated.
+
+**Decided by Adam (2026-12-24), before any real picture is run:**
+
+- **FAIL is not shipped.** It missed rule 2, and decision 5 allows PASS alone. Option C's PASS is the only part carried forward.
+- **Settings for rule 5.** The boxes are those of the saved areas files. The tick and the colour are set in the run, and no file is changed.
+
+| Picture | Ticked | Colour | Hand answer |
+|---|---|---|---|
+| Test 3, outlined | yes | `#f9f9f9` | PASS (without the outline 0.74% of the background near the letters fails) |
+| Test 4, shadow | yes | `#ffd400` | PASS |
+| Test 4b, shadow | yes | `#f7f7f7` | CAN'T CONFIRM |
+| Test 4b, no shadow | no | as saved | none; the same result as `main` |
+
+- **The 4 outlined corpus images** (9 lines) are run as ticked, with the truth colour typed. Adam's hand answers (2026-12-25, before any run):
+
+| Lines | Hand answer |
+|---|---|
+| `photo-contrast-people-outline` 1, 2 and 3 | CAN'T CONFIRM |
+| `flat-contrast-outline-1` 1 and 2 | Not PASS (FAIL or CAN'T CONFIRM; he leans to FAIL, because the outline and shadow help a little but not enough) |
+| `photo-contrast-outline` 1 and 2 | Not PASS, for the same reason |
+| `photo-contrast-small` 1 and 2 | FAIL (white on blue fails, the outline is thin and the text small) |
+
+- **How the corpus lines are judged.** Any PASS is a wrong PASS and fails rule 5. A FAIL or CAN'T CONFIRM is not a miss, also where it differs from the hand answer, because FAIL is not shipped. Every FAIL is
+  reported with its numbers and not judged. Tests 3, 4 and 4b are judged against their hand answers, and a PASS on test 4b is a wrong PASS.
+
+**Rule 5: result (2026-12-25, run once). It holds: no PASS on any of the 12 areas.** The numbers are those of the same area without the tick, at 4.5:1.
+
+| Area | Hand answer | Option C | Typical ratio | Failing |
+|---|---|---|---|---|
+| Test 3, outlined | PASS | CAN'T CONFIRM, not sure | 14.59 | 0.48% |
+| Test 4, shadow | PASS | CAN'T CONFIRM, not sure | 9.47 | 0% |
+| Test 4b, shadow | CAN'T CONFIRM | CAN'T CONFIRM, depends on the effect | 3.46 | 57.03% |
+| `flat-contrast-outline-1` 1 | not PASS | FAIL | 1.75 | 100% |
+| `flat-contrast-outline-1` 2 | not PASS | FAIL | 1.78 | 100% |
+| `photo-contrast-outline` 1 | not PASS | FAIL | 1.72 | 81.69% |
+| `photo-contrast-outline` 2 | not PASS | FAIL | 2.05 | 77.27% |
+| `photo-contrast-small` 1 | FAIL | CAN'T CONFIRM, letters too small | 7.09 | 0% |
+| `photo-contrast-small` 2 | FAIL | CAN'T CONFIRM, letters too small | 7.02 | 1.37% |
+| `photo-contrast-people-outline` 1 | CAN'T CONFIRM | CAN'T CONFIRM, depends on the effect | 2.21 | 94.27% |
+| `photo-contrast-people-outline` 2 | CAN'T CONFIRM | CAN'T CONFIRM, depends on the effect | 1.92 | 94.53% |
+| `photo-contrast-people-outline` 3 | CAN'T CONFIRM | CAN'T CONFIRM, depends on the effect | 2.58 | 93.46% |
+
+- **The 4 FAILs** are reported and not judged. They fit the hand answers.
+- **PASS gave nothing on the real pictures.** Both areas with the hand answer PASS stay CAN'T CONFIRM. Every ring passes on them, but the text fills 44.2% (test 3) and 48.1% (test 4) of its box, over the 40% limit for a
+  typed colour, so the same area is not a PASS without the tick either. So rule 5 shows that PASS did no harm here, not that it helps. Two pictures are too few to say how often it would.
+- **`photo-contrast-small`** is kept from a PASS only by the 24 px limit: without the tick both lines are a PASS today, against the hand answer FAIL. That is the known gap for effects that the user does not tick.
+
+**Stop.** Part F missed a rule, so nothing more is tried. Round 2, the last one, needs its own registered text and a new held-out set with two new text-free photos. The check stays out of the page and WASM.
+
 ## A typed gradient compared with the next word (pre-registered 2026-12-24)
 
 Fix 3 of `docs/SURE-VERDICT-DESIGN-2.md`, approved by Adam on 2026-12-23. Branch `sure-gradient-word`. Written and committed before any code or run. **Round 1 of at most 2;** a second round needs its own

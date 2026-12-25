@@ -1,6 +1,6 @@
 //! Scores option C of "Text with an outline, shadow or glow" in
-//! `docs/DETECTOR-EVAL.md` on the development set that `effect-cases.py` draws,
-//! against the truth that was committed before.
+//! `docs/DETECTOR-EVAL.md` on the sets that `effect-cases.py` draws, against the
+//! truth that was committed before.
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -12,9 +12,10 @@ use contrasty_core::{FlatArea, FlatConfig, Frame, Rgb8, Status, check_effect};
 use crate::confirm_limit::load_rgba;
 use crate::sure_count::on_threads;
 
-const SET: &str = "effect-dev";
 /// The registered choice for the smallest letter height.
 const SMALLEST: [u32; 2] = [24, 48];
+/// The one that the development set chose.
+const CHOSEN: [u32; 1] = [24];
 
 /// One row of the truth: a picture, a format and a box.
 struct Case {
@@ -72,12 +73,12 @@ struct Answer<'a> {
     reason: String,
 }
 
-fn check_one<'a>(folder: &Path, case: &'a Case) -> Result<Vec<Answer<'a>>> {
+fn check_one<'a>(folder: &Path, case: &'a Case, heights: &[u32]) -> Result<Vec<Answer<'a>>> {
     let path = folder.join(format!("{}.{}", case.name, case.format));
     let (width, height, rgba) = load_rgba(&path).with_context(|| path.display().to_string())?;
     let frame = Frame::new(width, height, &rgba)?;
     let mut answers = Vec::new();
-    for smallest in SMALLEST {
+    for &smallest in heights {
         for (given, area) in [
             ("typed", case.area),
             ("estimated", case.area.with_estimated_colour()),
@@ -134,20 +135,26 @@ fn judge(answers: &[&Answer], smallest: u32) {
     }
 }
 
-/// Score the development set and write every answer to
-/// `target/detector-eval/effect-check.csv`.
+/// Score the development set, or the held-out set with the chosen height, and
+/// write every answer to `target/detector-eval/effect-check.csv`, or to
+/// `effect-check-held-out.csv`.
 ///
 /// # Errors
 ///
 /// Returns an error if the set was not drawn.
-pub fn run(repo_root: &Path) -> Result<()> {
+pub fn run(repo_root: &Path, held_out: bool) -> Result<()> {
+    let (set, heights, answers_file): (_, &[u32], _) = if held_out {
+        ("effect-held-out", &CHOSEN, "effect-check-held-out.csv")
+    } else {
+        ("effect-dev", &SMALLEST, "effect-check.csv")
+    };
     let output = repo_root.join("target/detector-eval");
-    let truth = repo_root.join(format!("tools/detector-eval/truth/{SET}.csv"));
+    let truth = repo_root.join(format!("tools/detector-eval/truth/{set}.csv"));
     let cases = read_cases(&truth)?;
-    let folder = output.join(SET);
+    let folder = output.join(set);
     let threads = std::thread::available_parallelism()?.get();
     let jobs: Vec<&Case> = cases.iter().collect();
-    let answers = on_threads(&jobs, threads, |&case| check_one(&folder, case))?;
+    let answers = on_threads(&jobs, threads, |&case| check_one(&folder, case, heights))?;
 
     let mut table =
         "smallest,given,name,group,case,format,box,rescued_by_outline,answer,status,reason\n"
@@ -172,10 +179,10 @@ pub fn run(repo_root: &Path) -> Result<()> {
             it.reason,
         )?;
     }
-    std::fs::write(output.join("effect-check.csv"), table)?;
+    std::fs::write(output.join(answers_file), table)?;
 
-    println!("{} checks of {SET}", cases.len());
-    for smallest in SMALLEST {
+    println!("{} checks of {set}", cases.len());
+    for &smallest in heights {
         let (typed, estimated): (Vec<&Answer>, Vec<&Answer>) = (answers.iter())
             .filter(|it| it.smallest == smallest)
             .partition(|it| it.given == "typed");
