@@ -270,7 +270,10 @@ fn propose_text_areas_impl(
         }
     }
 
-    let proposals: Vec<Proposal> = lines.iter().map(|line| line.proposal()).collect();
+    let proposals: Vec<Proposal> = lines
+        .iter()
+        .map(|line| line.proposal().cut_to(frame.width(), frame.height()))
+        .collect();
     let mut order: Vec<usize> = (0..proposals.len()).collect();
     order.sort_by(|&a, &b| {
         confidence_rank(proposals[b].confidence)
@@ -382,6 +385,18 @@ impl Line {
             glyph_count: self.glyph_count,
             confidence,
             reason,
+        }
+    }
+}
+
+impl Proposal {
+    /// Cut off what the padding put past the right and bottom edge of the image.
+    /// The box must start inside the image; padding already stops at 0.
+    fn cut_to(self, image_width: u32, image_height: u32) -> Self {
+        Self {
+            width: self.width.min(image_width - self.x),
+            height: self.height.min(image_height - self.y),
+            ..self
         }
     }
 }
@@ -1610,6 +1625,71 @@ mod tests {
         assert_eq!(detection.proposals[1].height, 24);
     }
 
+    /// A deterministic pseudo-random flat graphic: white specks on navy.
+    fn speckled(width: u32, height: u32, seed: u32) -> Vec<u8> {
+        let mut buffer = Vec::with_capacity((width * height * 4) as usize);
+        let background = Rgb8::new(0x1e, 0x3a, 0x5f);
+        for y in 0..height {
+            for x in 0..width {
+                let hash = x.wrapping_mul(0x9e37_79b1)
+                    ^ y.wrapping_mul(0x85eb_ca77)
+                    ^ seed.wrapping_mul(0xc2b2_ae3d);
+                let colour = if hash.is_multiple_of(17) {
+                    Rgb8::WHITE
+                } else {
+                    background
+                };
+                buffer.extend_from_slice(&[colour.r, colour.g, colour.b, 255]);
+            }
+        }
+        buffer
+    }
+
+    /// The box of the only proposal for one row of six 12x24 glyphs, 10 px
+    /// apart, at `(x, y)` in a 400x200 image. The row is 6 * 12 + 5 * 10 = 122
+    /// px wide and the padding is round(0.3 * 24) = 7.
+    fn only_box_for_a_row_at(x: u32, y: u32) -> (u32, u32, u32, u32) {
+        let navy = Rgb8::new(0x1e, 0x3a, 0x5f);
+        let buffer = frame_with(400, 200, navy, &glyph_row(x, y, 6, 10, Rgb8::WHITE));
+        let detection = detect(&buffer, 400, 200);
+        assert_eq!(detection.proposals.len(), 1);
+        let found = detection.proposals[0];
+        (found.x, found.y, found.width, found.height)
+    }
+
+    #[test]
+    fn padding_stops_at_the_right_edge() {
+        // The row ends at 274 + 122 = 396, so 7 px of padding would end at 403.
+        // The box starts at 267 and ends at 400: 133 px, not 136.
+        assert_eq!(only_box_for_a_row_at(274, 30), (267, 23, 133, 38));
+    }
+
+    #[test]
+    fn padding_stops_at_the_bottom_edge() {
+        // The row ends at 172 + 24 = 196, so 7 px of padding would end at 203.
+        // The box starts at 165 and ends at 200: 35 px, not 38.
+        assert_eq!(only_box_for_a_row_at(40, 172), (33, 165, 136, 35));
+    }
+
+    #[test]
+    fn padding_that_just_reaches_the_edges_is_whole() {
+        // 271 + 122 + 7 = 400 and 169 + 24 + 7 = 200, so nothing is cut.
+        assert_eq!(only_box_for_a_row_at(271, 169), (264, 162, 136, 38));
+    }
+
+    #[test]
+    fn the_picture_that_failed_at_random_stays_inside() {
+        // Found by the property test below on 2026-12-25: a box ran past both
+        // the right and the bottom edge.
+        let (width, height) = (48, 91);
+        let detection = detect(&speckled(width, height, 1_811_599_787), width, height);
+        assert!(!detection.proposals.is_empty());
+        for proposal in &detection.proposals {
+            assert!(proposal.x + proposal.width <= width);
+            assert!(proposal.y + proposal.height <= height);
+        }
+    }
+
     proptest! {
         #[test]
         fn proposals_stay_inside_the_image_and_do_not_overlap(
@@ -1617,23 +1697,7 @@ mod tests {
             height in 40u32..100,
             seed in any::<u32>(),
         ) {
-            // Build a deterministic pseudo-random flat graphic with a few
-            // coloured blocks, then check the invariants.
-            let mut buffer = Vec::with_capacity((width * height * 4) as usize);
-            let background = Rgb8::new(0x1e, 0x3a, 0x5f);
-            for y in 0..height {
-                for x in 0..width {
-                    let hash = x.wrapping_mul(0x9e37_79b1)
-                        ^ y.wrapping_mul(0x85eb_ca77)
-                        ^ seed.wrapping_mul(0xc2b2_ae3d);
-                    let colour = if hash % 17 == 0 {
-                        Rgb8::WHITE
-                    } else {
-                        background
-                    };
-                    buffer.extend_from_slice(&[colour.r, colour.g, colour.b, 255]);
-                }
-            }
+            let buffer = speckled(width, height, seed);
             let frame = Frame::new(width, height, &buffer).expect("valid frame");
             let detection = propose_text_areas(&frame, &DetectConfig::default());
             for proposal in &detection.proposals {

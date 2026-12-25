@@ -5258,3 +5258,59 @@ One run on the opened sets, nothing tuned. The code is on this branch in git his
 
 **Then.** The 42 stay a known fault. A second and last round needs Adam's decision, its own registration, a cause for the 11 first,
 and a way to keep the photo's FAILs.
+
+## Classical boxes past the right and bottom edge (registered 2026-12-25)
+
+**The bug.** Step 6 of `detect.rs` says a padded box is clamped to the image. `Rect::expand` does that at the left and top only, so a box can end past the right or bottom edge. The property test
+`proposals_stay_inside_the_image_and_do_not_overlap` found it at random: 7 of 9,800,000 random pictures, so about one test run in 5,500. The 48x91 picture with seed 1811599787 fails every time.
+
+**The fix.** Cut the padded box at the right and bottom edge. No threshold, no padding size and no model changes.
+
+**Known before this was written.** A trial in a scratch copy, on the corpus images: 24 of 133 boxes went past the edge before and none after; each new box was the old one cut at the edge, and the count, colours, confidence and
+warnings were the same. So rule 1 is expected to hold. No contrast result had been measured. Cutting cannot change whether two boxes overlap, because every tight box is inside the image. It can change the order by area, and so which of two is kept.
+
+### Rules, all required
+
+| Rule | Limit |
+|---|---|
+| 1. Corpus boxes | Every box equals the old box cut at the right and bottom edge. The count, colours, confidence and warnings are unchanged |
+| 2a. `cargo eval-detect --gradient --real` | Identical before and after |
+| 2b. The classical boxes themselves | No verdict gets worse. Every difference in verdict or ratio is reported, before and after |
+| 3. Tests | The 48x91 picture, a box past the right edge and a box past the bottom edge, with hand-worked values, fail before the fix and pass after |
+| Reported, no limit | Any picture where a different one of two overlapping boxes is kept: the corpus, and 9,800,000 random pictures from the test's own recipe |
+
+- **Why 2b.** 2a measures the 42 labelled lines at several box sizes. It never uses a classical box, so it can only show that nothing else moved.
+- **How 2b measures.** Each box as the page uses it: the old one slid back inside at its full size (`clampArea`), the new one as returned. The box's own colour is measured both as an estimate and as a typed colour, at 4.5:1.
+- **Worse** means any change of verdict (PASS, FAIL, CAN'T CONFIRM), because most of these boxes have no hand-made truth to excuse one. A ratio that changes without changing the verdict is listed, not judged.
+
+**Stop.** One run. If a rule fails, the fix is reverted and the result written down.
+
+### Result (2026-12-25): no verdict changes, so the fix stays
+
+- **Rule 1 holds, with one thing to know.** All 133 boxes, in the same order, equal the old box cut at the edge; 24 were cut. Colours, confidence and reasons are the same. The warnings have the same text and number, but on 7 images
+  (`photo-contrast-1`, `-2`, `-5`, `-small`, `-outline`, `-people`, `-people-outline`) the list is in a different order, because boxes are handled by area and a cut box is smaller.
+- **Rule 2a holds.** `cargo eval-detect --gradient --real` prints the same results: 319 High right, 5 High wrong, 54 not High.
+- **Rule 2b holds.** 0 of 266 checks (133 boxes, estimated and typed) change verdict. 26 checks on 13 boxes change a number, all FAIL before and after; they are listed below.
+- **Rule 3 holds.** The three tests failed before the fix with the hand-worked differences and pass after.
+- **Which box is kept:** the same one on every corpus image and on all 9,800,000 random pictures. Of those, 7 had a box past the edge before and 0 after.
+- **Also seen, not registered:** 6 pairs of boxes on 3 images (`photo-contrast-2`, `-people`, `-people-outline`) overlapped after the page slid the old box back. The new boxes do not overlap.
+
+Typical ratio (the median) and failing share at 4.5:1, before and after. Boxes are x, y, width, height; the old one is as the page slid it.
+
+| Image, colour | Old box | New box | Estimated: ratio | Failing % | Typed: ratio | Failing % |
+|---|---|---|---|---|---|---|
+| `cursive-overlap.jpg` `#6797c8` | 994, 0, 286, 84 | 998, 0, 282, 84 | 1.168 to 1.165 | 100.00 to 100.00 | 1.168 to 1.165 | 100.00 to 100.00 |
+| `photo-contrast-2.jpg` `#403b37` | 1194, 0, 86, 40 | 1198, 0, 82, 40 | 3.345 to 1.348 | 100.00 to 100.00 | 3.345 to 1.348 | 100.00 to 100.00 |
+| `photo-contrast-2.jpg` `#1d1b1c` | 0, 159, 1280, 561 | 0, 163, 1280, 557 | 2.195 to 2.427 | 68.74 to 67.09 | 3.914 to 3.759 | 51.42 to 51.84 |
+| `photo-contrast-4.jpg` `#2d3537` | 2, 129, 1215, 591 | 2, 133, 1215, 587 | 1.478 to 1.477 | 88.43 to 88.64 | 1.478 to 1.477 | 88.43 to 88.64 |
+| `photo-contrast-5.jpg` `#adb1bc` | 1062, 18, 218, 105 | 1079, 18, 201, 105 | 1.435 to 1.421 | 100.00 to 100.00 | 1.435 to 1.421 | 100.00 to 100.00 |
+| `photo-contrast-5.jpg` `#36361a` | 0, 183, 1280, 537 | 0, 187, 1280, 533 | 1.543 to 1.534 | 76.10 to 77.05 | 4.178 to 4.111 | 54.18 to 54.96 |
+| `photo-contrast-6.jpg` `#a2c2e9` | 972, 0, 308, 130 | 998, 0, 282, 130 | 1.286 to 1.280 | 100.00 to 100.00 | 1.286 to 1.280 | 100.00 to 100.00 |
+| `photo-contrast-6.jpg` `#7486b4` | 0, 304, 1280, 416 | 0, 308, 1280, 412 | 3.650 to 3.625 | 68.23 to 70.33 | 2.919 to 2.923 | 97.02 to 96.97 |
+| `photo-contrast-7.jpg` `#434055` | 1226, 555, 54, 47 | 1230, 555, 50, 47 | 1.327 to 1.554 | 90.44 to 74.35 | 1.411 to 1.554 | 92.75 to 74.35 |
+| `photo-contrast-7.jpg` `#1c213e` | 0, 638, 243, 82 | 0, 642, 243, 78 | 1.227 to 1.226 | 99.28 to 99.31 | 1.227 to 1.226 | 99.28 to 99.31 |
+| `photo-contrast-people.jpg` `#e8c0c0` | 99, 393, 1181, 327 | 103, 397, 1177, 323 | 2.235 to 2.135 | 76.92 to 76.92 | 2.235 to 2.235 | 76.92 to 76.94 |
+| `photo-contrast-people-outline.jpg` `#e8c0c0` | 99, 393, 1181, 327 | 103, 397, 1177, 323 | 2.228 to 2.167 | 74.62 to 75.94 | 2.297 to 2.297 | 75.37 to 75.39 |
+| `photo-text-cyan.jpg` `#5a7ba4` | 1136, 391, 144, 48 | 1140, 391, 140, 48 | 1.390 to 1.380 | 100.00 to 100.00 | 1.390 to 1.380 | 100.00 to 100.00 |
+
+The largest change is the small box at the top right of `photo-contrast-2.jpg`: 3.345 to 1.348. All of its background fails before and after. The old box held 4 extra columns on its left, which the search had not asked for.
