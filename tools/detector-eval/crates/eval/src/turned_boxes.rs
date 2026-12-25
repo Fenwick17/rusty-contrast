@@ -29,8 +29,6 @@ struct Picture {
     map: PathBuf,
     /// The size of the map.
     input: (u32, u32),
-    /// The app's own boxes.
-    boxes: Vec<ModelBox>,
     /// The true text colour, if one is known for the whole picture.
     colour: Option<String>,
 }
@@ -51,7 +49,6 @@ struct Answer {
     threshold: f64,
     /// The boxes as the app gives them to the page.
     json: String,
-    is_app: bool,
     milliseconds: f64,
     boxes: Vec<Checked>,
     /// The boxes in a picture with room on every side, where every turned box fits.
@@ -161,7 +158,6 @@ fn answers(picture: &Picture) -> Result<Vec<Answer>> {
         })
         .collect();
         let json = serde_json::to_string(&boxes)?;
-        let is_app = boxes == picture.boxes;
         let boxes = (boxes.into_iter())
             .map(|found| {
                 let (typed, estimated) = check(&frame, page_box(&found, (width, height)), truth)?;
@@ -176,7 +172,6 @@ fn answers(picture: &Picture) -> Result<Vec<Answer>> {
             name: picture.name.clone(),
             threshold: threshold.unwrap_or(0.0),
             json,
-            is_app,
             milliseconds: times[TIMES / 2],
             boxes,
             with_room,

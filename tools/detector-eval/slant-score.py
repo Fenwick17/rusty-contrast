@@ -1,9 +1,9 @@
 """Judge "Turned boxes from Find text" in docs/DETECTOR-EVAL.md, rule by rule.
 
 Usage: python3 slant-score.py --list <output.json> <job.json>=<run folder> ... [truth file]
-       python3 slant-score.py same <answers.json>
-       python3 slant-score.py variety <answers.json> <cases.json>
-       python3 slant-score.py slant <answers.json> <picture folder> <truth file>
+       python3 slant-score.py same <list.json> <answers.json>
+       python3 slant-score.py variety <list.json> <answers.json> <cases.json>
+       python3 slant-score.py slant <list.json> <answers.json> <picture folder> <truth file>
 Run from the repository root. --list joins the job files of node/thin_text.mjs with what
 it wrote, for `cargo eval-detect --turned-boxes <output.json> <answers.json>`. "same" is
 rule 1, "variety" the level files of rule 2, and "slant" the rest. Thresholds: 0 is today.
@@ -61,20 +61,19 @@ def differing(answers, names, choice):
     return [n for n in names if any(answers[n][choice][k] != answers[n][0][k] for k in keys)]
 
 
-def check_app(answers):
-    off = [name for name, answer in answers.items() if not answer[0]["is_app"]]
+def check_app(answers, listed):
+    app = {picture["name"]: picture["boxes"] for picture in json.loads(Path(listed).read_text())}
+    off = [name for name, answer in answers.items() if json.loads(answer[0]["json"]) != app[name]]
     print(f"{len(answers)} pictures; today's boxes not exactly the app's own: {off or 'none'}")
 
 
 def same(answers):
-    check_app(answers)
     boxes = sum(len(answer[0]["boxes"]) for answer in answers.values())
     for choice in CHOICES:
         print(f"rule 1, threshold {choice}: {boxes} boxes, not identical: {differing(answers, answers, choice) or 'none'}")
 
 
 def variety(answers, cases):
-    check_app(answers)
     ways = {case["name"]: case["direction"] for case in json.loads(Path(cases).read_text())}
     groups = defaultdict(list)
     for name in answers:
@@ -253,7 +252,9 @@ def main():
     way, args = sys.argv[1], sys.argv[2:]
     if way == "--list":
         return write_list(args)
+    listed, args = args[0], args[1:]
     answers = read_answers(args[0])
+    check_app(answers, listed)
     if way == "same":
         return same(answers)
     if way == "variety":
@@ -262,7 +263,6 @@ def main():
     for line in csv.DictReader(open(args[2])):
         groups[line["name"]].append(line)
     assert groups.keys() == answers.keys(), "the answers do not hold the whole set"
-    check_app(answers)
     with ProcessPoolExecutor() as pool:
         jobs = [(Path(args[1]), lines, answers[name]) for name, lines in groups.items()]
         pictures = list(pool.map(look, jobs, chunksize=4))
