@@ -32,7 +32,12 @@ import { detectText, detectorSupport, modelStatus } from './detector.js';
 import { mapDownloadError } from './detector-helpers.js';
 import { initDetectorUi } from './detector-ui.js';
 import { friendlyError } from './errors.js';
-import { foundGradient, gradientWords, mayBeOnlyShareLimited } from './explain.js';
+import {
+  OUTLINE_HINT,
+  foundGradient,
+  gradientWords,
+  mayBeOnlyShareLimited,
+} from './explain.js';
 import {
   GRADIENT_COLOURS_NOTE,
   GRADIENT_COLOUR_ERROR,
@@ -88,8 +93,6 @@ const findTextModel = document.getElementById('find-text-model');
 const findTextModelStatus = document.getElementById('find-text-model-status');
 const findTextModelDownload = document.getElementById('find-text-model-download');
 const findTextModelCancel = document.getElementById('find-text-model-cancel');
-const keyboardHelp = document.getElementById('more-keyboard');
-const keyboardHelpLink = document.getElementById('keyboard-help-link');
 const saveAreasButton = document.getElementById('save-areas');
 const loadAreasInput = document.getElementById('load-areas');
 const loadConfirm = document.getElementById('load-confirm');
@@ -105,7 +108,6 @@ const maxTextShareInput = document.getElementById('max-text-share');
 
 const emptyState = document.getElementById('empty-state');
 const chooseImageButton = document.getElementById('choose-image');
-const fileLabel = document.getElementById('file-label');
 const previewFigure = document.getElementById('preview-figure');
 const interactiveCanvas = document.getElementById('interactive');
 const areaBoxes = document.getElementById('area-boxes');
@@ -120,8 +122,6 @@ const areasEmpty = document.getElementById('areas-empty');
 
 const missingText = document.getElementById('missing-text');
 const addMissingButton = document.getElementById('add-missing-text');
-const estimateNote = document.getElementById('estimate-note');
-const outlineNote = document.getElementById('outline-note');
 const resultHeading = document.getElementById('result-heading');
 
 const paletteEmpty = document.getElementById('palette-empty');
@@ -1792,8 +1792,6 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
   renderHandles();
   // Also after a search that found nothing, when text is most likely missed.
   missingText.hidden = !state.searched && state.areas.length === 0;
-  outlineNote.hidden = state.areas.length === 0;
-  estimateNote.hidden = !state.areas.some((area) => area.colourEstimated);
   updateCanvasLabel();
   updatePaletteState();
 
@@ -1966,30 +1964,15 @@ function rebuildList() {
       `Area ${index + 1} text colours, estimated from the image`,
     );
     gradient.hidden = true;
-    const gradientLabel = document.createElement('p');
-    gradientLabel.className = 'gradient-found-label';
-    gradientLabel.textContent = 'Text colour';
-    const gradientHeading = document.createElement('p');
-    gradientHeading.textContent = 'Gradient found in the image';
-    const gradientColours = document.createElement('div');
+    const gradientColours = document.createElement('p');
     gradientColours.dataset.role = 'gradient-colours';
     const gradientMarker = document.createElement('p');
     gradientMarker.className = 'colour-estimated-marker';
     gradientMarker.textContent = 'Estimated from the image. Check them.';
-    const oneColour = document.createElement('button');
-    oneColour.type = 'button';
-    oneColour.dataset.action = 'one-colour';
-    const oneColourArea = document.createElement('span');
-    oneColourArea.className = 'visually-hidden';
-    oneColourArea.textContent = ` (Area ${index + 1})`;
-    oneColour.append('Not a gradient: use one colour', oneColourArea);
     gradient.append(
-      gradientLabel,
-      gradientHeading,
       gradientColours,
       gradientMarker,
       gradientButton('set-gradient', 'Set gradient colours', index),
-      oneColour,
     );
 
     const thinNote = document.createElement('p');
@@ -2046,7 +2029,12 @@ function rebuildList() {
     const outlinedText = document.createElement('span');
     outlinedText.append('This text has an outline, shadow or glow', outlinedArea);
     outlined.append(outlinedInput, outlinedText);
-    controls.append(outlined);
+    const outlineHint = document.createElement('p');
+    outlineHint.className = 'help outline-hint';
+    outlineHint.id = `area-${area.id}-outline-hint`;
+    outlineHint.textContent = OUTLINE_HINT;
+    outlinedInput.setAttribute('aria-describedby', outlineHint.id);
+    controls.append(outlined, outlineHint);
 
     const estimate = document.createElement('button');
     estimate.type = 'button';
@@ -2077,6 +2065,7 @@ function rebuildList() {
     gradientSection.append(
       gradientSummary,
       gradientButton('set-gradient', 'Set gradient colours', index),
+      gradientButton('one-colour', 'Not a gradient: use one colour', index),
       createGradientFields(area, index),
     );
 
@@ -2508,6 +2497,7 @@ function syncGradient(item, area) {
   const colourWrap = item.querySelector('.colour-field');
   const section = item.querySelector('.area-gradient');
   const setButton = section.querySelector('[data-action="set-gradient"]');
+  const oneColourButton = section.querySelector('[data-action="one-colour"]');
   const active = document.activeElement;
   if (area.gradientForm) {
     section.hidden = false;
@@ -2515,11 +2505,12 @@ function syncGradient(item, area) {
       typed.hidden = false;
       section.open = true;
     }
-    if (colourWrap.contains(active) || active === setButton) {
+    if (colourWrap.contains(active) || active === setButton || active === oneColourButton) {
       focusGradientField(area.id, 'from');
     }
     colourWrap.hidden = true;
     setButton.hidden = true;
+    oneColourButton.hidden = true;
     return;
   }
   colourWrap.hidden = false;
@@ -2537,14 +2528,14 @@ function syncGradient(item, area) {
       colours,
     );
     group.hidden = false;
-    if (inField) {
-      group.querySelector('[data-action="one-colour"]').focus();
-    } else if (section.contains(active)) {
+    section.hidden = false;
+    oneColourButton.hidden = false;
+    if (inField || active === setButton) {
       group.querySelector('[data-action="set-gradient"]').focus();
     }
     const marker = item.querySelector('[data-role="colour-estimated"]');
     // The found colours have their own "Set gradient colours" button.
-    for (const element of [...single, marker, section, typed]) {
+    for (const element of [...single, marker, setButton, typed]) {
       element.hidden = true;
     }
     return;
@@ -2552,10 +2543,11 @@ function syncGradient(item, area) {
   for (const element of [...single, section, setButton]) {
     element.hidden = false;
   }
-  if (group.contains(active) || typed.contains(active)) {
+  if (group.contains(active) || typed.contains(active) || active === oneColourButton) {
     field.focus();
   }
   group.hidden = true;
+  oneColourButton.hidden = true;
   typed.hidden = true;
 }
 
@@ -3115,12 +3107,13 @@ fileInput.addEventListener('change', async () => {
     state.searched = false;
     hideFindTextModel();
     clearHeatmap();
+    // The header controls are shown first, so the focus can move to them.
+    document.body.classList.remove('no-image');
+    imageStatus.classList.remove('visually-hidden');
     if (emptyState.contains(document.activeElement)) {
       fileInput.focus();
     }
     emptyState.hidden = true;
-    document.body.classList.remove('no-image');
-    fileLabel.textContent = 'Change image';
     previewFigure.style.setProperty(
       '--image-ratio',
       String(bitmap.width / bitmap.height),
@@ -3177,12 +3170,6 @@ findTextModelCancel.addEventListener('click', () => {
 saveAreasButton.addEventListener('click', () => {
   moreMenu.close({ returnFocus: true });
   saveAreas();
-});
-
-keyboardHelpLink.addEventListener('click', (event) => {
-  event.preventDefault();
-  keyboardHelp.open = true;
-  keyboardHelp.querySelector('summary').focus();
 });
 
 loadAreasInput.addEventListener('change', async () => {

@@ -280,9 +280,7 @@
         outline-offset: 2px;
       }
 
-      .no-image #find-text,
-      .no-image #add-area,
-      .no-image .more-actions,
+      .no-image .header-actions,
       .no-image .toolbar-row,
       .no-image #results-panel,
       .no-image .areas-panel {
@@ -550,7 +548,6 @@
         gap: 0 1.5rem;
       }
 
-      .footer-links a,
       .link-button {
         align-items: center;
         background: transparent;
@@ -611,7 +608,7 @@
       dl {
         display: grid;
         gap: 0.15rem 0.75rem;
-        grid-template-columns: max-content minmax(0, 1fr);
+        grid-template-columns: fit-content(60%) minmax(0, 1fr);
         margin: 0.35rem 0;
       }
 
@@ -832,9 +829,12 @@
       }
 
 
+      /* The columns can be narrower than the table of failing regions, so that
+         scrolls in its own box and does not widen the card. */
       #area-list {
         display: grid;
         gap: 0.5rem;
+        grid-template-columns: minmax(0, 1fr);
         list-style: none;
         margin: 0;
         padding: 0;
@@ -933,6 +933,7 @@
       .area-body {
         display: grid;
         gap: 0.75rem;
+        grid-template-columns: minmax(0, 1fr);
         padding: 0.25rem 0.75rem 0.75rem;
       }
 
@@ -1002,6 +1003,11 @@
         min-height: 2.75rem;
       }
 
+      /* Under the words of the checkbox, not under its box. */
+      .outlined-field + .outline-hint {
+        margin: -0.75rem 0 0 2rem;
+      }
+
       .outlined-field input {
         flex: none;
         height: 1.5rem;
@@ -1069,10 +1075,6 @@
 
       .gradient-found p {
         margin: 0 0 0.25rem;
-      }
-
-      .gradient-found-label {
-        font-weight: 600;
       }
 
       .gradient-found button {
@@ -1192,6 +1194,7 @@
       .area-gradient-range,
       .area-pixel-note,
       .area-one-colour,
+      .area-outline-note,
       .area-text-colours {
         font-size: var(--text-s);
         margin: 0.5rem 0 0;
@@ -1531,10 +1534,11 @@
       <header class="page-header">
         <h1>Contrasty</h1>
         <p class="tagline">Check text contrast on images</p>
-        <p id="image-status" aria-live="polite">No image loaded.</p>
+        <!-- Heard, not seen, until there is an image: the big button says it. -->
+        <p id="image-status" class="visually-hidden" aria-live="polite">No image loaded.</p>
         <div class="header-actions">
           <div class="button quiet file-button">
-            <label id="file-label" for="file">Choose image</label>
+            <label for="file">Change image</label>
             <input id="file" type="file" accept="image/png,image/jpeg" />
           </div>
           <button id="find-text" class="primary" type="button" disabled>
@@ -1672,8 +1676,8 @@
               <div id="resize-handles" class="resize-handles" hidden></div>
             </div>
             <figcaption>
-              Drag on the image to draw an area. To use the keyboard, see
-              Keyboard help under Help and notes.
+              Drag on the image to draw an area. Keyboard: see Keyboard help
+              under Help and notes.
             </figcaption>
           </figure>
           <div id="missing-text" class="missing-text" hidden>
@@ -1690,6 +1694,10 @@
             from the top-left corner, Shift+Alt plus an arrow key from the
             bottom-right corner. [ and ] turn it by 1 degree, Shift with them
             by 15 degrees. Delete or Backspace removes it.
+          </p>
+          <!-- Describes each colour field, for the same reason. -->
+          <p id="colour-help" hidden>
+            Colours are three or six hex digits, with or without a leading #.
           </p>
           <canvas id="heatmap" hidden aria-hidden="true"></canvas>
         </section>
@@ -1713,18 +1721,6 @@
             <h2 id="areas-heading">Areas</h2>
             <p id="areas-empty">No areas yet. Add an area or drag on the image.</p>
             <ol id="area-list" aria-label="Areas" hidden></ol>
-            <p id="outline-note" class="help" hidden>
-              This page cannot see outlines, shadows or glows by itself. If text
-              has one, open its area and tick “This text has an outline, shadow
-              or glow”. A pass or fail without it can be wrong.
-            </p>
-            <p id="colour-help" class="help">
-              Colours are three or six hex digits, with or without a leading #.
-            </p>
-            <p id="estimate-note" class="help" hidden>
-              Estimated colours can be wrong, especially for outlined or
-              shadowed text. Check them.
-            </p>
           </section>
 
           <div class="messages">
@@ -1876,15 +1872,14 @@
         <span id="detector-status" role="status" aria-live="polite" aria-atomic="true">
           Checking the text detection model…
         </span>
-        <span>Your images stay on this device.</span>
       </p>
       <p>
-        The text detection model is an optional download. It runs on this device;
-        your images never leave it. It is stored in your browser and can be
-        removed at any time.
+        The text detection model is an optional one-time
+        download<span id="detector-size"></span> that runs on this device and is
+        stored in your browser; your images never leave this device, and you can
+        remove the model at any time.
       </p>
       <div class="footer-links">
-        <a id="keyboard-help-link" href="#more-keyboard">Keyboard help</a>
         <button id="detector-download" class="link-button" type="button" disabled>
           Download text detection model
         </button>

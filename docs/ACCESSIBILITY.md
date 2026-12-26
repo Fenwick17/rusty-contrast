@@ -165,7 +165,7 @@ checked by the implementation, **M** = left for the manual audit.
 | 3.1.1 Language of Page | A | `<html lang="en">`. | A |
 | 3.2.1 On Focus | A | Focusing a control does not change context or submit anything. | M |
 | 3.3.1 Error Identification | A | Failures are in a `role="alert"` element and name the area or setting. A rejected areas file (malformed JSON, wrong schema version, wrong image size, a box outside the image, an invalid colour) uses the same element and says what is wrong. | A |
-| 3.3.2 Labels or Instructions | A | Every input has a visible label; related inputs are grouped with `fieldset`/`legend` or an ARIA group; help text is visible. An area whose text colour is not set shows "Set the text colour for Area N to check it." and its colour field has the placeholder "Not set"; when low-confidence candidates exist the message becomes "Choose a possible text colour or set the text colour for Area N to check it." The candidate group is labelled "Possible text colours (low confidence)", carries the help text "These are guesses. A guess can be the outline or the background instead of the text. Check each one against the image.", and each button shows "Use #rrggbb" plus "Option 1" or "Option 2" and is named "Use #rrggbb as the text colour for Area N (option 1 of 2)" or "(option 2 of 2)". An area with an estimated colour shows "Estimated from the image. Check it." next to the colour field, and an area whose colour was chosen from a suggestion shows "Chosen from a low-confidence suggestion. Check it."; the colour input's `aria-describedby` includes that marker so it is read with the field. Each area has an "Estimate text colour" button named "Estimate text colour for Area N". The Load areas file input has a visible label and the Save areas button has visible text. | A |
+| 3.3.2 Labels or Instructions | A | Every input has a visible label; related inputs are grouped with `fieldset`/`legend` or an ARIA group; help text is visible, except the hex format, which is only the description of the colour fields. An area whose text colour is not set shows "Set the text colour for Area N to check it." and its colour field has the placeholder "Not set"; when low-confidence candidates exist the message becomes "Choose a possible text colour or set the text colour for Area N to check it." The candidate group is labelled "Possible text colours (low confidence)", carries the help text "These are guesses. A guess can be the outline or the background instead of the text. Check each one against the image.", and each button shows "Use #rrggbb" plus "Option 1" or "Option 2" and is named "Use #rrggbb as the text colour for Area N (option 1 of 2)" or "(option 2 of 2)". An area with an estimated colour shows "Estimated from the image. Check it." next to the colour field, and an area whose colour was chosen from a suggestion shows "Chosen from a low-confidence suggestion. Check it."; the colour input's `aria-describedby` includes that marker so it is read with the field. Each area has an "Estimate text colour" button named "Estimate text colour for Area N". The Load areas file input has a visible label and the Save areas button has visible text. | A |
 | 3.3.3 Error Suggestion | AA | Known core errors are mapped to actionable text, for example "Area 2 extends past the right edge of the image; reduce the width to 100 or less." Unit-tested. | A |
 | 4.1.2 Name, Role, Value | A | Canvas role and label; buttons, inputs, tables and lists have names and states; each area row exposes `aria-expanded` and the selected one `aria-current`; each focusable area box exposes a name with its current geometry, `role="group"` and `aria-roledescription="adjustable area"`. The load confirmation is a native `<dialog>` with `aria-labelledby` and `aria-describedby`, so its role, name and description are exposed. The model download confirmation is the same pattern; the `<progress>` element has a visible label and an `aria-describedby` value text. | A |
 | 4.1.3 Status Messages | AA | Results use `role="status"` with `aria-live="polite"`; errors use `role="alert"`. A dedicated polite live region (`#area-announcements`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`, rendered in the initial HTML and visually hidden with the clip technique) announces every keyboard move and resize once after a 400 ms debounce as "Area X changed. Width W, height H, position x X0, y Y0.", and announces a delete with the remaining count. Applying a colour swatch announces "Area N colour set to #xxxxxx" through the same region. Choosing a low-confidence suggestion announces "Area N text colour set to #rrggbb from a suggestion. Check it." immediately through the same region. Saving the areas file announces "Saved N areas" and a confirmed load announces "Loaded N areas" through the same region. The focused box's `aria-label` is updated on the same debounce, so it does not double-announce, and it states the current geometry whenever the box receives focus. Identical text is not rewritten, so rapid renders do not repeat announcements and the debounced result is announced once. The toolbar has a polite live region (`#find-text-model-status`) for a search: "Preparing image", "Looking for text on this device", "Detection cancelled. Nothing changed.", the specific errors, and the result such as "Found 5 lines of text. 4 have an estimated colour. 1 needs a text colour." The text detection model panel has its own polite live region (`#detector-status`, `role="status"`, `aria-live="polite"`, `aria-atomic="true"`) rewritten on state changes and at 0, 25, 50, 75 and 100 percent, so a progress tick does not announce on every chunk. | A, M |
@@ -228,9 +228,9 @@ checked by the implementation, **M** = left for the manual audit.
   attention is, unless the user has opened, changed or moved to an area. This moves no focus and
   is not announced. After a search, or
   while there are areas, a box under the image asks the user to check the boxes,
-  with an Add missing text button. It is not announced. While
-  any colour is estimated, a note under the list says "Estimated colours can be wrong,
-  especially for outlined or shadowed text. Check them."
+  with an Add missing text button. It is not announced. The measurement
+  details of an area with an estimated colour say "Estimated colours can be wrong,
+  especially for outlined or shadowed text."
 - **Gradient text and unconfirmed results** (`web/results.js`): the colours of
   a gradient are given as hex text with a decorative chip each, and the text
   says which end is which. "Can't confirm" is a word, and the
@@ -241,8 +241,10 @@ checked by the implementation, **M** = left for the manual audit.
   colours, estimated from the image" takes the place of the colour field. No
   single colour is shown or announced beside it: the announcement, after the
   check, is "gradient text found, about ... to about ...". When the field had
-  focus, focus moves to "Not a gradient: use one colour"; that button moves it
-  back to the field. The sentence about the weakest part is ordinary text. The
+  focus, focus moves to "Set gradient colours". "Not a gradient: use one
+  colour", in the closed "Gradient colours" section, moves it back to the
+  field. The sentence about the weakest part is ordinary text in "Measurement
+  details". The
   manual NVDA and Orca check of this group is still to do.
 - **Typed gradient** (`web/gradient.js`, `web/main.js`): a `fieldset` with the
   area number in its legend and the 64 px limit as its description. The labels
@@ -389,6 +391,13 @@ before making any conformance statement.
 - An overlap or invalid value announces immediately through the alert role.
 - Navigate the areas list and the failing-regions table: captions, column
   headers, rows and the selected state must be understandable.
+- On an empty page, confirm "No image loaded." is read in the header and that
+  "Choose an image" is the only control for it. Choose an image and confirm the
+  focus is on Change image.
+- In an open area, confirm the figures are read as "Typical contrast (middle
+  value)", "Worst single pixel" and "Failing", once each, that the outline
+  checkbox reads its hint, and that the colour field reads the hex format, which
+  is not shown on screen.
 - Confirm the status live region in the footer announces
   "not downloaded", the download milestones, "ready" and errors once each, and
   that the progress element's label and value text are read.

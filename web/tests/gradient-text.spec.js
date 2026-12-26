@@ -29,7 +29,7 @@ test('gradient text is read from the image and passes', async ({ page }) => {
   await expect(item.locator('.badge')).toHaveText(/Pass/);
   // Shown as two colours; see gradient-found.spec.js.
   await expect(item.locator('[data-role="gradient-found"]')).toContainText(
-    'Gradient found in the image',
+    /Gradient: about #[0-9a-f]{6} at the top to #[0-9a-f]{6} at the bottom/,
   );
 
   const [area] = (await readReport(page)).areas;

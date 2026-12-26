@@ -211,12 +211,26 @@ function tooCloseReason(areaResult, settings) {
   );
 }
 
+/** The middle ratio in an area. The report calls it `median_ratio`. */
+export const TYPICAL_LABEL = 'Typical contrast (middle value)';
+
 /** The lowest ratio in an area. The report calls it `worst_ratio`. */
 export const WORST_PIXEL_LABEL = 'Worst single pixel';
 
-/** Shown under the three figures of an area. */
+/** Shown in the measurement details of an area. */
 export const WORST_PIXEL_NOTE =
   'One pixel can be far worse than the rest. The verdict uses the failing share.';
+
+/** In the measurement details of an area whose colour was estimated. */
+export const ESTIMATE_NOTE =
+  'Colour estimated from the image. Estimated colours can be wrong, especially for outlined or shadowed text.';
+
+/** Beside the checkbox for text with an outline, shadow or glow. */
+export const OUTLINE_HINT = 'The page cannot see these; tick this if the text has one.';
+
+/** In the measurement details of an area whose checkbox is not ticked. */
+export const OUTLINE_NOTE =
+  'If the text has an outline, shadow or glow and the box for it is not ticked, a pass or fail can be wrong.';
 
 /** Shown in place of the failing regions when nearly all of the area fails. */
 export const FAILS_NEARLY_EVERYWHERE = 'Fails nearly everywhere around the text.';

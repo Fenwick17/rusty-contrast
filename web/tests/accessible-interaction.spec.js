@@ -88,14 +88,20 @@ async function tabUntil(page, selector, limit = 50, key = 'Tab') {
 test('the whole flow works with the keyboard only', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
   await page.setViewportSize({ width: 1000, height: 900 });
+  // Before the page opens: a listener added just before the key press can be too
+  // late, because the browser is told about it in the background.
+  const chooser = page.waitForEvent('filechooser');
   await page.goto('/');
 
-  // The file picker is a native control. Focus it by keyboard, then supply the
-  // file programmatically because the OS dialog cannot be driven from a test.
+  // Open the file picker by keyboard, then supply the file programmatically
+  // because the OS dialog cannot be driven from a test.
   await page.keyboard.press('Tab');
-  await expect(page.locator('#file')).toBeFocused();
-  await page.setInputFiles('#file', fixturePath);
+  await expect(page.locator('#choose-image')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await (await chooser).setFiles(fixturePath);
   await expect(page.locator('#image-status')).toContainText('Loaded 400x200');
+  // The big button has gone, so the focus is on the control that replaces it.
+  await expect(page.locator('#file')).toBeFocused();
 
   // Tab to Add area and activate it with Enter: no pointer involved.
   await tabUntil(page, '#add-area');

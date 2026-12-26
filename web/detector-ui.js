@@ -24,6 +24,7 @@ const ANNOUNCE_DEBOUNCE_MS = 400;
 
 export function initDetectorUi({ onDownloaded, moreMenu } = {}) {
   const status = document.getElementById('detector-status');
+  const size = document.getElementById('detector-size');
   const downloadButton = document.getElementById('detector-download');
   const removeButton = document.getElementById('detector-remove');
   const menuRemoveButton = document.getElementById('menu-remove-model');
@@ -36,6 +37,7 @@ export function initDetectorUi({ onDownloaded, moreMenu } = {}) {
   const findButton = document.getElementById('find-text');
   const toolbar = document.getElementById('toolbar');
   const fileInput = document.getElementById('file');
+  const chooseImageButton = document.getElementById('choose-image');
   const dialog = document.getElementById('detector-confirm');
   const dialogHeading = document.getElementById('detector-confirm-heading');
   const dialogText = document.getElementById('detector-confirm-text');
@@ -88,9 +90,6 @@ export function initDetectorUi({ onDownloaded, moreMenu } = {}) {
       case 'not-downloaded':
         return (
           'Text detection model not downloaded.' +
-          (manifest
-            ? ` It is an optional one-time download (${formatMegabytes(manifestTotalBytes(manifest))} MB) and runs on this device.`
-            : '') +
           (state.note ? ` ${state.note}` : '') +
           (state.sessionOnly
             ? ' This browser cannot store it, so it will only be kept for this session.'
@@ -141,12 +140,17 @@ export function initDetectorUi({ onDownloaded, moreMenu } = {}) {
       downloadButton,
       findButton,
       fileInput,
+      chooseImageButton,
     ].find((element) => !element.disabled && element.checkVisibility());
     target?.focus();
   }
 
   function render() {
     const downloading = state.kind === 'downloading';
+    // Beside the status, not in it, so it is not announced on each change.
+    if (manifest) {
+      size.textContent = ` (${formatMegabytes(manifestTotalBytes(manifest))} MB)`;
+    }
     // Either control can stop taking focus below: the download button goes
     // once the model is ready, and Cancel is hidden with the progress.
     const hadFocus =
