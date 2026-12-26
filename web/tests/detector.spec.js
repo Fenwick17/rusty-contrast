@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 
 import {
@@ -166,6 +167,216 @@ test('cancelling a download stores nothing and returns focus', async ({
   const cached = await cachedPaths(page);
   expect(cached).toEqual([]);
 });
+
+const MANIFEST_ROUTE = '**/vendor/manifest.json';
+
+/** Start a download whose current step is held, and wait for that step. */
+async function startHeldDownload(page, held) {
+  await openDownloadDialog(page);
+  await confirmDownload(page);
+  await expect(page.locator('#detector-progress')).toBeVisible();
+  await held();
+}
+
+async function pressCancel(page) {
+  await page.getByRole('button', { name: 'Cancel download' }).click();
+}
+
+async function expectCancelled(page) {
+  await expect(page.locator('#detector-status')).toHaveText(
+    'Text detection model not downloaded. ' +
+      'Download cancelled; nothing was stored.',
+  );
+  await expect(page.locator('#detector-error')).toBeHidden();
+  await expect(page.locator('#detector-error')).toBeEmpty();
+  const button = page.getByRole('button', {
+    name: 'Download text detection model',
+  });
+  await expect(button).toBeVisible();
+  await expect(button).toBeFocused();
+  expect(await cachedPaths(page)).toEqual([]);
+}
+
+/**
+ * Answer matching requests with the headers and the first half of the body,
+ * and never send the rest. A route can only fulfil a whole response, so the
+ * request goes to a small local server instead. `armed` says when to start.
+ */
+async function holdBody(page, pattern, armed = () => true) {
+  let body = null;
+  const server = http.createServer((request, response) => {
+    response.writeHead(200, {
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': body.length,
+    });
+    response.write(body.subarray(0, Math.floor(body.length / 2)));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await page.route(pattern, async (route) => {
+    if (!armed()) {
+      await route.continue();
+      return;
+    }
+    body = await (await route.fetch()).body();
+    const { pathname } = new URL(route.request().url());
+    await route.continue({
+      url: `http://127.0.0.1:${server.address().port}${pathname}`,
+    });
+  });
+  return () => {
+    server.closeAllConnections();
+    server.close();
+  };
+}
+
+/**
+ * Hold calls to a browser method until `window.releaseHeld()`. `wait` resolves
+ * once a call is held. `outcome` is what the held call then does.
+ */
+async function holdMethod(page, { owner, method, match = '', outcome }) {
+  await page.addInitScript(
+    ({ owner, method, match, outcome }) => {
+      const prototype = window[owner].prototype;
+      const original = prototype[method];
+      const released = new Promise((resolve) => {
+        window.releaseHeld = resolve;
+      });
+      prototype[method] = async function held(...args) {
+        if (!String(args[0]).endsWith(match)) {
+          return original.apply(this, args);
+        }
+        window.methodHeld = true;
+        await released;
+        if (outcome === 'wrong-digest') {
+          return new ArrayBuffer(32);
+        }
+        if (outcome === 'quota') {
+          throw new DOMException('Quota exceeded.', 'QuotaExceededError');
+        }
+        return original.apply(this, args);
+      };
+    },
+    { owner, method, match, outcome },
+  );
+  return () =>
+    page.waitForFunction(() => window.methodHeld === true, null, {
+      timeout: 60_000,
+    });
+}
+
+test('cancelling before the manifest answers is a cancellation', async ({
+  page,
+}) => {
+  let armed = false;
+  let release;
+  const released = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route(MANIFEST_ROUTE, async (route) => {
+    if (armed) {
+      await released;
+    }
+    try {
+      await route.continue();
+    } catch {
+      // The page aborted the request when the download was cancelled.
+    }
+  });
+  await page.goto('/');
+  await expect(page.locator('#detector-status')).toContainText('not downloaded');
+  armed = true;
+  const requested = page.waitForRequest(MANIFEST_ROUTE);
+  await startHeldDownload(page, () => requested);
+  await pressCancel(page);
+  await expectCancelled(page);
+  release();
+});
+
+test('cancelling while the manifest is being read is a cancellation', async ({
+  page,
+}) => {
+  // Says when the page has the response and is reading its body. Cancelling
+  // earlier would stop the request itself, which is the test above.
+  await page.addInitScript(() => {
+    const original = Response.prototype.json;
+    window.manifestReads = 0;
+    Response.prototype.json = function json() {
+      window.manifestReads += 1;
+      return original.call(this);
+    };
+  });
+  let armed = false;
+  const close = await holdBody(page, MANIFEST_ROUTE, () => armed);
+  try {
+    await page.goto('/');
+    await expect(page.locator('#detector-status')).toContainText(
+      'not downloaded',
+    );
+    armed = true;
+    const reads = await page.evaluate(() => window.manifestReads);
+    await startHeldDownload(page, () =>
+      page.waitForFunction((before) => window.manifestReads > before, reads),
+    );
+    await pressCancel(page);
+    await expectCancelled(page);
+  } finally {
+    close();
+  }
+});
+
+test('cancelling part way through a model file is a cancellation', async ({
+  page,
+}) => {
+  const close = await holdBody(page, '**/vendor/ort-wasm-simd-threaded.wasm');
+  try {
+    await page.goto('/');
+    // Half of the 14.8 MB runtime has arrived, so its body is being read.
+    await startHeldDownload(page, () =>
+      expect
+        .poll(() => page.locator('#detector-progress').evaluate((el) => el.value))
+        .toBeGreaterThan(20),
+    );
+    await pressCancel(page);
+    await expectCancelled(page);
+  } finally {
+    close();
+  }
+});
+
+for (const { step, ...hold } of [
+  {
+    step: 'a file that does not match is being checked',
+    owner: 'SubtleCrypto',
+    method: 'digest',
+    outcome: 'wrong-digest',
+  },
+  {
+    step: 'the first file is being stored',
+    owner: 'Cache',
+    method: 'put',
+  },
+  {
+    step: 'the last item is being stored',
+    owner: 'Cache',
+    method: 'put',
+    match: 'manifest.json',
+  },
+  {
+    step: 'storage is running out',
+    owner: 'Cache',
+    method: 'put',
+    outcome: 'quota',
+  },
+]) {
+  test(`cancelling while ${step} is a cancellation`, async ({ page }) => {
+    const held = await holdMethod(page, hold);
+    await page.goto('/');
+    await startHeldDownload(page, held);
+    await pressCancel(page);
+    await page.evaluate(() => window.releaseHeld());
+    await expectCancelled(page);
+  });
+}
 
 test('a tampered file is rejected and nothing is stored', async ({ page }) => {
   await page.route('**/models/PP-OCRv6_tiny_det.onnx', async (route) => {

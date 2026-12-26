@@ -142,11 +142,21 @@ export async function loadManifest(signal) {
 /**
  * Download every manifest file, verify each SHA-256, then store them.
  *
- * Nothing is stored until every file verifies. Aborting leaves nothing
- * stored. `onProgress` receives `{ received, total, percent }` against the
- * manifest's raw sizes.
+ * Nothing is stored until every file verifies. Aborting at any step, up to the
+ * last write, leaves nothing stored and is reported as a cancellation, whatever
+ * the interrupted step itself threw. `onProgress` receives
+ * `{ received, total, percent }` against the manifest's raw sizes.
  */
-export async function downloadModel({ onProgress, signal } = {}) {
+export async function downloadModel(options = {}) {
+  try {
+    return await downloadAndStore(options);
+  } catch (error) {
+    throwIfAborted(options.signal, 'Download cancelled. Nothing was stored.');
+    throw error;
+  }
+}
+
+async function downloadAndStore({ onProgress, signal }) {
   const support = detectorSupport();
   if (!support.supported) {
     throw new DetectorError('unsupported', support.reason);
@@ -198,6 +208,7 @@ export async function downloadModel({ onProgress, signal } = {}) {
   const cache = await caches.open(DETECTOR_CACHE_NAME);
   try {
     for (const file of verified) {
+      throwIfAborted(signal, 'Download cancelled. Nothing was stored.');
       await cache.put(
         file.url,
         new Response(file.buffer, {
@@ -205,12 +216,14 @@ export async function downloadModel({ onProgress, signal } = {}) {
         }),
       );
     }
+    throwIfAborted(signal, 'Download cancelled. Nothing was stored.');
     await cache.put(
       MANIFEST_URL,
       new Response(JSON.stringify(manifest), {
         headers: { 'Content-Type': 'application/json' },
       }),
     );
+    throwIfAborted(signal, 'Download cancelled. Nothing was stored.');
   } catch (error) {
     await caches.delete(DETECTOR_CACHE_NAME);
     if (error?.name === 'QuotaExceededError') {
