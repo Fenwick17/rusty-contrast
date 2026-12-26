@@ -124,11 +124,12 @@ export function renderScene(canvas, options) {
   const rect = canvas.getBoundingClientRect();
   const scale = rect.width > 0 ? rect.width / image.width : 1;
   const baseLine = Math.max(1, Math.round(2 / Math.max(scale, 0.01)));
-  const fontSize = Math.max(10, Math.round(12 / Math.max(scale, 0.01)));
+  // 15 px on screen: the smallest size of the type scale in index.html.
+  const fontSize = Math.max(10, Math.round(15 / Math.max(scale, 0.01)));
 
   context.lineJoin = 'miter';
   context.textBaseline = 'top';
-  context.font = `700 ${fontSize}px system-ui, sans-serif`;
+  context.font = `700 ${fontSize}px Lexend, system-ui, sans-serif`;
 
   areas.forEach((area, index) => {
     const status = statusForArea ? statusForArea(area, index) : 'unknown';

@@ -20,6 +20,7 @@ const contentTypes = {
   '.onnx': 'application/octet-stream',
   '.png': 'image/png',
   '.wasm': 'application/wasm',
+  '.woff2': 'font/woff2',
 };
 
 const server = createServer(async (request, response) => {

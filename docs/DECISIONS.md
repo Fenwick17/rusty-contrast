@@ -39,7 +39,7 @@ These are standing product constraints. They apply to every slice, not only the 
 - **Any machine-learning model must run locally.** A model may run in the browser (WASM/WebGPU), never on a server. It must be opt-in: nothing downloads or runs until the user asks. It must be a one-time cached download with a visible size, and it must be clearable so the user can reclaim the space. Its weights must be licensed for free commercial use. Record each model's licence and source in this file before it is used. Prefer classical (non-ML) methods whenever they are good enough, and compare any model against a classical baseline before adopting it, so a model has to earn its download, licence and maintenance cost.
 - **Resource limits for any detection.** Cap the image side length before processing so a huge upload cannot exhaust memory or freeze the tab. Run heavy work in a Web Worker so the page stays responsive. Support cancel so a long run can be stopped. Never block the page, and show progress for downloads. These keep the tool usable on ordinary hardware and slow connections.
 - **Honest UI wording.** The interface must say plainly what is downloaded and what runs on the user's device. A user should never have to guess whether an image was uploaded or a model was fetched. This follows from the privacy and opt-in constraints: the promises are only real if the UI states them.
-- **Permissive dependencies only.** New dependencies must use MIT, Apache-2.0 or BSD licences. List any new dependency's licence in this file. Copyleft or unclear licences would restrict how the tool can be redistributed and used commercially, which conflicts with keeping it free to use and free to run.
+- **Permissive dependencies only.** New dependencies must use MIT, Apache-2.0 or BSD licences. List any new dependency's licence in this file. Copyleft or unclear licences would restrict how the tool can be redistributed and used commercially, which conflicts with keeping it free to use and free to run. One exception, for fonts only: the SIL Open Font License 1.1 (see "Font and type scale").
 
 ## Toolchain and CI
 
@@ -512,6 +512,15 @@ button".
 - **Footer.** The model status, what runs on the device, "Keyboard help", and the button to download or remove the model. A download error is also shown at the top of the page, because the footer can be out of view.
 - **Targets are at least 44 px,** except the resize and rotate handles on the image, which stay at 24 px so they do not cover small text.
 
+## Font and type scale (2026-12-26)
+
+Adam's decision. Typography only: no measurement, wording or logic changed.
+
+- **Lexend is the page's font.** Version 1.007, SIL Open Font License 1.1, from Google Fonts (<https://fonts.google.com/specimen/Lexend>, file v26 of the Latin subset, downloaded once and unchanged). The dependency rule lists MIT, Apache-2.0 and BSD, so the OFL is an exception Adam approved, for fonts only. The licence text is `web/third-party/Lexend.OFL.txt`.
+- **It is served from this site.** `web/fonts/lexend-latin.woff2` is one variable file with every weight: 39,680 bytes, preloaded. The page never asks Google or any other host for it. `font-display: swap` shows the system font until it arrives, and the system font stays as the fallback. Colour codes and the JSON report stay in the system's monospace font.
+- **Five sizes and no others:** 15, 17, 19 (the base), 21 and 24 px, a scale of 1.125. They are custom properties (`--text-xs` to `--text-xl`) in rem, so they follow the browser's own text size. The line height is 1.5 everywhere. The area numbers drawn on the image are 15 px on screen.
+- **Changes the larger text needed:** at 480 px and narrower the position fields are in two columns, because four cut off three-digit numbers at 320 px; the advanced settings fields are 10rem wide, not 8rem, to fit "Core default". A closed area row is 69 px high; its limit was 64 px.
+
 ## Page layout (2026-12-12)
 
 - **Image first.** The order is header (image picker), toolbar, image, result, suggestions, areas, then "More". From 901 px wide the image sits beside the results and stays in view while they scroll. A tall image is scaled to the window height.
@@ -925,4 +934,4 @@ Part 2 of the section above. It is option C of `docs/OUTLINE-DESIGN.md`; experim
 - Zed with DeepSeek via OpenRouter; project instructions in the root `AGENTS.md`
 - rust-skills is installed at `.agents/skills/rust-skills/`; treat it as read-only reference material, never edit it or run its scripts
 - performance and core-web-vitals (Addy Osmani, https://github.com/addyosmani/web-quality-skills, MIT, unmodified) are installed in `.agents/skills/`, with symlinks in `.claude/skills/` for Claude Code; they are also read-only reference material and are not shipped with the app
-- Where a generic rule from any of these skills conflicts with these decisions, these decisions win (for example, no real-user monitoring or analytics, no API keys, and no third-party fonts or scripts)
+- Where a generic rule from any of these skills conflicts with these decisions, these decisions win (for example, no real-user monitoring or analytics, no API keys, and no fonts or scripts loaded from another host)

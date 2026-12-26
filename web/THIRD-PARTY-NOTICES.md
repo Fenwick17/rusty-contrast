@@ -1,7 +1,7 @@
 # Third-party notices
 
-The web app ships two third-party components. Both are served from this app's
-own origin; neither is fetched from a third party at runtime.
+The web app ships three third-party components. All are served from this app's
+own origin; none is fetched from a third party at runtime.
 
 ## onnxruntime-web 1.31.1
 
@@ -23,3 +23,16 @@ Copyright (c) Microsoft Corporation. Licensed under the MIT License.
 
 Copyright (c) PaddlePaddle Authors. Licensed under the Apache License,
 Version 2.0.
+
+## Lexend 1.007 (font)
+
+- Licence: SIL Open Font License 1.1
+- Source: <https://fonts.google.com/specimen/Lexend> and
+  <https://github.com/googlefonts/lexend>
+- File served: `fonts/lexend-latin.woff2` (the Latin subset made by Google
+  Fonts, unchanged)
+- Licence text: `third-party/Lexend.OFL.txt`
+
+Copyright 2018 The Lexend Project Authors
+(https://github.com/googlefonts/lexend), with Reserved Font Name
+"RevReading Lexend". Licensed under the SIL Open Font License, Version 1.1.

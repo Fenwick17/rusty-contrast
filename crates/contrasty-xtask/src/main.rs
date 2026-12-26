@@ -107,14 +107,16 @@ const SITE_DIR: &str = "dist";
 
 /// What the site needs besides the page's own modules, relative to `web/`.
 /// The notices and licences must travel with the files they cover.
-const SITE_FILES: [&str; 12] = [
+const SITE_FILES: [&str; 14] = [
     "index.html",
     "THIRD-PARTY-NOTICES.md",
+    "fonts/lexend-latin.woff2",
     "models/LICENSE-APACHE-2.0.txt",
     "models/NOTICE",
     "models/PP-OCRv6_tiny_det.onnx",
     "pkg/contrasty_wasm.js",
     "pkg/contrasty_wasm_bg.wasm",
+    "third-party/Lexend.OFL.txt",
     "third-party/onnxruntime-web.LICENSE.txt",
     "vendor/manifest.json",
     "vendor/ort-wasm-simd-threaded.mjs",

@@ -51,7 +51,8 @@ test('a closed row shows the area, its contrast and its status', async ({
   await expect(right.locator('.area-ratio')).toHaveText('2.01:1');
   await expect(row(left)).toHaveAccessibleName(/^Area 1 typical 11\.50:1 Pass$/);
   const box = await left.boundingBox();
-  expect(box.height).toBeLessThanOrEqual(64);
+  // Two lines of text (15 and 19 px, line height 1.5), 16 px padding, 2 px border.
+  expect(box.height).toBeLessThanOrEqual(69);
 });
 
 test('one row is open at a time, and an open row can be closed', async ({
