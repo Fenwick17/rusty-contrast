@@ -16,13 +16,14 @@ Supported input formats: PNG and JPEG. Heatmap output is PNG.
   table. An area with no pixels matching its text colour is shown as unverified
   with a message that names the colour and tolerance; the other areas are still
   measured.
-- Find text. The optional text detection model finds the lines on this device,
-  and each one becomes an area and is measured. The model is opt-in, downloads
-  once with a visible size, is stored in the browser, and can be removed at any
-  time. A confident text colour is filled in and marked as estimated; an
-  uncertain one is left for you to choose. An estimate can be wrong and text can
-  be missed, so check the result. Flat graphics can also be searched without the
-  model, under More.
+- Find text. It needs a text detection model: a one-time download that you start
+  yourself, with its size shown first. The model runs on this device, is stored in
+  the browser, and can be removed at any time. Your images never leave the device.
+  Each line it finds becomes an area and is measured. A confident text colour is
+  filled in and marked as estimated; an uncertain one is left for you to choose.
+  An estimate can be wrong and text can be missed, so check the result. Without
+  the model you can still draw areas by hand, or search flat graphics with
+  "Search without the model", under More.
 - When a colour estimate is uncertain, up to two possible text colours are offered
   as buttons; nothing is set until you choose one. After every search the page asks
   you to check the boxes and offers to add an area for missed text.
@@ -37,7 +38,8 @@ Supported input formats: PNG and JPEG. Heatmap output is PNG.
 
 Everything runs on your device. There are no accounts, no API keys, no
 analytics and no hosted processing. The only network requests are for this
-site's own files: the page, the optional model and its runtime.
+site's own files: the page, and the text detection model and its runtime, which
+Find text needs and which download only when you start it.
 
 ## Development
 
