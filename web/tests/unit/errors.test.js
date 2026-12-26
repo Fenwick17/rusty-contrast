@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { friendlyError } from '../../errors.js';
+import { friendlyError, withPageNumbers } from '../../errors.js';
 
 test('overlapping areas say how to fix them', () => {
   assert.equal(
@@ -86,4 +86,21 @@ test('image and module failures say what to do', () => {
 test('unknown errors pass through unchanged', () => {
   assert.equal(friendlyError('something unexpected'), 'something unexpected');
   assert.equal(friendlyError(''), '');
+});
+
+test('an error names the areas by the numbers on the page', () => {
+  // The check covered page areas 2, 3 and 5.
+  const numbers = [2, 3, 5];
+  assert.equal(
+    withPageNumbers('areas 1 and 3 overlap; areas must not overlap', numbers),
+    'areas 2 and 5 overlap; areas must not overlap',
+  );
+  assert.equal(
+    withPageNumbers('no background pixels remain in area 2 after excluding text', numbers),
+    'no background pixels remain in area 3 after excluding text',
+  );
+  assert.equal(
+    withPageNumbers('--threshold must be between 1 and 21, got 0.5', numbers),
+    '--threshold must be between 1 and 21, got 0.5',
+  );
 });

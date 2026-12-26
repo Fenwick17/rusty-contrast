@@ -32,7 +32,7 @@ import { initMoreMenu } from './more-menu.js';
 import { detectText, detectorSupport, modelStatus } from './detector.js';
 import { mapDownloadError } from './detector-helpers.js';
 import { initDetectorUi } from './detector-ui.js';
-import { friendlyError } from './errors.js';
+import { failureKind, friendlyError, withPageNumbers } from './errors.js';
 import {
   OUTLINE_HINT,
   foundGradient,
@@ -63,6 +63,7 @@ import {
   mostUrgent,
   overlapFor,
   splitFound,
+  stillOverlap,
 } from './find-text.js';
 import {
   createBadge,
@@ -161,8 +162,12 @@ const state = {
   reportRequest: null,
   // The areas whose result is out of date, so it is not shown.
   outdated: new Set(),
+  // The areas whose colour field, or a gradient one, holds an invalid colour.
+  invalidColours: new Set(),
   heatmap: false,
   error: null,
+  // Why the last check failed: see `rememberFailure`. Null when it did not.
+  failure: null,
   dragging: false,
   lastRequest: null,
   settingsInitialised: false,
@@ -361,6 +366,7 @@ function applyLoadedAreas(result) {
   state.preview = null;
   dropReport();
   state.error = null;
+  state.failure = null;
   state.lastRequest = null;
   applyLoadedSettings(result.settings);
   rebuildList();
@@ -433,6 +439,7 @@ function updateOutdated({ waited = false } = {}) {
       })
     : [];
   const invalid = state.areas.filter(hasInvalidColour).map((area) => area.id);
+  state.invalidColours = new Set(invalid);
   const known = changed.filter((id) => waited || state.outdated.has(id));
   state.outdated = new Set([...invalid, ...known]);
   if (waited || known.length === changed.length) {
@@ -444,6 +451,102 @@ function updateOutdated({ waited = false } = {}) {
       updateOutdated({ waited: true });
       render();
     }, OUTDATED_DELAY_MS);
+  }
+}
+
+/** The settings in the order the core checks them. The page has their limits. */
+const LIMITED_SETTINGS = [
+  textToleranceInput,
+  edgeRadiusInput,
+  maxFailingInput,
+  maxTextShareInput,
+];
+
+/** The name of the first setting that is out of range, or null. */
+function settingOutOfRange() {
+  const input = LIMITED_SETTINGS.find(
+    ({ validity }) => validity.rangeUnderflow || validity.rangeOverflow,
+  );
+  return input ? input.labels[0].textContent.trim() : null;
+}
+
+/** Keep why the check of `request` failed, with ids in place of its numbers. */
+function rememberFailure(message, request) {
+  const [, first, second] = /areas (\d+) and (\d+) overlap/i.exec(message) ?? [];
+  state.failure = {
+    message,
+    ids: request.ids,
+    kind: failureKind(message),
+    pair: first ? [first, second].map((number) => request.ids[number - 1]) : null,
+    shown: null,
+  };
+  updateFailureMessage();
+}
+
+/**
+ * Say the failure in the numbers now on the page, which change when an area is
+ * deleted. A message that has replaced it on the page is left alone.
+ */
+function updateFailureMessage() {
+  const { failure } = state;
+  if (!failure || state.error !== failure.shown) {
+    return;
+  }
+  const numbers = failure.ids.map((id) => pageNumber(id));
+  if (failure.pair?.some((id) => !areaById(id))) {
+    // A deleted area has no number. The check that follows says what is wrong now.
+    return;
+  }
+  failure.shown = friendlyError(withPageNumbers(failure.message, numbers));
+  state.error = failure.shown;
+}
+
+/** An area's number on the page, or undefined when it has been deleted. */
+function pageNumber(id) {
+  const index = state.areas.findIndex((area) => area.id === id);
+  return index < 0 ? undefined : index + 1;
+}
+
+/**
+ * What stops the whole check, as the end of "Not checked: ...", or null. Only
+ * while it is still so: once it has been put right, the result is only late.
+ */
+function whatStopsCheck() {
+  const { failure } = state;
+  if (failure?.kind === 'overlap' && stillOverlap(state.areas, failure.pair)) {
+    return `Areas ${failure.pair.map(pageNumber).join(' and ')} overlap.`;
+  }
+  if (failure?.kind === 'setting') {
+    const name = settingOutOfRange();
+    return name && `${name} is out of range.`;
+  }
+  return failure?.kind === 'image' ? 'the image could not be read.' : null;
+}
+
+/**
+ * Why an area has no result, or null: it has one, it has no colour, or its
+ * result is only late.
+ */
+function notCheckedReason(area) {
+  if (!canMeasure(area) || reportIndexFor(area) >= 0) {
+    return null;
+  }
+  if (state.invalidColours.has(area.id)) {
+    return 'Not checked: the colour is not valid.';
+  }
+  const cause = whatStopsCheck();
+  if (cause && state.failure.kind === 'overlap' && !state.failure.pair.includes(area.id)) {
+    return `Not checked while ${cause}`;
+  }
+  return cause && `Not checked: ${cause}`;
+}
+
+/** Say that an area's colour has just become invalid, once, as the user types. */
+function announceInvalidColour(areaId, before) {
+  if (!before.has(areaId) && notCheckedReason(areaById(areaId)) !== null) {
+    announce(`${nameOf(areaId)} not checked: the colour is not valid.`, {
+      immediate: true,
+    });
   }
 }
 
@@ -696,7 +799,12 @@ function scheduleEstimateAnnouncement() {
     estimateAnnounceTimer = null;
     // While a check is due or running, its result may still come.
     const notRun = notRunUnsaid && analysisTimer === null && !analysisRunning;
-    const text = [pendingEstimateAnnouncement, notRun && NOT_RUN_SAID]
+    const cause = notRun && whatStopsCheck();
+    const text = [
+      pendingEstimateAnnouncement,
+      notRun && NOT_RUN_SAID,
+      cause && `Not checked: ${cause}`,
+    ]
       .filter(Boolean)
       .join(' ');
     if (notRun) {
@@ -1860,6 +1968,7 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
   cancelAnimationFrame(renderFrame);
   renderFrame = null;
   updateOutdated();
+  updateFailureMessage();
   renderScene(interactiveCanvas, {
     image: state.image,
     areas: state.areas,
@@ -1882,6 +1991,9 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
   const activeItem = defaultSkip?.closest('li');
   const wasHeld = activeItem?.dataset.held;
   const activeTop = active?.getBoundingClientRect().top;
+  const reasons = () =>
+    Array.from(areaList.querySelectorAll('.area-reason'), (each) => each.textContent).join();
+  const oldReasons = activeItem ? reasons() : '';
   syncList(skipInput === undefined ? defaultSkip : skipInput);
   if (activeItem?.isConnected && !active.isConnected) {
     // The focused control was part of a result that has gone.
@@ -1918,8 +2030,12 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
       areaCount: state.areas.length,
     },
   );
-  if (activeItem?.isConnected && activeItem.dataset.held !== wasHeld && active.isConnected) {
-    // The overall result above can now take more or fewer lines.
+  if (
+    activeItem?.isConnected &&
+    active.isConnected &&
+    (activeItem.dataset.held !== wasHeld || reasons() !== oldReasons)
+  ) {
+    // The overall result and the rows above can now take more or fewer lines.
     window.scrollBy(0, active.getBoundingClientRect().top - activeTop);
   }
   renderReportJson(reportJson, state.outdated.size > 0 ? null : state.report);
@@ -2623,18 +2739,22 @@ function syncList(skipInput) {
         figures,
       });
       const held = item.dataset.held === 'true';
+      const notChecked = notCheckedReason(area);
       renderAreaRow(select, {
         report: requestIndex >= 0 ? state.report : null,
         index: requestIndex,
         area,
         onlyShareLimited: state.onlyShareLimited.has(requestIndex),
         selected: area.id === state.selectedId,
+        notChecked,
+        held: held && isRowOpen(area.id),
       });
       renderAreaResult(result, {
         report: requestIndex >= 0 ? state.report : null,
         index: requestIndex,
         area,
         areaNumber: index + 1,
+        notChecked,
         held,
         confirm: item.querySelector('[data-role="colour-confirm"]'),
       });
@@ -2643,6 +2763,7 @@ function syncList(skipInput) {
         index: requestIndex,
         area,
         areaNumber: index + 1,
+        notChecked,
         held,
       });
       keepPlace();
@@ -2992,6 +3113,7 @@ async function runAnalysis() {
   if (request.areas.length === 0) {
     dropReport();
     state.error = null;
+    state.failure = null;
     state.lastRequest = null;
     render();
     return;
@@ -3068,6 +3190,7 @@ async function analyse(request) {
     // alert is reserved for genuine errors, so a no-text area no longer
     // writes to it and the canvas does not shift when the message appears.
     state.error = null;
+    state.failure = null;
     heatmapCanvas.width = width;
     heatmapCanvas.height = height;
     heatmapCanvas
@@ -3082,7 +3205,8 @@ async function analyse(request) {
     if (state.lastRequest !== request) {
       return;
     }
-    state.error = friendlyError(messageOf(error));
+    state.error = null;
+    rememberFailure(messageOf(error), request);
     // The old results are for areas or settings that have changed since.
     dropReport();
   }
@@ -3143,7 +3267,9 @@ function handleAreaInput(event, commit) {
         target.setAttribute('aria-invalid', 'true');
       }
       automaticCheck = false;
+      const before = state.invalidColours;
       render({ skipInput: commit ? null : target });
+      announceInvalidColour(area.id, before);
       return;
     }
     target.removeAttribute('aria-invalid');
@@ -3203,7 +3329,9 @@ function handleGradientInput(target, area, commit) {
   const [, field] = target.dataset.field.split('-');
   const next = editGradient(area, field, target.value, { commit });
   updateArea(next);
+  const before = state.invalidColours;
   render();
+  announceInvalidColour(area.id, before);
   if (next.gradient !== area.gradient) {
     scheduleAnalysis({ immediate: commit });
   }
@@ -3283,6 +3411,7 @@ fileInput.addEventListener('change', async () => {
     state.preview = null;
     dropReport();
     state.error = null;
+    state.failure = null;
     state.lastRequest = null;
     state.palette = null;
     state.paletteError = null;

@@ -460,6 +460,13 @@ before making any conformance statement.
   the description "Confirm the estimated colour if it matches the letters. It is then checked as if
   you typed it." Pressing it moves to the colour field and announces the confirmed colour once.
 
+- [ ] An area that is "Not run" for a reason reads it as the description of its row, after the name:
+  "Not checked: Areas 2 and 3 overlap.", or "Not checked while Areas 2 and 3 overlap." on the others.
+- [ ] Typing an unfinished colour says "Area 2 not checked: the colour is not valid." once, and it
+  does not get in the way of typing the rest.
+- [ ] When an automatic estimate makes an overlap, the delayed message ends "Not checked: Areas 2 and
+  3 overlap." The alert has already said it, so check that hearing it twice is not too much.
+
 ### 200% zoom
 
 - Set browser zoom to 200% at a 1280 CSS px window. All controls remain usable,

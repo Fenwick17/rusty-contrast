@@ -536,6 +536,16 @@ Adam's decision, page only: a result that is out of date must never show as a pa
 - **Announcements.** A result lost through the user's own action is announced at once by the overall result. One lost through an automatic estimate is added to the estimate's delayed message.
 - **The field being edited does not move.** While its area has no result, the card keeps the room the result took. When a focused control goes with the result, focus moves to the area's row, and back when the result returns unless the user has moved.
 
+## Why an area is "Not run" (2026-12-26)
+
+Adam's decision, page only: an area with no current result says why, in one short sentence. No verdict and no count in the headline changed.
+
+- **The reasons.** "Not checked: Areas 2 and 3 overlap." on those two areas, and "Not checked while Areas 2 and 3 overlap." on every other one, because one overlap stops the whole check. "Not checked: <setting name> is out of range." uses the setting's label. "Not checked: the colour is not valid." is only for its own area, and comes first when there is another reason. "Not checked: the image could not be read."
+- **A late result is not a reason.** It still says "No result yet." A reason goes as soon as its cause does, before the next check ends. An area with no colour keeps its wording.
+- **Where.** Under the area's row, open or not, and as the description of the row's button. While a control in the area has the focus it shows below the text colour instead, so the field in use does not move. The badge stays the words "Not run".
+- **Area numbers in errors are the page's.** The core numbers only the areas it is given, so with Area 1 not set it called Areas 2 and 3 "Areas 1 and 2". The page now maps the numbers, and does so again when an area is deleted.
+- **Announcements.** The error alert still says an overlap, a setting or an unreadable image at once. A colour that becomes invalid is said at once, one time. After an automatic estimate the reason is added to the end of the delayed message.
+
 ## Font and type scale (2026-12-26)
 
 Adam's decision. Typography only: no measurement, wording or logic changed.
