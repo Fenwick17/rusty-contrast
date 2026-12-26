@@ -360,7 +360,7 @@ for (const { id, value, text } of [
   });
 }
 
-test('an area with no background left is too small', async ({ page }) => {
+test('an area with no background left says so', async ({ page }) => {
   const [first, second, third] = await trio(page, { unset: [1] });
   // One bar is 6 by 30 at (40, 130). One more pixel each side is edge.
   await setAreaFields(second, { x: 39, y: 130, width: 8, height: 30 });
@@ -369,8 +369,11 @@ test('an area with no background left is too small', async ({ page }) => {
     'Area 2 has no background pixels left after excluding text and edges. ' +
       'Make the area larger, or reduce the edge radius in Advanced settings.',
   );
-  await expectReason(second, 'Not checked: the area is too small.');
-  await expectReason(third, 'Not checked while Area 2 is too small.');
+  await expectReason(
+    second,
+    'Not checked: this area has no background left to compare with. Draw it larger.',
+  );
+  await expectReason(third, 'Not checked while Area 2 has no background to compare.');
   await expect(badge(first)).toHaveText('Unverified');
   await expectNoReason(first);
 

@@ -553,7 +553,7 @@ function whatStopsCheck() {
     return name && `${name} is out of range.`;
   }
   if (failure?.kind === 'small' && isAsAsked(failure.about[0], failure)) {
-    return `Area ${pageNumber(failure.about[0])} is too small.`;
+    return `Area ${pageNumber(failure.about[0])} has no background to compare.`;
   }
   return failure?.kind === 'image' ? 'the image could not be read.' : null;
 }
@@ -575,7 +575,7 @@ function notCheckedReason(area) {
       return `Not checked while ${cause}`;
     }
     if (state.failure.kind === 'small') {
-      return 'Not checked: the area is too small.';
+      return 'Not checked: this area has no background left to compare with. Draw it larger.';
     }
   }
   return cause && `Not checked: ${cause}`;
