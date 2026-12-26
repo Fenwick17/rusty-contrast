@@ -17,6 +17,22 @@ export function withPageNumbers(message, numbers) {
   );
 }
 
+/** True for the core's raw message about a number that does not fit its setting. */
+export function isUnreadableSetting(message) {
+  return /invalid (request|options) JSON: invalid (value|type)/i.test(message);
+}
+
+/** The warnings of a report, with the page's area numbers as in `withPageNumbers`. */
+export function warningsOnPage(warnings, numbers) {
+  return warnings
+    .filter((warning) => {
+      const area = /^area (\d+):/.exec(warning);
+      // One about an area that has been deleted has no number to give.
+      return !area || numbers[area[1] - 1] !== undefined;
+    })
+    .map((warning) => withPageNumbers(warning, numbers));
+}
+
 /** What stopped a check, when the page has a short reason for it, or null. */
 export function failureKind(message) {
   const text = String(message);
@@ -24,8 +40,11 @@ export function failureKind(message) {
     return 'overlap';
   }
   // A number that does not fit its setting's type is an error in the request.
-  if (/^--[a-z-]+ must be|invalid request JSON: invalid value/i.test(text)) {
+  if (/^--[a-z-]+ must be/i.test(text) || isUnreadableSetting(text)) {
     return 'setting';
+  }
+  if (/no background pixels remain in area \d+/i.test(text)) {
+    return 'small';
   }
   return /could not read the image/i.test(text) ? 'image' : null;
 }

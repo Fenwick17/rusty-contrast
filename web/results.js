@@ -630,7 +630,9 @@ export function renderAreaFigures(
     nodes.push(textColoursNote(areaResult.text_colours));
   }
 
-  const areaOwn = areaWarnings(report, index);
+  const areaOwn = areaWarnings(report, index).map((warning) =>
+    warning.replace(/^area \d+:/, `area ${areaNumber}:`),
+  );
   const shareWarnings = areaOwn.filter(isShareWarning);
   const warnings = areaOwn.filter((warning) => !isShareWarning(warning));
   if (warnings.length > 0) {

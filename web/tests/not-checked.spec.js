@@ -12,6 +12,7 @@ import {
   addArea,
   openArea,
   openMore,
+  openMoreMenu,
   saveScreenshot,
   screenshotSlug,
   setAreaFields,
@@ -160,16 +161,95 @@ test('a colour that is not valid: only its own area says so', async ({ page }) =
   await expectReason(second, NOT_VALID);
   await expect(badge(first)).toHaveText('Pass');
   await expectNoReason(first);
-  // Said at once, and not again for each character.
-  expect(await said(page)).toContain('Area 2 not checked: the colour is not valid.');
+  await expect(field(second, 'colour')).toHaveAccessibleDescription(/Not checked: the colour is not valid\.$/);
   await field(second, 'colour').fill('#1');
   await page.waitForTimeout(2500);
-  const about = (await said(page)).filter((text) => text.includes('not valid'));
-  expect(about).toEqual(['Area 2 not checked: the colour is not valid.']);
+  // Shown, but not said while the user types.
+  expect(await said(page)).toEqual([]);
 
   await field(second, 'colour').fill('#000');
   await expect(badge(second)).toHaveText('Pass');
   await expectNoReason(second);
+  await expect(field(second, 'colour')).not.toHaveAccessibleDescription(/Not checked/);
+  await field(second, 'colour').press('Tab');
+  await page.waitForTimeout(1300);
+  // It ends as it began, so there is nothing to say.
+  expect(await said(page)).toEqual([]);
+});
+
+test('an invalid colour is said once, when the field is left', async ({ page }) => {
+  const [first, second] = await trio(page, { unset: [1] });
+  await openArea(second);
+  await page.waitForTimeout(1000);
+  await forget(page);
+  await field(second, 'colour').fill('#12');
+  await expectReason(second, NOT_VALID);
+  await field(second, 'colour').press('Tab');
+  await expect(field(second, 'colour')).toHaveValue('#000000');
+  await expect(badge(second)).toHaveText('Pass');
+  await page.waitForTimeout(2500);
+  expect(await said(page)).toEqual([
+    'Area 2: the colour is not valid. Changed back to #000000.',
+  ]);
+
+  await openArea(first);
+  await forget(page);
+  await field(first, 'colour').fill('#12');
+  await field(first, 'colour').press('Tab');
+  await page.waitForTimeout(2500);
+  expect(await said(page)).toEqual([
+    'Area 1: the colour is not valid. The text colour is not set.',
+  ]);
+});
+
+test('typing a colour says nothing until the field is left', async ({ page }) => {
+  await loadBars(page);
+  const item = await addArea(page);
+  await setAreaFields(item, { ...ROWS[0], colour: '#000000' });
+  await expect(badge(item)).toHaveText('Pass');
+  await page.waitForTimeout(1000);
+  const colour = field(item, 'colour');
+  await colour.selectText();
+  await forget(page);
+  // Slow enough for a check of "#ff0" on the way.
+  await colour.pressSequentially('#ff0000', { delay: 400 });
+  await expect(page.locator('#report-json')).toContainText('#ff0000');
+  await page.waitForTimeout(1300);
+  expect(await said(page)).toEqual([]);
+  expect(await page.evaluate(() => window.__alerts)).toEqual([]);
+
+  // No pixel is red, so the result cannot be confirmed.
+  await colour.press('Tab');
+  await page.waitForTimeout(2500);
+  expect(await said(page)).toEqual([
+    'Result: Can’t confirm. 1 area: 0 pass, 0 fail, 1 can’t confirm.',
+  ]);
+});
+
+test('typing a gradient colour says nothing until the field is left', async ({ page }) => {
+  await loadBars(page);
+  const item = await addArea(page);
+  await setAreaFields(item, { ...ROWS[0], colour: '#000000' });
+  await item.locator('.area-gradient > summary').click();
+  await item
+    .locator('.area-gradient')
+    .getByRole('button', { name: /^Set gradient colours/ })
+    .click();
+  await field(item, 'gradient-from').fill('#000000');
+  await field(item, 'gradient-to').fill('#000000');
+  await item.getByRole('button', { name: /^Use these colours/ }).click();
+  await expect(page.locator('#report-json')).toContainText('"gradient"');
+  await page.waitForTimeout(1000);
+  await forget(page);
+  await field(item, 'gradient-to').fill('#00');
+  await expectReason(item, NOT_VALID);
+  await expect(field(item, 'gradient-to')).toHaveAccessibleDescription(/Not checked: the colour is not valid\.$/);
+  await page.waitForTimeout(1300);
+  expect(await said(page)).toEqual([]);
+  await field(item, 'gradient-to').press('Tab');
+  await page.waitForTimeout(2500);
+  const about = (await said(page)).filter((text) => text.includes('hex colour'));
+  expect(about).toHaveLength(1);
 });
 
 test('an invalid colour in an area that has none keeps its wording', async ({ page }) => {
@@ -222,7 +302,7 @@ test('a reason goes when its cause does, before a slow check ends', async ({ pag
   await expect(badge(first)).toHaveText('Pass');
 });
 
-test('an overlap made by an automatic estimate is said later, with its reason', async ({
+test('an overlap made by an automatic estimate is said once, by the alert', async ({
   page,
 }) => {
   const [, , third] = await trio(page, { unset: [1, 3] });
@@ -230,6 +310,9 @@ test('an overlap made by an automatic estimate is said later, with its reason', 
   await page.waitForTimeout(3500);
   await setStubEstimate(page, BLACK);
   await forget(page);
+  await page.evaluate(() => {
+    window.__alerts = [];
+  });
   await page.locator('#area-boxes .area-box[data-area-id="3"]').focus();
   await page.keyboard.press('ArrowLeft');
   await expectReason(third, 'Not checked: Areas 2 and 3 overlap.');
@@ -239,10 +322,106 @@ test('an overlap made by an automatic estimate is said later, with its reason', 
     .poll(() => said(page))
     .toEqual([
       moved,
-      `Area 3: text colour estimated #000000. Result: Not run. ${WAITING} Not checked: Areas 2 and 3 overlap.`,
+      `Area 3: text colour estimated #000000. Result: Not run. ${WAITING}`,
     ]);
   await page.waitForTimeout(3000);
   expect(await said(page)).toHaveLength(2);
+  expect(await page.evaluate(() => window.__alerts)).toEqual([
+    `Areas 2 and 3 overlap. ${HOW_TO_FIX}`,
+  ]);
+});
+
+for (const { id, value, text } of [
+  {
+    id: 'text-tolerance',
+    value: '300',
+    text: 'Not checked: Text tolerance (per channel) is out of range.',
+  },
+  { id: 'edge-radius', value: '-1', text: 'Not checked: Edge radius (px) is out of range.' },
+  {
+    id: 'edge-radius',
+    value: '5000000000',
+    text: 'Not checked: Edge radius (px) is out of range.',
+  },
+]) {
+  test(`the alert for ${id} ${value} is in plain words`, async ({ page }) => {
+    const [first] = await trio(page);
+    await openMore(page, 'more-advanced');
+    await page.locator(`#${id}`).fill(value);
+    await expect(alert(page)).toHaveText(text);
+    await expectReason(first, text);
+    if (id === 'text-tolerance') {
+      await openMoreMenu(page);
+      await page.getByRole('button', { name: 'Search without the model' }).click();
+      await page.waitForTimeout(1000);
+      await expect(alert(page)).toHaveText(text);
+    }
+    await expect(page.locator('body')).not.toContainText(/JSON: |expected u/);
+  });
+}
+
+test('an area with no background left is too small', async ({ page }) => {
+  const [first, second, third] = await trio(page, { unset: [1] });
+  // One bar is 6 by 30 at (40, 130). One more pixel each side is edge.
+  await setAreaFields(second, { x: 39, y: 130, width: 8, height: 30 });
+  await setAreaFields(second, { x: 39, y: 130 });
+  await expect(alert(page)).toHaveText(
+    'Area 2 has no background pixels left after excluding text and edges. ' +
+      'Make the area larger, or reduce the edge radius in Advanced settings.',
+  );
+  await expectReason(second, 'Not checked: the area is too small.');
+  await expectReason(third, 'Not checked while Area 2 is too small.');
+  await expect(badge(first)).toHaveText('Unverified');
+  await expectNoReason(first);
+
+  await page.evaluate(() => {
+    window.__delay = 2500;
+  });
+  await setAreaFields(second, { width: 360 });
+  await expectNoReason(second);
+  await expectNoReason(third);
+  await expect(badge(second)).toHaveText('Pass');
+});
+
+test('the warnings use the numbers on the page', async ({ page }) => {
+  await loadBars(page);
+  // White on #ececec: 19 apart, so the report warns that they are close.
+  const url = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 200;
+    canvas.height = 100;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#ececec';
+    context.fillRect(0, 0, 200, 100);
+    context.fillStyle = '#ffffff';
+    for (let x = 30; x < 170; x += 30) {
+      context.fillRect(x, 30, 8, 40);
+    }
+    return canvas.toDataURL('image/png');
+  });
+  await page.setInputFiles('#file', {
+    name: 'close.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(url.split(',')[1], 'base64'),
+  });
+  await expect(page.locator('#image-status')).toContainText('close.png');
+  const first = await addArea(page);
+  await setAreaFields(first, { x: 0, y: 0, width: 10, height: 10 });
+  const second = await addArea(page);
+  await setAreaFields(second, { x: 20, y: 20, width: 160, height: 60, colour: '#ffffff' });
+  const close = 'measured background #ececec is within 32 of text colour #ffffff';
+  await expect(page.locator('#warnings li')).toHaveText(`area 2: ${close}`);
+  await expect(second.locator('.area-figures > .area-warnings li')).toHaveText(
+    `area 2: ${close}`,
+  );
+  await openArea(first);
+  await first.getByRole('button', { name: 'Delete Area 1' }).click();
+  await expect(page.locator('#warnings li')).toHaveText(`area 1: ${close}`);
+  const left = page.locator('#area-list > li').first();
+  await openArea(left);
+  await expect(left.locator('.area-figures > .area-warnings li')).toHaveText(
+    `area 1: ${close}`,
+  );
 });
 
 test('the headline says Pass only when every row has a current result', async ({ page }) => {

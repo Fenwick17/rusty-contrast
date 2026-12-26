@@ -540,11 +540,12 @@ Adam's decision, page only: a result that is out of date must never show as a pa
 
 Adam's decision, page only: an area with no current result says why, in one short sentence. No verdict and no count in the headline changed.
 
-- **The reasons.** "Not checked: Areas 2 and 3 overlap." on those two areas, and "Not checked while Areas 2 and 3 overlap." on every other one, because one overlap stops the whole check. "Not checked: <setting name> is out of range." uses the setting's label. "Not checked: the colour is not valid." is only for its own area, and comes first when there is another reason. "Not checked: the image could not be read."
+- **The reasons.** "Not checked: Areas 2 and 3 overlap." on those two areas, and "Not checked while Areas 2 and 3 overlap." on every other one, because one overlap stops the whole check. "Not checked: <setting name> is out of range." uses the setting's label. "Not checked: the colour is not valid." is only for its own area, and comes first when there is another reason. "Not checked: the image could not be read." "Not checked: the area is too small." when the text and its edges leave no background in the box, with "Not checked while Area 2 is too small." on the others. The core gives the same error for a box that holds only the text's colour, whatever its size; a larger box is the fix there too.
 - **A late result is not a reason.** It still says "No result yet." A reason goes as soon as its cause does, before the next check ends. An area with no colour keeps its wording.
 - **Where.** Under the area's row, open or not, and as the description of the row's button. While a control in the area has the focus it shows below the text colour instead, so the field in use does not move. The badge stays the words "Not run".
-- **Area numbers in errors are the page's.** The core numbers only the areas it is given, so with Area 1 not set it called Areas 2 and 3 "Areas 1 and 2". The page now maps the numbers, and does so again when an area is deleted.
-- **Announcements.** The error alert still says an overlap, a setting or an unreadable image at once. A colour that becomes invalid is said at once, one time. After an automatic estimate the reason is added to the end of the delayed message.
+- **Area numbers in errors are the page's.** The core numbers only the areas it is given, so with Area 1 not set it called Areas 2 and 3 "Areas 1 and 2". The page now maps the numbers, in the warnings too, and does so again when an area is deleted. The full report (JSON) is the core's own and keeps its numbers.
+- **The alert never shows the core's raw text** for a text tolerance or edge radius that is out of range. It says the same as the areas, and the raw text goes to the console.
+- **Announcements.** The error alert says what stops the whole check at once, so the delayed message after an automatic estimate does not repeat it. Nothing is announced while a colour is typed. When the field is left, an invalid colour is said once, with what the field went back to, and so is the overall result if it changed.
 
 ## Font and type scale (2026-12-26)
 

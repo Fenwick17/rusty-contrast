@@ -39,9 +39,16 @@ export async function loadBars(page) {
         setTimeout(() => post.call(this, message, ...rest), delay);
       }
     };
-    // Every text the two polite regions are given, in order.
+    // Every text the two polite regions are given, in order, and the alert's.
     window.__said = [];
+    window.__alerts = [];
     document.addEventListener('DOMContentLoaded', () => {
+      const alert = document.getElementById('error');
+      new MutationObserver(() => {
+        if (alert.textContent !== '') {
+          window.__alerts.push(alert.textContent);
+        }
+      }).observe(alert, { childList: true, characterData: true, subtree: true });
       for (const id of ['status', 'area-announcements']) {
         const region = document.getElementById(id);
         new MutationObserver(() => {

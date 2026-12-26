@@ -332,7 +332,7 @@ test('a loss caused by an automatic estimate is said later, with the estimate', 
     .poll(() => said(page))
     .toEqual([
       moved,
-      `Area 2: text colour estimated #000000. Result: Not run. ${WAITING} Not checked: Areas 1 and 2 overlap.`,
+      `Area 2: text colour estimated #000000. Result: Not run. ${WAITING}`,
     ]);
   await page.waitForTimeout(3000);
   expect(await said(page)).toHaveLength(2);

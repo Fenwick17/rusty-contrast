@@ -32,7 +32,13 @@ import { initMoreMenu } from './more-menu.js';
 import { detectText, detectorSupport, modelStatus } from './detector.js';
 import { mapDownloadError } from './detector-helpers.js';
 import { initDetectorUi } from './detector-ui.js';
-import { failureKind, friendlyError, withPageNumbers } from './errors.js';
+import {
+  failureKind,
+  friendlyError,
+  isUnreadableSetting,
+  warningsOnPage,
+  withPageNumbers,
+} from './errors.js';
 import {
   OUTLINE_HINT,
   foundGradient,
@@ -456,28 +462,43 @@ function updateOutdated({ waited = false } = {}) {
 
 /** The settings in the order the core checks them. The page has their limits. */
 const LIMITED_SETTINGS = [
-  textToleranceInput,
-  edgeRadiusInput,
-  maxFailingInput,
-  maxTextShareInput,
+  [textToleranceInput, 'text_tolerance'],
+  [edgeRadiusInput, 'edge_radius'],
+  [maxFailingInput, 'max_failing_pct'],
+  [maxTextShareInput, 'max_text_share'],
 ];
 
-/** The name of the first setting that is out of range, or null. */
-function settingOutOfRange() {
-  const input = LIMITED_SETTINGS.find(
-    ({ validity }) => validity.rangeUnderflow || validity.rangeOverflow,
+/** The name of the first setting in `values` that is out of range, or null. */
+function settingOutOfRange(values) {
+  const found = LIMITED_SETTINGS.find(
+    ([{ min, max }, key]) => values[key] < Number(min) || values[key] > Number(max),
   );
-  return input ? input.labels[0].textContent.trim() : null;
+  return found ? found[0].labels[0].textContent.trim() : null;
+}
+
+/**
+ * The core's message, or plain words when it is the raw one for a number that
+ * does not fit its setting. The raw text goes to the console only.
+ */
+function plainMessage(message, values) {
+  if (!isUnreadableSetting(message)) {
+    return message;
+  }
+  console.warn(message);
+  return `Not checked: ${settingOutOfRange(values) ?? 'a setting'} is out of range.`;
 }
 
 /** Keep why the check of `request` failed, with ids in place of its numbers. */
 function rememberFailure(message, request) {
-  const [, first, second] = /areas (\d+) and (\d+) overlap/i.exec(message) ?? [];
+  const asked = JSON.parse(request.json);
+  const [, ...named] = /areas? (\d+)(?: and (\d+))?/i.exec(message) ?? [];
   state.failure = {
-    message,
+    message: plainMessage(message, asked),
     ids: request.ids,
     kind: failureKind(message),
-    pair: first ? [first, second].map((number) => request.ids[number - 1]) : null,
+    // The ids of the areas the message names.
+    about: named.filter(Boolean).map((number) => request.ids[number - 1]),
+    asked,
     shown: null,
   };
   updateFailureMessage();
@@ -493,7 +514,7 @@ function updateFailureMessage() {
     return;
   }
   const numbers = failure.ids.map((id) => pageNumber(id));
-  if (failure.pair?.some((id) => !areaById(id))) {
+  if (failure.about.some((id) => !areaById(id))) {
     // A deleted area has no number. The check that follows says what is wrong now.
     return;
   }
@@ -507,18 +528,32 @@ function pageNumber(id) {
   return index < 0 ? undefined : index + 1;
 }
 
+/** True while an area and the settings are as they were in the failed check. */
+function isAsAsked(id, { asked, ids }) {
+  const { areas: _, ...settings } = asked;
+  const area = areaById(id);
+  return (
+    canMeasure(area) &&
+    JSON.stringify(requestArea(area)) === JSON.stringify(asked.areas[ids.indexOf(id)]) &&
+    JSON.stringify(analysisSettings()) === JSON.stringify(settings)
+  );
+}
+
 /**
  * What stops the whole check, as the end of "Not checked: ...", or null. Only
  * while it is still so: once it has been put right, the result is only late.
  */
 function whatStopsCheck() {
   const { failure } = state;
-  if (failure?.kind === 'overlap' && stillOverlap(state.areas, failure.pair)) {
-    return `Areas ${failure.pair.map(pageNumber).join(' and ')} overlap.`;
+  if (failure?.kind === 'overlap' && stillOverlap(state.areas, failure.about)) {
+    return `Areas ${failure.about.map(pageNumber).join(' and ')} overlap.`;
   }
   if (failure?.kind === 'setting') {
-    const name = settingOutOfRange();
+    const name = settingOutOfRange(buildRequest());
     return name && `${name} is out of range.`;
+  }
+  if (failure?.kind === 'small' && isAsAsked(failure.about[0], failure)) {
+    return `Area ${pageNumber(failure.about[0])} is too small.`;
   }
   return failure?.kind === 'image' ? 'the image could not be read.' : null;
 }
@@ -535,19 +570,58 @@ function notCheckedReason(area) {
     return 'Not checked: the colour is not valid.';
   }
   const cause = whatStopsCheck();
-  if (cause && state.failure.kind === 'overlap' && !state.failure.pair.includes(area.id)) {
-    return `Not checked while ${cause}`;
+  if (cause && ['overlap', 'small'].includes(state.failure.kind)) {
+    if (!state.failure.about.includes(area.id)) {
+      return `Not checked while ${cause}`;
+    }
+    if (state.failure.kind === 'small') {
+      return 'Not checked: the area is too small.';
+    }
   }
   return cause && `Not checked: ${cause}`;
 }
 
-/** Say that an area's colour has just become invalid, once, as the user types. */
-function announceInvalidColour(areaId, before) {
-  if (!before.has(areaId) && notCheckedReason(areaById(areaId)) !== null) {
-    announce(`${nameOf(areaId)} not checked: the colour is not valid.`, {
-      immediate: true,
-    });
+/** True when an area's reason is about its colour, so it describes the field too. */
+function hasInvalidReason(area) {
+  return state.invalidColours.has(area.id) && notCheckedReason(area) !== null;
+}
+
+/** The text of the overall result, as it is announced. */
+function overallText() {
+  return `${statusBadge.textContent}. ${statusSummary.textContent}`;
+}
+
+/**
+ * The colour field being typed in and the overall result when that began, or
+ * null. Nothing is announced meanwhile: see `finishTyping`.
+ */
+let typing = null;
+
+/** Not by the focus: it has already moved when the field's change is handled. */
+function isTyping() {
+  return typing !== null && typing.input.isConnected;
+}
+
+/**
+ * Announce what typing a colour did, once, when the field is left or its value
+ * is applied: `message`, and the overall result if it is not what it was. A
+ * result that comes after this is announced by the overall result itself.
+ */
+function finishTyping(message = '') {
+  const before = typing?.before ?? overallText();
+  typing = null;
+  const now = overallText();
+  const say = (text) => text && announce(text, { immediate: true });
+  const result = () => {
+    const text = overallText();
+    return text === now && text !== before ? `Result: ${text}` : '';
+  };
+  if (analysisTimer === null && !analysisRunning) {
+    say([message, result()].filter(Boolean).join(' '));
+    return;
   }
+  say(message);
+  whenChecked(() => say(result()));
 }
 
 function statusForArea(area) {
@@ -596,7 +670,10 @@ function reportForDisplay() {
     return {
       ...state.report,
       // The warnings name areas, so they go when one of those has changed.
-      warnings: state.outdated.size > 0 ? [] : state.report.warnings,
+      warnings:
+        state.outdated.size > 0
+          ? []
+          : warningsOnPage(state.report.warnings, state.reportIds.map(pageNumber)),
       status,
       areas: statuses.map((value) => ({ status: value })),
     };
@@ -799,12 +876,8 @@ function scheduleEstimateAnnouncement() {
     estimateAnnounceTimer = null;
     // While a check is due or running, its result may still come.
     const notRun = notRunUnsaid && analysisTimer === null && !analysisRunning;
-    const cause = notRun && whatStopsCheck();
-    const text = [
-      pendingEstimateAnnouncement,
-      notRun && NOT_RUN_SAID,
-      cause && `Not checked: ${cause}`,
-    ]
+    // Not the reason: the alert has already said it.
+    const text = [pendingEstimateAnnouncement, notRun && NOT_RUN_SAID]
       .filter(Boolean)
       .join(' ');
     if (notRun) {
@@ -1818,7 +1891,7 @@ async function findTextClassical() {
     detection = await callCore('proposeAreas', JSON.stringify(options));
   } catch (error) {
     if (state.image === image) {
-      state.error = friendlyError(messageOf(error));
+      state.error = friendlyError(plainMessage(messageOf(error), buildRequest()));
       render();
     }
     return;
@@ -2052,12 +2125,13 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
 /**
  * Let the overall result announce its next change, or not. A result the user's
  * own action loses is announced at once. One that an automatic step loses is
- * kept for the estimate's delayed message, so it is not said over the user.
+ * kept for the estimate's delayed message, so it is not said over the user. One
+ * that changes while a colour is typed waits until the field is left.
  */
 function setStatusVoice(display) {
   const automatic =
     automaticCheck && state.areas.length > 0 && (!display || state.outdated.size > 0);
-  statusRegion.setAttribute('aria-live', automatic ? 'off' : 'polite');
+  statusRegion.setAttribute('aria-live', automatic || isTyping() ? 'off' : 'polite');
   if (display || state.areas.length === 0) {
     notRunUnsaid = false;
   } else if (automatic && statusBadge.dataset.status !== 'none') {
@@ -2424,6 +2498,7 @@ function syncGradientFields(group, area, index) {
   const { direction, fromImage, applied } = area.gradientForm;
   const errors = gradientErrors(area);
   const name = `Area ${index + 1}`;
+  const invalid = hasInvalidReason(area);
   const marker = group.querySelector('[data-role="gradient-from-image"]');
   marker.hidden = !fromImage;
   group.querySelector('[data-field="gradient-direction"]').value = direction;
@@ -2440,9 +2515,11 @@ function syncGradientFields(group, area, index) {
     if (errors[end]) {
       input.setAttribute('aria-invalid', 'true');
     }
+    const reasonId =
+      invalid && !normaliseColour(area.gradientForm[end]) && `area-${area.id}-reason`;
     input.setAttribute(
       'aria-describedby',
-      ['colour-help', fromImage && marker.id, errors[end] && error.id]
+      ['colour-help', fromImage && marker.id, errors[end] && error.id, reasonId]
         .filter(Boolean)
         .join(' '),
     );
@@ -2649,6 +2726,9 @@ function syncList(skipInput) {
       }
       if (hasThinNote) {
         ids.push(thinNote.id);
+      }
+      if (hasInvalidReason(area)) {
+        ids.push(`area-${area.id}-reason`);
       }
       colourInput.setAttribute('aria-describedby', ids.join(' '));
     }
@@ -3267,9 +3347,13 @@ function handleAreaInput(event, commit) {
         target.setAttribute('aria-invalid', 'true');
       }
       automaticCheck = false;
-      const before = state.invalidColours;
       render({ skipInput: commit ? null : target });
-      announceInvalidColour(area.id, before);
+      if (commit) {
+        const kept = hasTextColour(area)
+          ? `Changed back to ${area.colour}.`
+          : 'The text colour is not set.';
+        finishTyping(`${nameOf(area.id)}: the colour is not valid. ${kept}`);
+      }
       return;
     }
     target.removeAttribute('aria-invalid');
@@ -3329,17 +3413,13 @@ function handleGradientInput(target, area, commit) {
   const [, field] = target.dataset.field.split('-');
   const next = editGradient(area, field, target.value, { commit });
   updateArea(next);
-  const before = state.invalidColours;
   render();
-  announceInvalidColour(area.id, before);
   if (next.gradient !== area.gradient) {
     scheduleAnalysis({ immediate: commit });
   }
   if (commit && gradientErrors(next)[field]) {
     const label = endLabel(field, next.gradientForm.direction).toLowerCase();
-    announce(`${nameOf(area.id)} ${label}: ${GRADIENT_COLOUR_ERROR}`, {
-      immediate: true,
-    });
+    finishTyping(`${nameOf(area.id)} ${label}: ${GRADIENT_COLOUR_ERROR}`);
   }
 }
 
@@ -3595,8 +3675,27 @@ areaList.addEventListener('focusin', (event) => {
   }
 });
 
-areaList.addEventListener('input', (event) => handleAreaInput(event, false));
-areaList.addEventListener('change', (event) => handleAreaInput(event, true));
+areaList.addEventListener('input', (event) => {
+  const input = event.target;
+  if (
+    typing?.input !== input &&
+    ['colour', 'gradient-from', 'gradient-to'].includes(input.dataset.field)
+  ) {
+    typing = { input, before: overallText() };
+  }
+  handleAreaInput(event, false);
+});
+areaList.addEventListener('change', (event) => {
+  handleAreaInput(event, true);
+  if (typing) {
+    finishTyping();
+  }
+});
+areaList.addEventListener('focusout', () => {
+  if (typing) {
+    finishTyping();
+  }
+});
 
 for (const input of [
   largeTextInput,
