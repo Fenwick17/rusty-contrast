@@ -496,6 +496,21 @@ Written and committed before the rule was run on any corpus image. Neither the r
 - **Unset colour picker.** While no colour is set the picker shows a crossed swatch, its name ends ", not set", and its value is `#808080`, not white. A native picker fires no event when the picked colour equals its current value, so white, the most common text colour, could not be picked.
 - **Warnings heading** shows only when there is a warning.
 
+## Calmer layout (2026-12-26)
+
+Page only: no measurement, estimate or verdict changed. It replaces the older
+points it disagrees with in "Page layout", "Compact area rows" and "One Find text
+button".
+
+- **Header.** "Find text" is the only filled button once an image is loaded. "Add area" is an outline button.
+- **"More" button.** A disclosure with "Search without the model", "Save areas", "Open areas file" and "Remove model". Escape closes it and returns focus to the button. The areas file dialog also returns focus there. Keyboard help, the colours, the advanced settings and the full report stay in the "More" section at the bottom.
+- **One status line above the image,** with "Large text (3:1)" and "Show failing areas" at its right. The search message keeps its words.
+- **One box replaces the two questions under the image.** "Check the boxes. Add any text that was missed. Delete any box that is not text, or it will count in the result." It shows while there are areas and after every search, also one that finds nothing, because that is when text is most likely missed.
+- **Only the selected area is a card.** The others are one line. The reason for a FAIL shows only for the selected area; the button of a closed row still has it as its description. After a search or a loaded file one area is always open: the first that needs a colour, or the first.
+- **Card order:** row, message, text colour with "Confirm this colour", the estimate note, the outline checkbox, the three figures, "Measurement details", "Position, size and angle", "Gradient colours", then "Estimate colour again" and "Delete". The gradient fields open in their section. The section is not shown while a found gradient is, because that has its own "Set gradient colours" button.
+- **Footer.** The model status, what runs on the device, "Keyboard help", and the button to download or remove the model. A download error is also shown at the top of the page, because the footer can be out of view.
+- **Targets are at least 44 px,** except the resize and rotate handles on the image, which stay at 24 px so they do not cover small text.
+
 ## Page layout (2026-12-12)
 
 - **Image first.** The order is header (image picker), toolbar, image, result, suggestions, areas, then "More". From 901 px wide the image sits beside the results and stays in view while they scroll. A tall image is scaled to the window height.

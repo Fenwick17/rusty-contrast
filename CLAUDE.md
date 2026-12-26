@@ -58,7 +58,7 @@ rule is Adam's pending decision).
 | `crates/contrasty-core/src/` | `color.rs`, `frame.rs`, `contrast.rs`, `flat.rs`, `bands.rs`, `regions.rs`, `palette.rs`, `detect.rs` (classical text proposals), `text_model.rs` (DBNet post-process), `text_colour.rs` (colour estimator), `text_finder.rs` (finds all of the text, including gradients), `pixel_grid.rs` (its helpers), `rotated.rs` (turned areas), `memory.rs` (answers kept between checks), `report.rs`, `heatmap.rs`, `test_letters.rs` (test-only glyphs) |
 | `crates/contrasty-wasm/` | JS exports: `analyse_flat`, `dominant_colours`, `propose_areas`, `detector_input_size`, `prepare_detector_input`, `detector_boxes`, `estimate_text_colour`, `estimate_area_colour` (used for turned areas), `parse_colour` |
 | `crates/contrasty-cli/` | binary and integration tests, including the colour parity and truth tests in `tests/colour_method_c.rs`, the angle-0 parity tests in `tests/rotation_parity.rs` and the model-box fixture `tests/fixtures/colour-method-c-boxes.json`; `examples/` holds `cargo fixtures` and `cargo visual` |
-| `web/` | `index.html`, `main.js`, `state.js`, `results.js`, `gradient.js` (typed gradients: wording and state), `canvas.js`, `areas-file.js`, `find-text.js`, `errors.js`, `core-worker.js` and `core-client.js` (all WASM calls run in this worker), `detector*.js`, `serve.mjs` (dev and `dist/` server), `models/` (committed PP-OCRv6 tiny model and licence), `vendor/` (gitignored, copied by xtask), `third-party/` (runtime licence), `tests/` (Playwright specs and `tests/unit/` for `node --test`) |
+| `web/` | `index.html`, `main.js`, `state.js`, `results.js`, `gradient.js` (typed gradients: wording and state), `canvas.js`, `areas-file.js`, `find-text.js`, `more-menu.js` (the More button), `errors.js`, `core-worker.js` and `core-client.js` (all WASM calls run in this worker), `detector*.js`, `serve.mjs` (dev and `dist/` server), `models/` (committed PP-OCRv6 tiny model and licence), `vendor/` (gitignored, copied by xtask), `third-party/` (runtime licence), `tests/` (Playwright specs and `tests/unit/` for `node --test`) |
 | `tests/corpus/real/` | 17 of Adam's own images with `.areas.json` boxes; 42 labelled text lines |
 | `tests/corpus/colours.toml` | truth text fill colours (eyedropper-sampled, a few units off) |
 | `tests/corpus/corpus.toml` | tags per image and `scene_text` (true only if the photo itself contains real text such as signs) |
@@ -88,7 +88,7 @@ How bad a mistake is, worst first:
 
 1. **Detection.** One "Find text" button always runs the model, and found lines
    become areas at once (overlapping ones are skipped and counted). The classical
-   detector is "Search without the model" under More, "Flat graphics". The
+   detector is "Search without the model" in the More menu. The
    classical flat-versus-photo check (`palette.flat_graphic`, top-16 colours
    cover at least 70%) classes every real photo in the corpus as flat, so it
    cannot route photos. Fixing the gate (slice 5c.2-2d) was never done.
@@ -123,8 +123,9 @@ How bad a mistake is, worst first:
    pass. Hand-drawn areas start with no colour and auto-estimate after a 600 ms
    settle; typed colours are never replaced automatically. Overlapping areas are
    rejected with "Areas X and Y overlap...". "No text found" is never a pass.
-   After every search the page shows "Is any text missing?" with an "Add missing
-   text" button.
+   After every search, and while there are areas, one box asks the user to check the boxes,
+   with an "Add missing text" button. Only the selected area is open as a card
+   (`docs/DECISIONS.md` "Calmer layout").
 6. **Outlined text.** The user ticks "This text has an outline, shadow or glow"
    on an area (`outlined` in code and files covers all three). It then never fails. It
    passes only in a typed or confirmed colour (not a suggestion) that passes at every distance from the
@@ -222,7 +223,7 @@ Corpus: 17 images, 42 labelled lines. "Correct" means every RGB channel within 1
 
 **Near-invisible text (accepted detection gap).** Text that blends into the picture
 can be missed by the model. This is accepted as long as the page prompts the user to add
-the box ("Is any text missing?" and "Add missing text" after every search). Do not start
+the box ("Add any text that was missed" and "Add missing text" after every search). Do not start
 detector work for it unless that prompt is removed or a real image shows it failing.
 
 **Box sensitivity (known safety hole).** Moving the box a few percent can flip

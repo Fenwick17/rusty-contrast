@@ -21,9 +21,9 @@ those disagree, `docs/DECISIONS.md` wins.
   suggestions with the note pointing to the explicit model button, suggestions
   shown with both High and Low confidence, no suggestions, and the photographic
   warning;
-- the areas file controls (Save areas and the Load areas file input) and the
+- the areas file controls (Save areas and Open areas file, in the More menu) and the
   load confirmation dialog;
-- the text detection model panel: idle, the download dialog open, downloading
+- the text detection model controls: idle, the download dialog open, downloading
   with the progress element, ready, and the hash-mismatch error state;
 - the find-text model flow: the inline photo prompt with its download button,
   the explicit model prompt, the running state with Cancel detection, model
@@ -102,7 +102,7 @@ The Playwright suite in `web/tests/` also covers:
   overlap; cancel and a second press are handled; no text found never claims a pass;
   missing files reset the panel; unsupported browsers show the reason and the
   manual fallback; a worker failure and an image too small are reported; Save
-  areas and Load areas round-trip a not-set colour; the final message is
+  areas and Open areas file round-trip a not-set colour; the final message is
   announced once; and focus is not lost to the page body after cancel. States that are hard to reach with the real model use a test-only
   stub of `./detector.js` served through `page.route`;
 - the estimated-colour states (`web/tests/estimate-ui.spec.js`): a High
@@ -157,7 +157,7 @@ checked by the implementation, **M** = left for the manual audit.
 | 2.1.1 Keyboard | A | Every action has a keyboard path: tab through real buttons and inputs; each area box is focusable with a roving tabindex; plain or Ctrl+arrow moves by the step size, Shift+arrow resizes from the top-left, Shift+Alt+arrow resizes from the bottom-right, and Delete/Backspace removes the area and returns focus to Add area. The Add area button creates an area without dragging. Find text, Add missing text and Search without the model are real buttons, and each area row is a button that opens or closes its details. Low-confidence colour suggestions are real buttons in the tab order; Enter chooses one and moves focus to the colour input. Cancel detection stops a search. Save areas is a button, Load areas is a labelled file input, and the load confirmation is a native `<dialog>` with ordinary buttons, Escape to cancel and focus returned to the file input. The text detection model panel has Download, Remove and Cancel buttons and a native `<dialog>` with ordinary buttons; the progress element is labelled and its value is exposed as text. | A |
 | 2.1.2 No Keyboard Trap | A | The keyboard-only test tabs from the file input through the settings and area controls to the result; no control traps focus. | A |
 | 2.3.3 Animation from Interactions | AAA (targeted as good practice) | There are no non-essential animations; `prefers-reduced-motion: reduce` removes transitions and scroll animation. | D, M |
-| 2.4.3 Focus Order | A | Focus follows the source order described above. The selected area's box on the canvas is the only box with `tabindex="0"`; the others are reached by selecting them in the areas list or by clicking them. After a delete, focus always returns to the Add area button. Choosing a low-confidence colour suggestion moves focus to that area's colour input. Opening the load confirmation moves focus to its heading; closing it returns focus to the Load areas input. Opening the model download confirmation moves focus to its heading; closing it returns focus to the button that opened it (Find text or the button under More), and so does cancelling a download. Starting a model run moves focus to Cancel detection; cancelling, an error or a search that adds nothing returns focus to Find text, and a search that adds areas moves focus to the Result heading. | A |
+| 2.4.3 Focus Order | A | Focus follows the source order described above. The selected area's box on the canvas is the only box with `tabindex="0"`; the others are reached by selecting them in the areas list or by clicking them. After a delete, focus always returns to the Add area button. Choosing a low-confidence colour suggestion moves focus to that area's colour input. Opening the load confirmation moves focus to its heading; closing it returns focus to the More button. Opening the model download confirmation moves focus to its heading; closing it returns focus to the button that opened it (Find text or the button in the footer), and so does cancelling a download. Starting a model run moves focus to Cancel detection; cancelling, an error or a search that adds nothing returns focus to Find text, and a search that adds areas moves focus to the Result heading. | A |
 | 2.4.7 Focus Visible | AA | Every interactive element, including the focusable area boxes, gets a two-tone outline plus outer halo on `:focus`/`:focus-visible`. | A |
 | 2.4.11 Focus Not Obscured (Minimum) | AA | Focus rings use an offset and outer halo; no sticky overlay covers the focused control. The area boxes sit above the canvas and their rings are not clipped by the stage. | D, M |
 | 2.5.7 Dragging Movements | AA | Drawing, moving and resizing have non-drag alternatives: the Add area button, number inputs, arrow-key movement and Shift/Shift+Alt arrow-key resizing. | A, M |
@@ -224,10 +224,9 @@ checked by the implementation, **M** = left for the manual audit.
   "Found 5 lines of text. 4 have an estimated colour. 1 needs a text colour.",
   is written once to the polite live region under the toolbar. Focus moves to
   the Result heading, or back to Find text when nothing was added. The first
-  area that needs a colour is open. After a search, "Is any text missing?" shows
-  under the image with an Add missing text button. While a found box is left,
-  "Is any box not text?" follows and asks the user to delete such a box. It has
-  no controls, so no focus is lost when it goes. Neither is announced. While
+  area that needs a colour is open, or else the first one found. After a search, or
+  while there are areas, a box under the image asks the user to check the boxes,
+  with an Add missing text button. It is not announced. While
   any colour is estimated, a note under the list says "Estimated colours can be wrong,
   especially for outlined or shadowed text. Check them."
 - **Gradient text and unconfirmed results** (`web/results.js`): the colours of
@@ -291,8 +290,8 @@ checked by the implementation, **M** = left for the manual audit.
   the known shapes into plain-language instructions. Unknown errors pass
   through unchanged.
 - **Areas file** (`web/areas-file.js`, `web/main.js`): Save areas downloads a
-  small JSON file with a `Blob` and an object URL; Load areas is a labelled file
-  input. The file holds the image name and size, the integer area boxes and the
+  small JSON file with a `Blob` and an object URL; Open areas file is a labelled
+  file input. Both are in the More menu. The file holds the image name and size, the integer area boxes and the
   analysis settings, never image pixels. Loading validates the JSON, the schema
   version, the image size, every box's bounds and every colour (through the core
   parser exported as WASM `parse_colour`). A rejection uses the existing
@@ -300,17 +299,22 @@ checked by the implementation, **M** = left for the manual audit.
   `<dialog>` with a heading, a description and Replace/Cancel buttons; focus
   moves to the heading, Escape cancels, and focus returns to the file input.
   Saving and a confirmed load announce through `#area-announcements`.
-- **Text detection model panel** (`web/detector-ui.js`): the status is a polite
+- **More menu** (`web/more-menu.js`): a disclosure, not an ARIA menu, because it
+  holds a file input and help text. The button has `aria-expanded`; Escape closes
+  the panel and returns focus to the button, an action closes it with focus on
+  the button, and a click or Tab elsewhere closes it without moving focus.
+- **Text detection model** (`web/detector-ui.js`): the status, in the footer, is a polite
   `role="status"` live region. It is rewritten on state changes and at 0, 25,
   50, 75 and 100 percent, so a progress tick does not announce on every chunk.
   The `<progress>` element has a visible label and an `aria-describedby` value
   text that updates on every tick. "Download text detection model" opens a
   native `<dialog>` with a heading, a plain-language description and
   Download/Cancel buttons; focus moves to the heading and returns to the
-  invoking button on close. While downloading, the panel shows the progress
+  invoking button on close. While downloading, the toolbar shows the progress
   element and a Cancel download button; cancel returns focus to the download
-  button and announces that nothing was stored. "Remove downloaded model" is
-  enabled only when the model is ready. The panel never claims a compressed
+  button and announces that nothing was stored. "Remove model", in the
+  footer and the More menu, works only when the model is ready. A download error is
+  also shown at the top of the page, as plain text that is not a second live region. The page never claims a compressed
   size it cannot know: it shows the raw total computed from the manifest and
   says "usually about 4 MB with compression".
 - **Fail reasons and confirming a colour** (`web/explain.js`, `web/results.js`): the reason
@@ -344,7 +348,7 @@ before making any conformance statement.
   step size, and delete with Delete and Backspace. Confirm focus returns to the
   Add area button after every delete and that the announcement fires once after
   a burst of key presses.
-- Open Text detection model under More and Tab into it. Open the download dialog with Enter,
+- Tab to Download text detection model in the footer. Open the download dialog with Enter,
   confirm with Download, and cancel a download with the Cancel download button.
   Confirm focus moves to the dialog heading on open, returns to the invoking
   button on close, and returns to the download button after a cancel.
@@ -357,16 +361,17 @@ before making any conformance statement.
   Check it." marker disappears; clear it and confirm the line is UNVERIFIED.
 - Press Find text again and confirm nothing is added and the message says so.
   Press Add missing text and move the new box with the arrow keys.
-- Read on from the image after a search. Confirm "Is any box not text? The search
-  can also box things in the picture that are not text. Delete any box that is
-  not text, or it will count in the result." is read after "Is any text
-  missing?", then delete every box. Confirm the question goes
-  and focus is on Add area.
+- Read on from the image after a search. Confirm "Check the boxes. Add any
+  text that was missed. Delete any box that is not text, or it will count in the
+  result." is read, then delete every box. Confirm focus is on Add area.
+- Open More with Enter. Confirm it is read as expanded, that each action and its
+  help are read, and that Escape closes it with focus on More. Open an areas file
+  and cancel the dialog; confirm focus is on More.
 
 - Rotated areas: focus an area box and press `]`, `[`, Shift+`]` and
   Shift+`[`. Confirm the box turns by 1 and 15 degrees, focus stays on the box,
   and the arrow keys still move it left, right, up and down on screen. Open
-  Position and size, type an angle, and confirm focus stays in the field; type
+  Position, size and angle, type an angle, and confirm focus stays in the field; type
   200 and leave the field, and confirm the error is shown and the box does not
   turn. Confirm a turned box's focus ring is visible.
 
@@ -382,7 +387,7 @@ before making any conformance statement.
 - An overlap or invalid value announces immediately through the alert role.
 - Navigate the areas list and the failing-regions table: captions, column
   headers, rows and the selected state must be understandable.
-- With Text detection model under More closed, confirm the toolbar status live region announces
+- Confirm the status live region in the footer announces
   "not downloaded", the download milestones, "ready" and errors once each, and
   that the progress element's label and value text are read.
 - On a photo, confirm the inline prompt is read once, the run announces
