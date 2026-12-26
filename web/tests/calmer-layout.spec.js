@@ -187,6 +187,21 @@ test('only the selected area is a card, and the others are one line', async ({ p
   expect((await right.boundingBox()).height).toBeLessThanOrEqual(64);
 });
 
+test('a badge is only its word, with no icon', async ({ page }) => {
+  await page.goto('/');
+  const overall = page.locator('#status-badge');
+  await expect(overall).toHaveText('NOT RUN');
+  const { left, right } = await addLeftAndRight(page);
+  await expect(left.locator('.badge')).toHaveText('PASS');
+  await expect(right.locator('.badge')).toHaveText('FAIL');
+  await expect(overall).toHaveText('FAIL');
+  await right.locator('[data-field="outlined"]').check();
+  await expect(right.locator('.badge')).toHaveText('CAN’T CONFIRM');
+  await right.locator('[data-field="colour"]').fill('');
+  await expect(right.locator('.badge')).toHaveText('UNVERIFIED');
+  await expect(page.locator('.badge *')).toHaveCount(0);
+});
+
 test('a found line is open after a search, also when every colour was estimated', async ({
   page,
 }) => {

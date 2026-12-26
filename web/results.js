@@ -25,14 +25,6 @@ import {
 import { canSwapGradient, gradientPrompt, partOfGradientNote } from './gradient.js';
 import { canMeasure, hasColourSuggestions } from './state.js';
 
-const STATUS_ICON = {
-  pass: '✓',
-  fail: '✕',
-  unverified: '?',
-  unconfirmed: '?',
-  none: '—',
-};
-
 const STATUS_TEXT = {
   pass: 'PASS',
   fail: 'FAIL',
@@ -47,21 +39,10 @@ function badgeStatus(status) {
   return KNOWN_STATUSES.has(status) ? status : 'none';
 }
 
-/** Build a status badge with an icon and text, so colour is never the only cue. */
+/** Build a status badge. It holds the word, so colour is never the only cue. */
 export function createBadge(status) {
-  const kind = badgeStatus(status);
   const badge = document.createElement('span');
-  badge.className = `badge ${kind}`;
-
-  const icon = document.createElement('span');
-  icon.className = 'badge-icon';
-  icon.setAttribute('aria-hidden', 'true');
-  icon.textContent = STATUS_ICON[kind];
-
-  const label = document.createElement('span');
-  label.textContent = STATUS_TEXT[kind];
-
-  badge.append(icon, label);
+  setBadge(badge, status);
   return badge;
 }
 
@@ -89,14 +70,7 @@ function setBadge(badge, status) {
   }
   badge.dataset.status = kind;
   badge.className = `badge ${kind}`;
-  badge.replaceChildren();
-  const icon = document.createElement('span');
-  icon.className = 'badge-icon';
-  icon.setAttribute('aria-hidden', 'true');
-  icon.textContent = STATUS_ICON[kind];
-  const label = document.createElement('span');
-  label.textContent = STATUS_TEXT[kind];
-  badge.append(icon, label);
+  badge.textContent = STATUS_TEXT[kind];
 }
 
 /**

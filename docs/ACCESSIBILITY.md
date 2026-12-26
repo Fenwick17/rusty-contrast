@@ -329,7 +329,7 @@ checked by the implementation, **M** = left for the manual audit.
 - **Text-share reason** (`textShareReason` in `web/explain.js`): a typed colour that covers
   more of the box than the limit gets its reason in the same paragraph under the row, read as
   the row button's description, never in its name. It is two short sentences, why and what to
-  do, next to the "CAN’T CONFIRM" badge (icon and words). The row's gaps are 0.5rem at 480 px and
+  do, next to the "CAN’T CONFIRM" badge. The row's gaps are 0.5rem at 480 px and
   below so it fits at 320 px in wide fonts. Every measured result that cannot be confirmed uses
   CAN’T CONFIRM, also in the overall badge, the summary and the canvas label; UNVERIFIED is kept
   for an area whose colour is not set, so the two states never share a word.
@@ -477,7 +477,7 @@ before making any conformance statement.
 ### Light and dark themes
 
 - Visually confirm the two-tone box outlines and handle buttons on both light and
-  dark images, and that badges keep their icon + text distinction.
+  dark images, and that badges keep their words.
 
 ### Reduced motion
 
