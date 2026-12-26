@@ -456,6 +456,15 @@ These are standing product constraints. They apply to every slice, not only the 
 - **No core change.** This slice changes only the web modules, tests and docs. `framecheck-core` and `framecheck-wasm` are unchanged, so no mutation run is required. The estimator, its constants and the analysis are unchanged.
 - **Tests.** `web/tests/low-confidence-suggestions.spec.js` draws the checked-in model boxes for `photo-text-black.jpg` line 1 and `photo-contrast-small.jpg` line 1 and checks the candidates against the truth in `tests/corpus/colours.toml` and the rank table in `docs/DETECTOR-EVAL.md`: a suggestion within 16 per channel of `#0a0a0a`; two suggestions with one within 16 of `#fffdff`; choosing one sets the colour, shows the note, moves focus and announces it; a typed colour survives a box move and the explicit button and hides the suggestions; High and None show none; the keyboard path works; the areas file round-trips `colour_suggested`; the model summary counts possible colours; and axe runs with the suggestions visible. `web/tests/unit/areas-file.test.js` covers the additive marker, and `web/tests/estimate-crop.spec.js` now reads its line count from the checked-in model-box fixture instead of a hard-coded number.
 
+## The other possible colour after a High estimate (2026-12-26)
+
+- **What.** A High estimate can be wrong, so its area shows one small button under the colour, "Not right? Try #rrggbb", when the estimate has another candidate. The page only; core and the WASM exports are unchanged.
+- **Which colour.** The best candidate that is not the estimated colour itself (more than 12 levels away in some channel, the core's own limit). This is nearly always the second candidate. The finder's colour is not always the first one: on `photo-text-cyan.jpg` line 1 it is the second, and the first, a cloud colour, is the other possibility.
+- **Choosing it** does what choosing a Low option does: the colour is set and marked as suggested, the focus moves to the colour field, the choice is announced at once and the area is checked again. The rules are those of a Low suggestion: no pass on text marked as outlined, and an area that is not marked is measured in the colour as given.
+- **Going back.** The button then offers the first colour. That makes it an estimate again, not a suggestion, so two clicks cannot take away the checks of an estimate.
+- **One note for both.** "Chosen from a suggestion. Check it." replaces "Chosen from a low-confidence suggestion. Check it." The areas file does not say which kind it was, so the old words would be wrong after loading.
+- **When it goes.** Typing, picking, confirming or clearing the colour removes it. So does moving the box after a choice: the first estimate was for the old box. It is not saved, not announced by itself, and not shown beside the two colours of a gradient, whose second candidate is often its other end.
+
 ## Same colour across lines (pre-registered 2026-12-12)
 
 Written and committed before the rule was run on any corpus image. Neither the rule, the threshold nor the success conditions may change after the results are seen.

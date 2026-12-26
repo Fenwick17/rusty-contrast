@@ -14,7 +14,7 @@
 //   before      the one colour the area had, to go back to
 //   box         where the area was when it had that colour
 
-import { hasTypedGradient, normaliseColour } from './state.js';
+import { hasTypedGradient, normaliseColour, sameColour } from './state.js';
 
 /** The directions, as the core names them, with where the two colours are. */
 export const GRADIENT_DIRECTIONS = Object.freeze([
@@ -31,9 +31,6 @@ export const GRADIENT_COLOURS_NOTE =
   'Use the colours you can see at the edges of the letters in the image, not the colours from your design file.';
 
 export const GRADIENT_COLOUR_ERROR = 'Enter a hex colour, such as #ffcc00.';
-
-/** How far a channel can be off and still be the same colour, as in the core. */
-const SAME_COLOUR = 12;
 
 const ENDS = ['from', 'to'];
 
@@ -226,6 +223,10 @@ export function leaveGradient(area) {
     ...before,
     // The note for thin text is about one box.
     thinText: (before ?? area).thinText === true && !movedWithGradient(area),
+    // So is the estimate that a chosen suggestion can go back to.
+    ...(before?.colourSuggested && movedWithGradient(area)
+      ? { colourCandidates: [] }
+      : {}),
     gradient: null,
     gradientForm: null,
     oneColour: true,
@@ -251,15 +252,6 @@ export function canSwapGradient(area, areaResult) {
     ['from', 'to', 'direction'].every(
       (key) => areaResult.gradient?.[key] === area.gradient[key],
     )
-  );
-}
-
-function sameColour(a, b) {
-  return [1, 3, 5].every(
-    (at) =>
-      Math.abs(
-        Number.parseInt(a.slice(at, at + 2), 16) - Number.parseInt(b.slice(at, at + 2), 16),
-      ) <= SAME_COLOUR,
   );
 }
 

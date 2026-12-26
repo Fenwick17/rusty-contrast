@@ -118,7 +118,8 @@ How bad a mistake is, worst first:
 5. **UI behaviour.** High pre-fills the area colour with "Estimated from the
    image. Check it." Low shows a group "Possible text colours (low confidence)"
    with up to two buttons ("Option 1", "Option 2"); choosing one sets
-   the colour with "Chosen from a low-confidence suggestion. Check it." None leaves
+   the colour with "Chosen from a suggestion. Check it." High with another candidate shows
+   "Not right? Try #rrggbb", which swaps to it and back (`docs/DECISIONS.md` "The other possible colour"). None leaves
    the colour not set. An area with no colour is UNVERIFIED and never counts as a
    pass. Hand-drawn areas start with no colour and auto-estimate after a 600 ms
    settle; typed colours are never replaced automatically. Overlapping areas are
@@ -283,8 +284,8 @@ margin in `contrasty-core` once Adam has tested real images.
    shadow, game art). Issues found this way are the work queue. Start from a
    reproduced real failure, not from a new method idea.
 2. Adopt the 3x margin (above).
-3. Slice 7c: always show the "other possibility" after any estimate, including
-   High, so a wrong confident colour is one click from fixed.
+3. Done 2026-12-26: the "other possibility" after a High estimate (`docs/DECISIONS.md` "The other possible
+   colour after a High estimate").
 4. Done 2026-12-26: an area that is "Not run" says why (`docs/DECISIONS.md` "Why an area is "Not run"").
 5. Detection gaps: very low-contrast text the model does not see
    (`photo-contrast-1.jpg`: recoloured red, the same large letters are found in full, so size is

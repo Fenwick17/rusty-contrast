@@ -698,6 +698,49 @@ export function hasColourSuggestions(area) {
   );
 }
 
+/** How far a channel can be off and still be the same colour, as in the core. */
+const SAME_COLOUR = 12;
+
+/** True when two `#rrggbb` colours are close enough to count as the same. */
+export function sameColour(a, b) {
+  return [1, 3, 5].every(
+    (at) =>
+      Math.abs(
+        Number.parseInt(a.slice(at, at + 2), 16) - Number.parseInt(b.slice(at, at + 2), 16),
+      ) <= SAME_COLOUR,
+  );
+}
+
+/**
+ * The colours to keep on an area after an estimate, for the page to offer.
+ *
+ * A Low estimate keeps all of its candidates. A High one keeps the best
+ * candidate that is not the estimated colour itself: the finder's colour can
+ * differ from every candidate, or be the second one.
+ */
+export function offeredColours(estimate) {
+  const colours = (Array.isArray(estimate?.candidates) ? estimate.candidates : [])
+    .map((candidate) => candidate?.colour)
+    .filter((colour) => typeof colour === 'string' && colour !== '');
+  if (estimate?.confidence === 'low') {
+    return colours;
+  }
+  if (estimate?.confidence !== 'high' || typeof estimate.colour !== 'string') {
+    return [];
+  }
+  return colours.filter((colour) => !sameColour(colour, estimate.colour)).slice(0, 1);
+}
+
+/**
+ * The colour "Not right? Try #xxxxxx" offers, or null: the other candidate of a
+ * High estimate, or that estimate once the other candidate was chosen.
+ */
+export function otherPossibility(area) {
+  return hasTextColour(area) && (area.colourEstimated || area.colourSuggested)
+    ? (area.colourCandidates?.[0] ?? null)
+    : null;
+}
+
 /** Return the next unused area id. */
 export function nextAreaId(areas) {
   return areas.reduce((max, area) => Math.max(max, area.id), 0) + 1;
