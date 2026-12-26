@@ -50,7 +50,13 @@ import {
   swapGradient,
   usesGradient,
 } from './gradient.js';
-import { foundMessage, freeRect, overlapFor, splitFound } from './find-text.js';
+import {
+  foundMessage,
+  freeRect,
+  mostUrgent,
+  overlapFor,
+  splitFound,
+} from './find-text.js';
 import {
   createBadge,
   renderAreaFigures,
@@ -347,6 +353,9 @@ function applyLoadedAreas(result) {
   rebuildList();
   render();
   scheduleAnalysis({ immediate: true });
+  if (state.areas.length > 0) {
+    openMostUrgent(state.areas.map((area) => area.id));
+  }
   const count = state.areas.length;
   announce(`Loaded ${count} area${count === 1 ? '' : 's'}`, { immediate: true });
 }
@@ -496,6 +505,35 @@ function openFirstUnset(ids) {
   const unset = added.find((area) => !hasTextColour(area));
   state.selectedId = (unset ?? added[0])?.id ?? state.selectedId;
   state.rowClosed = false;
+}
+
+/**
+ * When the check that is due has finished, open the area among `ids` that most
+ * needs attention. Nothing happens once the user has opened, closed, changed or
+ * moved to an area, so the card in use never goes. The focus is not moved.
+ */
+function openMostUrgent(ids) {
+  const { areas, selectedId } = state;
+  whenChecked(() => {
+    const active = document.activeElement;
+    if (
+      state.areas !== areas ||
+      state.selectedId !== selectedId ||
+      state.rowClosed ||
+      state.dragging ||
+      state.stale ||
+      !state.report ||
+      areaList.contains(active) ||
+      areaBoxes.contains(active)
+    ) {
+      return;
+    }
+    const statuses = reportForDisplay().areas;
+    const added = areas
+      .map(({ id }, index) => ({ id, status: statuses[index].status }))
+      .filter(({ id }) => ids.includes(id));
+    selectArea(added[mostUrgent(added.map(({ status }) => status))].id);
+  });
 }
 
 /** The step size in image pixels from the labelled select (1, 10 or 50). */
@@ -1548,6 +1586,9 @@ function addFoundLines(lines, warnings = []) {
   state.searched = true;
   render();
   scheduleAnalysis();
+  if (ids.length > 0) {
+    openMostUrgent(ids);
+  }
   findTextModelDownload.hidden = true;
   findTextModelCancel.hidden = true;
   showFindTextModelPrompt(

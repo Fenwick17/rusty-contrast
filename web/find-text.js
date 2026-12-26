@@ -54,6 +54,23 @@ export function splitFound(found, existing) {
   return { add, skipped };
 }
 
+/** The results that need attention, the most urgent first. */
+const ATTENTION_ORDER = ['fail', 'unconfirmed', 'unverified'];
+
+/**
+ * The place of the area that most needs attention: the first fail, then the
+ * first that cannot be confirmed, then the first with no result, then the first.
+ */
+export function mostUrgent(statuses) {
+  for (const status of ATTENTION_ORDER) {
+    const index = statuses.indexOf(status);
+    if (index >= 0) {
+      return index;
+    }
+  }
+  return 0;
+}
+
 /** The result of a search, in plain words. */
 export function foundMessage({ estimated, unset, skipped }) {
   const total = estimated + unset + skipped;

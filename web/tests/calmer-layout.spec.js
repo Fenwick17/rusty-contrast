@@ -297,3 +297,113 @@ for (const media of [
     await expectNoViolations(page);
   });
 }
+
+// Three lines of bars on white. By hand, from the WCAG 2.x formula:
+//   #000000 on #ffffff: (1 + 0.05) / (0 + 0.05) = 21:1, a PASS.
+//   #c8c8c8 on #ffffff: 200 / 255 = 0.7843, and ((0.7843 + 0.055) / 1.055) ^ 2.4
+//   = 0.5776, so 1.05 / 0.6276 = 1.67:1, a FAIL. The same colour on text marked
+//   as outlined never fails, so it is CAN'T CONFIRM (docs/OUTLINE-DESIGN.md).
+const BLACK_LINE = { x: 20, y: 20, width: 160, height: 60, colour: '#000000' };
+const GREY_LINE = { x: 20, y: 120, width: 160, height: 60, colour: '#c8c8c8' };
+const OUTLINED_LINE = { x: 20, y: 220, width: 160, height: 60, colour: '#c8c8c8', outlined: true };
+
+async function loadThreeLines(page) {
+  await page.goto('/');
+  const url = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 200;
+    canvas.height = 300;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, 200, 300);
+    for (const [top, colour] of [[30, '#000000'], [130, '#c8c8c8'], [230, '#c8c8c8']]) {
+      context.fillStyle = colour;
+      for (let x = 30; x < 170; x += 30) {
+        context.fillRect(x, top, 8, 40);
+      }
+    }
+    return canvas.toDataURL('image/png');
+  });
+  await page.setInputFiles('#file', {
+    name: 'lines.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(url.split(',')[1], 'base64'),
+  });
+  await expect(page.locator('#image-status')).toContainText('Loaded 200x300');
+  await expect(page.getByRole('button', { name: 'Find text', exact: true })).toBeEnabled();
+}
+
+async function chooseAreasFile(page, areas) {
+  await page.setInputFiles('#load-areas', {
+    name: 'lines.areas.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(
+      JSON.stringify({
+        schema_version: 1,
+        image: { name: 'lines.png', width: 200, height: 300 },
+        areas,
+        settings: { threshold: 4.5 },
+      }),
+    ),
+  });
+  await expect(page.getByRole('dialog')).toBeVisible();
+}
+
+const openRows = (page) => page.locator('.area-select[aria-expanded="true"] .area-number');
+
+for (const { name, areas, badges, open } of [
+  {
+    name: 'a FAIL comes before CAN\u2019T CONFIRM and PASS',
+    areas: [BLACK_LINE, OUTLINED_LINE, GREY_LINE],
+    badges: [/PASS/, /CONFIRM/, /FAIL/],
+    open: 'Area 3',
+  },
+  {
+    name: 'CAN\u2019T CONFIRM comes before PASS',
+    areas: [BLACK_LINE, OUTLINED_LINE],
+    badges: [/PASS/, /CONFIRM/],
+    open: 'Area 2',
+  },
+  {
+    name: 'the first opens when all pass',
+    // The black line as two boxes that only touch.
+    areas: [
+      { ...BLACK_LINE, width: 80 },
+      { ...BLACK_LINE, x: 100, width: 80 },
+    ],
+    badges: [/PASS/, /PASS/],
+    open: 'Area 1',
+  },
+]) {
+  test(`after a file is loaded, ${name}`, async ({ page }) => {
+    await loadThreeLines(page);
+    await chooseAreasFile(page, areas);
+    await page.getByRole('button', { name: 'Replace areas' }).click();
+    await expect(page.locator('.area-select .badge')).toHaveText(badges);
+    await expect(openRows(page)).toHaveText([open]);
+    await expect(more(page)).toBeFocused();
+    await expect(page.locator('#area-announcements')).toHaveText(/^Loaded/);
+  });
+}
+
+test('after a search, the line that fails is open', async ({ page }) => {
+  await useStubDetector(page, { status: 'ready', boxes: [BLACK_LINE, GREY_LINE] });
+  await loadThreeLines(page);
+  await findText(page);
+  await expect(page.locator('.area-select .badge')).toHaveText([/PASS/, /FAIL/]);
+  await expect(openRows(page)).toHaveText(['Area 2']);
+  await expect(page.locator('#result-heading')).toBeFocused();
+});
+
+test('an area the user opens before the check ends stays open', async ({ page }) => {
+  await loadThreeLines(page);
+  await chooseAreasFile(page, [BLACK_LINE, OUTLINED_LINE, GREY_LINE]);
+  // In one task, so the check cannot finish in between.
+  await page.evaluate(() => {
+    document.querySelector('#load-confirm-replace').click();
+    document.querySelectorAll('.area-select')[1].click();
+  });
+  await expect(page.locator('.area-select .badge')).toHaveText([/PASS/, /CONFIRM/, /FAIL/]);
+  await waitForChecks(page);
+  await expect(openRows(page)).toHaveText(['Area 2']);
+});

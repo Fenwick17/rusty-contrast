@@ -82,7 +82,9 @@ test('a low-confidence colour is offered, not measured', async ({ page }) => {
   await expect
     .poll(async () => (await readReport(page)).areas.length)
     .toBe(1);
-  const unset = page.locator('#area-list > li.selected');
+  // The other line cannot be confirmed, which needs attention first, so it opens.
+  await expect(page.locator('#area-list > li.selected .badge')).toContainText('CONFIRM');
+  const unset = page.locator('#area-list > li:not(.selected)');
   await expect(unset.locator('.badge')).toContainText('UNVERIFIED');
   await expect(unset.locator('[data-field="colour"]')).toHaveValue('');
   await expect(unset.locator('.colour-suggestion')).toHaveCount(1);

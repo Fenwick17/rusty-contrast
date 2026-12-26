@@ -224,7 +224,9 @@ checked by the implementation, **M** = left for the manual audit.
   "Found 5 lines of text. 4 have an estimated colour. 1 needs a text colour.",
   is written once to the polite live region under the toolbar. Focus moves to
   the Result heading, or back to Find text when nothing was added. The first
-  area that needs a colour is open, or else the first one found. After a search, or
+  area that needs a colour is open until the check ends; then the one that most needs
+  attention is, unless the user has opened, changed or moved to an area. This moves no focus and
+  is not announced. After a search, or
   while there are areas, a box under the image asks the user to check the boxes,
   with an Add missing text button. It is not announced. While
   any colour is estimated, a note under the list says "Estimated colours can be wrong,
@@ -403,7 +405,7 @@ before making any conformance statement.
   marker announcement is read once and does not move focus.
 
 - Focus an area box with Keyboard help closed and confirm its short keyboard
-  description is read. Confirm each section under More announces whether it is
+  description is read. Confirm each section under Help and notes announces whether it is
   expanded or collapsed.
 
 - Move through the area rows. Confirm each reads its number, ratio and status, and
