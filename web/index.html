@@ -587,24 +587,6 @@
         display: none;
       }
 
-      #stale-note {
-        background: var(--surface);
-        color: var(--fail-text);
-        font-weight: 600;
-        margin: 0;
-        padding: 0.25rem 0;
-      }
-
-      #results-panel.stale {
-        opacity: 0.85;
-        outline: 2px dashed var(--fail-border);
-        outline-offset: 4px;
-      }
-
-      #results-panel.stale .badge {
-        filter: grayscale(1);
-      }
-
       dl {
         display: grid;
         gap: 0.15rem 0.75rem;
@@ -1232,12 +1214,6 @@
         font-weight: 600;
       }
 
-      .area-result.stale,
-      .area-figures.stale {
-        opacity: 0.85;
-      }
-
-
       .area-confirm-hint,
       .area-empty,
       .area-passed,
@@ -1494,7 +1470,6 @@
         .help,
         figcaption,
         #busy-note,
-        #stale-note,
         .detector-error,
         .page-footer,
         .area-warnings,
@@ -1725,7 +1700,6 @@
 
           <div class="messages">
             <div id="error" role="alert" aria-atomic="true"></div>
-            <p id="stale-note" hidden>Showing the last valid result.</p>
           </div>
         </div>
       </div>

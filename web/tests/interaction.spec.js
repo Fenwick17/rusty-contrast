@@ -191,7 +191,7 @@ test('deleting an area removes its result', async ({ page }) => {
   await expect(remaining.locator('.area-result')).not.toContainText('No result yet');
 });
 
-test('an overlapping area shows an alert and keeps the last good result', async ({
+test('an overlapping area shows an alert and drops the last result', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1000, height: 900 });
@@ -207,7 +207,6 @@ test('an overlapping area shows an alert and keeps the last good result', async 
   });
   await waitForReportAreas(page, 1);
   await expect(page.locator('#status-badge')).toContainText('Pass');
-  const good = await readReport(page);
 
   // Add area avoids the first area, so enlarge the second to the full image,
   // which overlaps the first. It needs a colour to be
@@ -222,9 +221,12 @@ test('an overlapping area shows an alert and keeps the last good result', async 
   });
   await expect(page.getByRole('alert')).toContainText(/overlap/i);
 
-  expect(await readReport(page)).toEqual(good);
-  await expect(page.locator('#results-panel')).toHaveClass(/stale/);
-  await expect(page.locator('#stale-note')).toBeVisible();
+  // The old result is for other areas, so nothing of it stays.
+  await expect(page.locator('#report-json')).toHaveText('');
+  await expect(page.locator('#status-badge')).toHaveText('Not run');
+  await expect(page.locator('#status-summary')).toHaveText('Waiting for a valid result.');
+  await expect(item.locator('.badge')).toHaveText('Not run');
+  await expect(overlap.locator('.badge')).toHaveText('Not run');
   const size = await page.locator('#interactive').evaluate((canvas) => [
     canvas.width,
     canvas.height,
