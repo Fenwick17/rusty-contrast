@@ -83,9 +83,9 @@ test('a low-confidence colour is offered, not measured', async ({ page }) => {
     .poll(async () => (await readReport(page)).areas.length)
     .toBe(1);
   // The other line cannot be confirmed, which needs attention first, so it opens.
-  await expect(page.locator('#area-list > li.selected .badge')).toContainText('CONFIRM');
+  await expect(page.locator('#area-list > li.selected .badge')).toContainText('confirm');
   const unset = page.locator('#area-list > li:not(.selected)');
-  await expect(unset.locator('.badge')).toContainText('UNVERIFIED');
+  await expect(unset.locator('.badge')).toContainText('Unverified');
   await expect(unset.locator('[data-field="colour"]')).toHaveValue('');
   await expect(unset.locator('.colour-suggestion')).toHaveCount(1);
 });
@@ -105,7 +105,7 @@ test('the real image gives three failing areas', async ({ page }) => {
   for (const area of report.areas) {
     expect(area.status).toBe('fail');
   }
-  await expect(page.locator('#status-badge')).toContainText('FAIL');
+  await expect(page.locator('#status-badge')).toContainText('Fail');
   // The failing regions table lists at least one region.
   await openArea(areaItem(page, 0));
   await openAreaSection(areaItem(page, 0), 'measurements');
@@ -130,7 +130,7 @@ test('the blind spot shows the no-text message, not a pass', async ({ page }) =>
 
   await expect(findStatus(page)).toHaveText(NO_TEXT_MESSAGE);
   await expect(page.locator('#area-list > li')).toHaveCount(0);
-  await expect(page.locator('#status-badge')).toContainText('NOT RUN');
+  await expect(page.locator('#status-badge')).toContainText('Not run');
 });
 
 test('the flat graphics search works with the keyboard only', async ({ page }) => {

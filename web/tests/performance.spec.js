@@ -42,7 +42,7 @@ async function addTwoAreas(page) {
   await setAreaFields(first, {
     x: 0, y: 0, width: 200, height: 200, colour: '#ffffff',
   });
-  await expect(first.locator('.area-select .badge')).not.toContainText('NOT RUN');
+  await expect(first.locator('.area-select .badge')).not.toContainText('Not run');
   await addArea(page);
   const second = page.locator('#area-list > li').nth(1);
   await setAreaFields(second, {

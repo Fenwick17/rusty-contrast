@@ -95,7 +95,7 @@ test('Low and None estimates leave the colour not set and unverified', async ({
   const area = await firstArea(page);
   await expect(area.locator('[data-field="colour"]')).toHaveValue('');
   await expect(area.locator('[data-role="colour-estimated"]')).toBeHidden();
-  await expect(area.locator('.badge')).toContainText('UNVERIFIED');
+  await expect(area.locator('.badge')).toContainText('Unverified');
   await expect(area.locator('[data-role="result"]')).toContainText(
     'Choose a possible text colour or set the text colour for Area 1 to check it.',
   );
@@ -148,7 +148,7 @@ test('editing the colour removes the marker and clearing returns to not set', as
   await area.locator('[data-field="colour"]').fill('');
   await expect(area.locator('[data-field="colour"]')).toHaveValue('');
   await expect(marker).toBeHidden();
-  await expect(area.locator('.badge')).toContainText('UNVERIFIED');
+  await expect(area.locator('.badge')).toContainText('Unverified');
   await expect(area.locator('[data-role="result"]')).toContainText(
     'Set the text colour for Area 1 to check it.',
   );

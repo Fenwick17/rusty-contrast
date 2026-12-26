@@ -142,9 +142,9 @@ test('two areas give PASS and FAIL with known medians', async ({ page }) => {
   });
 
   await waitForReportAreas(page, 2);
-  await expect(page.locator('#status-badge')).toContainText('FAIL');
-  await expect(left.locator('.badge')).toContainText('PASS');
-  await expect(right.locator('.badge')).toContainText('FAIL');
+  await expect(page.locator('#status-badge')).toContainText('Fail');
+  await expect(left.locator('.badge')).toContainText('Pass');
+  await expect(right.locator('.badge')).toContainText('Fail');
 
   const report = await readReport(page);
   expect(report.areas).toHaveLength(2);
@@ -187,7 +187,7 @@ test('deleting an area removes its result', async ({ page }) => {
   expect(report.areas).toHaveLength(1);
   expect(report.areas[0].area.x).toBe(200);
   const remaining = areaItem(page);
-  await expect(remaining.locator('.badge')).toContainText('FAIL');
+  await expect(remaining.locator('.badge')).toContainText('Fail');
   await expect(remaining.locator('.area-result')).not.toContainText('No result yet');
 });
 
@@ -206,7 +206,7 @@ test('an overlapping area shows an alert and keeps the last good result', async 
     colour: '#ffffff',
   });
   await waitForReportAreas(page, 1);
-  await expect(page.locator('#status-badge')).toContainText('PASS');
+  await expect(page.locator('#status-badge')).toContainText('Pass');
   const good = await readReport(page);
 
   // Add area avoids the first area, so enlarge the second to the full image,

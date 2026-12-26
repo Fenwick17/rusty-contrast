@@ -26,7 +26,7 @@ test('gradient text is read from the image and passes', async ({ page }) => {
   const item = await addArea(page);
   await setAreaFields(item, READABLE);
 
-  await expect(item.locator('.badge')).toHaveText(/PASS/);
+  await expect(item.locator('.badge')).toHaveText(/Pass/);
   // Shown as two colours; see gradient-found.spec.js.
   await expect(item.locator('[data-role="gradient-found"]')).toContainText(
     'Gradient found in the image',
@@ -46,7 +46,7 @@ test('a gradient that fades into the background fails', async ({ page }) => {
   const item = await addArea(page);
   await setAreaFields(item, FADING);
 
-  await expect(item.locator('.badge')).toHaveText(/FAIL/);
+  await expect(item.locator('.badge')).toHaveText(/Fail/);
   const [area] = (await readReport(page)).areas;
   // Never the text against itself: no part of it is closer than its dark end.
   expect(area.worst_ratio).toBeGreaterThanOrEqual(1.97);
@@ -59,7 +59,7 @@ test('one colour of the gradient, set by hand, finds all of it', async ({
   const item = await addArea(page);
   await setAreaFields(item, { ...READABLE, colour: '#ffdd00' });
 
-  await expect(item.locator('.badge')).toHaveText(/PASS/);
+  await expect(item.locator('.badge')).toHaveText(/Pass/);
   await expect(item.locator('.area-text-colours')).toHaveText(
     /^The text colour changes from about #[0-9a-f]{6} at the top to about #[0-9a-f]{6} at the bottom\. Each part is compared with the background next to it\.$/,
   );
@@ -72,7 +72,7 @@ test('a very steep gradient is measured but says why it is not confirmed', async
   const item = await addArea(page);
   await setAreaFields(item, STEEP);
 
-  await expect(item.locator('.badge')).toHaveText(/CAN’T CONFIRM/);
+  await expect(item.locator('.badge')).toHaveText(/Can’t confirm/);
   await expect(item.locator('.area-unconfirmed')).toContainText(
     'The text colour changes very quickly, so this cannot be confirmed.',
   );

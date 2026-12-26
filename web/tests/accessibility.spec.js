@@ -74,8 +74,8 @@ async function loadTwoAreaState(page, colorScheme = 'light') {
   await expect
     .poll(async () => (await page.locator('#area-list > li').count()))
     .toBe(2);
-  await expect(areaItem(page, 0).locator('.badge')).toContainText('PASS');
-  await expect(areaItem(page, 1).locator('.badge')).toContainText('FAIL');
+  await expect(areaItem(page, 0).locator('.badge')).toContainText('Pass');
+  await expect(areaItem(page, 1).locator('.badge')).toContainText('Fail');
 }
 
 test('empty page has no accessibility violations', async ({ page }) => {
@@ -222,7 +222,7 @@ test('an error state has no accessibility violations', async ({ page }) => {
     height: 200,
     colour: '#ffffff',
   });
-  await expect(first.locator('.badge')).toContainText('PASS');
+  await expect(first.locator('.badge')).toContainText('Pass');
 
   // Add area avoids the first area, so enlarge the second to the full image.
   // It needs a colour to join the analysis request,

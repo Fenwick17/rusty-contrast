@@ -128,7 +128,7 @@ async function expectNoViolations(page, state) {
 /** CAN'T CONFIRM with its reason, and no number anywhere. */
 async function expectNotMeasured(item, message) {
   await expect(item.locator('.area-unconfirmed')).toHaveText(message);
-  await expect(item.locator('.badge')).toContainText('CAN’T CONFIRM');
+  await expect(item.locator('.badge')).toContainText('Can’t confirm');
   await expect(item.locator('.area-ratio')).toHaveText('');
   await expect(item.locator('.area-stats, .area-gradient-range, .area-measurements')).toHaveCount(0);
   await expect(item.locator('[data-role="result"]')).not.toContainText(/\d:1|%/);
@@ -168,7 +168,7 @@ test('two typed colours that fail in part give the fail worked out by hand', asy
     'Choose “Use these colours” to check Area 1.',
   );
   await waitForChecks(page);
-  await expect(item.locator('.badge')).toContainText('UNVERIFIED');
+  await expect(item.locator('.badge')).toContainText('Unverified');
 
   await useButton(item).click();
   await expect(said(page)).toHaveText(
@@ -177,9 +177,9 @@ test('two typed colours that fail in part give the fail worked out by hand', asy
   await expect(start(item)).toBeFocused();
   await expect(start(item)).toHaveValue('#000000');
   await expect(useButton(item)).toBeHidden();
-  await expect(item.locator('.badge')).toContainText('FAIL');
+  await expect(item.locator('.badge')).toContainText('Fail');
   await expect(item.locator('.area-reason')).toHaveText(
-    'FAIL: 41.00% of the background next to the text is below 4.5:1 (at most 5% may be).',
+    'Fail: 41.00% of the background next to the text is below 4.5:1 (at most 5% may be).',
   );
   await expect(item.locator('.area-gradient-range')).toHaveText(
     'Typical contrast runs from 2.40:1 to 15.90:1 along the text. The weakest part is the bottom: 100.00% of the background next to it is below 4.5:1.',
@@ -192,7 +192,7 @@ test('two typed colours that fail in part give the fail worked out by hand', asy
 
   // An edit applies as it is made, at the limit for large text too.
   await page.locator('#large-text').check();
-  await expect(item.locator('.area-reason')).toContainText('FAIL: 26.00% of the background');
+  await expect(item.locator('.area-reason')).toContainText('Fail: 26.00% of the background');
 });
 
 test('a readable gradient passes and is not a pass until the colours are used', async ({
@@ -200,7 +200,7 @@ test('a readable gradient passes and is not a pass until the colours are used', 
 }) => {
   const item = await areaOver(page, TO_100);
   await typeGradient(item, '#000000', '#646464');
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
   await expect(item.locator('.area-stats')).toContainText('0.00%');
   expect((await readReport(page)).areas[0].worst_ratio).toBeCloseTo(5.92, 2);
   await expectNoViolations(page, 'gradient that passes');
@@ -210,7 +210,7 @@ test('a readable gradient passes and is not a pass until the colours are used', 
   await expectNotMeasured(item, NOT_MATCHED);
   await expectNoViolations(page, 'gradient not matched');
   await direction(item).selectOption('Top to bottom');
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
 });
 
 test('the labels and names follow the direction', async ({ page }) => {
@@ -239,7 +239,7 @@ test('the labels and names follow the direction', async ({ page }) => {
   await expect(said(page)).toHaveText(
     'Area 1 gradient set: #000000 on the left to #6f6f6f on the right.',
   );
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
   await expect(item.locator('.area-gradient-range')).toContainText('The weakest part is the right.');
 });
 
@@ -261,7 +261,7 @@ test('small text says so, without a number, and one colour is one step away', as
 
   // One pixel more is enough, and the typed colours stay.
   await item.locator('[data-field="height"]').fill('64');
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
   await expect(end(item)).toHaveValue('#646464');
 });
 
@@ -281,7 +281,7 @@ test('colours the wrong way round can be swapped', async ({ page }) => {
   await expect(start(item)).toHaveValue('#000000');
   await expect(end(item)).toHaveValue('#646464');
   await expect(direction(item)).toHaveValue('top_to_bottom');
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
   await expect(swapButton(item)).toHaveCount(0);
 });
 
@@ -300,7 +300,7 @@ test('going back to one colour restores the estimate and its marker', async ({ p
   await start(item).fill('#000000');
   await end(item).fill('#646464');
   await useButton(item).click();
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
   await waitForChecks(page);
   expect((await readReport(page)).areas[0].gradient.to).toBe('#646464');
 
@@ -321,11 +321,11 @@ test('going back to one colour restores the estimate and its marker', async ({ p
 test('going back from an area with no colour leaves it with none', async ({ page }) => {
   const item = await areaOver(page, TO_100);
   await typeGradient(item, '#000000', '#646464');
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
   await oneColour(item).click();
   await expect(field(item)).toBeFocused();
   await expect(field(item)).toHaveValue('');
-  await expect(item.locator('.badge')).toContainText('UNVERIFIED');
+  await expect(item.locator('.badge')).toContainText('Unverified');
   await expect(item.locator('[data-role="result"]')).toHaveText(
     'Set the text colour for Area 1 to check it.',
   );
@@ -369,7 +369,7 @@ test('the whole flow works with the keyboard alone', async ({ page }) => {
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await expect(direction(item)).toHaveValue('bottom_to_top');
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
   await waitForChecks(page);
   await expect(direction(item)).toBeFocused();
 
@@ -396,7 +396,7 @@ test('a wrong colour has an error, and the area is unverified until it is right'
   await end(item).fill('#646464');
   await expect(end(item)).not.toHaveAttribute('aria-invalid');
   await useButton(item).click();
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
 
   await end(item).fill('#64');
   await expect(end(item)).not.toHaveAttribute('aria-invalid');
@@ -404,14 +404,14 @@ test('a wrong colour has an error, and the area is unverified until it is right'
   await expect(end(item)).toHaveAttribute('aria-invalid', 'true');
   await expect(end(item)).toHaveValue('#64');
   await expect(said(page)).toHaveText(`Area 1 end colour (bottom of the letters): ${COLOUR_ERROR}`);
-  await expect(item.locator('.badge')).toContainText('UNVERIFIED');
+  await expect(item.locator('.badge')).toContainText('Unverified');
   await expect(item.locator('[data-role="result"]')).toHaveText(
     'Set both gradient colours for Area 1 to check it.',
   );
-  await expect(page.locator('#status-badge')).toContainText('UNVERIFIED');
+  await expect(page.locator('#status-badge')).toContainText('Unverified');
 
   await end(item).fill('#646464');
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
 });
 
 test('letters that show part of the gradient say which part was measured', async ({
@@ -423,7 +423,7 @@ test('letters that show part of the gradient say which part was measured', async
   await expect(item.locator('.area-gradient-part')).toHaveText(
     'The letters show only part of this gradient, from #333333 to #969696. That part was measured.',
   );
-  await expect(item.locator('.area-reason')).toContainText('FAIL: 32.00% of the background');
+  await expect(item.locator('.area-reason')).toContainText('Fail: 32.00% of the background');
   await expectNoViolations(page, 'part of a gradient');
 });
 
@@ -436,7 +436,7 @@ test('outlined gradient text is never confirmed and names no single colour', asy
   await expect(item.locator('.area-unconfirmed')).toHaveText(
     'On its own, the gradient has enough contrast with the picture. This page cannot see the effect, so it cannot confirm the result. Check by eye that the text is easy to read.',
   );
-  await expect(item.locator('.badge')).toContainText('CAN’T CONFIRM');
+  await expect(item.locator('.badge')).toContainText('Can’t confirm');
   await expectNoViolations(page, 'outlined typed gradient');
 });
 
@@ -463,7 +463,7 @@ test('two low-confidence suggestions fill the fields', async ({ page }) => {
   );
   await expectNoViolations(page, 'fields filled in from suggestions');
   await useButton(item).click();
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
 
   // Unused, they come back.
   await oneColour(item).click();
@@ -515,7 +515,7 @@ test('a palette swatch goes to the gradient colour used last', async ({ page }) 
 test('a typed gradient is saved and loaded with its fields', async ({ page }) => {
   const item = await areaOver(page, TO_100);
   await typeGradient(item, '#000000', '#646464');
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
   await openMoreMenu(page);
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save areas' }).click();
@@ -534,7 +534,7 @@ test('a typed gradient is saved and loaded with its fields', async ({ page }) =>
   await expect(page.locator('#error')).toContainText('both a colour and a gradient');
   await load(file.areas);
   await page.getByRole('button', { name: /^Replace/ }).click();
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
   // The loaded area is selected, so it is open.
   await expect(start(item)).toHaveValue('#000000');
   await expect(end(item)).toHaveValue('#646464');

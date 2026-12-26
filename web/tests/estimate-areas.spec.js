@@ -169,7 +169,7 @@ async function prepareFocusScenario(page, { table = false } = {}) {
     await setAreaFields(areaA, { colour: TRUTH });
   }
   await expectColourNear(areaA.locator('[data-field="colour"]'), TRUTH);
-  await expect(areaA.locator('.badge')).toContainText('FAIL');
+  await expect(areaA.locator('.badge')).toContainText('Fail');
   const areaB = await addQuietLine(page, TEST_LINE);
   // Adding Area 2 closed Area 1. Open it again so its controls can take focus.
   await openArea(areaA);

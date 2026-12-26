@@ -45,8 +45,8 @@ async function addLeftAndRight(page) {
   await setAreaFields(left, LEFT);
   const right = await addArea(page);
   await setAreaFields(right, RIGHT);
-  await expect(left.locator('.badge')).toContainText('PASS');
-  await expect(right.locator('.badge')).toContainText('FAIL');
+  await expect(left.locator('.badge')).toContainText('Pass');
+  await expect(right.locator('.badge')).toContainText('Fail');
   return { left, right };
 }
 
@@ -182,23 +182,23 @@ test('only the selected area is a card, and the others are one line', async ({ p
   await expect(right.locator('.area-body')).toBeHidden();
   // The reason is not on the closed row, but its button still has it.
   await expect(right.locator('.area-reason')).toBeHidden();
-  await expect(row(right)).toHaveAccessibleName('Area 2 typical 2.01:1 FAIL');
-  await expect(row(right)).toHaveAccessibleDescription(/^FAIL: 100\.00% of the background/);
+  await expect(row(right)).toHaveAccessibleName('Area 2 typical 2.01:1 Fail');
+  await expect(row(right)).toHaveAccessibleDescription(/^Fail: 100\.00% of the background/);
   expect((await right.boundingBox()).height).toBeLessThanOrEqual(64);
 });
 
 test('a badge is only its word, with no icon', async ({ page }) => {
   await page.goto('/');
   const overall = page.locator('#status-badge');
-  await expect(overall).toHaveText('NOT RUN');
+  await expect(overall).toHaveText('Not run');
   const { left, right } = await addLeftAndRight(page);
-  await expect(left.locator('.badge')).toHaveText('PASS');
-  await expect(right.locator('.badge')).toHaveText('FAIL');
-  await expect(overall).toHaveText('FAIL');
+  await expect(left.locator('.badge')).toHaveText('Pass');
+  await expect(right.locator('.badge')).toHaveText('Fail');
+  await expect(overall).toHaveText('Fail');
   await right.locator('[data-field="outlined"]').check();
-  await expect(right.locator('.badge')).toHaveText('CAN’T CONFIRM');
+  await expect(right.locator('.badge')).toHaveText('Can’t confirm');
   await right.locator('[data-field="colour"]').fill('');
-  await expect(right.locator('.badge')).toHaveText('UNVERIFIED');
+  await expect(right.locator('.badge')).toHaveText('Unverified');
   await expect(page.locator('.badge *')).toHaveCount(0);
 });
 
@@ -368,15 +368,15 @@ const openRows = (page) => page.locator('.area-select[aria-expanded="true"] .are
 
 for (const { name, areas, badges, open } of [
   {
-    name: 'a FAIL comes before CAN\u2019T CONFIRM and PASS',
+    name: 'a Fail comes before Can\u2019t confirm and Pass',
     areas: [BLACK_LINE, OUTLINED_LINE, GREY_LINE],
-    badges: [/PASS/, /CONFIRM/, /FAIL/],
+    badges: [/Pass/, /confirm/, /Fail/],
     open: 'Area 3',
   },
   {
-    name: 'CAN\u2019T CONFIRM comes before PASS',
+    name: 'Can\u2019t confirm comes before Pass',
     areas: [BLACK_LINE, OUTLINED_LINE],
-    badges: [/PASS/, /CONFIRM/],
+    badges: [/Pass/, /confirm/],
     open: 'Area 2',
   },
   {
@@ -386,7 +386,7 @@ for (const { name, areas, badges, open } of [
       { ...BLACK_LINE, width: 80 },
       { ...BLACK_LINE, x: 100, width: 80 },
     ],
-    badges: [/PASS/, /PASS/],
+    badges: [/Pass/, /Pass/],
     open: 'Area 1',
   },
 ]) {
@@ -405,7 +405,7 @@ test('after a search, the line that fails is open', async ({ page }) => {
   await useStubDetector(page, { status: 'ready', boxes: [BLACK_LINE, GREY_LINE] });
   await loadThreeLines(page);
   await findText(page);
-  await expect(page.locator('.area-select .badge')).toHaveText([/PASS/, /FAIL/]);
+  await expect(page.locator('.area-select .badge')).toHaveText([/Pass/, /Fail/]);
   await expect(openRows(page)).toHaveText(['Area 2']);
   await expect(page.locator('#result-heading')).toBeFocused();
 });
@@ -418,7 +418,7 @@ test('an area the user opens before the check ends stays open', async ({ page })
     document.querySelector('#load-confirm-replace').click();
     document.querySelectorAll('.area-select')[1].click();
   });
-  await expect(page.locator('.area-select .badge')).toHaveText([/PASS/, /CONFIRM/, /FAIL/]);
+  await expect(page.locator('.area-select .badge')).toHaveText([/Pass/, /confirm/, /Fail/]);
   await waitForChecks(page);
   await expect(openRows(page)).toHaveText(['Area 2']);
 });

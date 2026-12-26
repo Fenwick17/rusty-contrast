@@ -43,7 +43,7 @@ const fillFails = (colour) =>
 const fillPasses = (colour) =>
   `On its own, ${colour} has enough contrast with the picture. ${CANNOT_SEE} the text is easy to read.`;
 const toConfirm = (colour) =>
-  `On its own, ${colour} has enough contrast with the picture. Type or confirm the text colour so it can get a PASS.`;
+  `On its own, ${colour} has enough contrast with the picture. Type or confirm the text colour so it can get a pass.`;
 
 const outlineBox = (page, number = 1) =>
   page.getByRole('checkbox', {
@@ -55,13 +55,13 @@ for (const { name, colour, before, message } of [
   {
     name: 'photo-contrast-people-outline.jpg',
     colour: '#ff0101',
-    before: 'FAIL',
+    before: 'Fail',
     message: fillFails('#ff0101'),
   },
   {
     name: 'photo-contrast-small.jpg',
     colour: '#fffdff',
-    before: 'PASS',
+    before: 'Pass',
     message: fillPasses('#fffdff'),
   },
 ]) {
@@ -75,7 +75,7 @@ for (const { name, colour, before, message } of [
 
     await outlineBox(page).focus();
     await page.keyboard.press('Space');
-    await expect(badge).toContainText('CAN’T CONFIRM');
+    await expect(badge).toContainText('Can’t confirm');
     await expect(outlineBox(page)).toBeFocused();
     await expect(item.locator('.area-unconfirmed')).toHaveText(message);
     await expect(page.locator('#status-summary')).toContainText('1 can’t confirm');
@@ -115,7 +115,7 @@ test('the outline setting is saved and loaded', async ({ page }, testInfo) => {
   await openArea(areaItem(page));
   await expect(outlineBox(page)).toBeChecked();
   await expect(areaItem(page).locator('.area-select .badge')).toContainText(
-    'CAN’T CONFIRM',
+    'Can’t confirm',
   );
 });
 
@@ -130,11 +130,11 @@ test('the checkbox keeps its size when its label wraps', async ({
 });
 
 const DEPENDS_ON_EFFECT =
-  "CAN'T CONFIRM: without its outline, shadow or glow, this text would not have enough contrast with the picture. Check by eye that the effect goes all the way round every letter.";
+  "Can't confirm: without its outline, shadow or glow, this text would not have enough contrast with the picture. Check by eye that the effect goes all the way round every letter.";
 const BARS = { x: 28, y: 28, width: 132, height: 44, colour: '#ffffff' };
 
 const PASSES =
-  'PASS: the text colour has enough contrast with the picture at every distance checked from the letters, so the result does not depend on the outline, shadow or glow. Check by eye that the text is easy to read.';
+  'Pass: the text colour has enough contrast with the picture at every distance checked from the letters, so the result does not depend on the outline, shadow or glow. Check by eye that the text is easy to read.';
 
 const BLACK_OUTLINE = [['#000000', 5]];
 
@@ -188,7 +188,7 @@ test('text that needs its outline says so, for the keyboard and a screen reader'
 
   await expect(message).toHaveText(DEPENDS_ON_EFFECT);
   await expect(message).toBeVisible();
-  await expect(item.locator('.area-select .badge')).toHaveText(/CAN.T CONFIRM/);
+  await expect(item.locator('.area-select .badge')).toHaveText(/Can.t confirm/);
   await expect(outlineBox(page)).toBeFocused();
   // Plain text, before the figures it is about.
   await expect(item.locator('[data-role="result"]:has(.area-unconfirmed) ~ .area-figures > .area-stats')).toHaveCount(1);
@@ -255,7 +255,7 @@ test('text that does not need its outline passes, for the keyboard and a screen 
   const badge = item.locator('.area-select .badge');
   const ratio = item.locator('.area-select .area-ratio');
   const message = item.locator('.area-passed');
-  await expect(badge).toContainText('PASS');
+  await expect(badge).toContainText('Pass');
   // Between two bars 12 px are background and 6 px of the outline are measured,
   // so the middle value is the background's.
   await expect(ratio).toHaveText('10.36:1');
@@ -266,7 +266,7 @@ test('text that does not need its outline passes, for the keyboard and a screen 
   await page.keyboard.press('Space');
   await expect(message).toHaveText(PASSES);
   await expect(message).toBeVisible();
-  await expect(badge).toContainText('PASS');
+  await expect(badge).toContainText('Pass');
   await expect(ratio).toHaveText('10.36:1');
   await expect(item.locator('.area-unconfirmed')).toHaveCount(0);
   await expect(outlineBox(page)).toBeFocused();
@@ -297,7 +297,7 @@ test('text that does not need its outline passes, for the keyboard and a screen 
   await outlineBox(page).focus();
   await page.keyboard.press('Space');
   await expect(message).toHaveCount(0);
-  await expect(badge).toContainText('PASS');
+  await expect(badge).toContainText('Pass');
   await expect(outlineBox(page)).toBeFocused();
 });
 
@@ -331,14 +331,14 @@ for (const { name, background, bands, box, plain } of [
     background: '#e0e0e0',
     bands: [['#404040', 14]],
     box: { x: 0, y: 0, width: 188, height: 100, colour: '#ffffff' },
-    plain: 'FAIL',
+    plain: 'Fail',
   },
   {
     // Every distance is 2.16:1. A FAIL is not given for text with an effect.
     name: 'for text that fails everywhere',
     background: '#b0b0b0',
     bands: [],
-    plain: 'FAIL',
+    plain: 'Fail',
   },
 ]) {
   test(`marked text cannot be confirmed ${name}`, async ({ page }) => {
@@ -346,7 +346,7 @@ for (const { name, background, bands, box, plain } of [
     const badge = item.locator('.area-select .badge');
     await expect(badge).toContainText(plain);
     await outlineBox(page).check();
-    await expect(badge).toContainText('CAN’T CONFIRM');
+    await expect(badge).toContainText('Can’t confirm');
     await expect(item.locator('.area-unconfirmed')).toHaveText(fillFails('#ffffff'));
     await expect(item.locator('.area-passed')).toHaveCount(0);
     const [area] = (await readReport(page)).areas;
@@ -376,7 +376,7 @@ for (const [marker, name] of [
     const item = areaItem(page);
     await openArea(item);
     await expect(item.locator('.area-unconfirmed')).toHaveText(toConfirm('#ffffff'));
-    await expect(item.locator('.area-select .badge')).toContainText('CAN’T CONFIRM');
+    await expect(item.locator('.area-select .badge')).toContainText('Can’t confirm');
     await setAreaFields(item, { colour: '#fffffe' });
     await expect(item.locator('.area-passed')).toHaveText(PASSES);
   });
@@ -449,7 +449,7 @@ test('a colour picked from the suggestions never passes for marked text', async 
   await item.getByRole('button', { name: /option 1/ }).click();
 
   await expect(item.locator('[data-field="colour"]')).toHaveValue(colour);
-  await expect(item.locator('.area-select .badge')).toContainText('CAN’T CONFIRM');
+  await expect(item.locator('.area-select .badge')).toContainText('Can’t confirm');
   await expect(item.locator('.area-unconfirmed')).toHaveText(toConfirm(colour));
   await expect(item.locator('.area-passed')).toHaveCount(0);
   await expect(confirmButton(item)).toHaveCount(0);
@@ -476,7 +476,7 @@ test('marked text that only the 40% limit stops is told to draw a larger box, an
   await expect(reason).toHaveText(SHARE_REASON);
   await expect(reason).toBeVisible();
   await expect(row).toHaveAccessibleDescription(SHARE_REASON);
-  await expect(row.locator('.badge')).toContainText('CAN’T CONFIRM');
+  await expect(row.locator('.badge')).toContainText('Can’t confirm');
   await expect(outlineBox(page)).toBeFocused();
   const live = page.locator('[aria-live], [role="status"], [role="alert"]');
   for (const text of await live.allTextContents()) {

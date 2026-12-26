@@ -161,7 +161,7 @@ How bad a mistake is, worst first:
    drawn boxes); see "Text from a neighbouring line" in `docs/DETECTOR-EVAL.md`.
 
 8b. **Explained results** (decision "Explaining results on the page"). A FAIL row says why
-   ("FAIL: 45.76% of the background next to the text is below 4.5:1 (at most 5% may be).");
+   ("Fail: 45.76% of the background next to the text is below 4.5:1 (at most 5% may be).");
    the ratio on the row is labelled "typical" (the median). An estimated colour that looks
    outlined offers "Confirm this colour", which makes it a typed colour. Ratios are cut down to two
    decimals, never rounded up. A typed colour over 40% of its box says why it is "CAN'T CONFIRM".

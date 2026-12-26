@@ -155,7 +155,7 @@ test('handles and controls are at least 24x24 CSS px', async ({ page }) => {
     height: 200,
     colour: '#ffffff',
   });
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
 
   const targets = await page.evaluate(() =>
     Array.from(
@@ -197,7 +197,7 @@ test('every interactive element shows a focus indicator', async ({ page }) => {
     height: 200,
     colour: '#ffffff',
   });
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
 
   const focusStyles = await page.evaluate(() => {
     const nodes = Array.from(
@@ -270,8 +270,8 @@ test('the failing-regions table keeps words whole at 320px and the default width
   // Focusing the scroll wrapper blurs the last field, which fires a change
   // event and re-renders the area result. The result is updated in place, so
   // the wrapper keeps focus.
-  await expect(areaItem(page, 0).locator('.badge')).toContainText('PASS');
-  await expect(areaItem(page, 1).locator('.badge')).toContainText('FAIL');
+  await expect(areaItem(page, 0).locator('.badge')).toContainText('Pass');
+  await expect(areaItem(page, 1).locator('.badge')).toContainText('Fail');
   await openAreaSection(right, 'measurements');
   await expect(page.locator('.regions tbody tr').first()).toBeVisible();
 
@@ -321,7 +321,7 @@ test('a 320 CSS px viewport does not scroll horizontally', async ({ page }) => {
     height: 200,
     colour: '#ffffff',
   });
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
 
   const overflow = await page.evaluate(() => {
     const root = document.documentElement;

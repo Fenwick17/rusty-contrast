@@ -169,7 +169,7 @@ test('a found gradient shows two colours and no single one', async ({ page }) =>
 
 test('the weakest part of a fading gradient is named with its share', async ({ page }) => {
   const item = await found(page, FADING);
-  await expect(item.locator('.badge')).toContainText('FAIL');
+  await expect(item.locator('.badge')).toContainText('Fail');
   const range = item.locator('.area-gradient-range');
   await expect(range).toHaveText(
     /^Typical contrast runs from \d+\.\d\d:1 to \d+\.\d\d:1 along the text\. The weakest part is the bottom: \d+\.\d\d% of the background next to it is below 4\.5:1\.$/,
@@ -197,7 +197,7 @@ test('a result that cannot be confirmed keeps its words above the sentence', asy
   page,
 }) => {
   const item = await found(page, STEEP);
-  await expect(item.locator('.badge')).toContainText('CAN’T CONFIRM');
+  await expect(item.locator('.badge')).toContainText('Can’t confirm');
   await expect(
     item.locator('[data-role="result"]:has(.area-unconfirmed) ~ .area-figures > .area-gradient-range'),
   ).toHaveCount(1);
@@ -261,7 +261,7 @@ test('"use one colour" shows the colour and changes no result', async ({ page })
   await expect(item.locator('.area-text-colours')).toContainText(
     'The text colour changes from about',
   );
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
   await waitForChecks(page);
   expect(await readReport(page)).toEqual(before);
   await expectNoViolations(page, 'one colour chosen');

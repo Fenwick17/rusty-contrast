@@ -26,11 +26,11 @@ import { canSwapGradient, gradientPrompt, partOfGradientNote } from './gradient.
 import { canMeasure, hasColourSuggestions } from './state.js';
 
 const STATUS_TEXT = {
-  pass: 'PASS',
-  fail: 'FAIL',
-  unverified: 'UNVERIFIED',
-  unconfirmed: 'CAN’T CONFIRM',
-  none: 'NOT RUN',
+  pass: 'Pass',
+  fail: 'Fail',
+  unverified: 'Unverified',
+  unconfirmed: 'Can’t confirm',
+  none: 'Not run',
 };
 
 const KNOWN_STATUSES = new Set(['pass', 'fail', 'unverified', 'unconfirmed']);

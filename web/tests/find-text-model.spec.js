@@ -275,13 +275,13 @@ test.describe('the find flow with a stubbed detector', () => {
     // The first half of `text_rows` holds the white lines, so it is High.
     const area = areaItem(page);
     await expect(area.locator('[data-field="colour"]')).toHaveValue('#ffffff');
-    await expect(area.locator('.badge')).not.toContainText('UNVERIFIED');
-    await expect(area.locator('.badge')).not.toContainText('NOT RUN');
+    await expect(area.locator('.badge')).not.toContainText('Unverified');
+    await expect(area.locator('.badge')).not.toContainText('Not run');
     // The half with no text has no colour, so it is never a pass.
     await expect(areaItem(page, 1).locator('.badge')).toContainText(
-      'UNVERIFIED',
+      'Unverified',
     );
-    await expect(page.locator('#status-badge')).not.toContainText('PASS');
+    await expect(page.locator('#status-badge')).not.toContainText('Pass');
   });
 
   test('asks before downloading, then searches once by itself', async ({
@@ -323,7 +323,7 @@ test.describe('the find flow with a stubbed detector', () => {
     );
     const area = areaItem(page);
     await expect(area.locator('[data-field="colour"]')).toHaveValue('');
-    await expect(area.locator('.badge')).toContainText('UNVERIFIED');
+    await expect(area.locator('.badge')).toContainText('Unverified');
     await expect(area.locator('[data-role="result"]')).toContainText(
       'Set the text colour for Area 1 to check it.',
     );
@@ -572,7 +572,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await addArea(page);
     await expect(page.locator('#area-list > li')).toHaveCount(1);
     await expect(page.locator('#missing-text')).toBeVisible();
-    await expect(page.locator('#status-badge')).not.toContainText('PASS');
+    await expect(page.locator('#status-badge')).not.toContainText('Pass');
   });
 
   test('missing model files reset the panel to not downloaded', async ({
@@ -663,7 +663,7 @@ test.describe('the find flow with a stubbed detector', () => {
 
     const loaded = page.locator('#area-list > li').first();
     await expect(loaded.locator('[data-field="colour"]')).toHaveValue('');
-    await expect(loaded.locator('.badge')).toContainText('UNVERIFIED');
+    await expect(loaded.locator('.badge')).toContainText('Unverified');
     await expect(loaded.locator('[data-role="result"]')).toContainText(
       'Set the text colour for Area 1 to check it.',
     );

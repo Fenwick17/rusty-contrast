@@ -132,7 +132,7 @@ The Playwright suite in `web/tests/` also covers:
   keyboard-only run with focus never lost;
 - outlined text (`web/tests/outlined-text.spec.js`): the checkbox works from the
   keyboard, keeps focus, has the area number in its name and is at least 24 px;
-  the "CAN'T CONFIRM" badge and message pass axe; the message for text that depends on
+  the "Can't confirm" badge and message pass axe; the message for text that depends on
   its effect is plain text before the figures, is not announced, keeps focus and fits 320 px;
 - the crop finding: a crop around the box
   matches the full frame on 32 of 34 labelled boxes and differs on two because
@@ -233,7 +233,7 @@ checked by the implementation, **M** = left for the manual audit.
   especially for outlined or shadowed text. Check them."
 - **Gradient text and unconfirmed results** (`web/results.js`): the colours of
   a gradient are given as hex text with a decorative chip each, and the text
-  says which end is which. "CAN'T CONFIRM" is a word with an icon, and the
+  says which end is which. "Can't confirm" is a word, and the
   reason follows as normal text, never colour alone. The reason for a box with
   two lines also describes the row's button
   ([TWO-LINES-WORDING.md](TWO-LINES-WORDING.md)).
@@ -321,7 +321,7 @@ checked by the implementation, **M** = left for the manual audit.
   says "usually about 4 MB with compression".
 - **Fail reasons and confirming a colour** (`web/explain.js`, `web/results.js`): the reason
   for a FAIL is a paragraph under the row, outside the row button so its name stays short, and
-  the button points at it with `aria-describedby`. It starts with "FAIL:", so colour is not the
+  the button points at it with `aria-describedby`. It starts with "Fail:", so colour is not the
   only cue. The "typical" label sits above the ratio so the row is no wider at 320 px. "Confirm
   this colour" carries a visually hidden "(Area N)". Pressing it moves focus to the area's colour
   field before the button is removed, and announces "Area N text colour confirmed as #rrggbb." at
@@ -329,7 +329,7 @@ checked by the implementation, **M** = left for the manual audit.
 - **Text-share reason** (`textShareReason` in `web/explain.js`): a typed colour that covers
   more of the box than the limit gets its reason in the same paragraph under the row, read as
   the row button's description, never in its name. It is two short sentences, why and what to
-  do, next to the "CAN’T CONFIRM" badge. The row's gaps are 0.5rem at 480 px and
+  do, next to the "Can’t confirm" badge. The row's gaps are 0.5rem at 480 px and
   below so it fits at 320 px in wide fonts. Every measured result that cannot be confirmed uses
   CAN’T CONFIRM, also in the overall badge, the summary and the canvas label; UNVERIFIED is kept
   for an area whose colour is not set, so the two states never share a word.
@@ -432,11 +432,11 @@ before making any conformance statement.
 - [ ] A CAN’T CONFIRM result for an estimated colour close to the limit reads "None of the
   background next to the text is below 4.5:1..." or "4.20% of the background..." in the open
   result, and does not announce it. Both texts: [CANT-CONFIRM-WORDING.md](CANT-CONFIRM-WORDING.md).
-- [ ] Ticked text that depends on its effect reads "CAN'T CONFIRM: without its outline, shadow or
+- [ ] Ticked text that depends on its effect reads "Can't confirm: without its outline, shadow or
   glow, this text would not have enough contrast with the picture. Check by eye that the effect goes
   all the way round every letter." in the open result, before the figures. Ticking the box does not
   announce it, and the focus stays on the checkbox.
-- [ ] Ticked text that passes without the help of its effect reads "PASS: the text colour has enough
+- [ ] Ticked text that passes without the help of its effect reads "Pass: the text colour has enough
   contrast with the picture at every distance checked from the letters, so the result does not depend
   on the outline, shadow or glow. Check by eye that the text is easy to read." in the open result,
   before the figures. Ticking the box does not announce it, and the focus stays on the checkbox.

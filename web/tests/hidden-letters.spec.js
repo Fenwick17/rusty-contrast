@@ -24,7 +24,7 @@ test('letters hidden by their own colour cannot be confirmed', async ({
   const item = await addArea(page);
   await setAreaFields(item, HIDDEN);
 
-  await expect(item.locator('.badge')).toHaveText(/CAN.T CONFIRM/);
+  await expect(item.locator('.badge')).toHaveText(/Can.t confirm/);
   await expect(item).toContainText('could hide some letters');
   const [area] = (await readReport(page)).areas;
   expect(area.reason).toBe('letters_may_be_hidden');
@@ -38,5 +38,5 @@ test('letters hidden by their own colour cannot be confirmed', async ({
 test('the same letters pass when all of them can be read', async ({ page }) => {
   const item = await addArea(page);
   await setAreaFields(item, READABLE);
-  await expect(item.locator('.badge')).toHaveText(/PASS/);
+  await expect(item.locator('.badge')).toHaveText(/Pass/);
 });

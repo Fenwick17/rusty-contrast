@@ -56,7 +56,7 @@ test('the image and its result are both in view without scrolling', async ({
   await loadFixture(page);
   const item = await addArea(page);
   await setAreaFields(item, { width: 200, height: 200, colour: '#ffffff' });
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
   await page.evaluate(() => window.scrollTo(0, 0));
 
   const image = await rect(page, '#interactive');

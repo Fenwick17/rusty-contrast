@@ -53,7 +53,7 @@ async function bothLinesInOneArea(page) {
   await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
   const item = await addArea(page);
   await setAreaFields(item, BOTH_LINES);
-  await expect(item.locator('.area-select .badge')).toHaveText(/CAN.T CONFIRM/);
+  await expect(item.locator('.area-select .badge')).toHaveText(/Can.t confirm/);
   return item;
 }
 
@@ -95,7 +95,7 @@ test('the reason goes when the box holds one line', async ({ page }) => {
   await expect(item.locator('.area-unconfirmed')).toHaveText(REASON);
 
   await setAreaFields(item, TOP_LINE);
-  await expect(item.locator('.area-select .badge')).toHaveText(/PASS/);
+  await expect(item.locator('.area-select .badge')).toHaveText(/Pass/);
   await expect(item.locator('.area-select')).toHaveAccessibleDescription('');
   await expect(item).not.toContainText('another line of text');
 });

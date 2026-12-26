@@ -54,7 +54,7 @@ test('the drawn overlay never reaches the measurement', async ({ page }) => {
   await loadFixture(page);
   const item = await addArea(page);
   await setAreaFields(item, RIGHT);
-  await expect(item.locator('.area-select .badge')).toContainText('FAIL');
+  await expect(item.locator('.area-select .badge')).toContainText('Fail');
   await waitForChecks(page);
   const before = await readReport(page);
   expect(before.areas).toHaveLength(1);

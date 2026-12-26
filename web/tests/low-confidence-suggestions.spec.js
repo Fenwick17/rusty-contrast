@@ -517,7 +517,7 @@ test('the thin note shows for a Low estimate with the reason', async ({
     'placeholder',
     'Not set',
   );
-  await expect(item.locator('.badge')).toContainText('UNVERIFIED');
+  await expect(item.locator('.badge')).toContainText('Unverified');
 });
 
 for (const [name, estimate] of [

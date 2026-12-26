@@ -61,7 +61,7 @@ async function checkArea(page, failUntil, area = AREA, { striped = false } = {})
   await expect(page.locator('#image-status')).toContainText('Loaded 400x200');
   const item = await addArea(page);
   await setAreaFields(item, area);
-  await expect(item.locator('.badge')).toContainText('FAIL');
+  await expect(item.locator('.badge')).toContainText('Fail');
   await openAreaSection(item, 'measurements');
   return item;
 }
@@ -125,7 +125,7 @@ for (const [name, area] of [
       await expect
         .poll(async () => (await readReport(page)).areas[0].area.angle)
         .toBe(angle);
-      await expect(item.locator('.badge')).toContainText('FAIL');
+      await expect(item.locator('.badge')).toContainText('Fail');
     }
     const details = item.locator('.area-measurements');
     await expect(details.locator('.regions-everywhere')).toHaveText(EVERYWHERE);

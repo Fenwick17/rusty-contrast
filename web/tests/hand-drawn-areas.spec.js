@@ -77,7 +77,7 @@ test('two hand-drawn areas on photo-contrast-4 cannot be confirmed, not blank', 
   const items = page.locator('#area-list > li');
   for (let index = 0; index < 2; index += 1) {
     const result = items.nth(index).locator('[data-role="result"]');
-    await expect(items.nth(index).locator('.badge')).toContainText('CAN’T CONFIRM');
+    await expect(items.nth(index).locator('.badge')).toContainText('Can’t confirm');
     await expect(result).toContainText(NO_TEXT_MESSAGE);
   }
 
@@ -111,10 +111,10 @@ test('typing the red text colour measures that area and leaves the other unconfi
 
   await expect(
     items.first().locator('.badge'),
-  ).toContainText('FAIL');
+  ).toContainText('Fail');
   await expect(
     items.nth(1).locator('.badge'),
-  ).toContainText('CAN’T CONFIRM');
+  ).toContainText('Can’t confirm');
   await expect(items.nth(1).locator('[data-role="result"]')).toContainText(
     NO_TEXT_MESSAGE,
   );
