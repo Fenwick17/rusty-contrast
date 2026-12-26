@@ -185,7 +185,7 @@ test('the hints of an open area are beside what they are about', async ({ page }
   await loadFixture(page);
   const item = await addArea(page);
   const outlined = item.getByRole('checkbox', { name: /outline, shadow or glow/ });
-  const hint = 'The page cannot see these; tick this if the text has one.';
+  const hint = 'The page cannot see these, so a result can be wrong if the text has one. Tick this if it does.';
   await expect(item.getByText(hint)).toBeVisible();
   await expect(outlined).toHaveAccessibleDescription(hint);
   await expect(item.locator('[data-field="colour"]')).toHaveAccessibleDescription(

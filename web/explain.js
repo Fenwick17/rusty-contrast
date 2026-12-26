@@ -226,7 +226,8 @@ export const ESTIMATE_NOTE =
   'Colour estimated from the image. Estimated colours can be wrong, especially for outlined or shadowed text.';
 
 /** Beside the checkbox for text with an outline, shadow or glow. */
-export const OUTLINE_HINT = 'The page cannot see these; tick this if the text has one.';
+export const OUTLINE_HINT =
+  'The page cannot see these, so a result can be wrong if the text has one. Tick this if it does.';
 
 /** In the measurement details of an area whose checkbox is not ticked. */
 export const OUTLINE_NOTE =
