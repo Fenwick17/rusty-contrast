@@ -18,6 +18,8 @@ import {
   moveArea,
   nextAreaId,
   normaliseColour,
+  offeredColours,
+  otherPossibility,
   outdatedAreas,
   requestArea,
   rectFromPoints,
@@ -460,16 +462,18 @@ test('requestArea carries a loaded angle and the markers to the analysis', () =>
   });
 });
 
-test('requestArea says when outlined text has a suggested colour', () => {
+test('requestArea sends a chosen suggestion as an estimate', () => {
   const area = { id: 1, x: 1, y: 2, width: 3, height: 4, colour: '#000000', colourSuggested: true };
   const plain = { x: 1, y: 2, width: 3, height: 4, colour: '#000000' };
   assert.deepEqual(requestArea({ ...area, outlined: true }), {
     ...plain,
     outlined: true,
+    estimated: true,
     suggested: true,
   });
-  // It makes no difference to other text, so that request stays as it was.
-  assert.deepEqual(requestArea(area), plain);
+  assert.deepEqual(requestArea(area), { ...plain, estimated: true });
+  // Confirmed or typed, it is the user's.
+  assert.deepEqual(requestArea({ ...area, colourSuggested: false }), plain);
 });
 
 test('outdatedAreas names the areas that changed since they were checked', () => {
@@ -498,4 +502,45 @@ test('outdatedAreas names the areas that changed since they were checked', () =>
   assert.deepEqual(outdated([first, second], { max_failing_pct: 200 }), [4, 7]);
   assert.deepEqual(outdated([first, second], { threshold: 3 }), [4, 7]);
   assert.deepEqual(outdated([first, second], { max_text_share: 0.9 }), [4, 7]);
+});
+
+const estimateOf = (confidence, colour, ...candidates) => ({
+  confidence,
+  colour,
+  candidates: candidates.map((candidate) => ({ colour: candidate, score: 0.1 })),
+});
+
+test('a High estimate keeps its other candidate and a Low one keeps them all', () => {
+  const red = '#fc0202';
+  const grey = '#282828';
+  assert.deepEqual(offeredColours(estimateOf('high', red, red, grey)), [grey]);
+  assert.deepEqual(offeredColours(estimateOf('high', red, red)), []);
+  assert.deepEqual(offeredColours(estimateOf('high', red)), []);
+  assert.deepEqual(offeredColours(estimateOf('low', red, red, grey)), [red, grey]);
+  assert.deepEqual(offeredColours(estimateOf('none', null)), []);
+  assert.deepEqual(offeredColours(null), []);
+  assert.deepEqual(offeredColours({ confidence: 'high', colour: red }), []);
+});
+
+test('the other candidate is never the estimated colour itself', () => {
+  // The finder's colour is the second candidate, 3 levels away at most.
+  assert.deepEqual(
+    offeredColours(estimateOf('high', '#00d7ff', '#c8d1da', '#03d6fd')),
+    ['#c8d1da'],
+  );
+  // 12 levels is the same colour; 13 in one channel is not.
+  assert.deepEqual(offeredColours(estimateOf('high', '#000000', '#0c0c0c')), []);
+  assert.deepEqual(offeredColours(estimateOf('high', '#000000', '#0c0d0c')), ['#0c0d0c']);
+});
+
+test('the other possibility is only beside an estimated or suggested colour', () => {
+  const area = { colour: '#fc0202', colourCandidates: ['#282828'] };
+  assert.equal(otherPossibility({ ...area, colourEstimated: true }), '#282828');
+  assert.equal(otherPossibility({ ...area, colourSuggested: true }), '#282828');
+  assert.equal(otherPossibility(area), null);
+  assert.equal(otherPossibility({ ...area, colour: null, colourEstimated: true }), null);
+  assert.equal(
+    otherPossibility({ ...area, colourCandidates: [], colourEstimated: true }),
+    null,
+  );
 });

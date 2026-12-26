@@ -122,6 +122,9 @@ The Playwright suite in `web/tests/` also covers:
   show none; the keyboard path works; the areas file round-trips
   `colour_suggested`; the model summary counts possible colours; and axe runs
   with the suggestions visible;
+- the other possible colour (`web/tests/other-possibility.spec.js`): choosing it and
+  going back, when it is not offered, focus, announcements, the keyboard, saving,
+  no pass on outlined text, and axe, height and overflow at 1440, 390 and 320 px;
 - the hand-drawn estimate flow (`web/tests/estimate-areas.spec.js`): a drawn
   box on the real `photo-contrast-4.jpg` gets a High estimate within 16 per
   channel with the marker; an empty-sky box stays not set with the per-area
@@ -274,7 +277,7 @@ checked by the implementation, **M** = left for the manual audit.
   colour chip, the visible text "Use #rrggbb" and the visible label "Option
   1" or "Option 2". Its accessible name is "Use #rrggbb as the text colour for
   Area N (option 1 of 2)" or "(option 2 of 2)". Choosing one sets the colour, clears the
-  candidates, shows "Chosen from a low-confidence suggestion. Check it." in
+  candidates, shows "Chosen from a suggestion. Check it." in
   place of the estimated marker, moves focus to the colour input and announces
   the choice immediately. A typed colour, a High estimate or a chosen
   suggestion hides the group; clearing the colour lets the next estimate offer
@@ -282,6 +285,15 @@ checked by the implementation, **M** = left for the manual audit.
   possible text colour or set the text colour for Area N to check it." while
   candidates exist. The candidates are not saved in the areas file; only the
   optional `colour_suggested` marker is.
+- **The other possible colour** (`web/main.js`): after a High estimate with
+  another candidate, a button after the "Estimated" note reads "Not right? Try
+  #rrggbb", with a decorative swatch and the area number in its name. It is at
+  least 44 px high. Choosing it moves focus to the colour input and is announced
+  at once; the button then offers the first colour. A new offer after an automatic
+  estimate is not announced. If the button goes while it has focus, focus moves
+  to the colour input. A chosen colour, from here or from the Low options, has the
+  "Confirm this colour" button until it is confirmed or typed; confirming moves
+  focus to the colour input and is announced at once.
 - **Finding text with the model** (`web/main.js`, `web/detector-ui.js`): when the
   model is not stored, Find text opens the download `<dialog>`, and focus returns
   to Find text when it closes. While a search runs, Find text is disabled with

@@ -203,7 +203,7 @@ test('a hand-drawn area on photo-contrast-6 line 2 offers a suggestion near the 
   const marker = item.locator('[data-role="colour-estimated"]');
   await expect(marker).toBeVisible();
   await expect(marker).toHaveText(
-    'Chosen from a low-confidence suggestion. Check it.',
+    'Chosen from a suggestion. Check it.',
   );
   await expect(colourInput).toBeFocused();
   await expect(page.locator('#area-announcements')).toHaveText(
@@ -386,7 +386,7 @@ test('the areas file round-trips colour_suggested', async ({
   const marker = loaded.locator('[data-role="colour-estimated"]');
   await expect(marker).toBeVisible();
   await expect(marker).toHaveText(
-    'Chosen from a low-confidence suggestion. Check it.',
+    'Chosen from a suggestion. Check it.',
   );
 });
 
@@ -550,7 +550,7 @@ test('the thin note describes the colour field and the suggestions', async ({
   expect(await descriptions(field)).toEqual(
     expect.arrayContaining([
       THIN_NOTE,
-      'Chosen from a low-confidence suggestion. Check it.',
+      'Chosen from a suggestion. Check it.',
     ]),
   );
 
@@ -572,7 +572,7 @@ test('the thin note stays after a suggestion and goes after typing', async ({
   await expect(field).toHaveValue('#282828');
   await expect(field).toBeFocused();
   await expect(item.locator('[data-role="colour-estimated"]')).toHaveText(
-    'Chosen from a low-confidence suggestion. Check it.',
+    'Chosen from a suggestion. Check it.',
   );
   await waitForChecks(page);
   expect((await said(page)).join(' ')).not.toContain(THIN_NOTE);

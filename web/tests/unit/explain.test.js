@@ -236,10 +236,27 @@ test('the confirm button shows for an estimated colour that looks outlined or is
   for (const reason of ['looks_outlined', 'outlined_fill_passes', 'outlined_fill_fails']) {
     assert.equal(canConfirmColour(estimated, { reason }), true);
     assert.equal(canConfirmColour({ colourEstimated: false }, { reason }), false);
-    assert.equal(canConfirmColour({ colourSuggested: true }, { reason }), false);
   }
   assert.equal(canConfirmColour(estimated, { reason: 'too_close_to_call' }), false);
   assert.equal(canConfirmColour(estimated, undefined), false);
+});
+
+test('a chosen suggestion can be confirmed whatever its result is', () => {
+  const chosen = { colourSuggested: true };
+  for (const reason of ['looks_outlined', 'outlined_fill_passes', 'text_not_separated', undefined]) {
+    assert.equal(canConfirmColour(chosen, { reason }), true);
+  }
+  assert.equal(canConfirmColour(chosen, undefined), false);
+});
+
+test('text not told apart from the picture asks to confirm a chosen colour', () => {
+  const result = { reason: 'text_not_separated', message: 'core text' };
+  assert.equal(unconfirmedMessage(result), 'core text');
+  assert.equal(unconfirmedMessage(result, { unconfirmedColour: true }), 'core text');
+  assert.equal(
+    unconfirmedMessage(result, { unconfirmedColour: true, chosen: true }),
+    'The text could not be clearly told apart from the picture behind it, so the chosen colour cannot be confirmed. If it matches the letters, confirm the colour to measure it as given.',
+  );
 });
 
 test('only marked text in a typed colour over the limit is looked at again', () => {

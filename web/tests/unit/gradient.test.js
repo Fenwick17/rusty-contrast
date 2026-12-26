@@ -217,6 +217,21 @@ test('one colour comes back as it was, with its marker', () => {
   assert.equal(leaveGradient(moved).colour, '#ff9000');
 });
 
+test('an old estimate to go back to does not outlive a move', () => {
+  const chosen = {
+    ...BOX,
+    colour: '#282828',
+    colourSuggested: true,
+    colourCandidates: ['#fc0202'],
+  };
+  const used = applyGradient(typed(chosen));
+  assert.deepEqual(leaveGradient(used).colourCandidates, ['#fc0202']);
+  const moved = leaveGradient({ ...used, x: 9 });
+  assert.deepEqual(moved.colourCandidates, []);
+  assert.equal(moved.colour, '#282828');
+  assert.equal(moved.colourSuggested, true);
+});
+
 test('a gradient is saved and loads with its fields filled in', () => {
   const used = applyGradient(typed());
   const text = JSON.stringify(

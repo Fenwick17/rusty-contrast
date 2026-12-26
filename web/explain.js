@@ -10,6 +10,10 @@ import { turnedBounds } from './state.js';
 export const LOOKS_OUTLINED_MESSAGE =
   'The text seems to have an outline, shadow or glow, so the estimated colour cannot be confirmed. If it has none, confirm the colour to measure it as given.';
 
+/** Shown when a colour the user chose cannot be matched to clear letters. */
+const CHOSEN_NOT_SEPARATED_MESSAGE =
+  'The text could not be clearly told apart from the picture behind it, so the chosen colour cannot be confirmed. If it matches the letters, confirm the colour to measure it as given.';
+
 /**
  * Shown when text the user marked as outlined has enough contrast next to its
  * letters and not further out. The report marks it with `depends_on_effect` and
@@ -276,14 +280,18 @@ export function hasNumbers(areaResult) {
 
 /**
  * The message for a result that cannot be confirmed. `gradient` is true when the
- * page shows the two colours of a gradient that was found.
+ * page shows the two colours of a gradient that was found, `chosen` when the
+ * colour was picked from a suggestion.
  */
 export function unconfirmedMessage(
   areaResult,
-  { gradient = false, unconfirmedColour = false, settings } = {},
+  { gradient = false, unconfirmedColour = false, chosen = false, settings } = {},
 ) {
   if (areaResult?.reason === 'looks_outlined') {
     return LOOKS_OUTLINED_MESSAGE;
+  }
+  if (chosen && areaResult?.reason === 'text_not_separated') {
+    return CHOSEN_NOT_SEPARATED_MESSAGE;
   }
   if (areaResult?.depends_on_effect === true) {
     return DEPENDS_ON_EFFECT_MESSAGE;
@@ -402,7 +410,7 @@ export function gradientRange(areaResult, settings) {
   );
 }
 
-/** Beside the "Confirm this colour" button of text marked as outlined. */
+/** Beside the "Confirm this colour" button when no message says what it does. */
 export const CONFIRM_HINT =
   'Confirm the estimated colour if it matches the letters. It is then checked as if you typed it.';
 
@@ -411,8 +419,22 @@ export function isMarkedOutlined(areaResult) {
   return ['outlined_fill_passes', 'outlined_fill_fails'].includes(areaResult?.reason);
 }
 
-/** True when the page should offer "Confirm this colour" for the area. */
+/** True when the message of the result says what confirming the colour does. */
+export function saysToConfirm(areaResult, area) {
+  return (
+    areaResult?.reason === 'looks_outlined' ||
+    (area?.colourSuggested === true && areaResult?.reason === 'text_not_separated')
+  );
+}
+
+/**
+ * True when the page should offer "Confirm this colour" for the area: always for
+ * a chosen suggestion with a result, and for an estimate where it can help.
+ */
 export function canConfirmColour(area, areaResult) {
+  if (area?.colourSuggested === true) {
+    return areaResult !== undefined;
+  }
   return (
     area?.colourEstimated === true &&
     (areaResult?.reason === 'looks_outlined' || isMarkedOutlined(areaResult))

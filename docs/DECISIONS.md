@@ -456,6 +456,23 @@ These are standing product constraints. They apply to every slice, not only the 
 - **No core change.** This slice changes only the web modules, tests and docs. `framecheck-core` and `framecheck-wasm` are unchanged, so no mutation run is required. The estimator, its constants and the analysis are unchanged.
 - **Tests.** `web/tests/low-confidence-suggestions.spec.js` draws the checked-in model boxes for `photo-text-black.jpg` line 1 and `photo-contrast-small.jpg` line 1 and checks the candidates against the truth in `tests/corpus/colours.toml` and the rank table in `docs/DETECTOR-EVAL.md`: a suggestion within 16 per channel of `#0a0a0a`; two suggestions with one within 16 of `#fffdff`; choosing one sets the colour, shows the note, moves focus and announces it; a typed colour survives a box move and the explicit button and hides the suggestions; High and None show none; the keyboard path works; the areas file round-trips `colour_suggested`; the model summary counts possible colours; and axe runs with the suggestions visible. `web/tests/unit/areas-file.test.js` covers the additive marker, and `web/tests/estimate-crop.spec.js` now reads its line count from the checked-in model-box fixture instead of a hard-coded number.
 
+## The other possible colour after a High estimate (2026-12-26)
+
+- **What.** A High estimate can be wrong, so its area shows one small button under the colour, "Not right? Try #rrggbb", when the estimate has another candidate. The page only; core and the WASM exports are unchanged.
+- **Which colour.** The best candidate that is not the estimated colour itself (more than 12 levels away in some channel, the core's own limit). This is nearly always the second candidate. The finder's colour is not always the first one: on `photo-text-cyan.jpg` line 1 it is the second, and the first, a cloud colour, is the other possibility.
+- **Choosing it** does what choosing a Low option does: the colour is set and marked as suggested, the focus moves to the colour field, the choice is announced at once and the area is checked again. The rules are those of a Low suggestion (see the next section).
+- **Going back.** The button then offers the first colour. That makes it an estimate again, not a suggestion, so two clicks cannot take away the checks of an estimate.
+- **One note for both.** "Chosen from a suggestion. Check it." replaces "Chosen from a low-confidence suggestion. Check it." The areas file does not say which kind it was, so the old words would be wrong after loading.
+- **When it goes.** Typing, picking, confirming or clearing the colour removes it. So does moving the box after a choice: the first estimate was for the old box. It is not saved, not announced by itself, and not shown beside the two colours of a gradient, whose second candidate is often its other end.
+
+## A chosen suggestion stays an estimate until it is confirmed (2026-12-26)
+
+- **What.** A colour chosen from the Low options or with "Not right? Try #rrggbb" is sent as `estimated: true`, so it gets the checks of an estimate and not those of a typed colour. Before, an unmarked area measured it as if it had been typed. Page only; no core rule changed.
+- **Confirming.** "Confirm this colour" shows for a chosen suggestion whatever its result is, and makes it a typed colour. A typed colour is as before. A chosen colour is still never replaced by an automatic estimate.
+- **Areas file.** The schema is unchanged. `colour_suggested: true` loads as a chosen suggestion, so also as an estimate; a file saved earlier can now read "CAN'T CONFIRM" where it gave a result.
+- **Marked text.** A chosen suggestion on text marked as outlined gets the messages of an estimate, so it no longer says that the text needs its effect until the colour is confirmed.
+- **Cost, on the 42 labelled lines** (the boxes in `tests/corpus/real`, truth from `colours.toml`, a candidate is wrong when a channel is more than 16 off). Wrong candidates: 31, of which the page offers 27. PASS as typed: 0. PASS as an estimate: 0. The same at 3:1. So the corpus shows no wrong PASS that this removes; a drawn underlined word does (`web/tests/other-possibility.spec.js`). Six wrong candidates go from FAIL to "CAN'T CONFIRM". The right candidate on the 6 Low lines loses 1 right PASS and 3 right FAILs to "CAN'T CONFIRM", all because the text looks outlined; confirming brings them back.
+
 ## Same colour across lines (pre-registered 2026-12-12)
 
 Written and committed before the rule was run on any corpus image. Neither the rule, the threshold nor the success conditions may change after the results are seen.
@@ -900,7 +917,7 @@ Part 2 of the section above. It is option C of `docs/OUTLINE-DESIGN.md`; experim
 - **Solid effects wider than the search distance count as background**, like a panel (decision 8). So text on an outline half a letter wide can pass although it fails against the picture
   without it (48 of 144 such checks in the held-out set).
 - **Marked areas in a colour the user typed or confirmed only.** An estimate gives no pass. Neither does a colour picked from the low-confidence suggestions, until the
-  user types one: a suggestion can be the outline's colour (confirmed by Adam). Areas that are not marked are unchanged.
+  user types or confirms it: a suggestion can be the outline's colour (confirmed by Adam). Areas that are not marked are unchanged.
 - **The page offers "Confirm this colour" for a marked area with an estimate**, with a short hint, as for an estimate that looks outlined. It makes the colour a typed one. It is
   not offered while the page shows the two colours of a gradient.
 - **Letters of at least 24 px**, the height that the development set chose. **The 40% text-share limit stays**, so a tight box round bold text gets no pass.

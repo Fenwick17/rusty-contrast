@@ -13,6 +13,8 @@ import {
   isTurned,
   requestArea,
   nextAreaId,
+  offeredColours,
+  otherPossibility,
   keyToRotation,
   normaliseColour,
   outdatedAreas,
@@ -1348,8 +1350,11 @@ function applySwatch(colour) {
 const THIN_TEXT_NOTE =
   'This text is very thin, so the detected colour may be off. Check it or type your own.';
 
+/** Beside a colour the person picked from the ones the estimate offered. */
+const CHOSEN_NOTE = 'Chosen from a suggestion. Check it.';
+
 /** Apply a low-confidence candidate the person chose, then focus the field. */
-function applySuggestion(areaId, colour) {
+function applySuggestion(areaId, colour, { back = false, keep = null } = {}) {
   const area = areaById(areaId);
   const index = state.areas.findIndex((current) => current.id === areaId);
   if (!area || index < 0) {
@@ -1359,18 +1364,36 @@ function applySuggestion(areaId, colour) {
   updateArea({
     ...area,
     colour,
-    colourEstimated: false,
-    colourSuggested: true,
-    colourCandidates: [],
+    colourEstimated: back,
+    colourSuggested: !back,
+    colourCandidates: keep === null ? [] : [keep],
   });
   render();
   scheduleAnalysis();
   announce(
-    `Area ${index + 1} text colour set to ${colour} from a suggestion. Check it.`,
+    back
+      ? `Area ${index + 1} text colour set back to ${colour}, estimated from the image. Check it.`
+      : `Area ${index + 1} text colour set to ${colour} from a suggestion. Check it.`,
     { immediate: true },
   );
   const item = areaList.querySelector(`li[data-area-id="${areaId}"]`);
   item?.querySelector('[data-field="colour"]')?.focus();
+}
+
+/**
+ * Swap a High estimate with the other possible colour, or back.
+ *
+ * The other colour becomes a chosen suggestion. Going back makes the first one
+ * an estimate again, not a suggestion, so it keeps every check of an estimate.
+ */
+function useOtherColour(areaId) {
+  const area = areaById(areaId);
+  const other = area ? otherPossibility(area) : null;
+  if (other === null) {
+    return;
+  }
+  const back = area.colourSuggested === true;
+  applySuggestion(areaId, other, { back, keep: area.colour });
 }
 
 /**
@@ -1523,16 +1546,6 @@ function stopGradient(areaId) {
   });
 }
 
-/** The candidate hex colours from an estimate, in score order. */
-function candidateColours(estimate) {
-  if (!Array.isArray(estimate?.candidates)) {
-    return [];
-  }
-  return estimate.candidates
-    .map((candidate) => candidate?.colour)
-    .filter((colour) => typeof colour === 'string' && colour !== '');
-}
-
 /** True when an estimate is uncertain only because the text is so thin. */
 function isThinText(estimate) {
   return (
@@ -1624,7 +1637,8 @@ function scheduleEstimate(areaId) {
  * The same rules as a model suggestion: a High estimate sets the colour and
  * the estimated marker; Low or None leaves the colour not set (and clears an
  * old estimate). A Low estimate with candidates stores them so the page can
- * offer them as suggestions; None stores none. A colour the user entered is
+ * offer them as suggestions, and a High one stores its other candidate; None
+ * stores none. A colour the user entered is
  * never changed by the automatic run. The explicit button may replace a user
  * colour, and says so.
  *
@@ -1665,7 +1679,7 @@ async function runEstimate(areaId, { explicit = false } = {}) {
   const name = `Area ${state.areas.indexOf(area) + 1}`;
   const high =
     estimate.confidence === 'high' && typeof estimate.colour === 'string';
-  const candidates = candidateColours(estimate);
+  const candidates = offeredColours(estimate);
   const low = estimate.confidence === 'low' && candidates.length > 0;
   const thinText = low && isThinText(estimate);
 
@@ -1682,15 +1696,19 @@ async function runEstimate(areaId, { explicit = false } = {}) {
       JSON.stringify(area.textColours ?? null) !== JSON.stringify(textColours) ||
       (area.oneColour === true) !== oneColour ||
       area.colourEstimated !== true ||
-      area.colourSuggested === true ||
-      (area.colourCandidates?.length ?? 0) > 0;
+      area.colourSuggested === true;
+    if (!changed && !sameCandidates(area.colourCandidates, candidates)) {
+      // Only what the page offers: the colour and its check stay as they are.
+      updateArea({ ...area, colourCandidates: candidates });
+      render();
+    }
     if (changed) {
       updateArea({
         ...area,
         colour: nextColour,
         colourEstimated: true,
         colourSuggested: false,
-        colourCandidates: [],
+        colourCandidates: candidates,
         thinText: false,
         textColours,
         oneColour,
@@ -1841,8 +1859,7 @@ function addFoundLines(lines, warnings = []) {
         ...box,
         colour: high ? estimate.colour : null,
         colourEstimated: high,
-        colourCandidates:
-          estimate.confidence === 'low' ? candidateColours(estimate) : [],
+        colourCandidates: offeredColours(estimate),
         thinText: isThinText(estimate),
         textColours: estimate.text_colours,
       }),
@@ -2260,13 +2277,13 @@ function rebuildList() {
     picker.setAttribute('aria-label', `Area ${index + 1} text colour picker`);
     // A visible text marker, never colour alone. It is hidden for a user-set
     // colour and shown again when a loaded file restores the estimate or the
-    // colour was chosen from a low-confidence suggestion.
+    // colour was chosen from a suggestion.
     const marker = document.createElement('span');
     marker.className = 'colour-estimated-marker';
     marker.dataset.role = 'colour-estimated';
     marker.id = `area-${area.id}-colour-estimated`;
     marker.textContent = area.colourSuggested
-      ? 'Chosen from a low-confidence suggestion. Check it.'
+      ? CHOSEN_NOTE
       : 'Estimated from the image. Check it.';
     marker.hidden = !area.colourEstimated && !area.colourSuggested;
     colourInput.setAttribute(
@@ -2295,6 +2312,22 @@ function rebuildList() {
       gradientMarker,
       gradientButton('set-gradient', 'Set gradient colours', index),
     );
+
+    const other = document.createElement('button');
+    other.type = 'button';
+    other.className = 'colour-other';
+    other.dataset.action = 'other-colour';
+    other.hidden = true;
+    const otherChip = document.createElement('span');
+    otherChip.className = 'colour-suggestion-chip';
+    otherChip.setAttribute('aria-hidden', 'true');
+    const otherText = document.createElement('span');
+    otherText.dataset.role = 'other-colour-text';
+    const otherArea = document.createElement('span');
+    otherArea.className = 'visually-hidden';
+    otherArea.textContent = ` (Area ${index + 1})`;
+    otherText.append('', otherArea);
+    other.append(otherChip, otherText);
 
     const thinNote = document.createElement('p');
     thinNote.className = 'thin-note';
@@ -2333,6 +2366,7 @@ function rebuildList() {
       picker,
       confirm,
       marker,
+      other,
       gradient,
       thinNote,
       suggestions,
@@ -2714,7 +2748,7 @@ function syncList(skipInput) {
       const estimated = area.colourEstimated === true;
       marker.hidden = !suggested && !estimated;
       const text = suggested
-        ? 'Chosen from a low-confidence suggestion. Check it.'
+        ? CHOSEN_NOTE
         : 'Estimated from the image. Check it.';
       if (marker.textContent !== text) {
         marker.textContent = text;
@@ -2880,6 +2914,7 @@ function syncGradient(item, area) {
   const section = item.querySelector('.area-gradient');
   const setButton = section.querySelector('[data-action="set-gradient"]');
   const oneColourButton = section.querySelector('[data-action="one-colour"]');
+  const otherButton = item.querySelector('[data-action="other-colour"]');
   const active = document.activeElement;
   if (area.gradientForm) {
     section.hidden = false;
@@ -2912,12 +2947,12 @@ function syncGradient(item, area) {
     group.hidden = false;
     section.hidden = false;
     oneColourButton.hidden = false;
-    if (inField || active === setButton) {
+    if (inField || active === setButton || active === otherButton) {
       group.querySelector('[data-action="set-gradient"]').focus();
     }
     const marker = item.querySelector('[data-role="colour-estimated"]');
     // The found colours have their own "Set gradient colours" button.
-    for (const element of [...single, marker, setButton, typed]) {
+    for (const element of [...single, marker, otherButton, setButton, typed]) {
       element.hidden = true;
     }
     return;
@@ -2931,6 +2966,17 @@ function syncGradient(item, area) {
   group.hidden = true;
   oneColourButton.hidden = true;
   typed.hidden = true;
+  const other = otherPossibility(area);
+  if (other === null) {
+    if (active === otherButton) {
+      field.focus();
+    }
+  } else {
+    otherButton.querySelector('.colour-suggestion-chip').style.backgroundColor = other;
+    otherButton.querySelector('[data-role="other-colour-text"]').firstChild.data =
+      `Not right? Try ${other}`;
+  }
+  otherButton.hidden = other === null;
 }
 
 /**
@@ -3079,15 +3125,23 @@ function deleteArea(id) {
 
 function updateArea(nextArea) {
   state.areas = state.areas.map((area) =>
-    area.id === nextArea.id ? withoutOldThinNote(area, nextArea) : area,
+    area.id === nextArea.id ? withoutOldEstimate(area, nextArea) : area,
   );
 }
 
-/** The note for thin text is about one box, so it goes when the box changes. */
-function withoutOldThinNote(area, nextArea) {
-  return nextArea.thinText && !sameBox(area, nextArea)
-    ? { ...nextArea, thinText: false }
-    : nextArea;
+/**
+ * The note for thin text and the estimate that a chosen suggestion can go back to
+ * are about one box, so they go when the box changes.
+ */
+function withoutOldEstimate(area, nextArea) {
+  if (sameBox(area, nextArea)) {
+    return nextArea;
+  }
+  return {
+    ...nextArea,
+    ...(nextArea.thinText ? { thinText: false } : {}),
+    ...(nextArea.colourSuggested ? { colourCandidates: [] } : {}),
+  };
 }
 
 function buildRequest() {
@@ -3647,6 +3701,8 @@ areaList.addEventListener('click', (event) => {
   } else if (button.dataset.action === 'estimate') {
     cancelEstimate(id);
     runEstimate(id, { explicit: true });
+  } else if (button.dataset.action === 'other-colour') {
+    useOtherColour(id);
   } else if (button.dataset.action === 'confirm-colour') {
     confirmColour(id);
   } else if (button.dataset.action === 'one-colour') {

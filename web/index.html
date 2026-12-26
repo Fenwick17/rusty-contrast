@@ -1135,13 +1135,19 @@
         gap: 0.5rem;
       }
 
-      .colour-suggestion {
+      .colour-suggestion,
+      .colour-other {
         align-items: center;
         display: inline-flex;
         gap: 0.5rem;
         min-height: 2.75rem;
         padding: 0.35rem 0.6rem;
         text-align: left;
+      }
+
+      /* Small enough to stay on one line at 320 px. */
+      .colour-other {
+        font-size: var(--text-s);
       }
 
       .colour-suggestion-chip {
