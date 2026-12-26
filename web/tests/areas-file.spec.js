@@ -6,7 +6,7 @@ import {
   addArea,
   canvasAreas,
   loadImage,
-  openMore,
+  openMoreMenu,
   readReport,
   saveScreenshot,
   setAreaFields,
@@ -88,7 +88,7 @@ test('areas, colours and results survive a save and load round trip', async ({
 
   // Save: a download, no network request.
   const downloadPromise = page.waitForEvent('download');
-  await openMore(page, 'more-files');
+  await openMoreMenu(page);
   await page.getByRole('button', { name: 'Save areas' }).click();
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe(`${IMAGE_NAME}.areas.json`);
@@ -204,6 +204,8 @@ test('cancelling the confirmation leaves the current areas unchanged', async ({
   await expect(dialog).toBeVisible();
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
+  // The menu that holds "Open areas file" has closed, so the focus is on More.
+  await expect(page.locator('#more-button')).toBeFocused();
   await expect(page.locator('#area-list > li')).toHaveCount(3);
   expect(await canvasAreas(page)).toEqual(beforeAreas);
   expect(await readReport(page)).toEqual(beforeReport);
@@ -293,7 +295,7 @@ test('a rotated area in a loaded file is measured rotated and saved with its ang
 
   // Saving keeps the angle.
   const downloadPromise = page.waitForEvent('download');
-  await openMore(page, 'more-files');
+  await openMoreMenu(page);
   await page.getByRole('button', { name: 'Save areas' }).click();
   const savedPath = testInfo.outputPath('rotated.areas.json');
   await (await downloadPromise).saveAs(savedPath);

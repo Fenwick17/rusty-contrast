@@ -23,6 +23,7 @@
     <link rel="modulepreload" href="./explain.js" />
     <link rel="modulepreload" href="./find-text.js" />
     <link rel="modulepreload" href="./gradient.js" />
+    <link rel="modulepreload" href="./more-menu.js" />
     <link rel="modulepreload" href="./results.js" />
     <style>
       /* A component's own display rule must never show a hidden element. */
@@ -161,18 +162,79 @@
         font-size: 1.25rem;
       }
 
+      .header-actions {
+        align-items: center;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-left: auto;
+      }
+
+      .more-actions {
+        position: relative;
+      }
+
+      .more-menu {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 0.5rem;
+        display: grid;
+        gap: 0.5rem;
+        max-width: calc(100vw - 2rem);
+        padding: 0.75rem;
+        position: absolute;
+        right: 0;
+        top: calc(100% + 0.5rem);
+        width: 21rem;
+        z-index: 2;
+      }
+
+      .more-menu .help {
+        margin: 0 0 0.5rem;
+      }
+
+      .more-menu .button:has(input:disabled) {
+        opacity: 0.6;
+      }
+
+      /* The menu is as wide as the page, wherever its button wraps to. */
+      @media (max-width: 480px) {
+        .header-actions {
+          margin-left: 0;
+          position: relative;
+          width: 100%;
+        }
+
+        .header-actions > button,
+        .header-actions > .file-button {
+          flex: 1 1 auto;
+        }
+
+        .more-actions {
+          position: static;
+        }
+
+        .more-menu {
+          max-width: none;
+          width: 100%;
+        }
+      }
+
       /* The native file input covers its label, unseen, so a click, a dropped
          file and the keyboard all reach the real control. */
       .file-button {
         align-items: center;
         display: inline-flex;
         justify-content: center;
-        margin-left: auto;
         position: relative;
       }
 
       .file-button label {
         pointer-events: none;
+      }
+
+      .file-button input:disabled {
+        cursor: not-allowed;
       }
 
       .file-button input {
@@ -190,12 +252,16 @@
         outline-offset: 2px;
       }
 
+      .no-image #find-text,
+      .no-image #add-area,
+      .no-image .more-actions,
       .no-image .toolbar-row,
       .no-image #results-panel,
       .no-image .areas-panel {
         display: none;
       }
 
+      .tagline,
       #image-status {
         color: var(--muted);
         overflow-wrap: anywhere;
@@ -221,6 +287,22 @@
 
       .toolbar .field {
         margin: 0;
+        min-height: 2.75rem;
+        position: relative;
+      }
+
+      /* Above the label's larger target, so both take a click. */
+      .toolbar .field input {
+        position: relative;
+        z-index: 1;
+      }
+
+      /* The label's target fills the field, so the target is 44 px high. */
+      .toolbar .field label::after {
+        content: "";
+        cursor: pointer;
+        inset: 0;
+        position: absolute;
       }
 
       .field-actions {
@@ -230,11 +312,24 @@
       }
 
       .find-text-model {
-        margin: 0.5rem 0;
+        align-items: center;
+        display: flex;
+        flex: 1 1 18rem;
+        flex-wrap: wrap;
+        gap: 0.5rem 0.75rem;
       }
 
       .find-text-model p {
-        margin: 0 0 0.5rem;
+        margin: 0;
+      }
+
+      .detector-error {
+        background: var(--fail-bg);
+        border: 1px solid var(--fail-border);
+        border-radius: 0.5rem;
+        color: var(--fail-text);
+        margin: 0.5rem 0 0;
+        padding: 0.75rem 1rem;
       }
 
       input,
@@ -242,6 +337,10 @@
       select,
       summary {
         min-height: 1.5rem;
+      }
+
+      .more .field input[type="range"] {
+        height: 2.75rem;
       }
 
       .field input,
@@ -300,6 +399,16 @@
 
       button.primary:hover:enabled {
         background: var(--primary-hover);
+      }
+
+      button.quiet,
+      .button.quiet {
+        background: transparent;
+      }
+
+      button.quiet:hover:enabled,
+      .button.quiet:hover {
+        background: var(--surface-alt);
       }
 
       button:disabled {
@@ -390,30 +499,35 @@
         margin-bottom: 0.5rem;
       }
 
-      #detector-status {
+      .page-footer {
+        border-top: 1px solid var(--line);
         color: var(--muted);
         font-size: 0.9rem;
-        margin: 0.5rem 0 0;
+        margin-top: 1rem;
+        padding-top: 0.75rem;
       }
 
-      /* The status is filled in after the page first shows. Until there is an
-         image, an unseen copy of the usual text holds its room, so the page
-         below does not jump. Browsers do not expose unseen text to assistive
-         technology. */
-      .no-image .detector-status-slot {
-        display: grid;
+      .page-footer p {
+        margin: 0 0 0.25rem;
       }
 
-      .no-image .detector-status-slot > *,
-      .no-image .detector-status-slot::after {
-        font-size: 0.9rem;
-        grid-area: 1 / 1;
-        margin: 0.5rem 0 0;
+      .footer-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0 1.5rem;
       }
 
-      .no-image .detector-status-slot::after {
-        content: "Text detection model not downloaded. It is an optional one-time download (16.7 MB) and runs on this device.";
-        visibility: hidden;
+      .footer-links a,
+      .link-button {
+        align-items: center;
+        background: transparent;
+        border: 0;
+        color: var(--text);
+        display: inline-flex;
+        font-weight: 400;
+        min-height: 2.75rem;
+        padding: 0;
+        text-decoration: underline;
       }
 
       #detector-progress-wrap {
@@ -509,6 +623,16 @@
         margin-bottom: 1rem;
       }
 
+      .result-card {
+        border: 1px solid var(--line);
+        border-radius: 0.5rem;
+        padding: 0.75rem;
+      }
+
+      .result-card #status {
+        margin-bottom: 0;
+      }
+
       /* The image stays in view while the list beside it scrolls. */
       @media (min-width: 901px) {
         .workspace {
@@ -570,6 +694,7 @@
       summary {
         cursor: pointer;
         font-weight: 600;
+        min-height: 2.75rem;
         padding: 0.6rem 0.25rem;
       }
 
@@ -747,7 +872,7 @@
         display: none;
       }
 
-      /* Why the area failed, under the row and shown while it is closed. */
+      /* Why the area failed, under the row of the selected area. */
       .area-fail-note,
       .area-reason {
         font-size: 0.875rem;
@@ -846,11 +971,11 @@
         width: 1.5rem;
       }
 
-      .colour-field label {
+      :is(.colour-field, .gradient-typed) label {
         font-weight: 600;
       }
 
-      .colour-field input[type="text"] {
+      :is(.colour-field, .gradient-typed) input[type="text"] {
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: 0.5rem;
@@ -862,7 +987,7 @@
         width: 7rem;
       }
 
-      .colour-field input[type="color"] {
+      :is(.colour-field, .gradient-typed) input[type="color"] {
         background: var(--surface);
         border: 1px solid var(--border);
         border-radius: 0.5rem;
@@ -872,7 +997,7 @@
       }
 
       /* A native colour input cannot be empty, so "not set" is a crossed swatch. */
-      .colour-field input[type="color"].not-set::-webkit-color-swatch {
+      :is(.colour-field, .gradient-typed) input[type="color"].not-set::-webkit-color-swatch {
         background: linear-gradient(
           to top right,
           #ffffff 44%,
@@ -881,7 +1006,7 @@
         ) !important;
       }
 
-      .colour-field input[type="color"].not-set::-moz-color-swatch {
+      :is(.colour-field, .gradient-typed) input[type="color"].not-set::-moz-color-swatch {
         background: linear-gradient(
           to top right,
           #ffffff 44%,
@@ -919,7 +1044,6 @@
       /* A fieldset is as wide as its content unless told otherwise, which
          would push a 320 px page sideways. */
       .gradient-typed {
-        flex-basis: 100%;
         margin: 0;
         min-width: 0;
         padding: 0.5rem 0.75rem 0.75rem;
@@ -993,7 +1117,7 @@
         align-items: center;
         display: inline-flex;
         gap: 0.5rem;
-        min-height: 2.5rem;
+        min-height: 2.75rem;
         padding: 0.35rem 0.6rem;
         text-align: left;
       }
@@ -1068,7 +1192,8 @@
         font-weight: 600;
       }
 
-      .area-result.stale {
+      .area-result.stale,
+      .area-figures.stale {
         opacity: 0.85;
       }
 
@@ -1080,12 +1205,35 @@
         margin: 0;
       }
 
-      .area-confirm-hint,
-      .area-passed,
-      .area-unconfirmed,
-      .confirm-colour,
+      .area-controls {
+        display: grid;
+        gap: 0.5rem;
+      }
+
+      .area-result:empty,
+      .area-figures:empty {
+        display: none;
+      }
+
+      .colour-confirm {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+      }
+
+      /* Closed sections sit together, without the gap of the card. */
+      .area-position,
+      .area-gradient {
+        margin-top: -0.75rem;
+      }
+
+      .colour-confirm:has(.area-confirm-hint),
+      .area-confirm-hint {
+        flex-basis: 100%;
+      }
+
       .swap-gradient {
-        margin-bottom: 0.5rem;
+        margin-top: 0.5rem;
       }
 
       .area-fail-reason,
@@ -1172,7 +1320,7 @@
         align-items: center;
         display: inline-flex;
         gap: 0.5rem;
-        min-height: 2.5rem;
+        min-height: 2.75rem;
         padding: 0.35rem 0.6rem;
         text-align: left;
       }
@@ -1306,6 +1454,8 @@
         figcaption,
         #busy-note,
         #stale-note,
+        .detector-error,
+        .page-footer,
         .area-warnings,
         .regions caption,
         .regions-omitted,
@@ -1342,53 +1492,106 @@
     <main>
       <header class="page-header">
         <h1>Contrasty</h1>
+        <p class="tagline">Check text contrast on images</p>
         <p id="image-status" aria-live="polite">No image loaded.</p>
-        <div class="button file-button">
-          <label id="file-label" for="file">Choose image</label>
-          <input id="file" type="file" accept="image/png,image/jpeg" />
+        <div class="header-actions">
+          <div class="button quiet file-button">
+            <label id="file-label" for="file">Choose image</label>
+            <input id="file" type="file" accept="image/png,image/jpeg" />
+          </div>
+          <button id="find-text" class="primary" type="button" disabled>
+            Find text
+          </button>
+          <button id="add-area" class="quiet" type="button" disabled>
+            Add area
+          </button>
+          <!-- A disclosure, not an ARIA menu: it holds a file input and help. -->
+          <div id="more-actions" class="more-actions">
+            <button
+              id="more-button"
+              class="quiet"
+              type="button"
+              aria-expanded="false"
+              aria-controls="more-menu"
+            >
+              More
+            </button>
+            <div id="more-menu" class="more-menu" hidden>
+              <button
+                id="find-text-classical"
+                type="button"
+                aria-describedby="find-text-classical-help"
+                disabled
+              >
+                Search without the model
+              </button>
+              <p id="find-text-classical-help" class="help">
+                Works on flat graphics with solid-colour text, not on photos. It
+                needs no download.
+              </p>
+              <button
+                id="save-areas"
+                type="button"
+                aria-describedby="areas-file-help"
+                disabled
+              >
+                Save areas
+              </button>
+              <div class="button file-button">
+                <label for="load-areas">Open areas file</label>
+                <input
+                  id="load-areas"
+                  type="file"
+                  accept="application/json,.json"
+                  aria-describedby="areas-file-help"
+                  disabled
+                />
+              </div>
+              <p id="areas-file-help" class="help">
+                Save writes a small JSON file with the area boxes and settings. It
+                never includes image pixels and never leaves your device. Loading a
+                file replaces the current areas after you confirm.
+              </p>
+              <button id="menu-remove-model" type="button" disabled>
+                Remove model
+              </button>
+            </div>
+          </div>
         </div>
       </header>
 
       <section id="toolbar" class="toolbar" aria-label="Tools">
         <div class="toolbar-row">
-          <button id="find-text" class="primary" type="button" disabled>
-            Find text
-          </button>
-          <button id="add-area" type="button" disabled>Add area</button>
+          <div id="find-text-model" class="find-text-model" hidden>
+            <p
+              id="find-text-model-status"
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+            ></p>
+            <div class="field-actions">
+              <button id="find-text-model-download" type="button" hidden>
+                Download text detection model
+              </button>
+              <button id="find-text-model-cancel" type="button" hidden>
+                Cancel detection
+              </button>
+            </div>
+          </div>
           <div class="toolbar-options">
-          <div class="field checkbox">
-            <input id="large-text" type="checkbox" />
-            <label for="large-text">Large text (3:1)</label>
-          </div>
-          <div class="field checkbox">
-            <input id="show-heatmap" type="checkbox" checked />
-            <label for="show-heatmap">Show failing areas</label>
-          </div>
-          </div>
-        </div>
-        <div id="find-text-model" class="find-text-model" hidden>
-          <p
-            id="find-text-model-status"
-            role="status"
-            aria-live="polite"
-            aria-atomic="true"
-          ></p>
-          <div class="field-actions">
-            <button id="find-text-model-download" type="button" hidden>
-              Download text detection model
-            </button>
-            <button id="find-text-model-cancel" type="button" hidden>
-              Cancel detection
-            </button>
+            <div class="field checkbox">
+              <input id="large-text" type="checkbox" />
+              <label for="large-text">Large text (3:1)</label>
+            </div>
+            <div class="field checkbox">
+              <input id="show-heatmap" type="checkbox" checked />
+              <label for="show-heatmap">Show failing areas</label>
+            </div>
           </div>
         </div>
-        <!-- Outside "More": a live region in a closed section is not announced,
-             and a download error must be seen. -->
-        <div class="detector-status-slot">
-          <p id="detector-status" role="status" aria-live="polite" aria-atomic="true">
-            Checking the text detection model…
-          </p>
-        </div>
+        <!-- A download error must be seen, and the footer can be out of view. It
+             is not a live region: the status in the footer announces it. -->
+        <p id="detector-error" class="detector-error" hidden></p>
         <div id="detector-progress-wrap" hidden>
           <label for="detector-progress" id="detector-progress-label">
             Downloading the text detection model
@@ -1437,18 +1640,10 @@
           </figure>
           <div id="missing-text" class="missing-text" hidden>
             <p>
-              <strong>Is any text missing?</strong> Text that blends into the
-              picture is the most likely to be missed, and the most likely to
-              fail. A box can also cover only part of very large text.
+              Check the boxes. Add any text that was missed. Delete any box that
+              is not text, or it will count in the result.
             </p>
             <button id="add-missing-text" type="button">Add missing text</button>
-          </div>
-          <div id="not-text" class="missing-text" hidden>
-            <p>
-              <strong>Is any box not text?</strong> The search can also box
-              things in the picture that are not text. Delete any box that is
-              not text, or it will count in the result.
-            </p>
           </div>
           <!-- Describes each area box. It is outside "More" because the browser
                does not read a description from a closed section. -->
@@ -1462,7 +1657,7 @@
         </section>
 
         <div class="side-panel">
-          <section id="results-panel" aria-labelledby="result-heading">
+          <section id="results-panel" class="result-card" aria-labelledby="result-heading">
             <div class="result-heading-row">
               <h2 id="result-heading" tabindex="-1">Result</h2>
               <!-- Beside the heading, so it appears without moving anything. -->
@@ -1508,61 +1703,6 @@
         <h2 id="more-heading">More</h2>
         <div class="more-grid">
 
-        <details id="more-files">
-          <summary>Save or load areas</summary>
-          <div class="more-body">
-            <div class="field-actions">
-              <button id="save-areas" type="button" disabled>Save areas</button>
-            </div>
-            <div class="field">
-              <label for="load-areas">Load areas (JSON)</label>
-              <input
-                id="load-areas"
-                type="file"
-                accept="application/json,.json"
-                disabled
-              />
-            </div>
-            <p class="help">
-              Save writes a small JSON file with the area boxes and settings. It
-              never includes image pixels and never leaves your device. Loading a
-              file replaces the current areas after you confirm.
-            </p>
-          </div>
-        </details>
-
-        <details id="more-model">
-          <summary>Text detection model</summary>
-          <div class="more-body">
-            <div class="field-actions">
-              <button id="detector-download" type="button" disabled>
-                Download text detection model
-              </button>
-              <button id="detector-remove" type="button" disabled>
-                Remove downloaded model
-              </button>
-            </div>
-            <p class="help">
-              The text detection model is an optional download. It runs on this
-              device; your images never leave it. It is stored in your browser and
-              can be removed at any time.
-            </p>
-          </div>
-        </details>
-
-        <details id="more-classical">
-          <summary>Flat graphics</summary>
-          <div class="more-body">
-            <button id="find-text-classical" type="button" disabled>
-              Search without the model
-            </button>
-            <p class="help">
-              Works on flat graphics with solid-colour text, not on photos. It
-              needs no download.
-            </p>
-          </div>
-        </details>
-
         <details id="more-keyboard">
           <summary>Keyboard help</summary>
           <div class="more-body">
@@ -1579,10 +1719,10 @@
               <li>Select an area in the list or focus its box on the image. The arrow keys or Ctrl plus an arrow key move it by the step size.</li>
               <li>Shift plus an arrow key resizes from the top-left corner: Right and Down grow the width and height, Left and Up shrink them.</li>
               <li>Shift+Alt plus an arrow key resizes from the bottom-right corner.</li>
-              <li>[ turns the focused area 1 degree anticlockwise and ] 1 degree clockwise; with Shift they turn it by 15 degrees. The Angle field under Position and size does the same without the keys.</li>
+              <li>[ turns the focused area 1 degree anticlockwise and ] 1 degree clockwise; with Shift they turn it by 15 degrees. The Angle field under Position, size and angle does the same without the keys.</li>
               <li>Delete or Backspace removes the focused area and moves focus to the Add area button.</li>
               <li>The number inputs edit the same position and size without dragging.</li>
-              <li>Estimate text colour fills the colour from the image. It replaces a colour you typed.</li>
+              <li>Estimate colour again fills the colour from the image. It replaces a colour you typed.</li>
             </ul>
           </div>
         </details>
@@ -1693,6 +1833,31 @@
         </div>
       </section>
     </main>
+
+    <footer class="page-footer">
+      <p class="footer-status">
+        <!-- Always in the page: a live region in a closed section is not
+             announced. -->
+        <span id="detector-status" role="status" aria-live="polite" aria-atomic="true">
+          Checking the text detection model…
+        </span>
+        <span>Your images stay on this device.</span>
+      </p>
+      <p>
+        The text detection model is an optional download. It runs on this device;
+        your images never leave it. It is stored in your browser and can be
+        removed at any time.
+      </p>
+      <div class="footer-links">
+        <a id="keyboard-help-link" href="#more-keyboard">Keyboard help</a>
+        <button id="detector-download" class="link-button" type="button" disabled>
+          Download text detection model
+        </button>
+        <button id="detector-remove" class="link-button" type="button" disabled hidden>
+          Remove model
+        </button>
+      </div>
+    </footer>
 
     <dialog
       id="load-confirm"

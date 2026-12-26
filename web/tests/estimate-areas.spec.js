@@ -247,7 +247,7 @@ test('a hand-drawn area estimates the text colour and shows the marker', async (
   const marker = item.locator('[data-role="colour-estimated"]');
   await expect(marker).toBeVisible();
   await expect(marker).toHaveText('Estimated from the image. Check it.');
-  await expect(item.locator('[data-role="result"]')).toContainText(
+  await expect(item.locator('[data-role="figures"]')).toContainText(
     'Colour estimated from the image.',
   );
   await expect(page.locator('#area-announcements')).toHaveText(
@@ -340,7 +340,7 @@ test('the Estimate button replaces a typed colour', async ({ page }) => {
   await colourInput.fill('#123456');
 
   await item
-    .getByRole('button', { name: 'Estimate text colour for Area 1' })
+    .getByRole('button', { name: 'Estimate colour again for Area 1' })
     .click();
 
   await expectColourNear(colourInput, TRUTH);
@@ -473,7 +473,7 @@ test('the estimate flow works with the keyboard only and focus is never lost', a
   ).toBe(false);
 });
 
-/** Reach the closed "Position and size" section and open it with Enter. */
+/** Reach the closed "Position, size and angle" section and open it with Enter. */
 async function openPositionByKeyboard(page) {
   await tabUntil(page, 'details[data-group="position"] > summary');
   await page.keyboard.press('Enter');
@@ -587,7 +587,7 @@ test('an estimate finishing keeps focus on the Estimate button', async ({
   const { areaA, areaB } = await prepareFocusScenario(page);
   await expectFocusSurvivesEstimate(
     page,
-    areaA.getByRole('button', { name: 'Estimate text colour for Area 1' }),
+    areaA.getByRole('button', { name: 'Estimate colour again for Area 1' }),
     areaB,
   );
 });

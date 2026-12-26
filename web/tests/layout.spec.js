@@ -13,9 +13,6 @@ import {
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const SECTIONS = [
-  'more-files',
-  'more-model',
-  'more-classical',
   'more-keyboard',
   'more-colours',
   'more-advanced',
@@ -183,7 +180,7 @@ test('download progress and cancel show beside the toolbar, not in "More"', asyn
   await holdModel(page, 3000);
   await loadFixture(page);
   await downloadFromToolbar(page);
-  await expect(page.locator('#more-model')).not.toHaveAttribute('open');
+  await expect(page.locator('#more-menu')).toBeHidden();
   const cancel = await rect(page, '#detector-cancel');
   expect(cancel.y + cancel.height).toBeLessThanOrEqual(800);
   await expect(findButton(page)).toBeFocused();
@@ -238,7 +235,6 @@ for (const control of ['detector-cancel', 'detector-download']) {
   }) => {
     await holdModel(page, 800);
     await page.goto('/');
-    await openMore(page, 'more-model');
     await page.locator('#detector-download').click();
     await page.getByRole('button', { name: 'Download', exact: true }).click();
     // Closing the dialog returns focus to the button that opened it.

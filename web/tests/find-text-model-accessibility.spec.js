@@ -68,10 +68,9 @@ test('found lines have no accessibility violations', async ({ page }) => {
   await findText(page);
 
   await expect(page.locator('#missing-text')).toBeVisible();
-  await expect(page.locator('#not-text')).toBeVisible();
   await expectNoViolations(page, 'find text model suggestions');
 
-  // The questions under the image, on a narrow screen and in a wider font.
+  // The box under the image, on a narrow screen and in a wider font.
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.addStyleTag({
     content: '* { font-family: "DejaVu Sans", sans-serif !important; }',
@@ -85,14 +84,13 @@ test('found lines have no accessibility violations', async ({ page }) => {
   );
   expect(overflow).toBeLessThanOrEqual(0);
 
-  // With every found box deleted, only the first question is left.
+  // With every found box deleted, the box still asks for missed text.
   for (const left of [1, 0]) {
     await page.locator('#area-boxes [tabindex="0"]').focus();
     await page.keyboard.press('Delete');
     await expect(page.locator('#area-list > li')).toHaveCount(left);
   }
   await expect(page.locator('#missing-text')).toBeVisible();
-  await expect(page.locator('#not-text')).toBeHidden();
   await expectNoViolations(page, 'every found box deleted');
 });
 
@@ -109,7 +107,6 @@ test('the no-text model state has no accessibility violations', async ({
     'No text found',
   );
   await expect(page.locator('#missing-text')).toBeVisible();
-  await expect(page.locator('#not-text')).toBeHidden();
   await expectNoViolations(page, 'find text model no text');
 });
 

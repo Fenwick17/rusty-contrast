@@ -16,6 +16,7 @@ import {
   loadImage,
   openArea,
   openMore,
+  openMoreMenu,
   repoRoot,
   saveScreenshot,
   setAreaFields,
@@ -296,7 +297,7 @@ test('a typed colour is never replaced and hides the suggestions', async ({
 
   // The explicit button also leaves a typed colour alone.
   await item
-    .getByRole('button', { name: 'Estimate text colour for Area 1' })
+    .getByRole('button', { name: 'Estimate colour again for Area 1' })
     .click();
   await expect(colourInput).toHaveValue('#123456');
   await expect(item.locator('.colour-suggestion')).toHaveCount(0);
@@ -304,7 +305,7 @@ test('a typed colour is never replaced and hides the suggestions', async ({
   // Clearing the colour lets the next estimate offer the suggestions again.
   await colourInput.fill('');
   await item
-    .getByRole('button', { name: 'Estimate text colour for Area 1' })
+    .getByRole('button', { name: 'Estimate colour again for Area 1' })
     .click();
   await expect(item.locator('.colour-suggestion').first()).toBeVisible();
 });
@@ -359,7 +360,7 @@ test('the areas file round-trips colour_suggested', async ({
   await expect(item.locator('[data-field="colour"]')).toHaveValue(hex);
 
   const downloadPromise = page.waitForEvent('download');
-  await openMore(page, 'more-files');
+  await openMoreMenu(page);
   await page.getByRole('button', { name: 'Save areas' }).click();
   const download = await downloadPromise;
   const savedPath = testInfo.outputPath('suggested.areas.json');
@@ -590,7 +591,7 @@ test('the thin note goes when the colour is picked or cleared', async ({
 
   await item.locator('[data-field="colour"]').fill('');
   await item
-    .getByRole('button', { name: 'Estimate text colour for Area 1' })
+    .getByRole('button', { name: 'Estimate colour again for Area 1' })
     .click();
   await expect(note).toBeVisible();
   await item.locator('.colour-suggestion').first().click();
@@ -622,7 +623,7 @@ test('the thin note goes when the box moves or turns', async ({ page }) => {
 
   await item.locator('[data-field="colour"]').fill('');
   await item
-    .getByRole('button', { name: 'Estimate text colour for Area 1' })
+    .getByRole('button', { name: 'Estimate colour again for Area 1' })
     .click();
   await item.locator('.colour-suggestion').first().click();
   await expect(note).toBeVisible();
@@ -658,7 +659,7 @@ test('the thin note goes after a new High estimate', async ({ page }) => {
   await expect(item.locator(AREA_NOTE)).toBeVisible();
   await setStubEstimate(page, HIGH);
   await item
-    .getByRole('button', { name: 'Estimate text colour for Area 1' })
+    .getByRole('button', { name: 'Estimate colour again for Area 1' })
     .click();
   await expect(item.locator('[data-field="colour"]')).toHaveValue('#000000');
   await expect(item.locator(AREA_NOTE)).toBeHidden();
@@ -698,7 +699,7 @@ test('the Estimate button announces the thin note at once', async ({
   await item.locator('[data-field="colour"]').fill('');
   await recordAnnouncements(page);
   const button = item.getByRole('button', {
-    name: 'Estimate text colour for Area 1',
+    name: 'Estimate colour again for Area 1',
   });
   await button.click();
   await expect(page.locator('#area-announcements')).toHaveText(
@@ -715,7 +716,7 @@ test('the Estimate button keeps a typed colour and shows no thin note', async ({
   const item = await thinArea(page);
   await item.locator('[data-field="colour"]').fill('#123456');
   await item
-    .getByRole('button', { name: 'Estimate text colour for Area 1' })
+    .getByRole('button', { name: 'Estimate colour again for Area 1' })
     .click();
   await expect(page.locator('#area-announcements')).toHaveText(
     'Area 1: could not estimate the text colour. Set it yourself.',
@@ -729,7 +730,7 @@ test('the thin note is not in the areas file', async ({ page }, testInfo) => {
   await item.locator('.colour-suggestion').first().click();
   await expect(item.locator(AREA_NOTE)).toBeVisible();
   const downloadPromise = page.waitForEvent('download');
-  await openMore(page, 'more-files');
+  await openMoreMenu(page);
   await page.getByRole('button', { name: 'Save areas' }).click();
   const savedPath = testInfo.outputPath('thin.areas.json');
   await (await downloadPromise).saveAs(savedPath);

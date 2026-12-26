@@ -11,6 +11,7 @@ import {
   loadImage,
   mixedFixturePath,
   openMore,
+  openMoreMenu,
   saveScreenshot,
   setAreaFields,
   textRowsFixturePath,
@@ -176,7 +177,7 @@ test('the areas file controls have no accessibility violations', async ({ page }
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadFixture(page);
   await addArea(page);
-  await openMore(page, 'more-files');
+  await openMoreMenu(page);
   await expect(page.getByRole('button', { name: 'Save areas' })).toBeEnabled();
   await expect(page.locator('#load-areas')).toBeEnabled();
   await expectNoViolations(page, 'areas file controls');

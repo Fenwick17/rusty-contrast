@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
-  openMore,
   repoRoot,
 } from './helpers.js';
 
@@ -37,7 +36,6 @@ async function cachedPaths(page) {
 
 async function openDownloadDialog(page) {
   await expect(page.locator('#detector-status')).toContainText('not downloaded');
-  await openMore(page, 'more-model');
   await page
     .getByRole('button', { name: 'Download text detection model' })
     .click();
@@ -119,7 +117,7 @@ test('the download shows progress, stores the files and survives a reload', asyn
     timeout: 60_000,
   });
   await expect(
-    page.getByRole('button', { name: 'Remove downloaded model' }),
+    page.getByRole('button', { name: 'Remove model' }),
   ).toBeEnabled();
 
   const cached = await cachedPaths(page);
@@ -131,10 +129,9 @@ test('the download shows progress, stores the files and survives a reload', asyn
   modelRequests.length = 0;
   assetRequests.length = 0;
   await page.reload();
-  await openMore(page, 'more-model');
   await expect(page.locator('#detector-status')).toContainText('ready');
   await expect(
-    page.getByRole('button', { name: 'Remove downloaded model' }),
+    page.getByRole('button', { name: 'Remove model' }),
   ).toBeEnabled();
   expect(modelRequests).toEqual([]);
   expect(assetRequests).toEqual([]);
@@ -196,7 +193,7 @@ test('removing the model clears the cache and returns to not downloaded', async 
   await page.goto('/');
   await downloadModel(page);
 
-  await page.getByRole('button', { name: 'Remove downloaded model' }).click();
+  await page.getByRole('button', { name: 'Remove model' }).click();
   await expect(page.locator('#detector-status')).toContainText(
     'not downloaded',
   );

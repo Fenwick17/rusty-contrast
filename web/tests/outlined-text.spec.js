@@ -8,7 +8,7 @@ import {
   areaItem,
   loadImage,
   openArea,
-  openMore,
+  openMoreMenu,
   readReport,
   repoRoot,
   saveScreenshot,
@@ -96,7 +96,7 @@ for (const { name, colour, before, message } of [
 test('the outline setting is saved and loaded', async ({ page }, testInfo) => {
   await loadLines(page, testInfo, 'photo-contrast-small.jpg', '#fffdff');
   await outlineBox(page).check();
-  await openMore(page, 'more-files');
+  await openMoreMenu(page);
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save areas' }).click();
   const file = testInfo.outputPath('outlined.areas.json');
@@ -191,7 +191,7 @@ test('text that needs its outline says so, for the keyboard and a screen reader'
   await expect(item.locator('.area-select .badge')).toHaveText(/CAN.T CONFIRM/);
   await expect(outlineBox(page)).toBeFocused();
   // Plain text, before the figures it is about.
-  await expect(item.locator('.area-unconfirmed + .area-stats')).toHaveCount(1);
+  await expect(item.locator('[data-role="result"]:has(.area-unconfirmed) ~ .area-figures > .area-stats')).toHaveCount(1);
   expect(await message.evaluate((node) => node.tagName)).toBe('P');
   // Nothing new is announced.
   const live = page.locator('[aria-live], [role="status"], [role="alert"]');
@@ -271,7 +271,7 @@ test('text that does not need its outline passes, for the keyboard and a screen 
   await expect(item.locator('.area-unconfirmed')).toHaveCount(0);
   await expect(outlineBox(page)).toBeFocused();
   // Plain text, before the figures it is about.
-  await expect(item.locator('.area-passed + .area-stats')).toHaveCount(1);
+  await expect(item.locator('[data-role="result"]:has(.area-passed) ~ .area-figures > .area-stats')).toHaveCount(1);
   expect(await message.evaluate((node) => node.tagName)).toBe('P');
   // Nothing new is announced.
   for (const text of await live.allTextContents()) {
@@ -543,14 +543,14 @@ test('an estimated colour of marked text can be confirmed with the keyboard', as
   await expect(button).toHaveAccessibleDescription(CONFIRM_HINT);
   // Read in order: the message, the hint, the button, the figures.
   await expect(
-    item.locator('.area-unconfirmed + .area-confirm-hint + .confirm-colour + .area-stats'),
+    item.locator('[data-role="result"]:has(.area-unconfirmed) + .area-controls:has(.area-confirm-hint + .confirm-colour) + .area-figures > .area-stats'),
   ).toHaveCount(1);
   await expectAccessible(page);
 
-  // Tab reaches it from the checkbox, and drawing the result again keeps the focus.
+  // Shift+Tab reaches it from the checkbox below it, and drawing the result again keeps the focus.
   await outlineBox(page).focus();
   for (let i = 0; i < 6 && !(await button.evaluate((it) => it === document.activeElement)); i += 1) {
-    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
   }
   await expect(button).toBeFocused();
   await page.locator('#large-text').evaluate((input) => input.click());

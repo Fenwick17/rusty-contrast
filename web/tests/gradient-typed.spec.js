@@ -7,7 +7,7 @@ import {
   addArea,
   gradientLinesPath,
   loadImage,
-  openMore,
+  openMoreMenu,
   readReport,
   saveScreenshot,
   screenshotSlug,
@@ -95,6 +95,13 @@ const end = (item) => item.getByRole('textbox', { name: /^Area 1 end colour \(\w
 const direction = (item) => item.getByRole('combobox', { name: 'Area 1 gradient direction' });
 const button = (item, name) => item.getByRole('button', { name: `${name} (Area 1)`, exact: true });
 const setButton = (item) => button(item, 'Set gradient colours');
+/** "Set gradient colours" is in a closed section when no gradient was found. */
+async function openGradientSection(item) {
+  const section = item.locator('.area-gradient');
+  if ((await section.isVisible()) && (await section.getAttribute('open')) === null) {
+    await section.locator('summary').click();
+  }
+}
 const useButton = (item) => button(item, 'Use these colours');
 const oneColour = (item) => button(item, 'Not a gradient: use one colour');
 const swapButton = (item) => button(item, 'Swap the two colours');
@@ -102,6 +109,7 @@ const field = (item) => item.locator('[data-field="colour"]');
 const said = (page) => page.locator('#area-announcements');
 
 async function typeGradient(item, from, to, way = 'Top to bottom') {
+  await openGradientSection(item);
   await setButton(item).click();
   await start(item).fill(from);
   await end(item).fill(to);
@@ -138,6 +146,7 @@ test('two typed colours that fail in part give the fail worked out by hand', asy
   page,
 }) => {
   const item = await areaOver(page, TO_200);
+  await openGradientSection(item);
   await setButton(item).click();
 
   // The group has its hint before anything is typed, and one field has focus.
@@ -207,6 +216,7 @@ test('a readable gradient passes and is not a pass until the colours are used', 
 test('the labels and names follow the direction', async ({ page }) => {
   // Black to #6f6f6f (111) across, which is 5.02:1 on white.
   const item = await areaOver(page, 'column');
+  await openGradientSection(item);
   await setButton(item).click();
   await start(item).fill('#000000');
   await end(item).fill('#6f6f6f');
@@ -282,6 +292,7 @@ test('going back to one colour restores the estimate and its marker', async ({ p
   const before = await readReport(page);
 
   // Opening the fields changes no result.
+  await openGradientSection(item);
   await setButton(item).click();
   await waitForChecks(page);
   expect(await readReport(page)).toEqual(before);
@@ -324,6 +335,7 @@ test('one colour can be chosen while a gradient colour is half typed', async ({ 
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const item = await areaOver(page, TO_100);
+  await openGradientSection(item);
   await setButton(item).click();
   await start(item).fill('#00');
   await oneColour(item).click();
@@ -335,6 +347,7 @@ test('one colour can be chosen while a gradient colour is half typed', async ({ 
 
 test('the whole flow works with the keyboard alone', async ({ page }) => {
   const item = await areaOver(page, TO_100);
+  await openGradientSection(item);
   await setButton(item).focus();
   await page.keyboard.press('Enter');
   await expect(start(item)).toBeFocused();
@@ -369,6 +382,7 @@ test('a wrong colour has an error, and the area is unverified until it is right'
   page,
 }) => {
   const item = await areaOver(page, TO_100);
+  await openGradientSection(item);
   await setButton(item).click();
   await start(item).fill('#000000');
   await useButton(item).click();
@@ -437,6 +451,7 @@ test('two low-confidence suggestions fill the fields', async ({ page }) => {
   });
   const item = await areaOver(page, TO_100);
   await expect(item.locator('[data-role="colour-suggestions"]')).toBeVisible();
+  await openGradientSection(item);
   await setButton(item).click();
   await expect(start(item)).toHaveValue('#000000');
   await expect(end(item)).toHaveValue('#646464');
@@ -466,7 +481,7 @@ test('a moved box keeps typed colours, and only a high estimate replaces them', 
   await expect(start(item)).toHaveValue('#000000');
   expect((await readReport(page)).areas[0].gradient.from).toBe('#000000');
 
-  const estimate = item.getByRole('button', { name: 'Estimate text colour for Area 1' });
+  const estimate = item.getByRole('button', { name: 'Estimate colour again for Area 1' });
   await setStubEstimate(page, NONE);
   await estimate.click();
   await expect(said(page)).toHaveText(
@@ -486,6 +501,7 @@ test('a moved box keeps typed colours, and only a high estimate replaces them', 
 test('a palette swatch goes to the gradient colour used last', async ({ page }) => {
   const item = await areaOver(page, TO_100);
   await waitForPalette(page);
+  await openGradientSection(item);
   await setButton(item).click();
   await end(item).focus();
   const swatch = page.locator('#palette-swatches .swatch').first();
@@ -500,7 +516,7 @@ test('a typed gradient is saved and loaded with its fields', async ({ page }) =>
   const item = await areaOver(page, TO_100);
   await typeGradient(item, '#000000', '#646464');
   await expect(item.locator('.badge')).toContainText('PASS');
-  await openMore(page, 'more-files');
+  await openMoreMenu(page);
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save areas' }).click();
   const file = JSON.parse(fs.readFileSync(await (await download).path(), 'utf8'));
@@ -519,7 +535,7 @@ test('a typed gradient is saved and loaded with its fields', async ({ page }) =>
   await load(file.areas);
   await page.getByRole('button', { name: /^Replace/ }).click();
   await expect(item.locator('.badge')).toContainText('PASS');
-  await item.locator('.area-select').click();
+  // The loaded area is selected, so it is open.
   await expect(start(item)).toHaveValue('#000000');
   await expect(end(item)).toHaveValue('#646464');
   await expect(useButton(item)).toBeHidden();
@@ -551,6 +567,7 @@ for (const colorScheme of ['light', 'dark']) {
 test('at 320 px the fields are one column with no sideways scroll', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   const item = await areaOver(page, TO_100, { ...BARS, height: 63 });
+  await openGradientSection(item);
   await setButton(item).click();
   // The fonts on GitHub are wider than here.
   await page.addStyleTag({

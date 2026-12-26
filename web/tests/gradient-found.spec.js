@@ -7,7 +7,7 @@ import {
   addArea,
   gradientLinesPath,
   loadImage,
-  openMore,
+  openMoreMenu,
   readReport,
   saveScreenshot,
   screenshotSlug,
@@ -199,7 +199,7 @@ test('a result that cannot be confirmed keeps its words above the sentence', asy
   const item = await found(page, STEEP);
   await expect(item.locator('.badge')).toContainText('CAN’T CONFIRM');
   await expect(
-    item.locator('.area-unconfirmed ~ .area-gradient-range'),
+    item.locator('[data-role="result"]:has(.area-unconfirmed) ~ .area-figures > .area-gradient-range'),
   ).toHaveCount(1);
   await expectNoViolations(page, 'steep gradient');
 });
@@ -270,7 +270,7 @@ test('"use one colour" shows the colour and changes no result', async ({ page })
   await item.locator('[data-field="x"]').fill('89');
   await waitForChecks(page);
   await expect(field(item)).toBeVisible();
-  await item.getByRole('button', { name: 'Estimate text colour for Area 1' }).click();
+  await item.getByRole('button', { name: 'Estimate colour again for Area 1' }).click();
   await expect(group(item)).toBeVisible();
   await expect(item.locator('.area-one-colour')).toHaveCount(0);
   await expect(page.locator('#area-announcements')).toHaveText(
@@ -289,7 +289,7 @@ test('a typed colour stays, and an estimate that replaces it says so', async ({ 
   await expect(field(item)).toHaveValue('#ffdd00');
   await expect(group(item)).toBeHidden();
 
-  await item.getByRole('button', { name: 'Estimate text colour for Area 1' }).click();
+  await item.getByRole('button', { name: 'Estimate colour again for Area 1' }).click();
   await expect(page.locator('#area-announcements')).toHaveText(
     /^Area 1: text colour replaced, gradient text found, about #[0-9a-f]{6} at the top to about #[0-9a-f]{6} at the bottom\.$/,
   );
@@ -310,7 +310,7 @@ test('a gradient that only the check finds is announced as one', async ({ page }
   const item = await found(page);
   const words = /^Area 1: gradient text found, about /;
   await expect(page.locator('#area-announcements')).toHaveText(words);
-  await item.getByRole('button', { name: 'Estimate text colour for Area 1' }).click();
+  await item.getByRole('button', { name: 'Estimate colour again for Area 1' }).click();
   await expect(page.locator('#area-announcements')).toHaveText(words);
   const said = await page.evaluate(() => window.__said);
   expect(said.filter((text) => text.includes('#ffbe00'))).toEqual([]);
@@ -320,7 +320,7 @@ test('the saved file is as before and shows the gradient again', async ({ page }
   const item = await found(page);
   await waitForChecks(page);
   const [{ colour }] = (await readReport(page)).areas;
-  await openMore(page, 'more-files');
+  await openMoreMenu(page);
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save areas' }).click();
   const file = JSON.parse(fs.readFileSync(await (await download).path(), 'utf8'));

@@ -134,7 +134,7 @@ test('the blind spot shows the no-text message, not a pass', async ({ page }) =>
 test('the flat graphics search works with the keyboard only', async ({ page }) => {
   await page.setViewportSize({ width: 1000, height: 900 });
   await loadImage(page, textRowsFixturePath, '400x200');
-  await tabUntil(page, '#more-classical > summary');
+  await tabUntil(page, '#more-button');
   await page.keyboard.press('Enter');
   await tabUntil(page, '#find-text-classical');
   await page.keyboard.press('Enter');

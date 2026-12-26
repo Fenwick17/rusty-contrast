@@ -71,6 +71,15 @@ export async function openMore(page, id) {
   await expect(section).toHaveAttribute('open');
 }
 
+/** Open the More menu in the header the way a user does, if it is closed. */
+export async function openMoreMenu(page) {
+  const button = page.locator('#more-button');
+  if ((await button.getAttribute('aria-expanded')) === 'false') {
+    await button.click();
+  }
+  await expect(page.locator('#more-menu')).toBeVisible();
+}
+
 /** Wait until the dominant-colour swatches have been computed and rendered. */
 export async function waitForPalette(page) {
   await openMore(page, 'more-colours');
@@ -101,7 +110,7 @@ export async function findText(page) {
 
 /** Find text in a flat graphic, without the model. */
 export async function findTextClassical(page) {
-  await openMore(page, 'more-classical');
+  await openMoreMenu(page);
   await page.getByRole('button', { name: 'Search without the model' }).click();
   await expect(findStatus(page)).not.toHaveText('');
 }

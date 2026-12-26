@@ -9,7 +9,7 @@ import {
   canvasAreas,
   canvasBox,
   loadImage,
-  openMore,
+  openMoreMenu,
   readReport,
   repoRoot,
   saveScreenshot,
@@ -336,7 +336,7 @@ async function recordCoreRequests(page) {
 test('a turned area is estimated turned, an upright one as before', async ({ page }) => {
   const item = await setUp(page);
   const requests = await recordCoreRequests(page);
-  const estimate = item.getByRole('button', { name: 'Estimate text colour for Area 1' });
+  const estimate = item.getByRole('button', { name: 'Estimate colour again for Area 1' });
 
   await estimate.click();
   await expect
@@ -387,7 +387,7 @@ test('a turned area survives save and load', async ({ page }, testInfo) => {
   await expect.poll(async () => (await canvasAreas(page))[0].angle).toBe(-30);
 
   const downloadPromise = page.waitForEvent('download');
-  await openMore(page, 'more-files');
+  await openMoreMenu(page);
   await page.getByRole('button', { name: 'Save areas' }).click();
   const savedPath = testInfo.outputPath('turned.areas.json');
   await (await downloadPromise).saveAs(savedPath);
@@ -404,7 +404,6 @@ test('a turned area survives save and load', async ({ page }, testInfo) => {
     angle: -30,
   });
   const loaded = page.locator('#area-list > li').first();
-  await loaded.locator('.area-select').click();
   await loaded.locator('details[data-group="position"] summary').click();
   await expect(angleField(loaded)).toHaveValue('-30');
   await expect(areaBox(page)).toHaveAttribute(
