@@ -39,6 +39,15 @@ export function overlapFor(areas, id) {
 }
 
 /**
+ * True while two areas, by id, still stop the check: both are on the page, both
+ * are measured and they overlap.
+ */
+export function stillOverlap(areas, ids) {
+  const [first, second] = ids.map((id) => areas.find((area) => area.id === id));
+  return canMeasure(first) && canMeasure(second) && areasOverlap(first, second);
+}
+
+/**
  * Split found lines into those to add and those to skip.
  *
  * The analysis rejects overlapping areas, so a line that overlaps an existing

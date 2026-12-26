@@ -5,6 +5,51 @@
 // This module has no DOM dependencies and is covered by `node --test`.
 
 /**
+ * Give a core error the area numbers shown on the page. The core counts only the
+ * areas in the request, and `numbers` holds the page's number for each of those.
+ */
+export function withPageNumbers(message, numbers) {
+  const onPage = (number) => numbers[Number(number) - 1] ?? number;
+  return String(message).replace(
+    /\b(areas?) (\d+)(?: and (\d+))?/i,
+    (whole, word, first, second) =>
+      `${word} ${onPage(first)}${second ? ` and ${onPage(second)}` : ''}`,
+  );
+}
+
+/** True for the core's raw message about a number that does not fit its setting. */
+export function isUnreadableSetting(message) {
+  return /invalid (request|options) JSON: invalid (value|type)/i.test(message);
+}
+
+/** The warnings of a report, with the page's area numbers as in `withPageNumbers`. */
+export function warningsOnPage(warnings, numbers) {
+  return warnings
+    .filter((warning) => {
+      const area = /^area (\d+):/.exec(warning);
+      // One about an area that has been deleted has no number to give.
+      return !area || numbers[area[1] - 1] !== undefined;
+    })
+    .map((warning) => withPageNumbers(warning, numbers));
+}
+
+/** What stopped a check, when the page has a short reason for it, or null. */
+export function failureKind(message) {
+  const text = String(message);
+  if (/areas \d+ and \d+ overlap/i.test(text)) {
+    return 'overlap';
+  }
+  // A number that does not fit its setting's type is an error in the request.
+  if (/^--[a-z-]+ must be/i.test(text) || isUnreadableSetting(text)) {
+    return 'setting';
+  }
+  if (/no background pixels remain in area \d+/i.test(text)) {
+    return 'small';
+  }
+  return /could not read the image/i.test(text) ? 'image' : null;
+}
+
+/**
  * Build an actionable message for a known error, or return the original text.
  *
  * The mapping is deliberately narrow: only errors the page can actually show

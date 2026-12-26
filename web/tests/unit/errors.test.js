@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { friendlyError } from '../../errors.js';
+import {
+  failureKind,
+  friendlyError,
+  isUnreadableSetting,
+  warningsOnPage,
+  withPageNumbers,
+} from '../../errors.js';
 
 test('overlapping areas say how to fix them', () => {
   assert.equal(
@@ -86,4 +92,48 @@ test('image and module failures say what to do', () => {
 test('unknown errors pass through unchanged', () => {
   assert.equal(friendlyError('something unexpected'), 'something unexpected');
   assert.equal(friendlyError(''), '');
+});
+
+test('an error names the areas by the numbers on the page', () => {
+  // The check covered page areas 2, 3 and 5.
+  const numbers = [2, 3, 5];
+  assert.equal(
+    withPageNumbers('areas 1 and 3 overlap; areas must not overlap', numbers),
+    'areas 2 and 5 overlap; areas must not overlap',
+  );
+  assert.equal(
+    withPageNumbers('no background pixels remain in area 2 after excluding text', numbers),
+    'no background pixels remain in area 3 after excluding text',
+  );
+  assert.equal(
+    withPageNumbers('--threshold must be between 1 and 21, got 0.5', numbers),
+    '--threshold must be between 1 and 21, got 0.5',
+  );
+});
+
+test('warnings name the areas by the numbers on the page', () => {
+  // The report covers page areas 2 and 4, and one that has been deleted.
+  assert.deepEqual(
+    warningsOnPage(
+      ['area 1: too close', 'area 2: too close', 'area 3: too close', 'about the image'],
+      [2, 4, undefined],
+    ),
+    ['area 2: too close', 'area 4: too close', 'about the image'],
+  );
+});
+
+test('a number that does not fit its setting is known as a setting out of range', () => {
+  const raw = [
+    'invalid request JSON: invalid value: integer `300`, expected u8 at line 1 column 9',
+    'invalid request JSON: invalid type: floating point `1e25`, expected u32 at line 1 column 9',
+    'invalid options JSON: invalid value: integer `300`, expected u8 at line 1 column 9',
+  ];
+  for (const message of raw) {
+    assert.equal(isUnreadableSetting(message), true);
+    assert.equal(failureKind(message), 'setting');
+  }
+  const limit = '--max-failing-pct must be between 0 and 100, got 200';
+  assert.equal(isUnreadableSetting(limit), false);
+  assert.equal(failureKind(limit), 'setting');
+  assert.equal(failureKind('no background pixels remain in area 2 after excluding'), 'small');
 });

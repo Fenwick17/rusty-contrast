@@ -285,8 +285,7 @@ margin in `contrasty-core` once Adam has tested real images.
 2. Adopt the 3x margin (above).
 3. Slice 7c: always show the "other possibility" after any estimate, including
    High, so a wrong confident colour is one click from fixed.
-4. Show the reason on an area result when the page cannot run ("NOT RUN: Area 2
-   overlaps Area 3"). Today it says only "No result yet."
+4. Done 2026-12-26: an area that is "Not run" says why (`docs/DECISIONS.md` "Why an area is "Not run"").
 5. Detection gaps: very low-contrast text the model does not see
    (`photo-contrast-1.jpg`: recoloured red, the same large letters are found in full, so size is
    not the cause; `docs/RUN-LOG.md` "2026-12-12: text missed on `photo-contrast-1.jpg`"), script text

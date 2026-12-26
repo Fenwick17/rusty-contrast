@@ -361,8 +361,13 @@ function areaFailReason(report, area, areaResult) {
  * describes the row's button for a screen reader. So does every reason of an area
  * that is not selected, whose row is one line. `onlyShareLimited` is true
  * when only the text-share limit stops text marked as outlined.
+ * `notChecked` is why there is no result. It shows on every row, open or not,
+ * unless `held`: then `renderAreaFigures` shows it, below the field in use.
  */
-export function renderAreaRow(row, { report, index, area, onlyShareLimited, selected }) {
+export function renderAreaRow(
+  row,
+  { report, index, area, onlyShareLimited, selected, notChecked = null, held = false },
+) {
   const areaResult = report?.areas?.[index];
   const measured = canMeasure(area) && hasNumbers(areaResult);
   setText(row.querySelector('.area-ratio-label'), measured ? 'typical' : '');
@@ -375,9 +380,12 @@ export function renderAreaRow(row, { report, index, area, onlyShareLimited, sele
     measured &&
     (areaFailReason(report, area, areaResult) ||
       textShareReason(areaResult, report?.settings, { onlyLimit: onlyShareLimited }));
-  setRowText(row, '.area-reason', shown || (measured && otherLineReason(areaResult)), {
-    visible: selected && Boolean(shown),
-  });
+  setRowText(
+    row,
+    '.area-reason',
+    notChecked || shown || (measured && otherLineReason(areaResult)),
+    { visible: notChecked ? !held : selected && Boolean(shown) },
+  );
   setRowText(row, '.area-fail-note', measured && failNote(areaResult), {
     visible: selected,
   });
@@ -441,10 +449,11 @@ function isRendered(container, inputs) {
  * the row, so it is not repeated here. `confirm` is the place beside the colour
  * for "Confirm this colour". `held` is true when the room of a lost result is
  * kept: then `renderAreaFigures` says there is none, below the field in use.
+ * With a reason in `notChecked`, the row says it instead.
  */
 export function renderAreaResult(
   container,
-  { report, index, area, areaNumber, confirm, held = false },
+  { report, index, area, areaNumber, confirm, notChecked = null, held = false },
 ) {
   const number = areaNumber ?? index + 1;
   const areaResult = report?.areas?.[index];
@@ -453,7 +462,7 @@ export function renderAreaResult(
     index,
     number,
     canMeasure(area),
-    held,
+    held || notChecked !== null,
     gradientPrompt(area, number),
     canSwapGradient(area, report?.areas?.[index]),
     hasColourSuggestions(area),
@@ -478,7 +487,10 @@ export function renderAreaResult(
     return;
   }
   if (!areaResult) {
-    reconcileChildren(container, held ? [] : [textNode('area-empty', NO_RESULT)]);
+    reconcileChildren(
+      container,
+      held || notChecked ? [] : [textNode('area-empty', NO_RESULT)],
+    );
     return;
   }
   if (areaResult.reason === 'no_text_pixels') {
@@ -565,7 +577,7 @@ function confirmControls(container, areaResult, area, number) {
  */
 export function renderAreaFigures(
   container,
-  { report, index, area, areaNumber, held = false },
+  { report, index, area, areaNumber, notChecked = null, held = false },
 ) {
   const areaResult = report?.areas?.[index];
   const measured = canMeasure(area) && hasNumbers(areaResult);
@@ -575,6 +587,7 @@ export function renderAreaFigures(
     areaNumber,
     measured,
     held,
+    notChecked,
     area.colourEstimated,
     area.oneColour,
     area.outlined,
@@ -584,7 +597,10 @@ export function renderAreaFigures(
     return;
   }
   if (!measured) {
-    reconcileChildren(container, held ? [textNode('area-empty', NO_RESULT)] : []);
+    reconcileChildren(
+      container,
+      held ? [textNode('area-empty', notChecked ?? NO_RESULT)] : [],
+    );
     return;
   }
 
@@ -614,7 +630,9 @@ export function renderAreaFigures(
     nodes.push(textColoursNote(areaResult.text_colours));
   }
 
-  const areaOwn = areaWarnings(report, index);
+  const areaOwn = areaWarnings(report, index).map((warning) =>
+    warning.replace(/^area \d+:/, `area ${areaNumber}:`),
+  );
   const shareWarnings = areaOwn.filter(isShareWarning);
   const warnings = areaOwn.filter((warning) => !isShareWarning(warning));
   if (warnings.length > 0) {
