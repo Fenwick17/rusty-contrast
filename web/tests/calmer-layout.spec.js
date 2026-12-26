@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+
 import { test, expect } from '@playwright/test';
 import { AxeBuilder } from '@axe-core/playwright';
 
@@ -6,6 +8,7 @@ import {
   addArea,
   areaItem,
   findText,
+  fixturePath,
   loadFixture,
   loadImage,
   openMoreMenu,
@@ -423,3 +426,75 @@ test('an area the user opens before the check ends stays open', async ({ page })
   await waitForChecks(page);
   await expect(openRows(page)).toHaveText(['Area 2']);
 });
+
+const LONG_NAME =
+  'summer-campaign-banner-final-version-with-overlay-text-approved-2026-12-26-x2.png';
+
+// 1440 px at 200% zoom has the space of 720 CSS px.
+for (const [width, zoom, rows] of [
+  [1440, 1, 1],
+  [1440, 2, 1],
+  [768, 1, 1],
+  [390, 1, 2],
+  [320, 1, 3],
+]) {
+  test(`a long file name stays on one line at ${width} px and ${zoom * 100}% zoom`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/');
+    await page.evaluate((value) => {
+      document.documentElement.style.zoom = String(value);
+    }, zoom);
+    await page.setInputFiles('#file', {
+      name: LONG_NAME,
+      mimeType: 'image/png',
+      buffer: fs.readFileSync(fixturePath),
+    });
+    await expect(page.getByRole('button', { name: 'Find text', exact: true })).toBeEnabled();
+    await page.evaluate(() => document.fonts.ready);
+
+    // Cut off on screen only: the text and the title keep the whole name.
+    const status = page.locator('#image-status');
+    await expect(status).toHaveText(`Loaded 400x200 (${LONG_NAME})`);
+    await expect(status).toHaveAttribute('title', LONG_NAME);
+    await expect(status).toMatchAriaSnapshot(
+      `- paragraph: Loaded 400x200 (${LONG_NAME})`,
+    );
+    const line = await status.evaluate((element) => ({
+      cut: element.scrollWidth > element.clientWidth,
+      ellipsis: getComputedStyle(element).textOverflow,
+      lines: element.clientHeight / Number.parseFloat(getComputedStyle(element).lineHeight),
+    }));
+    expect(line.cut).toBe(true);
+    expect(line.ellipsis).toBe('ellipsis');
+    expect(line.lines).toBeLessThan(1.5);
+
+    const tops = new Set();
+    for (const control of [
+      page.locator('.header-actions > .file-button'),
+      page.getByRole('button', { name: 'Find text', exact: true }),
+      page.getByRole('button', { name: 'Add area', exact: true }),
+      more(page),
+    ]) {
+      const box = await control.boundingBox();
+      tops.add(Math.round(box.y));
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      const clipped = await control.evaluate(
+        (element) => element.scrollWidth > element.clientWidth,
+      );
+      expect(clipped).toBe(false);
+    }
+    expect(tops.size).toBe(rows);
+    if (width === 1440 && zoom === 1) {
+      // The name and the buttons share the header's only row.
+      const name = await status.boundingBox();
+      const find = await page.locator('#find-text').boundingBox();
+      expect(name.y).toBeLessThan(find.y + find.height);
+      expect(name.y + name.height).toBeGreaterThan(find.y);
+    }
+    await expectNoSidewaysScroll(page);
+    await expectNoViolations(page);
+  });
+}
