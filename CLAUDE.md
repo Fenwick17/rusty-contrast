@@ -307,6 +307,7 @@ margin in `contrasty-core` once Adam has tested real images.
    NVDA/Orca audit (including the rotate keys `[` and `]`); rotated areas slice 4
    (detector oriented boxes) failed two registered rounds and is stopped; tighten the
    `.cargo/mutants.toml` exclusion so it names the function or mutation.
+   Public launch and SEO, blocked on a domain: `ROADMAP.md` "Public launch and search (later)".
 
 ## Standing rules
 
