@@ -62,7 +62,7 @@ export async function loadFixture(page) {
   await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
 }
 
-/** Open a section under "More" the way a user does, if it is not open yet. */
+/** Open a section under "Help and notes" the way a user does, if it is not open yet. */
 export async function openMore(page, id) {
   const section = page.locator(`#${id}`);
   if ((await section.getAttribute('open')) === null) {

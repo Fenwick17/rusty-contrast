@@ -114,7 +114,7 @@ test('the empty page says what to do and hides it once an image loads', async ({
   await expect(page.locator('#interactive')).toBeVisible();
 });
 
-test('every "More" section starts closed and opens from the keyboard', async ({
+test('every "Help and notes" section starts closed and opens from the keyboard', async ({
   page,
 }) => {
   await loadFixture(page);
@@ -132,7 +132,7 @@ for (const mode of [
   { name: 'dark', media: { colorScheme: 'dark' } },
   { name: 'forced colours', media: { forcedColors: 'active' } },
 ]) {
-  test(`the open "More" sections have no violations: ${mode.name}`, async ({
+  test(`the open "Help and notes" sections have no violations: ${mode.name}`, async ({
     page,
   }) => {
     await page.emulateMedia(mode.media);
