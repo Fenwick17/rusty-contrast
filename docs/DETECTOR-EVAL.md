@@ -5454,3 +5454,154 @@ Today's code on `slant-dev`, with no turning code written. **Neither stop condit
 - **No box is empty of letters.**
 - **What this does not show.** These are clean pictures with two smooth backgrounds and nothing else in them. No misses here does not mean no misses on real thumbnails; Adam's own pictures are still needed for that.
 - **How it was run:** the app's WASM built from `main` at da58024, `node/thin_text.mjs` in four parts, then `slant-look.py`. On the 155 pictures with one shape and one box, the script's own copy of the box step matches the app's box exactly. No step came near 20 minutes.
+
+### Step 3, readings fixed before the code was run (2026-12-25)
+
+Points that sections 2 to 4 leave open. They add no constant or rule and change none.
+
+- **Slant** is tested on the fitted angle, before rounding. The reason given for the 24 px test (4.8 degrees is "still under 5") is only true that way. Every later step uses the whole degrees.
+- **Lengths** are in image pixels, except the 24 map pixels, which are measured along the long side in the map.
+- **A shape that fails only the 0.85 test** counts as level, not undecided, so it does not join a turned line.
+- **A joined line** is measured as today: each shape is measured at the line's angle and grown by its own size, and the box goes round them all. With an angle of 0 this is today's rule. A short word that joins does not change the line's angle.
+- **One pass, first match**, in the order the shapes are found, as in today's `merge_lines`. The longer of two lines gives the frame, and the first one on a tie.
+- **Rounding** is the page's: `x`, `y`, `width` and `height` each to the nearest whole pixel. The fit limit is checked after it. In the overlap step a side is rounded down, so each cut is at least one pixel and the passes come to an end.
+- **A cut that would push a box out of the image** (its middle moves) is not made. The pair is left alone, like a cut that makes a box too small.
+- **Verdicts** (rules 6 and 7) are taken for each box alone, at 4.5:1. Pairs that the page would skip are counted under rule 5 only. A line's box is the one that holds the most of its letter pixels.
+- **How it is run:** the maps come from the app's WASM and model in Chromium, as in step 2. The evaluation tool then runs the core's box step on them with the threshold off, at 3 and at 5, and checks that "off" gives the app's own boxes. Colours and verdicts use the core and the evaluation tool's picture reader for all three.
+
+### Round 1 on `slant-dev`: result (2026-12-25)
+
+**Round 1 fails at both thresholds, so neither is chosen.** Rules 3a and 3c are missed at 3 and at 5 degrees, and rule 1 also at 3. Nothing was changed after a result, `slant-held-out` is not drawn, and Adam's pictures were not used. The code stays off by default, so the app is as before.
+
+| Rule | Threshold 3 | Threshold 5 |
+|---|---|---|
+| 1. Corpus identical (23 images, 51 boxes) | **Missed:** 4 images change | Holds |
+| 2. Level and vertical (220 files, and 24 pictures at 0 and 90) | Holds, all identical | Holds, all identical |
+| 3a. Within 2 degrees on at least 95%, never more than 5 off | **Missed:** 146 of 155 (94.2%), most 5 | **Missed:** 146 of 155 (94.2%), most 5 |
+| 3b. At least 90% turned | Holds: 155 of 156 | Holds: 155 of 156 |
+| 3c. True slant of 3 (24 lines) | **Missed:** 1 of the 8 turned is 5 off | **Missed:** the only one turned is 5 off |
+| 4. Letters covered | Holds: 163 of 163 at 98% or more, lowest 99.79% | Holds: 156 of 156, lowest 99.79% |
+| 5. Lines lost; boxes on two lines; skipped by the page | Holds: 0; 0 (today 16 pictures); 0 (today 1) | Holds: the same |
+| 6. New wrong PASS, new wrong FAIL | Holds: 0 and 0, typed and estimated | Holds: the same |
+| 7. Right PASS, right FAIL | Holds: 108 and 108, as today, typed and estimated | Holds: the same |
+
+- **One cause: the script font.** All 9 angles that are more than 2 degrees off, and the line of rule 3c, are Pacifico, in the words "Garden show" and "Harbour day". Script is 26 of 35 within 2 degrees; bold and serif are 120 of 120. The likely reason is
+  that these words have tall letters or tails at only one end, so the smallest rectangle leans. The model is not at fault: a rectangle round the drawn letters themselves leans the same way, by 5.2 to 5.4 degrees where the core gives 3 to 5 (the 9 of these 10 lines that are one shape).
+- **Not a bug.** On the 86 one-line pictures with one shape, a separate brute-force fit in steps of 0.1 degree agrees with the core to within its rounding (0.5 degrees).
+- **Rule 1 at 3 degrees:** `photo-contrast-7.jpg`, `photo-contrast-people.jpg`, `photo-contrast-people-outline.jpg` and `photo-text-cyan.jpg` get a box turned by 3 to 5 degrees, from level or from vertical. That is the method as registered, so it is not a plain bug either. It ends the choice of 3; 5 was still scored, because both had to be reported.
+- **Rules 6 and 7 show no gain, and could not.** Today's boxes already give the right verdict on every line, because the contrast limits hold over the whole picture. This set can show harm, not that turned boxes stop a hidden failure.
+
+**Reported, no limit** (threshold 5; at 3 only the lines at 3 degrees differ)
+
+| Item | Result |
+|---|---|
+| Lines the model misses, by angle | None, at any angle |
+| Turned boxes that do not fit | None of the judged lines. All 4 edge lines, which keep today's upright box |
+| Box area against today's (median) | 0.58 at 7 degrees, 0.27 at 15, 0.20 at 30, 0.19 at 45, 0.22 at 60 |
+| Colours | 216 of 216 judged lines right with High confidence, before and after |
+| Arches | The two shallow ones stay upright. The two half arches are turned by -21 and -22 degrees and hold every letter |
+| Short words | "I am" at 15 degrees is turned by 19. "to go", "a" and "on" stay upright |
+| `variety`, tilted files | 44 of 44 turned, within 1 degree. Vertical and stacked files are unchanged |
+| Two lines at different angles | The 12 slanted lines are turned; the 12 level ones keep an upright box |
+| Box step, per picture | 1.9 ms before and after (middle), with 16 pictures at a time |
+
+- **By angle, more than 2 degrees off:** 1 of 21 at 7, 0 of 22 at -7, 2 of 22 at 15, 1 of 22 at -15, 1 of 22 at 30, 1 of 22 at -30, 2 of 12 at 45, 1 of 12 at -60. By height: 4 of 77 at 32 px, 5 of 78 at 72 px. The one slanted line that is not turned is script at 7 degrees.
+- **How it was run:** step 2's maps had been deleted, so the model ran again with the same WASM. All 192 pictures gave the same boxes as in step 2, and the core with the threshold off gives the app's own boxes on all 515 pictures. No step came near 20 minutes.
+- **Next:** a second and last round needs its own registered text. Whether to write one is Adam's decision.
+
+## Turned boxes from Find text, round 2 (pre-registered 2026-12-25)
+
+The second and last round. Registered before any run of it. The round 1 result above stays as it is: a fail.
+
+**Rule 3a was badly specified for script fonts.** It asked for an angle within 2 degrees of the drawn baseline on 95% of the lines. In a script font the letters lean on their own: tall first letters and long tails rise and drop unevenly along the line. A rectangle round them leans too, even when it is fitted perfectly. So the rule
+asked the method for something that its rectangle cannot show. Rule 3c has the same fault, because it uses the same angle.
+
+**Method: unchanged.** The core code is the code of round 1 (cdc839b), with every constant and reading as registered. The turning threshold is **5 degrees**. 3 is not run.
+
+### How a line's true angle is read
+
+- **Bold and serif:** the drawn angle, as in round 1.
+- **Script:** a range, from the drawn angle to the angle of the letters. The second is the direction of the long side of the smallest rectangle round the line's own letter pixels, taken from the committed letter map, to 0.1 degree. Any angle in the range is right. Outside it, an angle is off by the distance to the nearer end.
+- **Why:** a line of script has two true directions, the one it is written along and the one its letters fill. A person who turns a box by hand can go by either, and both hold the text. The model marks the middle of the letters more than their tall ends, so a box from it is expected to lie between the two. Both ends come from the drawing alone, never from the detector.
+- **Which lines count** still goes by the drawn angle: slanted is 7 to 70 degrees either way.
+
+### Rules, all required, on each set apart
+
+| Rule | Limit |
+|---|---|
+| 1, 2, 4, 5, 6, 7 | Exactly as registered for round 1 |
+| 3a. Bold | Within **2 degrees** on at least **95%** of its slanted lines that got a turned box, and never more than **5** off |
+| 3a. Serif | The same: 2 degrees, 95%, 5 |
+| 3a. Script | The same three numbers, measured from the range |
+| 3b. Slanted lines that are found | At least **90%** get a turned box, all fonts together, as in round 1 |
+| 3c. True slant of 3 or 4 degrees | Today's box, or an angle within **2 degrees**: of the drawn angle for bold and serif, of the range for script. **0** lines may miss |
+
+Each font has to pass 3a by itself, which is stricter for bold and serif than one share for all.
+
+**Reported, no limit:** the list of round 1; for script also the distance from the drawn angle alone, from the letters' angle alone, and how wide the range is.
+
+### What is already known, and what a pass means
+
+- **`slant-dev` is not blind.** The method is unchanged and its angles are known from round 1. From those numbers a pass is expected. The numbers also show that script would miss 95% on `slant-dev` if the letters' angle were its only true angle. So **`slant-dev` is no evidence for the new reading**. It only checks that nothing else fails.
+- **`slant-held-out` is the test.** Nothing of it has been drawn. It has other fonts, words, angles and colours, and it is scored once.
+- **A known risk:** rule 2 is unchanged and wants today's box for level script too. If the letters of a level line lean by 5 degrees or more, that line is turned and rule 2 fails.
+
+### `slant-held-out`, settings fixed now
+
+`slant-cases.py held-out`, with the same groups, sizes and counts as `slant-dev`.
+
+- **Fonts,** all SIL Open Font License 1.1, none committed: Fira Sans Bold, Liberation Serif Regular, Dancing Script Regular (script).
+- **Words:** "Spring fair", "Coffee shop", "Winter break", "Family trip"; short: "we go", "by me", "e", "or".
+- **Angles:** as registered in round 1; short words at 20, -20, 35 and -35, edge lines at 35, -35, 50 and -70.
+- **Colours,** strong and weak: `#ffe9a8` and `#7f7a6e` on the water, `#3a0f2a` and `#937a82` on the cloud. The contrast limits were checked on the empty backgrounds.
+
+### Order and stop conditions
+
+1. Rule 1 on the corpus, then rule 2 on `variety`, then `slant-dev`, once.
+2. Only if every rule holds: draw `slant-held-out`, check it with `slant-check.py`, commit its truth, then run the model and score it once.
+3. **Any rule fails, on either set: stop.** The turning code comes out of the pull request, upright boxes stay, and there is no round 3. Nothing is tuned.
+4. A drawn truth proves wrong **before** scoring: draw again and say so. After scoring: record it, keep the result and stop.
+5. A plain bug in the scoring script may be fixed, and is recorded with both results. A change to the core code ends the round.
+6. If every rule holds on both sets, the code stays in, **off by default**. Turning it on is a separate decision, after Adam's own pictures and the browser test.
+
+### Round 2: result (2026-12-25)
+
+**Round 2 fails on `slant-held-out`, so turned boxes are not adopted and there is no round 3.** Every rule held on `slant-dev`, as expected. On the held-out set, scored once, serif and script miss 3a and one script line misses 3c. The turning code is taken out, and the app keeps its upright boxes.
+
+| Rule (5 degrees) | `slant-dev` | `slant-held-out` |
+|---|---|---|
+| 1. Corpus identical | Holds: 23 images, 51 boxes | (one check for both sets) |
+| 2. Level and vertical text identical | Holds: 220 files, 24 pictures | Holds: 24 pictures |
+| 3a. Bold, 2 degrees on 95%, at most 5 off | Holds: 60 of 60 | Holds: 60 of 60 |
+| 3a. Serif, the same | Holds: 60 of 60 | **Missed:** 55 of 60 (91.7%), most 3 |
+| 3a. Script, the same, from the range | Holds: 35 of 35 | **Missed:** 29 of 36 (80.6%), most 5 |
+| 3b. At least 90% turned | Holds: 155 of 156 | Holds: 156 of 156 |
+| 3c. True slant of 3 or 4, none wrong | Holds: 1 of 24 turned | **Missed:** 1 of the 4 turned is over 2 degrees off |
+| 4. Letters covered | Holds: 156 of 156, lowest 99.79% | Holds: 160 of 160, lowest 100% |
+| 5. Lines lost; boxes on two lines; skipped | Holds: 0; 0 (today 16); 0 (today 1) | Holds: 0; 0 (today 16); 1 (today 1) |
+| 6. New wrong PASS, new wrong FAIL | Holds: 0 and 0, typed and estimated | Holds: 0 and 0, typed and estimated |
+| 7. Right PASS, right FAIL, typed | Holds: 108 and 108, as today | Holds: 107 (today 105) and 108 (as today) |
+| 7. The same, estimated | Holds: 108 and 108, as today | Holds: 107 and 108, as today |
+
+- **The new reading for script did not help, and its reason was incomplete.** In all 7 script lines that miss 3a, the letters' own rectangle is within 0.2 degrees of the drawn angle, so the range is almost no wider than one angle. What leans is the **model's shape**: it leans by 3 to 5 degrees more than the letters do.
+  It is seen in serif too, and round 1's "the model is not at fault" holds only for its own words and fonts.
+- **Which words:** 9 of the 13 misses are "Family trip", 3 are "Coffee shop" and 1 is "Spring fair". The first two have their tails mostly towards one end. That fits the misses but was not tested.
+- **Not a bug.** On the 91 one-line pictures with one shape, a separate brute-force fit agrees with the core to within its rounding (0.5 degrees).
+- **What worked:** the boxes held every letter, joined no lines and gave no new wrong verdict. In one parallel pair, both lines went from CAN'T CONFIRM to a right PASS. These do not change the outcome: the angle rule was registered and failed.
+
+**Reported, no limit** (`slant-held-out`)
+
+| Item | Result |
+|---|---|
+| Script against the drawn angle alone; the letters' angle alone | 28 and 26 of 36 within 2 degrees; most 5 off for both |
+| Width of the script range | Middle 0.1 degree, most 6.5 |
+| Lines the model misses | None, at any angle |
+| Turned boxes that do not fit | Only the 4 edge lines |
+| Box area against today's (median) | 0.58 at 8 degrees, 0.28 at 20, 0.23 at 35, 0.27 at 50, 0.37 at 70 |
+| Colours, High | Right 184 to 182, wrong 31 to 33, all on 32 px text or script. Two lines turned from right to wrong |
+| Wrong verdicts today, unchanged | 1 wrong FAIL with a typed colour (32 px serif at -90) |
+| Arches; short words | Half arches turned by -21 and -22; "we go" by 21 (true 20), "by me" by -20 (true -20), the other two upright |
+| Box step, per picture | 1.9 ms today, 1.8 ms with turning (middle) |
+
+- **How it was run:** the core code did not change after round 1. The truth was committed (a31d6ea) before the model ran. `slant-check.py` found the letter pixels within 2.9% and 195 of 196 angles within 1 degree. The other, 32 px script at -90, was drawn again at -90 and matches to 4 pixels, so the check was wrong there and not the truth. No step was stopped.
+- **The code** of both rounds, with the scoring script and the evaluation flag, is last in commit a31d6ea. The drawing script and both truth files stay.

@@ -180,7 +180,7 @@ How bad a mistake is, worst first:
    2). The page (slice 3) has a rotate handle, an "Angle (degrees)" field and the `[` and `]`
    keys (placeholders until Adam's NVDA and Orca test), announces key turns, and estimates and
    checks overlap for turned areas. Drawing still makes an upright box. Slices 1 to 3 are merged
-   (PR 65 to 67). Slice 4 (turned boxes from the detector) is designed and registered; see
+   (PR 65 to 67). Slice 4 (turned boxes from the detector) failed two registered rounds and is not adopted; see
    docs/ROTATED-BOXES-DESIGN.md. The `[` and `]` keys still need Adam's manual NVDA and Orca test.
 
 On the page an area still holds one colour. Text in several colours is found as a whole when
@@ -305,7 +305,7 @@ margin in `contrasty-core` once Adam has tested real images.
    "Publishing"), and compression of the `.wasm` still needs a check once deployed;
    report export; fix suggestions; APCA toggle; an optional PWA; the manual
    NVDA/Orca audit (including the rotate keys `[` and `]`); rotated areas slice 4
-   (detector oriented boxes, deferred); tighten the
+   (detector oriented boxes) failed two registered rounds and is stopped; tighten the
    `.cargo/mutants.toml` exclusion so it names the function or mutation.
 
 ## Standing rules

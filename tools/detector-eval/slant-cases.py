@@ -1,6 +1,6 @@
 """Draw the sets for "Turned boxes from Find text" in docs/DETECTOR-EVAL.md.
 
-Usage: python3 slant-cases.py dev <output folder> [truth file]
+Usage: python3 slant-cases.py dev|held-out <output folder> [truth file]
 Run from the repository root. Needs Pillow and NumPy. The truth comes from the way each
 picture is drawn; no detector or checker is run. Pictures are never committed. Each one
 also gets a map of its letter pixels (0 none, 1 first line, 2 second line), and the truth
@@ -51,6 +51,22 @@ SETS = {
         # Text colours: on the dark water, then on the pale cloud.
         "strong": {"water": "#ffffff", "cloud": "#10233f"},
         "weak": {"water": "#74808c", "cloud": "#6f7a88"},
+    },
+    "held-out": {
+        "seed": 2513,
+        "fonts": {
+            "bold": "/usr/share/fonts/TTF/FiraSans-Bold.ttf",
+            "serif": "/usr/share/fonts/liberation/LiberationSerif-Regular.ttf",
+            "script": "target/detector-eval/fonts/DancingScript.ttf",
+        },
+        "words": ("Spring fair", "Coffee shop", "Winter break", "Family trip"),
+        "short": ("we go", "by me", "e", "or"),
+        "angles": (0, 4, -4, 8, -8, 20, -20, 35, -35, 50, -70, -90),
+        "pair_angles": (8, -8, 20, -20, 35, -35),
+        "short_angles": (20, -20, 35, -35),
+        "edge_angles": (35, -35, 50, -70),
+        "strong": {"water": "#ffe9a8", "cloud": "#3a0f2a"},
+        "weak": {"water": "#7f7a6e", "cloud": "#937a82"},
     },
 }
 HEIGHTS = (32, 72)
