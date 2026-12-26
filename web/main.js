@@ -46,6 +46,7 @@ import {
   foundGradient,
   gradientWords,
   mayBeOnlyShareLimited,
+  textShareReason,
 } from './explain.js';
 import {
   GRADIENT_COLOURS_NOTE,
@@ -68,6 +69,7 @@ import {
 import {
   foundMessage,
   freeRect,
+  largerArea,
   mostUrgent,
   overlapFor,
   splitFound,
@@ -176,6 +178,9 @@ const state = {
   error: null,
   // Why the last check failed: see `rememberFailure`. Null when it did not.
   failure: null,
+  // Why "Make the box larger" did nothing, for one area, or null. It holds the
+  // areas it was about, so it goes when any of them changes.
+  notLarger: null,
   dragging: false,
   lastRequest: null,
   settingsInitialised: false,
@@ -430,14 +435,9 @@ function hasInvalidColour(area) {
   );
 }
 
-/**
- * Find the areas whose result is out of date. One with an invalid colour is
- * marked at once. One that has changed is marked when no new result has come
- * after `OUTDATED_DELAY_MS`, so a quick check does not make the result flash; a
- * failed check drops the report at once.
- */
-function updateOutdated({ waited = false } = {}) {
-  const changed = state.report
+/** The ids of the areas whose result in the report is for an earlier box, colour or setting. */
+function changedSinceReport() {
+  return state.report
     ? outdatedAreas({
         areas: state.areas,
         request: buildRequest(),
@@ -446,6 +446,16 @@ function updateOutdated({ waited = false } = {}) {
         settings: state.report.settings,
       })
     : [];
+}
+
+/**
+ * Find the areas whose result is out of date. One with an invalid colour is
+ * marked at once. One that has changed is marked when no new result has come
+ * after `OUTDATED_DELAY_MS`, so a quick check does not make the result flash; a
+ * failed check drops the report at once.
+ */
+function updateOutdated({ waited = false } = {}) {
+  const changed = changedSinceReport();
   const invalid = state.areas.filter(hasInvalidColour).map((area) => area.id);
   state.invalidColours = new Set(invalid);
   const known = changed.filter((id) => waited || state.outdated.has(id));
@@ -560,6 +570,9 @@ function whatStopsCheck() {
   return failure?.kind === 'image' ? 'the image could not be read.' : null;
 }
 
+const NO_BACKGROUND_LEFT =
+  'Not checked: this area has no background left to compare with. Draw it larger.';
+
 /**
  * Why an area has no result, or null: it has one, it has no colour, or its
  * result is only late.
@@ -577,10 +590,23 @@ function notCheckedReason(area) {
       return `Not checked while ${cause}`;
     }
     if (state.failure.kind === 'small') {
-      return 'Not checked: this area has no background left to compare with. Draw it larger.';
+      return NO_BACKGROUND_LEFT;
     }
   }
   return cause && `Not checked: ${cause}`;
+}
+
+/**
+ * True when the page tells the user to make this area's box larger: it has no
+ * background left, or its colour is over the text-share limit.
+ */
+function isToldToGrow(area) {
+  const index = reportIndexFor(area);
+  return index < 0
+    ? notCheckedReason(area) === NO_BACKGROUND_LEFT
+    : textShareReason(state.report.areas[index], state.report.settings, {
+        onlyLimit: state.onlyShareLimited.has(index),
+      }) !== null;
 }
 
 /** True when an area's reason is about its colour, so it describes the field too. */
@@ -1447,6 +1473,59 @@ function useOneColour(areaId) {
   announce(`Area ${index + 1} now uses one text colour.`, { immediate: true });
 }
 
+/**
+ * Grow an area's box by the amount the advice gives, or say why it cannot grow.
+ * What follows is the same as for any other change of the box.
+ */
+function makeLarger(areaId) {
+  const area = areaById(areaId);
+  // A second press before the new box has been checked is not for that box.
+  if (!area || !isToldToGrow(area) || changedSinceReport().includes(areaId)) {
+    return;
+  }
+  const { area: larger, refused } = largerArea(
+    state.areas,
+    areaId,
+    state.image.width,
+    state.image.height,
+  );
+  if (refused) {
+    state.notLarger = { id: areaId, areas: state.areas, text: refused };
+    render();
+    announce(refused, { immediate: true });
+    return;
+  }
+  updateArea(larger);
+  scheduleEstimate(areaId);
+  render();
+  scheduleAnalysis({ immediate: true });
+  announce(`${nameOf(areaId)} made larger.`, { immediate: true });
+}
+
+/**
+ * Show "Make the box larger" next to the text that asks for it: under the row,
+ * or below the colour while the reason is there. When the button that has the
+ * focus goes, the focus moves to the area's heading.
+ */
+function syncLarger(item, area, { below }) {
+  // The advice about the text share shows only for the selected area.
+  const shown =
+    isToldToGrow(area) && (reportIndexFor(area) < 0 || area.id === state.selectedId);
+  const { notLarger } = state;
+  const note =
+    notLarger?.id === area.id && notLarger.areas === state.areas ? notLarger.text : '';
+  for (const place of item.querySelectorAll('.make-larger')) {
+    const hidden = !shown || (place.dataset.place === 'below') !== below;
+    if (hidden && place.contains(document.activeElement)) {
+      item.querySelector('.area-select').focus();
+    }
+    place.hidden = hidden;
+    const text = place.querySelector('.make-larger-note');
+    text.textContent = note;
+    text.hidden = note === '';
+  }
+}
+
 /** "Area 2", by id: moving the focus replaces the area object. */
 function nameOf(areaId) {
   return areaName(state.areas.findIndex((area) => area.id === areaId));
@@ -2129,6 +2208,8 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
   if (
     activeItem?.isConnected &&
     active.isConnected &&
+    // A hidden control has no place to keep.
+    active.getClientRects().length > 0 &&
     (activeItem.dataset.held !== wasHeld || reasons() !== oldReasons)
   ) {
     // The overall result and the rows above can now take more or fewer lines.
@@ -2310,7 +2391,7 @@ function rebuildList() {
     gradient.append(
       gradientColours,
       gradientMarker,
-      gradientButton('set-gradient', 'Set gradient colours', index),
+      areaButton('set-gradient', 'Set gradient colours', index),
     );
 
     const other = document.createElement('button');
@@ -2419,23 +2500,44 @@ function rebuildList() {
     gradientSummary.textContent = 'Gradient colours';
     gradientSection.append(
       gradientSummary,
-      gradientButton('set-gradient', 'Set gradient colours', index),
-      gradientButton('one-colour', 'Not a gradient: use one colour', index),
+      areaButton('set-gradient', 'Set gradient colours', index),
+      areaButton('one-colour', 'Not a gradient: use one colour', index),
       createGradientFields(area, index),
     );
 
     const body = document.createElement('div');
     body.className = 'area-body';
     body.id = `area-${area.id}-details`;
-    body.append(result, controls, figures, position, gradientSection, actions);
+    body.append(
+      result,
+      controls,
+      figures,
+      createLarger('below', index),
+      position,
+      gradientSection,
+      actions,
+    );
 
-    item.append(header, reason, failNote, body);
+    item.append(header, reason, failNote, createLarger('row', index), body);
     areaList.append(item);
   });
 }
 
-/** A button of the gradient fields. Its name says which area it is for. */
-function gradientButton(action, label, index) {
+/** "Make the box larger", with room for why it could not be done. */
+function createLarger(place, index) {
+  const group = document.createElement('div');
+  group.className = 'make-larger';
+  group.dataset.place = place;
+  group.hidden = true;
+  const note = document.createElement('span');
+  note.className = 'make-larger-note';
+  note.hidden = true;
+  group.append(areaButton('make-larger', 'Make the box larger', index), note);
+  return group;
+}
+
+/** A button in an area's card. Its name says which area it is for. */
+function areaButton(action, label, index) {
   const button = document.createElement('button');
   button.type = 'button';
   button.dataset.action = action;
@@ -2518,8 +2620,8 @@ function createGradientFields(area, index) {
   const buttons = document.createElement('div');
   buttons.className = 'gradient-typed-buttons';
   buttons.append(
-    gradientButton('use-gradient', 'Use these colours', index),
-    gradientButton('stop-gradient', 'Not a gradient: use one colour', index),
+    areaButton('use-gradient', 'Use these colours', index),
+    areaButton('stop-gradient', 'Not a gradient: use one colour', index),
   );
   group.append(
     legend,
@@ -2886,6 +2988,7 @@ function syncList(skipInput) {
         notChecked,
         held,
       });
+      syncLarger(item, area, { below: held && isRowOpen(area.id) });
       keepPlace();
     }
     // After the result, which can add a section of its own. Only when a section
@@ -3705,6 +3808,8 @@ areaList.addEventListener('click', (event) => {
     useOtherColour(id);
   } else if (button.dataset.action === 'confirm-colour') {
     confirmColour(id);
+  } else if (button.dataset.action === 'make-larger') {
+    makeLarger(id);
   } else if (button.dataset.action === 'one-colour') {
     useOneColour(id);
   } else if (button.dataset.action === 'set-gradient') {
