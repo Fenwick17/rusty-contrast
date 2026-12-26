@@ -184,7 +184,8 @@ test('only the selected area is a card, and the others are one line', async ({ p
   await expect(right.locator('.area-reason')).toBeHidden();
   await expect(row(right)).toHaveAccessibleName('Area 2 typical 2.01:1 Fail');
   await expect(row(right)).toHaveAccessibleDescription(/^Fail: 100\.00% of the background/);
-  expect((await right.boundingBox()).height).toBeLessThanOrEqual(64);
+  // Two lines of text (15 and 19 px, line height 1.5), 16 px padding, 2 px border.
+  expect((await right.boundingBox()).height).toBeLessThanOrEqual(69);
 });
 
 test('a badge is only its word, with no icon', async ({ page }) => {
