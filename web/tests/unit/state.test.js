@@ -462,16 +462,18 @@ test('requestArea carries a loaded angle and the markers to the analysis', () =>
   });
 });
 
-test('requestArea says when outlined text has a suggested colour', () => {
+test('requestArea sends a chosen suggestion as an estimate', () => {
   const area = { id: 1, x: 1, y: 2, width: 3, height: 4, colour: '#000000', colourSuggested: true };
   const plain = { x: 1, y: 2, width: 3, height: 4, colour: '#000000' };
   assert.deepEqual(requestArea({ ...area, outlined: true }), {
     ...plain,
     outlined: true,
+    estimated: true,
     suggested: true,
   });
-  // It makes no difference to other text, so that request stays as it was.
-  assert.deepEqual(requestArea(area), plain);
+  assert.deepEqual(requestArea(area), { ...plain, estimated: true });
+  // Confirmed or typed, it is the user's.
+  assert.deepEqual(requestArea({ ...area, colourSuggested: false }), plain);
 });
 
 test('outdatedAreas names the areas that changed since they were checked', () => {

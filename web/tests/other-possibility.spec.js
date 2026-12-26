@@ -330,6 +330,132 @@ test('neither colour gives a pass on text marked as outlined', async ({ page }) 
   await expect(badge).toContainText('Pass');
 });
 
+/**
+ * Grey letters on white with a black line under them. Grey #999999 on white is
+ * 1.05 / (0.3185 + 0.05) = 2.84:1, which fails. Black on white is 21:1 and black
+ * on the grey is 0.3685 / 0.05 = 7.37:1, so black, which is not the text, would
+ * pass everywhere when typed.
+ */
+const LINE_BOX = { x: 20, y: 20, width: 148, height: 80 };
+const NOT_SEPARATED =
+  'The text could not be clearly told apart from the picture behind it, so the chosen colour cannot be confirmed. If it matches the letters, confirm the colour to measure it as given.';
+
+async function underlined(page, estimate) {
+  await useStubEstimate(page, estimate);
+  await page.goto('/');
+  const png = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 188;
+    canvas.height = 120;
+    const context = canvas.getContext('2d');
+    context.fillStyle = '#ffffff';
+    context.fillRect(0, 0, 188, 120);
+    context.fillStyle = '#999999';
+    for (let x = 30; x < 180; x += 30) {
+      context.fillRect(x, 30, 8, 40);
+    }
+    context.fillStyle = '#000000';
+    context.fillRect(30, 78, 128, 4);
+    return canvas.toDataURL('image/png').split(',')[1];
+  });
+  await page.setInputFiles('#file', {
+    name: 'underlined.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(png, 'base64'),
+  });
+  await expect(page.locator('#image-status')).toContainText('Loaded 188x120');
+  const item = await addArea(page);
+  await setAreaFields(item, LINE_BOX);
+  await waitForChecks(page);
+  return item;
+}
+
+const confirmButton = (item) =>
+  item.getByRole('button', { name: 'Confirm this colour (Area 1)', exact: true });
+const badge = (item) => item.locator('.area-select .badge');
+
+for (const [name, estimate, choose] of [
+  [
+    'the other colour',
+    high('#999999', ['#999999', '#000000']),
+    (item) => offer(item, '#000000').click(),
+  ],
+  [
+    'a Low option',
+    { ...high('#999999', ['#999999', '#000000']), confidence: 'low' },
+    (item) => item.getByRole('button', { name: /option 2/ }).click(),
+  ],
+]) {
+  test(`${name} that would pass as typed does not pass until it is confirmed`, async ({
+    page,
+  }) => {
+    const item = await underlined(page, estimate);
+    await choose(item);
+    await expect(badge(item)).toContainText('Can’t confirm');
+    await expect(item.locator('.area-unconfirmed')).toHaveText(NOT_SEPARATED);
+    expect((await readReport(page)).areas[0].status).toBe('unverified');
+    await expectNoViolations(page);
+
+    await confirmButton(item).focus();
+    await page.keyboard.press('Enter');
+    await expect(field(item)).toBeFocused();
+    await expect(announced(page)).toHaveText('Area 1 text colour confirmed as #000000.', {
+      timeout: 800,
+    });
+    await expect(badge(item)).toContainText('Pass');
+    await expect(item.locator('.area-select .area-ratio')).toHaveText('21.00:1');
+    await expect(field(item)).toHaveValue('#000000');
+    await expect(marker(item)).toBeHidden();
+    await expect(confirmButton(item)).toHaveCount(0);
+    await expect(other(item)).toBeHidden();
+    const confirmed = await page.locator('#report-json').textContent();
+
+    // Typing the same colour gives the same result.
+    await field(item).fill('#010101');
+    await expect(page.locator('#report-json')).not.toHaveText(confirmed);
+    await field(item).fill('#000000');
+    await expect(page.locator('#report-json')).toHaveText(confirmed);
+  });
+}
+
+test('a chosen colour that fails can be confirmed too', async ({ page }) => {
+  // The letters are the text, so the grey fails as an estimate and as typed.
+  const item = await underlined(page, high('#000000', ['#000000', '#999999']));
+  await offer(item, '#999999').click();
+  await expect(badge(item)).toContainText('Fail');
+  await expect(confirmButton(item)).toHaveAccessibleDescription(
+    'Confirm the estimated colour if it matches the letters. It is then checked as if you typed it.',
+  );
+  await confirmButton(item).click();
+  await expect(confirmButton(item)).toHaveCount(0);
+  await waitForChecks(page);
+  await expect(badge(item)).toContainText('Fail');
+  await expect(item.locator('.area-select .area-ratio')).toHaveText('2.84:1');
+});
+
+test('a saved chosen suggestion loads as an estimate', async ({ page }, testInfo) => {
+  await underlined(page, high('#999999', ['#999999']));
+  const file = testInfo.outputPath('chosen.areas.json');
+  fs.writeFileSync(
+    file,
+    JSON.stringify({
+      schema_version: 1,
+      image: { name: 'underlined.png', width: 188, height: 120 },
+      settings: {},
+      areas: [{ ...LINE_BOX, colour: '#000000', colour_suggested: true }],
+    }),
+  );
+  await page.setInputFiles('#load-areas', file);
+  await page.getByRole('button', { name: 'Replace areas' }).click();
+  const item = areaItem(page);
+  await openArea(item);
+  await expect(field(item)).toHaveValue('#000000');
+  await expect(marker(item)).toHaveText(CHOSEN);
+  await expect(badge(item)).toContainText('Can’t confirm');
+  await confirmButton(item).click();
+  await expect(badge(item)).toContainText('Pass');
+});
+
 for (const width of [1440, 390, 320]) {
   test(`the offer is one line, large enough and accessible at ${width} px`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: 'light' });

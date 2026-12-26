@@ -119,7 +119,8 @@ How bad a mistake is, worst first:
    image. Check it." Low shows a group "Possible text colours (low confidence)"
    with up to two buttons ("Option 1", "Option 2"); choosing one sets
    the colour with "Chosen from a suggestion. Check it." High with another candidate shows
-   "Not right? Try #rrggbb", which swaps to it and back (`docs/DECISIONS.md` "The other possible colour"). None leaves
+   "Not right? Try #rrggbb", which swaps to it and back (`docs/DECISIONS.md` "The other possible colour"). A chosen colour stays an
+   estimate (`estimated: true`) until "Confirm this colour" or typing. None leaves
    the colour not set. An area with no colour is UNVERIFIED and never counts as a
    pass. Hand-drawn areas start with no colour and auto-estimate after a 600 ms
    settle; typed colours are never replaced automatically. Overlapping areas are
@@ -171,7 +172,7 @@ How bad a mistake is, worst first:
    and gets a note to check by eye (`thin_text_fail`). "Worst single pixel" (`worst_ratio`) does
    not decide the result; the page never measures its own overlay (`docs/OVERLAY-MEASURE-CHECK.md`).
 
-9. **Hidden letters.** With a typed or chosen colour, a pass becomes "CAN'T CONFIRM"
+9. **Hidden letters.** With a typed or confirmed colour, a pass becomes "CAN'T CONFIRM"
    (`letters_may_be_hidden`) when something of that colour is far thicker than the strokes
    of the text (decision "Letters hidden by their own colour"). Since 2026-12-24 the text the finder found is checked the same way,
    also for an estimated colour. A shape at most 10% of the tallest

@@ -291,7 +291,9 @@ checked by the implementation, **M** = left for the manual audit.
   least 44 px high. Choosing it moves focus to the colour input and is announced
   at once; the button then offers the first colour. A new offer after an automatic
   estimate is not announced. If the button goes while it has focus, focus moves
-  to the colour input.
+  to the colour input. A chosen colour, from here or from the Low options, has the
+  "Confirm this colour" button until it is confirmed or typed; confirming moves
+  focus to the colour input and is announced at once.
 - **Finding text with the model** (`web/main.js`, `web/detector-ui.js`): when the
   model is not stored, Find text opens the download `<dialog>`, and focus returns
   to Find text when it closes. While a search runs, Find text is disabled with

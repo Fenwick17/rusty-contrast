@@ -452,8 +452,11 @@ test('a colour picked from the suggestions never passes for marked text', async 
   await expect(item.locator('.area-select .badge')).toContainText('Can’t confirm');
   await expect(item.locator('.area-unconfirmed')).toHaveText(toConfirm(colour));
   await expect(item.locator('.area-passed')).toHaveCount(0);
-  await expect(confirmButton(item)).toHaveCount(0);
   expect((await readReport(page)).areas[0].status).toBe('unverified');
+
+  // Confirmed, it is the user's colour.
+  await confirmButton(item).click();
+  await expect(item.locator('.area-passed')).toHaveText(PASSES);
 });
 
 // Bars 16 wide: 5 x 16 x 40 = 3,200 text pixels. They are 58.82% of a tight box

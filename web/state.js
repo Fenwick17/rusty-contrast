@@ -618,6 +618,11 @@ export function hasTypedGradient(area) {
   return !hasTextColour(area) && Boolean(area?.gradient);
 }
 
+/** True for a colour from the image that the user has not typed or confirmed. */
+export function isEstimate(area) {
+  return area?.colourEstimated === true || area?.colourSuggested === true;
+}
+
 /** True when an area has what a check needs: a text colour or a gradient. */
 export function canMeasure(area) {
   return hasTextColour(area) || hasTypedGradient(area);
@@ -629,8 +634,8 @@ export function canMeasure(area) {
  * The optional fields are sent only when set, so an upright area without
  * markers gives the same request JSON as before rotation existed. `angle`
  * (degrees clockwise about the box centre) is sent only when it is not 0.
- * `suggested` matters only for text with an outline, shadow or glow: a
- * suggestion the user picked can be the effect itself, so it gives no pass.
+ * A suggestion the user chose stays an estimate until they confirm it.
+ * `suggested` is sent with it only for text with an outline, shadow or glow.
  */
 export function requestArea(area) {
   return {
@@ -640,7 +645,7 @@ export function requestArea(area) {
     height: area.height,
     ...(hasTypedGradient(area) ? { gradient: area.gradient } : { colour: area.colour }),
     ...(area.outlined ? { outlined: true } : {}),
-    ...(area.colourEstimated ? { estimated: true } : {}),
+    ...(isEstimate(area) ? { estimated: true } : {}),
     ...(area.outlined && area.colourSuggested ? { suggested: true } : {}),
     ...(typeof area.angle === 'number' && area.angle !== 0
       ? { angle: area.angle }
@@ -736,7 +741,7 @@ export function offeredColours(estimate) {
  * High estimate, or that estimate once the other candidate was chosen.
  */
 export function otherPossibility(area) {
-  return hasTextColour(area) && (area.colourEstimated || area.colourSuggested)
+  return hasTextColour(area) && isEstimate(area)
     ? (area.colourCandidates?.[0] ?? null)
     : null;
 }

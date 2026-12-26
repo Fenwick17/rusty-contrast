@@ -18,15 +18,15 @@ import {
   foundGradient,
   gradientRange,
   hasNumbers,
-  isMarkedOutlined,
   notMeasuredMessage,
   otherLineReason,
   passMessage,
+  saysToConfirm,
   textShareReason,
   unconfirmedMessage,
 } from './explain.js';
 import { canSwapGradient, gradientPrompt, partOfGradientNote } from './gradient.js';
-import { canMeasure, hasColourSuggestions } from './state.js';
+import { canMeasure, hasColourSuggestions, isEstimate } from './state.js';
 
 const STATUS_TEXT = {
   pass: 'Pass',
@@ -495,7 +495,7 @@ export function renderAreaResult(
   }
   if (areaResult.reason === 'no_text_pixels') {
     const nodes = [];
-    if (area.colourEstimated) {
+    if (isEstimate(area)) {
       nodes.push(textNode('area-estimated', 'Colour estimated from the image.'));
     }
     nodes.push(
@@ -529,7 +529,8 @@ export function renderAreaResult(
         'area-unconfirmed',
         unconfirmedMessage(areaResult, {
           gradient,
-          unconfirmedColour: area.colourEstimated === true || area.colourSuggested === true,
+          unconfirmedColour: isEstimate(area),
+          chosen: area.colourSuggested === true,
           settings: report.settings,
         }),
       ),
@@ -548,7 +549,6 @@ function confirmControls(container, areaResult, area, number) {
   if (
     !canMeasure(area) ||
     !hasNumbers(areaResult) ||
-    !cannotConfirm(areaResult) ||
     !canConfirmColour(area, areaResult) ||
     foundGradient(area, areaResult) !== null
   ) {
@@ -560,8 +560,8 @@ function confirmControls(container, areaResult, area, number) {
     'Confirm this colour',
     number,
   );
-  // The message of an unmarked area says what confirming does.
-  if (!isMarkedOutlined(areaResult)) {
+  // Some messages say what confirming does.
+  if (saysToConfirm(areaResult, area)) {
     button.removeAttribute('aria-describedby');
     return [button];
   }
@@ -588,7 +588,7 @@ export function renderAreaFigures(
     measured,
     held,
     notChecked,
-    area.colourEstimated,
+    isEstimate(area),
     area.oneColour,
     area.outlined,
     foundGradient(area, areaResult) !== null,
@@ -659,7 +659,7 @@ export function renderAreaFigures(
   if (otherLine) {
     content.push(textNode('area-other-line', otherLine));
   }
-  if (area.colourEstimated) {
+  if (isEstimate(area)) {
     content.push(textNode('area-estimated', ESTIMATE_NOTE));
   }
   if (area.outlined !== true) {
