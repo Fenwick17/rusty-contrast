@@ -80,7 +80,7 @@ test('a failing area says why on its row and in its details', async ({ page }) =
   await openAreaSection(right, 'measurements');
   await expect(right.locator('.area-fail-reason')).toHaveText(REASON_45);
   await expect(
-    right.locator('.area-stats dt').filter({ hasText: 'Typical contrast' }),
+    right.locator('.area-stats dt .visually-hidden').filter({ hasText: 'Typical contrast' }),
   ).toHaveText('Typical contrast (middle value)');
   await expectNoViolations(page, 'fail reason');
 });

@@ -6,6 +6,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import { useStubDetector } from './detector-stub.js';
 import {
   addArea,
+  openAreaSection,
   areaItem,
   findText,
   fixturePath,
@@ -127,23 +128,79 @@ test('the model can be removed from the menu and from the footer', async ({ page
   ).toBeFocused();
 });
 
-test('the footer says what is stored and what runs here, and leads to the help', async ({
+for (const [status, heard] of [
+  ['absent', /^\s*Text detection model not downloaded\.\s*$/],
+  ['ready', /^\s*Text detection model ready \(\d+\.\d MB stored\)\.\s*$/],
+]) {
+  test(`the footer says once what is stored and what runs here (${status})`, async ({
+    page,
+  }) => {
+    if (status === 'ready') {
+      await useStubDetector(page, { status });
+    }
+    await page.goto('/');
+    const footer = page.getByRole('contentinfo');
+    await expect(page.locator('#detector-status')).toHaveText(heard);
+    const size = (await page.locator('#detector-size').textContent()).trim();
+    expect(size).toMatch(/^\(\d+\.\d MB\)$/);
+    await expect(footer.locator('p').nth(1)).toHaveText(
+      `The text detection model is an optional one-time download ${size} that runs on this device and is stored in your browser; your images never leave this device, and you can remove the model at any time.`,
+    );
+    await expect(footer.locator('p')).toHaveCount(2);
+  });
+}
+
+test('"Keyboard help" is one section, and only the image caption points to it', async ({
   page,
 }) => {
+  await loadFixture(page);
+  await expect(page.locator('summary').filter({ hasText: 'Keyboard help' })).toHaveCount(1);
+  await expect(page.locator('#more-keyboard > summary')).toHaveText('Keyboard help');
+  await expect(page.locator('figcaption')).toHaveText(
+    /^\s*Drag on the image to draw an area\. Keyboard: see Keyboard help\s+under Help and notes\.\s*$/,
+  );
+  await expect(page.getByRole('link', { name: 'Keyboard help' })).toHaveCount(0);
+  expect((await page.locator('body').innerText()).match(/Keyboard help/g)).toHaveLength(2);
+});
+
+test('an empty page has one control to choose an image', async ({ page }) => {
   await page.goto('/');
-  const footer = page.getByRole('contentinfo');
-  for (const sentence of [
-    'Your images stay on this device.',
-    'The text detection model is an optional download.',
-    'It runs on this device; your images never leave it.',
-    'It is stored in your browser and can be removed at any time.',
-  ]) {
-    await expect(footer).toContainText(sentence);
-  }
-  await footer.getByRole('link', { name: 'Keyboard help' }).focus();
-  await page.keyboard.press('Enter');
-  await expect(page.locator('#more-keyboard')).toHaveAttribute('open');
-  await expect(page.locator('#more-keyboard > summary')).toBeFocused();
+  await expect(page.getByRole('button', { name: /image/i })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: 'Choose an image' })).toBeVisible();
+  await expect(page.locator('#file')).toBeHidden();
+  // Still there for a screen reader, in the same live region as before.
+  const status = page.locator('#image-status');
+  await expect(status).toHaveText('No image loaded.');
+  await expect(status).toHaveClass('visually-hidden');
+  await expect(status).toMatchAriaSnapshot('- paragraph: No image loaded.');
+
+  await page.setInputFiles('#file', fixturePath);
+  await expect(status).toContainText('Loaded 400x200');
+  await expect(status).not.toHaveClass('visually-hidden');
+  await expect(page.locator('#choose-image')).toBeHidden();
+  await expect(page.getByLabel('Change image')).toBeVisible();
+});
+
+test('the hints of an open area are beside what they are about', async ({ page }) => {
+  await loadFixture(page);
+  const item = await addArea(page);
+  const outlined = item.getByRole('checkbox', { name: /outline, shadow or glow/ });
+  const hint = 'The page cannot see these, so a result can be wrong if the text has one. Tick this if it does.';
+  await expect(item.getByText(hint)).toBeVisible();
+  await expect(outlined).toHaveAccessibleDescription(hint);
+  await expect(item.locator('[data-field="colour"]')).toHaveAccessibleDescription(
+    /Colours are three or six hex digits, with or without a leading #\./,
+  );
+  await expect(page.locator('#colour-help')).toBeHidden();
+
+  // The warning is in the details until the box is ticked.
+  await item.locator('[data-field="colour"]').fill('#ffffff');
+  await openAreaSection(item, 'measurements');
+  await expect(item.locator('.area-outline-note')).toHaveText(
+    'If the text has an outline, shadow or glow and the box for it is not ticked, a pass or fail can be wrong.',
+  );
+  await outlined.check();
+  await expect(item.locator('.area-outline-note')).toHaveCount(0);
 });
 
 test('a failed download is also shown at the top of the page, and is announced once', async ({

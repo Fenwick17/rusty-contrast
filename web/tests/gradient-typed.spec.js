@@ -643,6 +643,7 @@ test.describe('from a gradient that was found', () => {
 
     // Back to one colour: one group or the other, never both, and the app says
     // that it still follows the gradient.
+    await expect(oneColour(item)).toHaveCount(1);
     await oneColour(item).click();
     await expect(field(item)).toBeFocused();
     await expect(field(item)).toHaveValue(before.areas[0].colour);

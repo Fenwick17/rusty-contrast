@@ -512,6 +512,18 @@ button".
 - **Footer.** The model status, what runs on the device, "Keyboard help", and the button to download or remove the model. A download error is also shown at the top of the page, because the footer can be out of view.
 - **Targets are at least 44 px,** except the resize and rotate handles on the image, which stay at 24 px so they do not cover small text.
 
+## Fewer words (2026-12-26)
+
+Page only: no measurement, estimate or verdict changed. It replaces the older points it
+disagrees with, such as the footer and the gradient button in "Calmer layout".
+
+- **Keyboard help is one section** under "Help and notes". The image caption points to it; the footer link is gone.
+- **The footer has the model status and one sentence.** The sentence holds the lasting facts, with the size, and is not a live region. The status is still announced, but no longer repeats "It is an optional one-time download (16.7 MB) and runs on this device."
+- **An empty page has one control to choose an image,** the big button. The header controls show once there is an image. "No image loaded." is only for screen readers.
+- **No notes under the areas list.** The outline checkbox has its own hint. The warnings about estimated colours and about text with an effect that is not ticked are in "Measurement details". The hex format is the description of the colour fields and is not shown: showing it on focus would move the controls below when the field is left, so a click there could miss.
+- **A found gradient is one line,** "Gradient: about #f98600 at the top to #df1c00 at the bottom". "Not a gradient: use one colour" is in the "Gradient colours" section, which now also shows for a found gradient.
+- **The three figures are labelled "Typical", "Worst pixel" and "Failing".** Screen readers and "Measurement details" have the full names. The notes about one pixel and about the weakest part of a gradient are in "Measurement details".
+
 ## Font and type scale (2026-12-26)
 
 Adam's decision. Typography only: no measurement, wording or logic changed.

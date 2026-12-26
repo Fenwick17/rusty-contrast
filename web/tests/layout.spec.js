@@ -169,7 +169,8 @@ test('the page states the download size before any image is loaded', async ({
 }) => {
   await page.goto('/');
   // The size is the manifest total, recomputed from the files by a unit test.
-  await expect(page.locator('#detector-status')).toContainText('16.7 MB');
+  await expect(page.locator('#detector-size')).toHaveText('(16.7 MB)');
+  await expect(page.locator('#detector-size')).toBeVisible();
   await expect(page.locator('#detector-status')).toBeVisible();
 });
 

@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { setStubEstimate, useStubEstimate } from './estimate-stub.js';
 import {
   addArea,
+  openAreaSection,
   gradientLinesPath,
   loadImage,
   openMoreMenu,
@@ -26,7 +27,7 @@ const STEEP = { x: 90, y: 210, width: 180, height: 80 };
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const HEX = /#[0-9a-f]{6}/g;
 const COLOURS_DOWN =
-  /^ ?about (#[0-9a-f]{6}) at the top ?about (#[0-9a-f]{6}) at the bottom$/;
+  /^Gradient: about (#[0-9a-f]{6}) at the top to (#[0-9a-f]{6}) at the bottom$/;
 const ONE_COLOUR =
   'You chose one colour, but the picture shows a gradient, so each part is compared with its own colour.';
 
@@ -67,11 +68,20 @@ const group = (item) => item.getByRole('group', { name: /text colours, estimated
 const field = (item) => item.locator('[data-field="colour"]');
 const oneColourButton = (item) =>
   item.getByRole('button', { name: 'Not a gradient: use one colour (Area 1)' });
+const setGradientButton = (item) =>
+  item.getByRole('button', { name: 'Set gradient colours (Area 1)' });
+
+/** Open "Gradient colours", which holds the button for one colour. */
+async function openGradientSection(item) {
+  await item.locator('.area-gradient > summary').click();
+  await expect(oneColourButton(item)).toBeVisible();
+}
 
 async function found(page, box = READABLE) {
   const item = await addArea(page);
   await setAreaFields(item, box);
   await expect(group(item)).toBeVisible();
+  await openAreaSection(item, 'measurements');
   await expect(item.locator('.area-gradient-range')).toBeVisible();
   return item;
 }
@@ -132,12 +142,15 @@ test('a found gradient shows two colours and no single one', async ({ page }) =>
   await expect(group(item)).toHaveAccessibleName(
     'Area 1 text colours, estimated from the image',
   );
-  await expect(group(item)).toContainText('Text colour');
-  await expect(group(item)).toContainText('Gradient found in the image');
   await expect(group(item)).toContainText('Estimated from the image. Check them.');
   const colours = item.locator('[data-role="gradient-colours"]');
   await expect(colours).toHaveText(COLOURS_DOWN);
-  await expect(oneColourButton(item)).toBeVisible();
+  await expect(colours.locator('.text-colour-chip')).toHaveCount(2);
+  await expect(setGradientButton(item)).toBeVisible();
+  // One step further away, in the closed section.
+  await expect(oneColourButton(item)).toBeHidden();
+  await openGradientSection(item);
+  await expect(setGradientButton(item)).toHaveCount(1);
 
   // The one colour field, its picker and its marker are gone.
   await expect(field(item)).toBeHidden();
@@ -175,7 +188,9 @@ test('the weakest part of a fading gradient is named with its share', async ({ p
     /^Typical contrast runs from \d+\.\d\d:1 to \d+\.\d\d:1 along the text\. The weakest part is the bottom: \d+\.\d\d% of the background next to it is below 4\.5:1\.$/,
   );
   // Ordinary text under the numbers, not a live region.
-  await expect(item.locator('.area-stats + .area-pixel-note + .area-gradient-range')).toHaveCount(1);
+  await expect(
+    item.locator('.area-measurements > .area-pixel-note + .area-gradient-range'),
+  ).toHaveCount(1);
   expect(
     await range.evaluate(
       (element) =>
@@ -199,7 +214,7 @@ test('a result that cannot be confirmed keeps its words above the sentence', asy
   const item = await found(page, STEEP);
   await expect(item.locator('.badge')).toContainText('Can’t confirm');
   await expect(
-    item.locator('[data-role="result"]:has(.area-unconfirmed) ~ .area-figures > .area-gradient-range'),
+    item.locator('[data-role="result"]:has(.area-unconfirmed) ~ .area-figures .area-gradient-range'),
   ).toHaveCount(1);
   await expectNoViolations(page, 'steep gradient');
 });
@@ -208,7 +223,7 @@ test('a gradient from left to right has its own places', async ({ page }) => {
   // Grey 250 on the left, one level darker on each column, on black.
   const item = await letters(page, '250 - (x - 10)');
   await expect(item.locator('[data-role="gradient-colours"]')).toHaveText(
-    /^ ?about #[0-9a-f]{6} on the left ?about #[0-9a-f]{6} on the right$/,
+    /^Gradient: about #[0-9a-f]{6} on the left to #[0-9a-f]{6} on the right$/,
   );
   await expect(item.locator('.area-gradient-range')).toContainText(
     'The weakest part is the right.',
@@ -245,6 +260,7 @@ test('"use one colour" shows the colour and changes no result', async ({ page })
   const item = await found(page);
   await waitForChecks(page);
   const before = await readReport(page);
+  await openGradientSection(item);
   await oneColourButton(item).focus();
   await page.keyboard.press('Enter');
 
@@ -284,6 +300,7 @@ test('a typed colour stays, and an estimate that replaces it says so', async ({ 
   await expect(item.locator('.area-text-colours')).toContainText(
     'The text colour changes from about',
   );
+  await openAreaSection(item, 'measurements');
   await expect(item.locator('.area-gradient-range')).toBeVisible();
   await expect(item.locator('.area-one-colour')).toHaveCount(0);
   await expect(field(item)).toHaveValue('#ffdd00');
@@ -348,6 +365,7 @@ test('at 320 px the colours and the sentence fit without sideways scroll', async
 }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   const item = await found(page, FADING);
+  await openGradientSection(item);
   await expectNoViolations(page, 'found gradient at 320 px');
   // The fonts on GitHub are wider than here.
   await page.addStyleTag({
@@ -356,7 +374,8 @@ test('at 320 px the colours and the sentence fit without sideways scroll', async
   const area = await item.boundingBox();
   for (const part of [
     group(item),
-    item.locator('.gradient-colour').first(),
+    item.locator('[data-role="gradient-colours"] .text-colour').first(),
+    item.locator('[data-role="gradient-colours"] .text-colour').last(),
     oneColourButton(item),
     item.locator('.area-gradient-range'),
   ]) {
@@ -398,7 +417,7 @@ test.describe('while the colour field has focus', () => {
   test('a gradient that arrives moves the focus to its button', async ({ page }) => {
     const item = await fieldFocused(page);
     await expect(group(item)).toBeVisible();
-    await expect(oneColourButton(item)).toBeFocused();
+    await expect(setGradientButton(item)).toBeFocused();
   });
 
   test('a colour that is being typed is left alone', async ({ page }) => {

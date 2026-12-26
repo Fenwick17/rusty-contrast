@@ -9,6 +9,7 @@ import {
   findText,
   loadImage,
   openArea,
+  openAreaSection,
   openMoreMenu,
   saveScreenshot,
   textRowsFixturePath,
@@ -57,12 +58,13 @@ test('a High estimate pre-fills the colour and shows the marker', async ({
   await expect(findStatus(page)).toHaveText(
     'Found 1 line of text. 1 has an estimated colour.',
   );
-  await expect(page.locator('#estimate-note')).toBeVisible();
-  await expect(page.locator('#estimate-note')).toHaveText(
-    'Estimated colours can be wrong, especially for outlined or shadowed text. Check them.',
-  );
 
   const area = await firstArea(page);
+  await openAreaSection(area, 'measurements');
+  await expect(area.locator('.area-estimated')).toBeVisible();
+  await expect(area.locator('.area-estimated')).toHaveText(
+    'Colour estimated from the image. Estimated colours can be wrong, especially for outlined or shadowed text.',
+  );
   await expect(area.locator('[data-field="colour"]')).toHaveValue('#ffffff');
   const marker = area.locator('[data-role="colour-estimated"]');
   await expect(marker).toBeVisible();
@@ -90,7 +92,7 @@ test('Low and None estimates leave the colour not set and unverified', async ({
   await expect(findStatus(page)).toHaveText(
     'Found 2 lines of text. 2 need a text colour.',
   );
-  await expect(page.locator('#estimate-note')).toBeHidden();
+  await expect(page.locator('.area-estimated')).toHaveCount(0);
 
   const area = await firstArea(page);
   await expect(area.locator('[data-field="colour"]')).toHaveValue('');

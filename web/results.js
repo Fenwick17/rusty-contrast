@@ -2,8 +2,11 @@
 
 import {
   CONFIRM_HINT,
+  ESTIMATE_NOTE,
   FAILS_NEARLY_EVERYWHERE,
   ONE_COLOUR_NOTE,
+  OUTLINE_NOTE,
+  TYPICAL_LABEL,
   WORST_PIXEL_LABEL,
   WORST_PIXEL_NOTE,
   canConfirmColour,
@@ -92,6 +95,17 @@ function definition(label, value) {
   const description = document.createElement('dd');
   description.textContent = value;
   return [term, description];
+}
+
+/** A short label for the eye, with its full wording for a screen reader. */
+function shortLabel(short, full) {
+  const seen = document.createElement('span');
+  seen.setAttribute('aria-hidden', 'true');
+  seen.textContent = short;
+  const heard = document.createElement('span');
+  heard.className = 'visually-hidden';
+  heard.textContent = full;
+  return [seen, heard];
 }
 
 function warningList(warnings) {
@@ -187,13 +201,7 @@ function regionsTable(area, index, areaNumber, existing = null) {
     cell.scope = 'col';
     if (column.name) {
       // The visible symbol is short; the hidden word gives it an accessible name.
-      const symbol = document.createElement('span');
-      symbol.setAttribute('aria-hidden', 'true');
-      symbol.textContent = column.label;
-      const name = document.createElement('span');
-      name.className = 'visually-hidden';
-      name.textContent = column.name;
-      cell.append(symbol, name);
+      cell.append(...shortLabel(column.label, column.name));
     } else {
       cell.textContent = column.label;
     }
@@ -289,7 +297,7 @@ function colourWithChip(colour) {
   return pair;
 }
 
-/** The two colours of a found gradient, each with its place, one per line. */
+/** The two colours of a found gradient, each with its place, as one sentence. */
 export function renderGradientColours(container, textColours) {
   const signature = JSON.stringify(textColours);
   if (container.dataset.signature === signature) {
@@ -297,12 +305,13 @@ export function renderGradientColours(container, textColours) {
   }
   container.dataset.signature = signature;
   const places = colourPlaces(textColours);
-  const lines = [textColours.from, textColours.to].map((colour, i) => {
-    const line = textNode('gradient-colour', ` about ${colour} ${places[i]}`);
-    line.prepend(colourChip(colour));
-    return line;
-  });
-  container.replaceChildren(...lines);
+  container.replaceChildren(
+    'Gradient: about ',
+    colourWithChip(textColours.from),
+    ` ${places[0]} to `,
+    colourWithChip(textColours.to),
+    ` ${places[1]}`,
+  );
 }
 
 /** Say which colours were measured when the text is not one colour. */
@@ -568,6 +577,7 @@ export function renderAreaFigures(container, { report, index, area, areaNumber }
     measured,
     area.colourEstimated,
     area.oneColour,
+    area.outlined,
     foundGradient(area, areaResult) !== null,
   ];
   if (isRendered(container, inputs)) {
@@ -580,22 +590,19 @@ export function renderAreaFigures(container, { report, index, area, areaNumber }
 
   const stats = document.createElement('dl');
   stats.className = 'area-stats';
-  for (const [label, value] of [
-    ['Typical contrast (middle value)', formatRatio(areaResult.median_ratio)],
-    [WORST_PIXEL_LABEL, formatRatio(areaResult.worst_ratio)],
-    ['Failing', `${areaResult.failing_pct.toFixed(2)}%`],
-  ]) {
+  const typical = definition('', formatRatio(areaResult.median_ratio));
+  typical[0].append(...shortLabel('Typical', TYPICAL_LABEL));
+  const worst = definition('', formatRatio(areaResult.worst_ratio));
+  worst[0].append(...shortLabel('Worst pixel', WORST_PIXEL_LABEL));
+  const failing = definition('Failing', `${areaResult.failing_pct.toFixed(2)}%`);
+  for (const pair of [typical, worst, failing]) {
     const group = document.createElement('div');
-    group.append(...definition(label, value));
+    group.append(...pair);
     stats.append(group);
   }
   // The colours of a found gradient are shown in place of the colour field.
   const gradient = foundGradient(area, areaResult) !== null;
-  const nodes = [stats, textNode('area-pixel-note', WORST_PIXEL_NOTE)];
-  const range = gradientRange(areaResult, report.settings);
-  if (range) {
-    nodes.push(textNode('area-gradient-range', range));
-  }
+  const nodes = [stats];
   const seenPart = partOfGradientNote(areaResult);
   if (seenPart) {
     nodes.push(textNode('area-gradient-part', seenPart));
@@ -635,14 +642,23 @@ export function renderAreaFigures(container, { report, index, area, areaNumber }
     content.push(textNode('area-other-line', otherLine));
   }
   if (area.colourEstimated) {
-    content.push(textNode('area-estimated', 'Colour estimated from the image.'));
+    content.push(textNode('area-estimated', ESTIMATE_NOTE));
+  }
+  if (area.outlined !== true) {
+    content.push(textNode('area-outline-note', OUTLINE_NOTE));
   }
   const extra = document.createElement('dl');
   extra.append(
+    ...definition(TYPICAL_LABEL, formatRatio(areaResult.median_ratio)),
+    ...definition(WORST_PIXEL_LABEL, formatRatio(areaResult.worst_ratio)),
     ...definition('Text share', `${(areaResult.text_share * 100).toFixed(2)}%`),
     ...definition('Reliability', areaResult.reliability),
   );
-  content.push(extra);
+  content.push(extra, textNode('area-pixel-note', WORST_PIXEL_NOTE));
+  const range = gradientRange(areaResult, report.settings);
+  if (range) {
+    content.push(textNode('area-gradient-range', range));
+  }
   if (shareWarnings.length > 0) {
     content.push(warningList(shareWarnings));
   }

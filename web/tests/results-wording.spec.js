@@ -78,12 +78,33 @@ test('the figures name one pixel, say it does not decide, and keep the report', 
   page,
 }) => {
   const item = await checkArea(page, 200);
-  await expect(item.locator('.area-stats dt')).toHaveText([
+  // Short on screen, in full for a screen reader and in the details.
+  const labels = item.locator('.area-stats dt');
+  await expect(labels.locator('[aria-hidden="true"]')).toHaveText(['Typical', 'Worst pixel']);
+  await expect(labels.locator('.visually-hidden')).toHaveText([
     'Typical contrast (middle value)',
     'Worst single pixel',
-    'Failing',
   ]);
-  await expect(item.locator('.area-stats + .area-pixel-note')).toHaveText(PIXEL_NOTE);
+  await expect(labels.nth(2)).toHaveText('Failing');
+  await expect(item.locator('.area-stats')).toMatchAriaSnapshot(`
+    - term: Typical contrast (middle value)
+    - definition: /\\d+\\.\\d\\d:1/
+    - term: Worst single pixel
+    - definition: /\\d+\\.\\d\\d:1/
+    - term: Failing
+    - definition: /\\d+\\.\\d\\d%/
+  `);
+  const details = item.locator('.area-measurements');
+  await expect(details.locator('dt')).toHaveText([
+    'Typical contrast (middle value)',
+    'Worst single pixel',
+    'Text share',
+    'Reliability',
+  ]);
+  const values = await item.locator('.area-stats dd').allTextContents();
+  expect((await details.locator('dd').allTextContents()).slice(0, 2)).toEqual(values.slice(0, 2));
+  await expect(details.locator('.area-pixel-note')).toHaveText(PIXEL_NOTE);
+  await expect(item.locator('.area-pixel-note')).toHaveCount(1);
   await expect(item).not.toContainText('Worst point');
   expect((await readReport(page)).areas[0]).toHaveProperty('worst_ratio');
   await expectNoViolations(page, 'three figures and their note');
