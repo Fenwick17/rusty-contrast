@@ -264,6 +264,42 @@ Only after WCAG is verified on real images and the GUI exists.
 - Check the APCA licence terms before shipping; keep it in its own module with attribution
 - Reference values come from the published APCA test cases, not from our own code
 
+## Public launch and search (later)
+
+**Blocked until Adam has a domain.** Nothing here is started. "Ready to publish" above still applies.
+
+Decisions for Adam, not made here:
+
+- Domain, and a name check for "Contrasty" (existing products, trademark)
+- Project licence
+- Whether Search Console is acceptable given "no analytics" (it reads Google's own data and adds no code to the page)
+- Hosting (Netlify today)
+
+Checklist:
+
+1. **Crawlable content.** The app is one interactive page, so add static pages with real text. Semantic headings, one `h1` per page, real links.
+   - [ ] What it does, and how it works
+   - [ ] Privacy, stated honestly: no analytics, images never leave the device, what the model download is
+   - [ ] A short guide on WCAG contrast for text over images, thumbnails and banners
+   - [ ] FAQ
+2. **Page basics**
+   - [ ] On every page: unique title and meta description, canonical URL, language, favicon
+   - [ ] For the site: web manifest and 404 page
+3. **Sharing**
+   - [ ] Open Graph and Twitter card tags, with a made-up sample image (never a user's picture; stock is labelled stock)
+4. **Structured data**
+   - [ ] `WebApplication` JSON-LD that describes the app truthfully: free, works in the browser, no sign-up
+5. **Crawling**
+   - [ ] `sitemap.xml`, `robots.txt`, HTTPS with correct headers, and a redirect between www and non-www
+   - [ ] Search Console (if Adam accepts it) and Bing Webmaster ownership by DNS record
+6. **Performance (Core Web Vitals)**
+   - [ ] The 16.7 MB model download (runtime and model) stays out of the first load, and the page works before it is downloaded
+   - [ ] Check `.wasm` compression once deployed, font size, and that the layout does not shift
+7. **Accessibility** stays the first quality signal: the NVDA and Orca audit is done before launch.
+8. **Constraints that stay:** no analytics, no third-party scripts or fonts, no tracking, no accounts. Nothing added for SEO may break these.
+9. **After launch**
+   - [ ] Submit the sitemap, check indexing, fix what Search Console reports
+
 ## Optional later
 
 Not scheduled. Revisit after Slice 5c.
