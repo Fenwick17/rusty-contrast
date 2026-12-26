@@ -604,24 +604,30 @@ function isTyping() {
 
 /**
  * Announce what typing a colour did, once, when the field is left or its value
- * is applied: `message`, and the overall result if it is not what it was. A
- * result that comes after this is announced by the overall result itself.
+ * is applied: `message`, and the overall result if it is not what it was. The
+ * result is said by its own live region, so it never replaces another message.
  */
 function finishTyping(message = '') {
   const before = typing?.before ?? overallText();
   typing = null;
   const now = overallText();
-  const say = (text) => text && announce(text, { immediate: true });
-  const result = () => {
-    const text = overallText();
-    return text === now && text !== before ? `Result: ${text}` : '';
-  };
-  if (analysisTimer === null && !analysisRunning) {
-    say([message, result()].filter(Boolean).join(' '));
-    return;
+  if (message) {
+    announce(message, { immediate: true });
   }
-  say(message);
-  whenChecked(() => say(result()));
+  whenChecked(() => {
+    // One that has changed since the field was left has been announced already.
+    const isUnsaid = () => overallText() === now && now !== before && !isTyping();
+    if (!isUnsaid()) {
+      return;
+    }
+    statusRegion.setAttribute('aria-live', 'polite');
+    // Written again once the region is live, because it was silent before.
+    setTimeout(() => {
+      if (isUnsaid()) {
+        statusSummary.replaceChildren(statusSummary.textContent);
+      }
+    }, 100);
+  });
 }
 
 function statusForArea(area) {

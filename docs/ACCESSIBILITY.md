@@ -462,8 +462,8 @@ before making any conformance statement.
 
 - [ ] An area that is "Not run" for a reason reads it as the description of its row, after the name:
   "Not checked: Areas 2 and 3 overlap.", or "Not checked while Areas 2 and 3 overlap." on the others.
-- [ ] Typing a colour announces nothing until the field is left. Then "Result: Pass. 1 area: ..." is
-  announced once if the result changed.
+- [ ] Typing a colour announces nothing until the field is left. Then the overall
+  result is announced once if it changed.
 - [ ] Leaving the field with an unfinished colour says "Area 2: the colour is not valid. Changed back
   to #000000." once. While it is not valid, "Not checked: the colour is not valid." is the end of the
   field's description; check that it is not read out by itself while typing.

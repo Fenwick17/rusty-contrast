@@ -222,7 +222,7 @@ test('typing a colour says nothing until the field is left', async ({ page }) =>
   await colour.press('Tab');
   await page.waitForTimeout(2500);
   expect(await said(page)).toEqual([
-    'Result: Can’t confirm. 1 area: 0 pass, 0 fail, 1 can’t confirm.',
+    'Can’t confirm 1 area: 0 pass, 0 fail, 1 can’t confirm.',
   ]);
 });
 
