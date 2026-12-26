@@ -406,8 +406,8 @@ a network request.
 - cancelling the confirmation leaves the current areas and report unchanged.
 
 The confirmation is a native `<dialog>`, not `window.confirm`. Focus moves to
-its heading, Escape and Cancel close it, and focus returns to the Load areas
-input. Saving announces "Saved N areas" and a confirmed load announces "Loaded
+its heading, Escape and Cancel close it, and focus returns to the More
+button. Saving announces "Saved N areas" and a confirmed load announces "Loaded
 N areas" through the existing polite live region.
 
 ### Text detection model
@@ -1192,8 +1192,8 @@ so no mutation run is required.
   failing-regions wrapper is reused, so an estimate finishing for another area
   does not move focus from the Delete button, colour field, Estimate button,
   regions wrapper or Add area button.
-- **Estimate button.** Each area has an "Estimate text colour" button named
-  "Estimate text colour for Area N". It runs immediately. A High estimate
+- **Estimate button.** Each area has an "Estimate colour again" button named
+  "Estimate colour again for Area N". It runs immediately. A High estimate
   replaces a user colour and announces "Area N: replaced #xxxxxx with estimated
   #yyyyyy."; Low or None changes nothing and announces the failure. The button
   is keyboard operable, has the global focus ring and a 24x24 CSS px target.

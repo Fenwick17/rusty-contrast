@@ -63,7 +63,7 @@ async function tooClose(page) {
   const item = await addArea(page);
   await setAreaFields(item, ROOMY);
   await expect(item.locator('[data-role="colour-estimated"]')).toBeVisible();
-  await expect(item.locator('.area-select .badge')).toHaveText(/CAN’T CONFIRM/);
+  await expect(item.locator('.area-select .badge')).toHaveText(/Can’t confirm/);
   return item;
 }
 
@@ -82,15 +82,15 @@ const SHARE_FIXTURE = 'tests/fixtures/generated/flat_white_text_on_e8e8e8_400x20
 const HALF = { y: 0, width: 200, height: 200, colour: '#ffffff' };
 const LINE = { x: 90, width: 180, height: 80 };
 for (const { name, image, size, box, status, reason, badge, typical } of [
-  { name: 'white on navy', image: fixturePath, size: '400x200', box: { ...HALF, x: 0 }, status: 'pass', badge: 'PASS', typical: '11.50:1' },
-  { name: 'white on light blue', image: fixturePath, size: '400x200', box: { ...HALF, x: 200 }, status: 'fail', badge: 'FAIL', typical: '2.01:1' },
-  { name: 'a typed colour over the limit', image: path.join(repoRoot, SHARE_FIXTURE), size: '400x200', box: { ...HALF, x: 0, width: 400 }, status: 'unverified', badge: 'CAN’T CONFIRM', typical: '21.00:1' },
-  { name: 'a readable gradient', image: gradientLinesPath, size: '400x300', box: { ...LINE, y: 10 }, status: 'pass', badge: 'PASS' },
-  { name: 'a fading gradient', image: gradientLinesPath, size: '400x300', box: { ...LINE, y: 110 }, status: 'fail', badge: 'FAIL' },
-  { name: 'a steep gradient', image: gradientLinesPath, size: '400x300', box: { ...LINE, y: 210 }, status: 'unverified', reason: 'steep_gradient', badge: 'CAN’T CONFIRM' },
-  { name: 'close bars, estimated', box: ROOMY, status: 'unverified', reason: 'too_close_to_call', badge: 'CAN’T CONFIRM', typical: '4.54:1' },
-  { name: 'close bars, typed', box: { ...ROOMY, colour: '#ffffff' }, status: 'pass', badge: 'PASS', typical: '4.54:1' },
-  { name: 'close bars, typed in a tight box', box: { ...TIGHT, colour: '#ffffff' }, status: 'unverified', badge: 'CAN’T CONFIRM', typical: '4.54:1' },
+  { name: 'white on navy', image: fixturePath, size: '400x200', box: { ...HALF, x: 0 }, status: 'pass', badge: 'Pass', typical: '11.50:1' },
+  { name: 'white on light blue', image: fixturePath, size: '400x200', box: { ...HALF, x: 200 }, status: 'fail', badge: 'Fail', typical: '2.01:1' },
+  { name: 'a typed colour over the limit', image: path.join(repoRoot, SHARE_FIXTURE), size: '400x200', box: { ...HALF, x: 0, width: 400 }, status: 'unverified', badge: 'Can’t confirm', typical: '21.00:1' },
+  { name: 'a readable gradient', image: gradientLinesPath, size: '400x300', box: { ...LINE, y: 10 }, status: 'pass', badge: 'Pass' },
+  { name: 'a fading gradient', image: gradientLinesPath, size: '400x300', box: { ...LINE, y: 110 }, status: 'fail', badge: 'Fail' },
+  { name: 'a steep gradient', image: gradientLinesPath, size: '400x300', box: { ...LINE, y: 210 }, status: 'unverified', reason: 'steep_gradient', badge: 'Can’t confirm' },
+  { name: 'close bars, estimated', box: ROOMY, status: 'unverified', reason: 'too_close_to_call', badge: 'Can’t confirm', typical: '4.54:1' },
+  { name: 'close bars, typed', box: { ...ROOMY, colour: '#ffffff' }, status: 'pass', badge: 'Pass', typical: '4.54:1' },
+  { name: 'close bars, typed in a tight box', box: { ...TIGHT, colour: '#ffffff' }, status: 'unverified', badge: 'Can’t confirm', typical: '4.54:1' },
 ]) {
   test(`the result stays the same: ${name}`, async ({ page }) => {
     await (image ? loadImage(page, image, size) : loadBars(page));
@@ -131,7 +131,7 @@ test('the text-share limit asks for a larger box, and a larger box works', async
 
   await setAreaFields(item, { x: 3, y: 3 });
   await setAreaFields(item, { width: 150, height: 54 });
-  await expect(row.locator('.badge')).toHaveText(/PASS/);
+  await expect(row.locator('.badge')).toHaveText(/Pass/);
   await expect(row).toHaveAccessibleDescription('');
 });
 

@@ -17,7 +17,7 @@ export const LOOKS_OUTLINED_MESSAGE =
  * shadow or glow").
  */
 export const DEPENDS_ON_EFFECT_MESSAGE =
-  "CAN'T CONFIRM: without its outline, shadow or glow, this text would not have enough contrast with the picture. Check by eye that the effect goes all the way round every letter.";
+  "Can't confirm: without its outline, shadow or glow, this text would not have enough contrast with the picture. Check by eye that the effect goes all the way round every letter.";
 
 /**
  * Shown when text the user marked as outlined passes without the help of its
@@ -25,7 +25,7 @@ export const DEPENDS_ON_EFFECT_MESSAGE =
  * `effect_not_needed`.
  */
 export const EFFECT_NOT_NEEDED_MESSAGE =
-  'PASS: the text colour has enough contrast with the picture at every distance checked from the letters, so the result does not depend on the outline, shadow or glow. Check by eye that the text is easy to read.';
+  'Pass: the text colour has enough contrast with the picture at every distance checked from the letters, so the result does not depend on the outline, shadow or glow. Check by eye that the text is easy to read.';
 
 /** The message that goes with a pass, or null. The core decides when there is one. */
 export function passMessage(areaResult) {
@@ -54,7 +54,7 @@ function markedMessage({ reason, colour, gradient: typed }, { gradient, unconfir
   }
   const next =
     unconfirmedColour && !isGradient
-      ? 'Type or confirm the text colour so it can get a PASS.'
+      ? 'Type or confirm the text colour so it can get a pass.'
       : `${CANNOT_SEE_EFFECT} the text is easy to read.`;
   return `On its own, ${fill} has enough contrast with the picture. ${next}`;
 }
@@ -129,7 +129,7 @@ export function failReason(areaResult, settings) {
   ) {
     return null;
   }
-  return `FAIL: ${failingShare(areaResult.failing_pct, settings)}`;
+  return `Fail: ${failingShare(areaResult.failing_pct, settings)}`;
 }
 
 /** Shown under the reason when very thin text fails by a little. */

@@ -34,8 +34,8 @@ async function addLeftAndRight(page) {
   await setAreaFields(left, LEFT);
   const right = await addArea(page);
   await setAreaFields(right, RIGHT);
-  await expect(left.locator('.badge')).toContainText('PASS');
-  await expect(right.locator('.badge')).toContainText('FAIL');
+  await expect(left.locator('.badge')).toContainText('Pass');
+  await expect(right.locator('.badge')).toContainText('Fail');
   return { left, right };
 }
 
@@ -49,7 +49,7 @@ test('a closed row shows the area, its contrast and its status', async ({
   const { left, right } = await addLeftAndRight(page);
   await expect(left.locator('.area-ratio')).toHaveText('11.50:1');
   await expect(right.locator('.area-ratio')).toHaveText('2.01:1');
-  await expect(row(left)).toHaveAccessibleName(/^Area 1 typical 11\.50:1 PASS$/);
+  await expect(row(left)).toHaveAccessibleName(/^Area 1 typical 11\.50:1 Pass$/);
   const box = await left.boundingBox();
   expect(box.height).toBeLessThanOrEqual(64);
 });

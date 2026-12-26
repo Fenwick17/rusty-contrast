@@ -25,20 +25,12 @@ import {
 import { canSwapGradient, gradientPrompt, partOfGradientNote } from './gradient.js';
 import { canMeasure, hasColourSuggestions } from './state.js';
 
-const STATUS_ICON = {
-  pass: '✓',
-  fail: '✕',
-  unverified: '?',
-  unconfirmed: '?',
-  none: '—',
-};
-
 const STATUS_TEXT = {
-  pass: 'PASS',
-  fail: 'FAIL',
-  unverified: 'UNVERIFIED',
-  unconfirmed: 'CAN’T CONFIRM',
-  none: 'NOT RUN',
+  pass: 'Pass',
+  fail: 'Fail',
+  unverified: 'Unverified',
+  unconfirmed: 'Can’t confirm',
+  none: 'Not run',
 };
 
 const KNOWN_STATUSES = new Set(['pass', 'fail', 'unverified', 'unconfirmed']);
@@ -47,21 +39,10 @@ function badgeStatus(status) {
   return KNOWN_STATUSES.has(status) ? status : 'none';
 }
 
-/** Build a status badge with an icon and text, so colour is never the only cue. */
+/** Build a status badge. It holds the word, so colour is never the only cue. */
 export function createBadge(status) {
-  const kind = badgeStatus(status);
   const badge = document.createElement('span');
-  badge.className = `badge ${kind}`;
-
-  const icon = document.createElement('span');
-  icon.className = 'badge-icon';
-  icon.setAttribute('aria-hidden', 'true');
-  icon.textContent = STATUS_ICON[kind];
-
-  const label = document.createElement('span');
-  label.textContent = STATUS_TEXT[kind];
-
-  badge.append(icon, label);
+  setBadge(badge, status);
   return badge;
 }
 
@@ -89,14 +70,7 @@ function setBadge(badge, status) {
   }
   badge.dataset.status = kind;
   badge.className = `badge ${kind}`;
-  badge.replaceChildren();
-  const icon = document.createElement('span');
-  icon.className = 'badge-icon';
-  icon.setAttribute('aria-hidden', 'true');
-  icon.textContent = STATUS_ICON[kind];
-  const label = document.createElement('span');
-  label.textContent = STATUS_TEXT[kind];
-  badge.append(icon, label);
+  badge.textContent = STATUS_TEXT[kind];
 }
 
 /**
@@ -381,10 +355,11 @@ function areaFailReason(report, area, areaResult) {
  * a note under its reason. The typical contrast is the middle value, so it is
  * labelled "typical" and a FAIL beside a ratio above the threshold is explained.
  * The reason for a box with two lines is in the result, so here it only
- * describes the row's button for a screen reader. `onlyShareLimited` is true
+ * describes the row's button for a screen reader. So does every reason of an area
+ * that is not selected, whose row is one line. `onlyShareLimited` is true
  * when only the text-share limit stops text marked as outlined.
  */
-export function renderAreaRow(row, { report, index, area, onlyShareLimited }) {
+export function renderAreaRow(row, { report, index, area, onlyShareLimited, selected }) {
   const areaResult = report?.areas?.[index];
   const measured = canMeasure(area) && hasNumbers(areaResult);
   setText(row.querySelector('.area-ratio-label'), measured ? 'typical' : '');
@@ -398,9 +373,11 @@ export function renderAreaRow(row, { report, index, area, onlyShareLimited }) {
     (areaFailReason(report, area, areaResult) ||
       textShareReason(areaResult, report?.settings, { onlyLimit: onlyShareLimited }));
   setRowText(row, '.area-reason', shown || (measured && otherLineReason(areaResult)), {
-    visible: Boolean(shown),
+    visible: selected && Boolean(shown),
   });
-  setRowText(row, '.area-fail-note', measured && failNote(areaResult));
+  setRowText(row, '.area-fail-note', measured && failNote(areaResult), {
+    visible: selected,
+  });
 }
 
 /**
@@ -445,12 +422,28 @@ function resultButton(container, action, label, number) {
 const renderedResults = new WeakMap();
 
 /**
- * Render one area's numbers, warnings and the closed "Measurement details"
- * section. The status itself is in the row above, so it is not repeated here.
+ * True when `container` already shows these inputs; if not, remember them.
+ * Moving an area renders on every frame, and the result rarely changes then.
  */
-export function renderAreaResult(container, { report, index, area, areaNumber }) {
+function isRendered(container, inputs) {
+  if (renderedResults.get(container)?.every((value, i) => value === inputs[i])) {
+    return true;
+  }
+  renderedResults.set(container, inputs);
+  return false;
+}
+
+/**
+ * Render what the result means, above the area's fields. The status itself is in
+ * the row, so it is not repeated here. `confirm` is the place beside the colour
+ * for "Confirm this colour".
+ */
+export function renderAreaResult(
+  container,
+  { report, index, area, areaNumber, confirm },
+) {
   const number = areaNumber ?? index + 1;
-  // Moving an area renders on every frame, and the result rarely changes then.
+  const areaResult = report?.areas?.[index];
   const inputs = [
     report,
     index,
@@ -464,10 +457,12 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     area.oneColour,
     foundGradient(area, report?.areas?.[index]) !== null,
   ];
-  if (renderedResults.get(container)?.every((value, i) => value === inputs[i])) {
+  if (isRendered(container, inputs)) {
     return;
   }
-  renderedResults.set(container, inputs);
+  const confirmNodes = confirmControls(confirm, areaResult, area, number);
+  confirm.hidden = confirmNodes.length === 0;
+  reconcileChildren(confirm, confirmNodes);
   if (area && !canMeasure(area)) {
     const message =
       gradientPrompt(area, number) ??
@@ -477,7 +472,6 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     reconcileChildren(container, [textNode('area-empty', message)]);
     return;
   }
-  const areaResult = report?.areas?.[index];
   if (!areaResult) {
     reconcileChildren(container, [textNode('area-empty', 'No result yet.')]);
     return;
@@ -510,18 +504,6 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
     return;
   }
 
-  const stats = document.createElement('dl');
-  stats.className = 'area-stats';
-  for (const [label, value] of [
-    ['Typical contrast (middle value)', formatRatio(areaResult.median_ratio)],
-    [WORST_PIXEL_LABEL, formatRatio(areaResult.worst_ratio)],
-    ['Failing', `${areaResult.failing_pct.toFixed(2)}%`],
-  ]) {
-    const group = document.createElement('div');
-    group.append(...definition(label, value));
-    stats.append(group);
-  }
-  // The colours of a found gradient are shown in place of the colour field.
   const gradient = foundGradient(area, areaResult) !== null;
   const nodes = [];
   if (cannotConfirm(areaResult)) {
@@ -535,31 +517,81 @@ export function renderAreaResult(container, { report, index, area, areaNumber })
         }),
       ),
     );
-    // Two colours are shown for a gradient, so there is no one to confirm.
-    if (canConfirmColour(area, areaResult) && !gradient) {
-      const button = resultButton(
-        container,
-        'confirm-colour',
-        'Confirm this colour',
-        number,
-      );
-      // The message of an unmarked area says what confirming does.
-      if (isMarkedOutlined(areaResult)) {
-        const hint = textNode('area-confirm-hint', CONFIRM_HINT);
-        hint.id = `area-${area.id}-confirm-hint`;
-        button.setAttribute('aria-describedby', hint.id);
-        nodes.push(hint);
-      } else {
-        button.removeAttribute('aria-describedby');
-      }
-      nodes.push(button);
-    }
   }
   const passed = passMessage(areaResult);
   if (passed) {
     nodes.push(textNode('area-passed', passed));
   }
-  nodes.push(stats, textNode('area-pixel-note', WORST_PIXEL_NOTE));
+  reconcileChildren(container, nodes);
+}
+
+/** The button to confirm an estimated colour, with its hint, or nothing. */
+function confirmControls(container, areaResult, area, number) {
+  // Two colours are shown for a gradient, so there is no one to confirm.
+  if (
+    !canMeasure(area) ||
+    !hasNumbers(areaResult) ||
+    !cannotConfirm(areaResult) ||
+    !canConfirmColour(area, areaResult) ||
+    foundGradient(area, areaResult) !== null
+  ) {
+    return [];
+  }
+  const button = resultButton(
+    container,
+    'confirm-colour',
+    'Confirm this colour',
+    number,
+  );
+  // The message of an unmarked area says what confirming does.
+  if (!isMarkedOutlined(areaResult)) {
+    button.removeAttribute('aria-describedby');
+    return [button];
+  }
+  const hint = textNode('area-confirm-hint', CONFIRM_HINT);
+  hint.id = `area-${area.id}-confirm-hint`;
+  button.setAttribute('aria-describedby', hint.id);
+  return [hint, button];
+}
+
+/**
+ * Render one area's numbers, their notes and warnings, and the closed
+ * "Measurement details" section. Empty when nothing was measured.
+ */
+export function renderAreaFigures(container, { report, index, area, areaNumber }) {
+  const areaResult = report?.areas?.[index];
+  const measured = canMeasure(area) && hasNumbers(areaResult);
+  const inputs = [
+    report,
+    index,
+    areaNumber,
+    measured,
+    area.colourEstimated,
+    area.oneColour,
+    foundGradient(area, areaResult) !== null,
+  ];
+  if (isRendered(container, inputs)) {
+    return;
+  }
+  if (!measured) {
+    reconcileChildren(container, []);
+    return;
+  }
+
+  const stats = document.createElement('dl');
+  stats.className = 'area-stats';
+  for (const [label, value] of [
+    ['Typical contrast (middle value)', formatRatio(areaResult.median_ratio)],
+    [WORST_PIXEL_LABEL, formatRatio(areaResult.worst_ratio)],
+    ['Failing', `${areaResult.failing_pct.toFixed(2)}%`],
+  ]) {
+    const group = document.createElement('div');
+    group.append(...definition(label, value));
+    stats.append(group);
+  }
+  // The colours of a found gradient are shown in place of the colour field.
+  const gradient = foundGradient(area, areaResult) !== null;
+  const nodes = [stats, textNode('area-pixel-note', WORST_PIXEL_NOTE)];
   const range = gradientRange(areaResult, report.settings);
   if (range) {
     nodes.push(textNode('area-gradient-range', range));

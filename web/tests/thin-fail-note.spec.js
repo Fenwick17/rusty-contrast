@@ -15,7 +15,7 @@ const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const NOTE =
   'This text is very thin. Blurred strokes can make the failing share look higher than it is, so check it by eye.';
 const FAIL_REASON =
-  /^FAIL: \d+\.\d\d% of the background next to the text is below 4\.5:1 \(at most 5% may be\)\.$/;
+  /^Fail: \d+\.\d\d% of the background next to the text is below 4\.5:1 \(at most 5% may be\)\.$/;
 const BOX = { x: 2, y: 2, width: 66, height: 26, colour: '#d5d5d5' };
 
 /**
@@ -64,7 +64,7 @@ async function thinFail(page) {
   await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
   const item = await addArea(page);
   await setAreaFields(item, BOX);
-  await expect(item.locator('.area-select .badge')).toContainText('FAIL');
+  await expect(item.locator('.area-select .badge')).toContainText('Fail');
   await expect(item.locator('.area-fail-note')).toBeVisible();
   return item;
 }
@@ -98,10 +98,10 @@ test('a small fail of thin text has a note under its reason', async ({ page }) =
   const row = item.locator('.area-select');
   const reasonText = await reason.textContent();
   await expect(row).toHaveAccessibleDescription(`${reasonText} ${NOTE}`);
-  await expect(row).toHaveAccessibleName(/^Area 1 typical \d+\.\d\d:1 FAIL$/);
+  await expect(row).toHaveAccessibleName(/^Area 1 typical \d+\.\d\d:1 Fail$/);
 
   // The verdict is still a plain fail, here and overall.
-  await expect(page.locator('#status-badge')).toContainText('FAIL');
+  await expect(page.locator('#status-badge')).toContainText('Fail');
   const [area] = (await readReport(page)).areas;
   expect(area.status).toBe('fail');
   expect(area.note).toBe('thin_text_fail');
@@ -158,7 +158,7 @@ test('the note goes when the limit makes it a clear fail or a pass', async ({ pa
   // Over three times 1%: a clear fail, with its reason alone.
   await setLimit(page, '1');
   await expect(note).toBeHidden();
-  await expect(row.locator('.badge')).toContainText('FAIL');
+  await expect(row.locator('.badge')).toContainText('Fail');
   const reason = await item.locator('.area-reason').textContent();
   await expect(row).toHaveAccessibleDescription(reason);
 
@@ -166,7 +166,7 @@ test('the note goes when the limit makes it a clear fail or a pass', async ({ pa
   await expect(note).toBeVisible();
 
   await setLimit(page, '15');
-  await expect(row.locator('.badge')).toContainText('PASS');
+  await expect(row.locator('.badge')).toContainText('Pass');
   await expect(note).toBeHidden();
   await expect(row).toHaveAccessibleDescription('');
 });
@@ -178,7 +178,7 @@ test('outlined thin text has no note', async ({ page }) => {
       name: 'This text has an outline, shadow or glow (Area 1)',
     })
     .check();
-  await expect(item.locator('.area-select .badge')).toContainText('CAN’T CONFIRM');
+  await expect(item.locator('.area-select .badge')).toContainText('Can’t confirm');
   await expect(item.locator('.area-fail-note')).toBeHidden();
 });
 

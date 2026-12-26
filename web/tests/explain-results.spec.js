@@ -43,9 +43,9 @@ test.afterEach(async ({ page }, testInfo) => {
 const LEFT = { x: 0, y: 0, width: 200, height: 200, colour: '#ffffff' };
 const RIGHT = { x: 200, y: 0, width: 200, height: 200, colour: '#ffffff' };
 const REASON_45 =
-  'FAIL: 100.00% of the background next to the text is below 4.5:1 (at most 5% may be).';
+  'Fail: 100.00% of the background next to the text is below 4.5:1 (at most 5% may be).';
 const REASON_3 =
-  'FAIL: 100.00% of the background next to the text is below 3:1 (at most 5% may be).';
+  'Fail: 100.00% of the background next to the text is below 3:1 (at most 5% may be).';
 
 async function addLeftAndRight(page) {
   await loadFixture(page);
@@ -53,8 +53,8 @@ async function addLeftAndRight(page) {
   await setAreaFields(left, LEFT);
   const right = await addArea(page);
   await setAreaFields(right, RIGHT);
-  await expect(right.locator('.area-select .badge')).toContainText('FAIL');
-  await expect(left.locator('.area-select .badge')).toContainText('PASS');
+  await expect(right.locator('.area-select .badge')).toContainText('Fail');
+  await expect(left.locator('.area-select .badge')).toContainText('Pass');
   return { left, right };
 }
 
@@ -66,7 +66,7 @@ test('a failing area says why on its row and in its details', async ({ page }) =
   await expect(right.locator('.area-reason')).toHaveText(REASON_45);
   await expect(row).toHaveAccessibleDescription(REASON_45);
   await expect(right.locator('.area-ratio-label')).toHaveText('typical');
-  await expect(row).toHaveAccessibleName('Area 2 typical 2.01:1 FAIL');
+  await expect(row).toHaveAccessibleName('Area 2 typical 2.01:1 Fail');
   // A pass has no reason.
   await expect(left.locator('.area-reason')).toBeHidden();
   await expect(left.locator('.area-select')).toHaveAccessibleDescription('');
@@ -130,7 +130,7 @@ async function loadEstimatedOutline(page, testInfo) {
   await page.getByRole('button', { name: 'Replace areas' }).click();
   const item = areaItem(page);
   await openArea(item);
-  await expect(item.locator('.area-select .badge')).toContainText('CAN’T CONFIRM');
+  await expect(item.locator('.area-select .badge')).toContainText('Can’t confirm');
   return item;
 }
 
@@ -162,7 +162,7 @@ test('an estimated colour that looks outlined can be confirmed', async ({
   );
   await expect(button).toHaveCount(0);
   await expect(item.locator('[data-role="colour-estimated"]')).toBeHidden();
-  await expect(item.locator('.area-select .badge')).toContainText('PASS');
+  await expect(item.locator('.area-select .badge')).toContainText('Pass');
   await expect(field).toBeFocused();
   await expectNoViolations(page, 'after confirming');
 });
@@ -171,14 +171,14 @@ test('confirming is the same as typing the same colour', async ({ page }, testIn
   await page.setViewportSize({ width: 1280, height: 800 });
   const item = await loadEstimatedOutline(page, testInfo);
   await confirmButton(item).click();
-  await expect(item.locator('.area-select .badge')).toContainText('PASS');
+  await expect(item.locator('.area-select .badge')).toContainText('Pass');
   const confirmed = await page.locator('#report-json').textContent();
 
   const typed = await loadEstimatedOutline(page, testInfo);
   const field = typed.locator('[data-field="colour"]');
   await field.fill(FILL);
   await field.press('Enter');
-  await expect(typed.locator('.area-select .badge')).toContainText('PASS');
+  await expect(typed.locator('.area-select .badge')).toContainText('Pass');
   await expect(page.locator('#report-json')).toHaveText(confirmed);
 });
 
@@ -194,7 +194,7 @@ test('ticked outline text keeps its own message and its confirm button', async (
   await page.keyboard.press('Space');
   const message = item.locator('.area-unconfirmed');
   await expect(message).toHaveText(
-    `On its own, ${FILL} has enough contrast with the picture. Type or confirm the text colour so it can get a PASS.`,
+    `On its own, ${FILL} has enough contrast with the picture. Type or confirm the text colour so it can get a pass.`,
   );
   await expect(message).not.toContainText('set the text colour yourself');
   await expect(confirmButton(item)).toBeVisible();
@@ -229,7 +229,7 @@ async function addOverShareArea(page) {
   await loadImage(page, path.join(repoRoot, SHARE_FIXTURE), '400x200');
   const item = await addArea(page);
   await setAreaFields(item, SHARE_BOX);
-  await expect(item.locator('.area-select .badge')).toContainText('CAN’T CONFIRM');
+  await expect(item.locator('.area-select .badge')).toContainText('Can’t confirm');
   return item;
 }
 
@@ -242,12 +242,12 @@ test('a typed colour over the text-share limit says why on its row', async ({ pa
   await expect(item.locator('.area-reason')).toBeVisible();
   await expect(row).toHaveAccessibleDescription(SHARE_REASON);
   // The same words as an estimated colour that cannot be confirmed.
-  await expect(row).toHaveAccessibleName('Area 1 typical 21.00:1 CAN’T CONFIRM');
-  await expect(page.locator('#status-badge')).toContainText('CAN’T CONFIRM');
+  await expect(row).toHaveAccessibleName('Area 1 typical 21.00:1 Can’t confirm');
+  await expect(page.locator('#status-badge')).toContainText('Can’t confirm');
   await expect(page.locator('#status-summary')).toHaveText(
     '1 area: 0 pass, 0 fail, 1 can’t confirm.',
   );
-  await expect(page.locator('#results-panel, #area-list').getByText('UNVERIFIED')).toHaveCount(0);
+  await expect(page.locator('#results-panel, #area-list').getByText('Unverified')).toHaveCount(0);
   await expect(page.locator('#interactive')).toHaveAttribute(
     'aria-label',
     /Overall result: can’t confirm\.$/,
@@ -268,7 +268,7 @@ test('a typed colour over the text-share limit says why on its row', async ({ pa
     }
   });
   await page.getByLabel('Max text share (0–1)').fill('0.9');
-  await expect(row.locator('.badge')).toContainText('PASS');
+  await expect(row.locator('.badge')).toContainText('Pass');
   await expect(item.locator('.area-reason')).toBeHidden();
   await expect(row).toHaveAccessibleDescription('');
 });
@@ -279,10 +279,10 @@ test('an area with no colour stays UNVERIFIED beside one that cannot be confirme
   await page.setViewportSize({ width: 1280, height: 800 });
   const item = await addOverShareArea(page);
   const unset = await addArea(page);
-  await expect(unset.locator('.area-select .badge')).toContainText('UNVERIFIED');
-  await expect(item.locator('.area-select .badge')).toContainText('CAN’T CONFIRM');
+  await expect(unset.locator('.area-select .badge')).toContainText('Unverified');
+  await expect(item.locator('.area-select .badge')).toContainText('Can’t confirm');
   // An area that was not measured outweighs one that was.
-  await expect(page.locator('#status-badge')).toContainText('UNVERIFIED');
+  await expect(page.locator('#status-badge')).toContainText('Unverified');
   await expect(page.locator('#status-summary')).toHaveText(
     '2 areas: 0 pass, 0 fail, 1 can’t confirm, 1 unverified.',
   );

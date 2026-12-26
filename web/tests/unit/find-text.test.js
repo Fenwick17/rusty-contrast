@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { areasOverlap, foundMessage, freeRect, overlapFor, splitFound } from '../../find-text.js';
+import { areasOverlap, foundMessage, freeRect, mostUrgent, overlapFor, splitFound } from '../../find-text.js';
 
 const box = (x, y, width, height) => ({ x, y, width, height });
 
@@ -108,4 +108,11 @@ test('an area with a gradient is measured, so its overlap counts', () => {
   ];
   assert.deepEqual(overlapFor(areas, 1), [1, 2]);
   assert.deepEqual(overlapFor(areas, 2), [1, 2]);
+});
+
+test('the area that most needs attention is a fail, then unconfirmed, then one with no colour, then the first', () => {
+  assert.equal(mostUrgent(['pass', 'unverified', 'unconfirmed', 'fail', 'fail']), 3);
+  assert.equal(mostUrgent(['pass', 'unverified', 'unconfirmed', 'unconfirmed']), 2);
+  assert.equal(mostUrgent(['pass', 'unverified', 'pass']), 1);
+  assert.equal(mostUrgent(['pass', 'pass']), 0);
 });

@@ -27,6 +27,7 @@ import {
   parseAreasFile,
 } from './areas-file.js';
 import { createCanvasController, renderScene } from './canvas.js';
+import { initMoreMenu } from './more-menu.js';
 import { detectText, detectorSupport, modelStatus } from './detector.js';
 import { mapDownloadError } from './detector-helpers.js';
 import { initDetectorUi } from './detector-ui.js';
@@ -49,9 +50,16 @@ import {
   swapGradient,
   usesGradient,
 } from './gradient.js';
-import { foundMessage, freeRect, overlapFor, splitFound } from './find-text.js';
+import {
+  foundMessage,
+  freeRect,
+  mostUrgent,
+  overlapFor,
+  splitFound,
+} from './find-text.js';
 import {
   createBadge,
+  renderAreaFigures,
   renderAreaResult,
   renderGradientColours,
   renderAreaRow,
@@ -80,6 +88,8 @@ const findTextModel = document.getElementById('find-text-model');
 const findTextModelStatus = document.getElementById('find-text-model-status');
 const findTextModelDownload = document.getElementById('find-text-model-download');
 const findTextModelCancel = document.getElementById('find-text-model-cancel');
+const keyboardHelp = document.getElementById('more-keyboard');
+const keyboardHelpLink = document.getElementById('keyboard-help-link');
 const saveAreasButton = document.getElementById('save-areas');
 const loadAreasInput = document.getElementById('load-areas');
 const loadConfirm = document.getElementById('load-confirm');
@@ -109,7 +119,6 @@ const areaList = document.getElementById('area-list');
 const areasEmpty = document.getElementById('areas-empty');
 
 const missingText = document.getElementById('missing-text');
-const notText = document.getElementById('not-text');
 const addMissingButton = document.getElementById('add-missing-text');
 const estimateNote = document.getElementById('estimate-note');
 const outlineNote = document.getElementById('outline-note');
@@ -135,7 +144,7 @@ const state = {
   image: null,
   areas: [],
   selectedId: null,
-  // Only the selected area shows its details, unless the user closed the row.
+  // Only the selected area is open, unless the user closed its row.
   rowClosed: false,
   nextId: 1,
   preview: null,
@@ -158,6 +167,7 @@ const state = {
   findTextRunning: false,
 };
 
+const moreMenu = initMoreMenu();
 let detectorUi = null;
 let findTextController = null;
 let findTextRunId = 0;
@@ -331,7 +341,7 @@ function applyLoadedAreas(result) {
   );
   state.nextId = nextAreaId(state.areas);
   state.selectedId = state.areas[0]?.id ?? null;
-  state.rowClosed = true;
+  state.rowClosed = false;
   state.preview = null;
   state.report = null;
   state.reportIds = [];
@@ -343,6 +353,9 @@ function applyLoadedAreas(result) {
   rebuildList();
   render();
   scheduleAnalysis({ immediate: true });
+  if (state.areas.length > 0) {
+    openMostUrgent(state.areas.map((area) => area.id));
+  }
   const count = state.areas.length;
   announce(`Loaded ${count} area${count === 1 ? '' : 's'}`, { immediate: true });
 }
@@ -486,12 +499,41 @@ function toggleRow(id) {
     ?.scrollIntoView({ block: 'nearest' });
 }
 
-/** After adding several areas, open the first that needs a colour, if any. */
+/** After adding several areas, open the first that needs a colour, or the first. */
 function openFirstUnset(ids) {
   const added = state.areas.filter((area) => ids.includes(area.id));
   const unset = added.find((area) => !hasTextColour(area));
   state.selectedId = (unset ?? added[0])?.id ?? state.selectedId;
-  state.rowClosed = unset === undefined;
+  state.rowClosed = false;
+}
+
+/**
+ * When the check that is due has finished, open the area among `ids` that most
+ * needs attention. Nothing happens once the user has opened, closed, changed or
+ * moved to an area, so the card in use never goes. The focus is not moved.
+ */
+function openMostUrgent(ids) {
+  const { areas, selectedId } = state;
+  whenChecked(() => {
+    const active = document.activeElement;
+    if (
+      state.areas !== areas ||
+      state.selectedId !== selectedId ||
+      state.rowClosed ||
+      state.dragging ||
+      state.stale ||
+      !state.report ||
+      areaList.contains(active) ||
+      areaBoxes.contains(active)
+    ) {
+      return;
+    }
+    const statuses = reportForDisplay().areas;
+    const added = areas
+      .map(({ id }, index) => ({ id, status: statuses[index].status }))
+      .filter(({ id }) => ids.includes(id));
+    selectArea(added[mostUrgent(added.map(({ status }) => status))].id);
+  });
 }
 
 /** The step size in image pixels from the labelled select (1, 10 or 50). */
@@ -1126,6 +1168,13 @@ function gradientField(areaId, field) {
   );
 }
 
+/** Focus a gradient field. Its section can be closed, and must be open first. */
+function focusGradientField(areaId, field) {
+  const input = gradientField(areaId, field);
+  input.closest('details').open = true;
+  input.focus();
+}
+
 /**
  * Show the gradient fields in place of the one colour. The area keeps its colour
  * and its result until "Use these colours". Not announced: the focus moves to
@@ -1139,7 +1188,7 @@ function setGradient(areaId) {
   const found = foundGradient(area, state.report?.areas?.[reportIndexFor(area)]);
   updateArea(openGradient(area, found));
   render();
-  gradientField(areaId, 'from').focus();
+  focusGradientField(areaId, 'from');
 }
 
 /** Check the area against the two colours, or show which one is not valid. */
@@ -1152,14 +1201,14 @@ function useGradient(areaId) {
   updateArea(next);
   if (!usesGradient(next)) {
     render();
-    gradientField(areaId, gradientErrors(next).from ? 'from' : 'to').focus();
+    focusGradientField(areaId, gradientErrors(next).from ? 'from' : 'to');
     return;
   }
   cancelEstimate(areaId);
   const name = nameOf(areaId);
   dropEstimateAnnouncement(name);
   // The button goes, so move the focus first.
-  gradientField(areaId, 'from').focus();
+  focusGradientField(areaId, 'from');
   render();
   scheduleAnalysis({ immediate: true });
   announce(`${name} ${gradientSetWords(next.gradient)}`, { immediate: true });
@@ -1173,7 +1222,7 @@ function swapGradientColours(areaId) {
   }
   const next = swapGradient(area);
   updateArea(next);
-  gradientField(areaId, 'from').focus();
+  focusGradientField(areaId, 'from');
   render();
   scheduleAnalysis({ immediate: true });
   announce(`${nameOf(areaId)} gradient colours swapped.`, {
@@ -1528,7 +1577,6 @@ function addFoundLines(lines, warnings = []) {
           estimate.confidence === 'low' ? candidateColours(estimate) : [],
         thinText: isThinText(estimate),
         textColours: estimate.text_colours,
-        found: true,
       }),
     );
   }
@@ -1538,6 +1586,9 @@ function addFoundLines(lines, warnings = []) {
   state.searched = true;
   render();
   scheduleAnalysis();
+  if (ids.length > 0) {
+    openMostUrgent(ids);
+  }
   findTextModelDownload.hidden = true;
   findTextModelCancel.hidden = true;
   showFindTextModelPrompt(
@@ -1739,8 +1790,8 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
   });
   renderBoxes({ skipLabels: skipBoxLabels });
   renderHandles();
-  missingText.hidden = !state.searched;
-  notText.hidden = !state.areas.some((area) => area.found);
+  // Also after a search that found nothing, when text is most likely missed.
+  missingText.hidden = !state.searched && state.areas.length === 0;
   outlineNote.hidden = state.areas.length === 0;
   estimateNote.hidden = !state.areas.some((area) => area.colourEstimated);
   updateCanvasLabel();
@@ -1811,8 +1862,9 @@ function rebuildList() {
     ratioGroup.append(ratioLabel, ratio);
     const badge = createBadge('none');
     select.append(number, crop, ratioGroup, badge);
-    // Why the area failed: outside the button so its name stays short, and
-    // shown while the row is closed.
+    // Why the area failed: outside the button so its name stays short. Shown for
+    // the selected area; every other area is one line, and its button still has
+    // the reason as its description.
     const reason = document.createElement('p');
     reason.className = 'area-reason';
     reason.id = `area-${area.id}-reason`;
@@ -1838,7 +1890,7 @@ function rebuildList() {
     position.className = 'area-position';
     position.dataset.group = 'position';
     const positionSummary = document.createElement('summary');
-    positionSummary.textContent = 'Position and size';
+    positionSummary.textContent = 'Position, size and angle';
     const positionFields = document.createElement('div');
     positionFields.className = 'area-position-fields';
     positionFields.setAttribute('role', 'group');
@@ -1966,16 +2018,20 @@ function rebuildList() {
     suggestionsButtons.setAttribute('aria-labelledby', suggestionsHeading.id);
     suggestions.append(suggestionsHeading, suggestionsHelp, suggestionsButtons);
 
+    const confirm = document.createElement('div');
+    confirm.className = 'colour-confirm';
+    confirm.dataset.role = 'colour-confirm';
+    confirm.hidden = true;
+
     colourWrap.append(
       colourLabel,
       colourInput,
       picker,
+      confirm,
       marker,
       gradient,
       thinNote,
       suggestions,
-      gradientButton('set-gradient', 'Set gradient colours', index),
-      createGradientFields(area, index),
     );
     controls.append(colourWrap);
 
@@ -1996,10 +2052,10 @@ function rebuildList() {
     estimate.type = 'button';
     estimate.className = 'estimate-colour';
     estimate.dataset.action = 'estimate';
-    estimate.textContent = 'Estimate text colour';
+    estimate.textContent = 'Estimate colour again';
     estimate.setAttribute(
       'aria-label',
-      `Estimate text colour for Area ${index + 1}`,
+      `Estimate colour again for Area ${index + 1}`,
     );
     const actions = document.createElement('div');
     actions.className = 'area-actions';
@@ -2009,10 +2065,25 @@ function rebuildList() {
     result.className = 'area-result';
     result.dataset.role = 'result';
 
+    const figures = document.createElement('div');
+    figures.className = 'area-figures';
+    figures.dataset.role = 'figures';
+
+    // Not a `data-group`: it opens for the area whose gradient is being set.
+    const gradientSection = document.createElement('details');
+    gradientSection.className = 'area-gradient';
+    const gradientSummary = document.createElement('summary');
+    gradientSummary.textContent = 'Gradient colours';
+    gradientSection.append(
+      gradientSummary,
+      gradientButton('set-gradient', 'Set gradient colours', index),
+      createGradientFields(area, index),
+    );
+
     const body = document.createElement('div');
     body.className = 'area-body';
     body.id = `area-${area.id}-details`;
-    body.append(controls, result, position, actions);
+    body.append(result, controls, figures, position, gradientSection, actions);
 
     item.append(header, reason, failNote, body);
     areaList.append(item);
@@ -2394,8 +2465,18 @@ function syncList(skipInput) {
         index: requestIndex,
         area,
         onlyShareLimited: state.onlyShareLimited.has(requestIndex),
+        selected: area.id === state.selectedId,
       });
       renderAreaResult(result, {
+        report: requestIndex >= 0 ? state.report : null,
+        index: requestIndex,
+        area,
+        areaNumber: index + 1,
+        confirm: item.querySelector('[data-role="colour-confirm"]'),
+      });
+      const figures = item.querySelector('[data-role="figures"]');
+      figures.classList.toggle('stale', state.stale);
+      renderAreaFigures(figures, {
         report: requestIndex >= 0 ? state.report : null,
         index: requestIndex,
         area,
@@ -2424,18 +2505,24 @@ function syncGradient(item, area) {
   const field = item.querySelector('[data-field="colour"]');
   const picker = item.querySelector('[data-field="colour-picker"]');
   const typed = item.querySelector('[data-role="gradient-typed"]');
-  const setButton = item.querySelector('.colour-field > [data-action="set-gradient"]');
+  const colourWrap = item.querySelector('.colour-field');
+  const section = item.querySelector('.area-gradient');
+  const setButton = section.querySelector('[data-action="set-gradient"]');
   const active = document.activeElement;
   if (area.gradientForm) {
-    typed.hidden = false;
-    if (typed.parentElement.contains(active) && !typed.contains(active)) {
-      typed.querySelector('[data-field="gradient-from"]').focus();
+    section.hidden = false;
+    if (typed.hidden) {
+      typed.hidden = false;
+      section.open = true;
     }
-    for (const element of typed.parentElement.children) {
-      element.hidden = element !== typed;
+    if (colourWrap.contains(active) || active === setButton) {
+      focusGradientField(area.id, 'from');
     }
+    colourWrap.hidden = true;
+    setButton.hidden = true;
     return;
   }
+  colourWrap.hidden = false;
   const inField = active === field || active === picker || typed.contains(active);
   const colours =
     (active === field || active === picker) && hasUnrenderedEdit(active)
@@ -2452,16 +2539,17 @@ function syncGradient(item, area) {
     group.hidden = false;
     if (inField) {
       group.querySelector('[data-action="one-colour"]').focus();
-    } else if (active === setButton) {
+    } else if (section.contains(active)) {
       group.querySelector('[data-action="set-gradient"]').focus();
     }
     const marker = item.querySelector('[data-role="colour-estimated"]');
-    for (const element of [...single, marker, setButton, typed]) {
+    // The found colours have their own "Set gradient colours" button.
+    for (const element of [...single, marker, section, typed]) {
       element.hidden = true;
     }
     return;
   }
-  for (const element of [...single, setButton]) {
+  for (const element of [...single, section, setButton]) {
     element.hidden = false;
   }
   if (group.contains(active) || typed.contains(active)) {
@@ -2574,8 +2662,6 @@ function addArea(rect) {
       // The two colours of a gradient. Like the suggestions, they are only for
       // the page: never sent to the analysis and never saved.
       textColours: rect.textColours ?? null,
-      // Added by a search, so it may not be text. Also only for the page.
-      found: rect.found === true,
     },
     image.width,
     image.height,
@@ -2601,7 +2687,7 @@ function deleteArea(id) {
   state.areas = state.areas.filter((area) => area.id !== id);
   if (state.selectedId === id) {
     state.selectedId = state.areas[0]?.id ?? null;
-    state.rowClosed = true;
+    state.rowClosed = false;
   }
   rebuildList();
   render();
@@ -3076,7 +3162,10 @@ addAreaButton.addEventListener('click', addNewArea);
 addMissingButton.addEventListener('click', addNewArea);
 
 findTextButton.addEventListener('click', findText);
-findClassicalButton.addEventListener('click', findTextClassical);
+findClassicalButton.addEventListener('click', () => {
+  moreMenu.close({ returnFocus: true });
+  findTextClassical();
+});
 findTextModelDownload.addEventListener('click', () => {
   detectorUi?.openDownloadDialog(findTextModelDownload, { autoDetect: true });
 });
@@ -3084,7 +3173,16 @@ findTextModelCancel.addEventListener('click', () => {
   findTextController?.abort();
 });
 
-saveAreasButton.addEventListener('click', saveAreas);
+saveAreasButton.addEventListener('click', () => {
+  moreMenu.close({ returnFocus: true });
+  saveAreas();
+});
+
+keyboardHelpLink.addEventListener('click', (event) => {
+  event.preventDefault();
+  keyboardHelp.open = true;
+  keyboardHelp.querySelector('summary').focus();
+});
 
 loadAreasInput.addEventListener('change', async () => {
   const file = loadAreasInput.files?.[0];
@@ -3093,6 +3191,7 @@ loadAreasInput.addEventListener('change', async () => {
   if (!file) {
     return;
   }
+  moreMenu.close({ returnFocus: true });
   if (!state.image) {
     showLoadError('Load an image before loading areas.');
     return;
@@ -3144,7 +3243,8 @@ loadConfirmCancel.addEventListener('click', () => {
 
 loadConfirm.addEventListener('close', () => {
   pendingLoad = null;
-  loadAreasInput.focus();
+  // The menu with "Open areas file" has closed.
+  moreMenu.focusButton();
 });
 
 areaList.addEventListener('click', (event) => {
@@ -3274,6 +3374,7 @@ rebuildList();
 render();
 updateAreasFileControls();
 detectorUi = initDetectorUi({
+  moreMenu,
   onDownloaded: ({ autoDetect }) => {
     if (autoDetect) {
       runModelDetection();

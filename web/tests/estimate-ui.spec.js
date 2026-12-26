@@ -9,7 +9,7 @@ import {
   findText,
   loadImage,
   openArea,
-  openMore,
+  openMoreMenu,
   saveScreenshot,
   textRowsFixturePath,
 } from './helpers.js';
@@ -67,7 +67,7 @@ test('a High estimate pre-fills the colour and shows the marker', async ({
   const marker = area.locator('[data-role="colour-estimated"]');
   await expect(marker).toBeVisible();
   await expect(marker).toHaveText('Estimated from the image. Check it.');
-  await expect(area.locator('[data-role="result"]')).toContainText(
+  await expect(area.locator('[data-role="figures"]')).toContainText(
     'Colour estimated from the image.',
   );
   // The marker announcement must not drop focus to the page body.
@@ -95,7 +95,7 @@ test('Low and None estimates leave the colour not set and unverified', async ({
   const area = await firstArea(page);
   await expect(area.locator('[data-field="colour"]')).toHaveValue('');
   await expect(area.locator('[data-role="colour-estimated"]')).toBeHidden();
-  await expect(area.locator('.badge')).toContainText('UNVERIFIED');
+  await expect(area.locator('.badge')).toContainText('Unverified');
   await expect(area.locator('[data-role="result"]')).toContainText(
     'Choose a possible text colour or set the text colour for Area 1 to check it.',
   );
@@ -148,7 +148,7 @@ test('editing the colour removes the marker and clearing returns to not set', as
   await area.locator('[data-field="colour"]').fill('');
   await expect(area.locator('[data-field="colour"]')).toHaveValue('');
   await expect(marker).toBeHidden();
-  await expect(area.locator('.badge')).toContainText('UNVERIFIED');
+  await expect(area.locator('.badge')).toContainText('Unverified');
   await expect(area.locator('[data-role="result"]')).toContainText(
     'Set the text colour for Area 1 to check it.',
   );
@@ -185,7 +185,7 @@ test('save and load round-trip the marker and a user-set colour', async ({
   await second.locator('[data-field="colour"]').fill('#123456');
 
   const downloadPromise = page.waitForEvent('download');
-  await openMore(page, 'more-files');
+  await openMoreMenu(page);
   await page.getByRole('button', { name: 'Save areas' }).click();
   const download = await downloadPromise;
   const savedPath = testInfo.outputPath('estimated.areas.json');
@@ -216,7 +216,7 @@ test('save and load round-trip the marker and a user-set colour', async ({
     loadedFirst.locator('[data-role="colour-estimated"]'),
   ).toBeVisible();
   await expect(
-    loadedFirst.locator('[data-role="result"]'),
+    loadedFirst.locator('[data-role="figures"]'),
   ).toContainText('Colour estimated from the image.');
   await openArea(loadedSecond);
   await expect(loadedSecond.locator('[data-field="colour"]')).toHaveValue(
@@ -324,7 +324,7 @@ test('the estimated flow works with the keyboard only', async ({ page }) => {
     'Found 1 line of text. 1 has an estimated colour.',
   );
 
-  // Every colour was estimated, so the row is closed. Open it.
+  // The selected area is open. Reach its row, close it and open it again.
   for (let press = 0; press < 20; press += 1) {
     if (
       await page.evaluate(() =>
@@ -335,6 +335,8 @@ test('the estimated flow works with the keyboard only', async ({ page }) => {
     }
     await page.keyboard.press('Tab');
   }
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.area-select')).toHaveAttribute('aria-expanded', 'false');
   await page.keyboard.press('Enter');
   await expect(page.locator('#area-list > li.area-item')).toHaveCount(1);
   const area = page.locator('#area-list > li.area-item').first();

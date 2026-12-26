@@ -202,7 +202,7 @@ These are standing product constraints. They apply to every slice, not only the 
 - An invalid request (overlap, out of bounds, no text pixels, bad settings) leaves the last good report and heatmap on screen, marks the overall and per-area results stale (85% opacity, dashed border, a visible note), and puts the message in the `role="alert"` element. The image is never cleared.
 - Settings: the large-text checkbox sets the threshold to 3.0, otherwise 4.5. After the first successful run, the advanced text tolerance, edge radius and max failing percentage inputs are filled from `report.settings`. `max_text_share` is not part of `FlatReportSettings` and is deliberately left blank and omitted from the request, which means the core default; this avoids duplicating the constant in JavaScript. Threshold 3.0/4.5 is duplicated because it is the UI's WCAG large-text choice, not a core default.
 - The heatmap is drawn over the image with a show/hide toggle and an opacity slider. A hidden `<canvas id="heatmap">` keeps the raw heatmap pixels for the CLI parity test. Area outlines use status colour plus a line style: solid for pass, dashed for fail, dotted for unverified, and a neutral dash for unknown. Box labels show the area number.
-- Accessibility is tested with `@axe-core/playwright` (pinned to 4.11.0, which supports the CI's Node 20) in three states: empty, two areas with results, and an error. Zero violations are required and no rules are disabled. Status badges always combine an icon and text, never colour alone.
+- Accessibility is tested with `@axe-core/playwright` (pinned to 4.11.0, which supports the CI's Node 20) in three states: empty, two areas with results, and an error. Zero violations are required and no rules are disabled. Status badges always have the word, never colour alone (the icon beside it was removed on 2026-12-26).
 - `cargo web-test` now runs `node --test` over `web/tests/unit/*.test.js` before Playwright. Playwright writes screenshots of the tested states to `target/web-test/` even when the tests pass; CI uploads that directory.
 - No `framecheck-core` code changed in this slice.
 
@@ -495,6 +495,22 @@ Written and committed before the rule was run on any corpus image. Neither the r
 - **Low suggestions say so.** The list item reads "Text colour uncertain. Add it as an area to choose from the possible colours." None keeps "Text colour not estimated." This replaces the Low wording in Slice 5c.2-3b.
 - **Unset colour picker.** While no colour is set the picker shows a crossed swatch, its name ends ", not set", and its value is `#808080`, not white. A native picker fires no event when the picked colour equals its current value, so white, the most common text colour, could not be picked.
 - **Warnings heading** shows only when there is a warning.
+
+## Calmer layout (2026-12-26)
+
+Page only: no measurement, estimate or verdict changed. It replaces the older
+points it disagrees with in "Page layout", "Compact area rows" and "One Find text
+button".
+
+- **Header.** "Find text" is the only filled button once an image is loaded. "Add area" is an outline button.
+- **"More" button.** A disclosure with "Search without the model", "Save areas", "Open areas file" and "Remove model". Escape closes it and returns focus to the button. The areas file dialog also returns focus there. Keyboard help, the colours, the advanced settings and the full report stay at the bottom, in the section "Help and notes" (called "More" before).
+- **One status line above the image,** with "Large text (3:1)" and "Show failing areas" at its right. The search message keeps its words.
+- **One box replaces the two questions under the image.** "Check the boxes. Add any text that was missed. Delete any box that is not text, or it will count in the result." It shows while there are areas and after every search, also one that finds nothing, because that is when text is most likely missed.
+- **Only the selected area is a card.** The others are one line. The reason for a FAIL shows only for the selected area; the button of a closed row still has it as its description. After a search or a loaded file one area is always open: the one that most needs attention. That is the first FAIL, then the first CAN'T CONFIRM, then the first with no colour, then the first. After a search only the lines it added count. The results come a moment later, so until then it is the first with no colour, or the first. It never changes once the user has opened, changed or moved to an area.
+- **Badges are words only,** with no icon, and in ordinary letters: Pass, Fail, Can't confirm, Unverified, Not run. The messages that start with one follow ("Fail: 45.76% of the background..."). The docs keep the capitals as names for the verdicts, and older quotes of messages have them too. The word says the result, so colour is still never the only cue.
+- **Card order:** row, message, text colour with "Confirm this colour", the estimate note, the outline checkbox, the three figures, "Measurement details", "Position, size and angle", "Gradient colours", then "Estimate colour again" and "Delete". The gradient fields open in their section. The section is not shown while a found gradient is, because that has its own "Set gradient colours" button.
+- **Footer.** The model status, what runs on the device, "Keyboard help", and the button to download or remove the model. A download error is also shown at the top of the page, because the footer can be out of view.
+- **Targets are at least 44 px,** except the resize and rotate handles on the image, which stay at 24 px so they do not cover small text.
 
 ## Page layout (2026-12-12)
 

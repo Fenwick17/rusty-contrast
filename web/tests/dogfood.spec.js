@@ -42,12 +42,12 @@ test('UI text colours pass our own flat-mode check at 4.5:1', async ({
       height: 200,
       colour: '#ffffff',
     });
-    await expect(page.locator('#status-badge')).toContainText('FAIL');
+    await expect(page.locator('#status-badge')).toContainText('Fail');
     await expect(page.locator('#area-list > li').nth(0).locator('.badge')).toContainText(
-      'PASS',
+      'Pass',
     );
     await expect(page.locator('#area-list > li').nth(1).locator('.badge')).toContainText(
-      'FAIL',
+      'Fail',
     );
 
     const pairs = [

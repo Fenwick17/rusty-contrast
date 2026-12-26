@@ -13,9 +13,6 @@ import {
 
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 const SECTIONS = [
-  'more-files',
-  'more-model',
-  'more-classical',
   'more-keyboard',
   'more-colours',
   'more-advanced',
@@ -59,7 +56,7 @@ test('the image and its result are both in view without scrolling', async ({
   await loadFixture(page);
   const item = await addArea(page);
   await setAreaFields(item, { width: 200, height: 200, colour: '#ffffff' });
-  await expect(item.locator('.badge')).toContainText('PASS');
+  await expect(item.locator('.badge')).toContainText('Pass');
   await page.evaluate(() => window.scrollTo(0, 0));
 
   const image = await rect(page, '#interactive');
@@ -117,7 +114,7 @@ test('the empty page says what to do and hides it once an image loads', async ({
   await expect(page.locator('#interactive')).toBeVisible();
 });
 
-test('every "More" section starts closed and opens from the keyboard', async ({
+test('every "Help and notes" section starts closed and opens from the keyboard', async ({
   page,
 }) => {
   await loadFixture(page);
@@ -135,7 +132,7 @@ for (const mode of [
   { name: 'dark', media: { colorScheme: 'dark' } },
   { name: 'forced colours', media: { forcedColors: 'active' } },
 ]) {
-  test(`the open "More" sections have no violations: ${mode.name}`, async ({
+  test(`the open "Help and notes" sections have no violations: ${mode.name}`, async ({
     page,
   }) => {
     await page.emulateMedia(mode.media);
@@ -183,7 +180,7 @@ test('download progress and cancel show beside the toolbar, not in "More"', asyn
   await holdModel(page, 3000);
   await loadFixture(page);
   await downloadFromToolbar(page);
-  await expect(page.locator('#more-model')).not.toHaveAttribute('open');
+  await expect(page.locator('#more-menu')).toBeHidden();
   const cancel = await rect(page, '#detector-cancel');
   expect(cancel.y + cancel.height).toBeLessThanOrEqual(800);
   await expect(findButton(page)).toBeFocused();
@@ -238,7 +235,6 @@ for (const control of ['detector-cancel', 'detector-download']) {
   }) => {
     await holdModel(page, 800);
     await page.goto('/');
-    await openMore(page, 'more-model');
     await page.locator('#detector-download').click();
     await page.getByRole('button', { name: 'Download', exact: true }).click();
     // Closing the dialog returns focus to the button that opened it.

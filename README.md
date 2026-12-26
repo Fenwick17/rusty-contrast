@@ -25,7 +25,7 @@ Supported input formats: PNG and JPEG. Heatmap output is PNG.
   model, under More.
 - When a colour estimate is uncertain, up to two possible text colours are offered
   as buttons; nothing is set until you choose one. After every search the page asks
-  whether any text is missing and offers to add an area for it.
+  you to check the boxes and offers to add an area for missed text.
 - Turn an area to fit slanted text, with the rotate handle, the angle field or the
   `[` and `]` keys.
 - Mark text that has an outline, shadow or glow. It then never

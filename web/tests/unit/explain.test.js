@@ -30,51 +30,51 @@ const SETTINGS = { threshold: 4.5, max_failing_pct: 5 };
 test('failReason names the share, the threshold and the limit', () => {
   assert.equal(
     failReason({ status: 'fail', failing_pct: 45.76 }, SETTINGS),
-    'FAIL: 45.76% of the background next to the text is below 4.5:1 (at most 5% may be).',
+    'Fail: 45.76% of the background next to the text is below 4.5:1 (at most 5% may be).',
   );
 });
 
 test('failReason uses the large-text threshold of 3:1', () => {
   assert.equal(
     failReason({ status: 'fail', failing_pct: 18.22 }, { threshold: 3, max_failing_pct: 5 }),
-    'FAIL: 18.22% of the background next to the text is below 3:1 (at most 5% may be).',
+    'Fail: 18.22% of the background next to the text is below 3:1 (at most 5% may be).',
   );
 });
 
 test('failReason shows all of the background failing as 100.00%', () => {
   assert.equal(
     failReason({ status: 'fail', failing_pct: 100 }, SETTINGS),
-    'FAIL: 100.00% of the background next to the text is below 4.5:1 (at most 5% may be).',
+    'Fail: 100.00% of the background next to the text is below 4.5:1 (at most 5% may be).',
   );
 });
 
 test('failReason rounds the share to two decimals, as the Failing figure does', () => {
   // 45.756 rounds up and 45.754 rounds down at the second decimal.
-  assert.match(failReason({ status: 'fail', failing_pct: 45.756 }, SETTINGS), /^FAIL: 45\.76% /);
-  assert.match(failReason({ status: 'fail', failing_pct: 45.754 }, SETTINGS), /^FAIL: 45\.75% /);
+  assert.match(failReason({ status: 'fail', failing_pct: 45.756 }, SETTINGS), /^Fail: 45\.76% /);
+  assert.match(failReason({ status: 'fail', failing_pct: 45.754 }, SETTINGS), /^Fail: 45\.75% /);
 });
 
 test('failReason shows the limit as the user set it', () => {
   assert.equal(
     failReason({ status: 'fail', failing_pct: 12.5 }, { threshold: 4.5, max_failing_pct: 10 }),
-    'FAIL: 12.50% of the background next to the text is below 4.5:1 (at most 10% may be).',
+    'Fail: 12.50% of the background next to the text is below 4.5:1 (at most 10% may be).',
   );
   assert.equal(
     failReason({ status: 'fail', failing_pct: 2.25 }, { threshold: 4.5, max_failing_pct: 0.5 }),
-    'FAIL: 2.25% of the background next to the text is below 4.5:1 (at most 0.5% may be).',
+    'Fail: 2.25% of the background next to the text is below 4.5:1 (at most 0.5% may be).',
   );
 });
 
 test('failReason says "just over" when the share rounds to the limit', () => {
   assert.match(
     failReason({ status: 'fail', failing_pct: 0.004 }, { threshold: 4.5, max_failing_pct: 0 }),
-    /^FAIL: just over 0% /,
+    /^Fail: just over 0% /,
   );
   // 5.004 rounds to 5.00, which is not more than 5, so the number would read
   // as within the limit.
   assert.equal(
     failReason({ status: 'fail', failing_pct: 5.004 }, SETTINGS),
-    'FAIL: just over 5% of the background next to the text is below 4.5:1 (at most 5% may be).',
+    'Fail: just over 5% of the background next to the text is below 4.5:1 (at most 5% may be).',
   );
 });
 
@@ -82,7 +82,7 @@ test('failReason keeps the number when it rounds above the limit', () => {
   // 5.006 rounds to 5.01, which is more than 5.
   assert.equal(
     failReason({ status: 'fail', failing_pct: 5.006 }, SETTINGS),
-    'FAIL: 5.01% of the background next to the text is below 4.5:1 (at most 5% may be).',
+    'Fail: 5.01% of the background next to the text is below 4.5:1 (at most 5% may be).',
   );
 });
 
@@ -91,10 +91,10 @@ test('failReason follows the same rule for a limit other than 5', () => {
   // 2.504 rounds to 2.50, not more than 2.5.
   assert.equal(
     failReason({ status: 'fail', failing_pct: 2.504 }, settings),
-    'FAIL: just over 2.5% of the background next to the text is below 4.5:1 (at most 2.5% may be).',
+    'Fail: just over 2.5% of the background next to the text is below 4.5:1 (at most 2.5% may be).',
   );
   // 2.506 rounds to 2.51.
-  assert.match(failReason({ status: 'fail', failing_pct: 2.506 }, settings), /^FAIL: 2\.51% /);
+  assert.match(failReason({ status: 'fail', failing_pct: 2.506 }, settings), /^Fail: 2\.51% /);
 });
 
 test('failReason gives nothing when the share is within the limit', () => {
@@ -124,7 +124,7 @@ test('an estimated colour that looks outlined gets the confirm wording', () => {
 
 test('text that depends on its effect gets its own message', () => {
   const message =
-    "CAN'T CONFIRM: without its outline, shadow or glow, this text would not have enough contrast with the picture. Check by eye that the effect goes all the way round every letter.";
+    "Can't confirm: without its outline, shadow or glow, this text would not have enough contrast with the picture. Check by eye that the effect goes all the way round every letter.";
   assert.equal(DEPENDS_ON_EFFECT_MESSAGE, message);
   for (const reason of ['outlined_fill_passes', 'outlined_fill_fails']) {
     const result = { status: 'unverified', reason, message: 'core text' };
@@ -135,7 +135,7 @@ test('text that depends on its effect gets its own message', () => {
 
 test('a pass of text with an effect says that it does not depend on it', () => {
   const message =
-    'PASS: the text colour has enough contrast with the picture at every distance checked from the letters, so the result does not depend on the outline, shadow or glow. Check by eye that the text is easy to read.';
+    'Pass: the text colour has enough contrast with the picture at every distance checked from the letters, so the result does not depend on the outline, shadow or glow. Check by eye that the text is easy to read.';
   assert.equal(passMessage({ status: 'pass', note: 'effect_not_needed' }), message);
   // Any other pass has no message, and the note means nothing without a pass.
   assert.equal(passMessage({ status: 'pass' }), null);
@@ -162,7 +162,7 @@ test('marked text says what was measured and what to do next', () => {
   }
   assert.equal(
     unconfirmedMessage(passes, guess),
-    'On its own, #ff9000 has enough contrast with the picture. Type or confirm the text colour so it can get a PASS.',
+    'On its own, #ff9000 has enough contrast with the picture. Type or confirm the text colour so it can get a pass.',
   );
   // The user has already typed or confirmed this one.
   assert.equal(unconfirmedMessage(passes), `On its own, #ff9000 ${passing}`);

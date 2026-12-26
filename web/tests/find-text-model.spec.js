@@ -12,7 +12,7 @@ import {
   findText,
   findTextClassical,
   loadImage,
-  openMore,
+  openMoreMenu,
   photoFixturePath,
   repoRoot,
   saveScreenshot,
@@ -75,7 +75,6 @@ async function ensureModelReady(page) {
   );
   const status = await page.locator('#detector-status').textContent();
   if (status.includes('not downloaded')) {
-    await openMore(page, 'more-model');
     await page.locator('#detector-download').click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.getByRole('button', { name: 'Download', exact: true }).click();
@@ -276,13 +275,13 @@ test.describe('the find flow with a stubbed detector', () => {
     // The first half of `text_rows` holds the white lines, so it is High.
     const area = areaItem(page);
     await expect(area.locator('[data-field="colour"]')).toHaveValue('#ffffff');
-    await expect(area.locator('.badge')).not.toContainText('UNVERIFIED');
-    await expect(area.locator('.badge')).not.toContainText('NOT RUN');
+    await expect(area.locator('.badge')).not.toContainText('Unverified');
+    await expect(area.locator('.badge')).not.toContainText('Not run');
     // The half with no text has no colour, so it is never a pass.
     await expect(areaItem(page, 1).locator('.badge')).toContainText(
-      'UNVERIFIED',
+      'Unverified',
     );
-    await expect(page.locator('#status-badge')).not.toContainText('PASS');
+    await expect(page.locator('#status-badge')).not.toContainText('Pass');
   });
 
   test('asks before downloading, then searches once by itself', async ({
@@ -324,7 +323,7 @@ test.describe('the find flow with a stubbed detector', () => {
     );
     const area = areaItem(page);
     await expect(area.locator('[data-field="colour"]')).toHaveValue('');
-    await expect(area.locator('.badge')).toContainText('UNVERIFIED');
+    await expect(area.locator('.badge')).toContainText('Unverified');
     await expect(area.locator('[data-role="result"]')).toContainText(
       'Set the text colour for Area 1 to check it.',
     );
@@ -402,7 +401,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await expect(page.locator('#missing-text')).toBeHidden();
     await findText(page);
     await expect(page.locator('#missing-text')).toContainText(
-      'Is any text missing?',
+      'Add any text that was missed.',
     );
     await page.getByRole('button', { name: 'Add missing text' }).click();
     await expect(page.locator('#area-list > li')).toHaveCount(2);
@@ -423,28 +422,25 @@ test.describe('the find flow with a stubbed detector', () => {
   test('after a search the page says a box may not be text', async ({ page }) => {
     await useStubDetector(page, { status: 'ready', mode: 'boxes' });
     await loadImage(page, photoFixturePath, '400x200');
-    const prompt = page.locator('#not-text');
+    const prompt = page.locator('#missing-text p');
     await expect(prompt).toBeHidden();
     await findText(page);
     await expect(prompt).toBeVisible();
     await expect(prompt).toHaveText(
-      'Is any box not text? The search can also box things in the picture that are not text. Delete any box that is not text, or it will count in the result.',
+      'Check the boxes. Add any text that was missed. Delete any box that is not text, or it will count in the result.',
       { useInnerText: true },
     );
-    // Next to the other question, and both stay while a found box is left.
-    await expect(page.locator('#missing-text + #not-text')).toHaveCount(1);
+    // It stays while a box is left.
     await areaItem(page, 0).getByRole('button', { name: 'Delete Area 1' }).click();
     await expect(page.locator('#area-list > li')).toHaveCount(1);
     await expect(prompt).toBeVisible();
-    await expect(page.locator('#missing-text')).toBeVisible();
 
     // A new image has not been searched yet.
     await loadImage(page, textRowsFixturePath, '400x200');
     await expect(prompt).toBeHidden();
-    await expect(page.locator('#missing-text')).toBeHidden();
   });
 
-  test('deleting every found box with the keyboard takes the question away', async ({
+  test('deleting every found box with the keyboard keeps the box that asks for missed text', async ({
     page,
   }) => {
     await useStubDetector(page, { status: 'ready', mode: 'boxes' });
@@ -454,29 +450,26 @@ test.describe('the find flow with a stubbed detector', () => {
     await expect(page.locator('#result-heading')).toBeFocused();
     const addButton = page.getByRole('button', { name: 'Add area', exact: true });
     for (const left of [1, 0]) {
-      await expect(page.locator('#not-text')).toBeVisible();
+      await expect(page.locator('#missing-text')).toBeVisible();
       await page.locator('#area-boxes [tabindex="0"]').focus();
       await page.keyboard.press('Delete');
       await expect(page.locator('#area-list > li')).toHaveCount(left);
       await expect(addButton).toBeFocused();
     }
-    await expect(page.locator('#not-text')).toBeHidden();
     await expect(page.locator('#missing-text')).toBeVisible();
 
-    // The next action works from where the focus is. A box made by hand does
-    // not bring the question back; a new search that finds lines does.
+    // The next action works from where the focus is.
     await page.keyboard.press('Enter');
     await expect(page.locator('#area-list > li')).toHaveCount(1);
-    await expect(page.locator('#not-text')).toBeHidden();
     await page.locator('#area-boxes [tabindex="0"]').focus();
     await page.keyboard.press('Delete');
     await expect(page.locator('#area-list > li')).toHaveCount(0);
     await findText(page);
     await expect(page.locator('#area-list > li')).toHaveCount(2);
-    await expect(page.locator('#not-text')).toBeVisible();
+    await expect(page.locator('#missing-text')).toBeVisible();
   });
 
-  test('a found box that was moved still counts as found', async ({ page }) => {
+  test('the box to check stays when a found area is moved', async ({ page }) => {
     await useStubDetector(page, { status: 'ready', mode: 'boxes' });
     await loadImage(page, photoFixturePath, '400x200');
     await findText(page);
@@ -489,10 +482,10 @@ test.describe('the find flow with a stubbed detector', () => {
     await expect
       .poll(async () => (await canvasAreas(page))[0].width)
       .not.toBe(before.width);
-    await expect(page.locator('#not-text')).toBeVisible();
+    await expect(page.locator('#missing-text')).toBeVisible();
   });
 
-  test('areas drawn by hand do not ask whether a box is text', async ({
+  test('areas drawn by hand also bring the box to check', async ({
     page,
   }) => {
     await useStubDetector(page, { status: 'ready', mode: 'boxes' });
@@ -500,7 +493,9 @@ test.describe('the find flow with a stubbed detector', () => {
     await addArea(page);
     await waitForChecks(page);
     await expect(page.locator('#area-list > li')).toHaveCount(1);
-    await expect(page.locator('#not-text')).toBeHidden();
+    await expect(page.locator('#missing-text')).toBeVisible();
+    await page.locator('#area-boxes [tabindex="0"]').focus();
+    await page.keyboard.press('Delete');
     await expect(page.locator('#missing-text')).toBeHidden();
   });
 
@@ -573,15 +568,11 @@ test.describe('the find flow with a stubbed detector', () => {
       'No text found. That does not mean the image passes: add areas yourself where there is text.',
     );
     await expect(page.locator('#missing-text')).toBeVisible();
-    // Nothing was boxed, so there is no box to ask about, also after one is
-    // drawn by hand.
-    await expect(page.locator('#not-text')).toBeHidden();
     await expect(findButton(page)).toBeFocused();
     await addArea(page);
     await expect(page.locator('#area-list > li')).toHaveCount(1);
     await expect(page.locator('#missing-text')).toBeVisible();
-    await expect(page.locator('#not-text')).toBeHidden();
-    await expect(page.locator('#status-badge')).not.toContainText('PASS');
+    await expect(page.locator('#status-badge')).not.toContainText('Pass');
   });
 
   test('missing model files reset the panel to not downloaded', async ({
@@ -655,7 +646,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await expect(area.locator('[data-field="colour"]')).toHaveValue('');
 
     const downloadPromise = page.waitForEvent('download');
-    await openMore(page, 'more-files');
+    await openMoreMenu(page);
     await page.getByRole('button', { name: 'Save areas' }).click();
     const download = await downloadPromise;
     const savedPath = testInfo.outputPath('not-set.areas.json');
@@ -672,7 +663,7 @@ test.describe('the find flow with a stubbed detector', () => {
 
     const loaded = page.locator('#area-list > li').first();
     await expect(loaded.locator('[data-field="colour"]')).toHaveValue('');
-    await expect(loaded.locator('.badge')).toContainText('UNVERIFIED');
+    await expect(loaded.locator('.badge')).toContainText('Unverified');
     await expect(loaded.locator('[data-role="result"]')).toContainText(
       'Set the text colour for Area 1 to check it.',
     );

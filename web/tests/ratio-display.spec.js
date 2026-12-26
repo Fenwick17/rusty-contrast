@@ -47,7 +47,7 @@ test('a failing typical ratio just under 4.5 is not shown as 4.50', async ({ pag
   await expect(findButton(page)).toBeEnabled();
   const area = await addArea(page);
   await setAreaFields(area, { x: 0, y: 0, width: 40, height: 20, colour: '#ffffff' });
-  await expect(area.locator('.badge')).toContainText('FAIL');
+  await expect(area.locator('.badge')).toContainText('Fail');
 
   const shown = await area.locator('.area-ratio').textContent();
   expect(Number.parseFloat(shown)).toBeLessThan(4.5);

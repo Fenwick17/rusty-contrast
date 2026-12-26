@@ -1,5 +1,5 @@
-// The "Text detection model" panel: status, download dialog, progress and
-// removal.
+// The text detection model: its status in the footer, the download dialog, the
+// progress, and removal from the footer or the More menu.
 //
 // The status element is a polite live region. It is rewritten on state changes
 // and at 0, 25, 50, 75 and 100 percent, so a progress tick does not announce on
@@ -22,10 +22,12 @@ import {
 
 const ANNOUNCE_DEBOUNCE_MS = 400;
 
-export function initDetectorUi({ onDownloaded } = {}) {
+export function initDetectorUi({ onDownloaded, moreMenu } = {}) {
   const status = document.getElementById('detector-status');
   const downloadButton = document.getElementById('detector-download');
   const removeButton = document.getElementById('detector-remove');
+  const menuRemoveButton = document.getElementById('menu-remove-model');
+  const errorCopy = document.getElementById('detector-error');
   const progressWrap = document.getElementById('detector-progress-wrap');
   const progress = document.getElementById('detector-progress');
   const progressText = document.getElementById('detector-progress-text');
@@ -129,13 +131,14 @@ export function initDetectorUi({ onDownloaded } = {}) {
 
   /**
    * Move focus to the control that opened the dialog, or to the next best one.
-   * A control can be hidden, disabled or inside a closed "More" section.
+   * A control can be hidden or disabled.
    */
   function restoreFocus() {
     const target = [
       dialogInvoker,
       cancelButton,
       removeButton,
+      downloadButton,
       findButton,
       fileInput,
     ].find((element) => !element.disabled && element.checkVisibility());
@@ -144,8 +147,8 @@ export function initDetectorUi({ onDownloaded } = {}) {
 
   function render() {
     const downloading = state.kind === 'downloading';
-    // Either control can stop taking focus below: the download button is
-    // disabled once the model is ready, and Cancel is hidden with the progress.
+    // Either control can stop taking focus below: the download button goes
+    // once the model is ready, and Cancel is hidden with the progress.
     const hadFocus =
       document.activeElement === downloadButton ||
       progressWrap.contains(document.activeElement);
@@ -159,7 +162,13 @@ export function initDetectorUi({ onDownloaded } = {}) {
     // download.
     downloadButton.setAttribute('aria-disabled', String(downloading));
     toolbarDownload.setAttribute('aria-disabled', String(downloading));
-    removeButton.disabled = state.kind !== 'ready';
+    const ready = state.kind === 'ready';
+    removeButton.disabled = !ready;
+    menuRemoveButton.disabled = !ready;
+    removeButton.hidden = !ready;
+    downloadButton.hidden = ready;
+    errorCopy.hidden = state.kind !== 'error';
+    errorCopy.textContent = state.kind === 'error' ? statusText() : '';
     progressWrap.hidden = !downloading;
     toolbar.classList.toggle('downloading', downloading);
     // The progress row shows the same text. The live region stays, unseen, so
@@ -320,8 +329,9 @@ export function initDetectorUi({ onDownloaded } = {}) {
     controller?.abort();
   });
 
-  removeButton.addEventListener('click', async () => {
+  async function remove() {
     removeButton.disabled = true;
+    menuRemoveButton.disabled = true;
     try {
       const stored = await removeModel();
       state = {
@@ -329,11 +339,23 @@ export function initDetectorUi({ onDownloaded } = {}) {
         sessionOnly: stored.sessionOnly,
         note: 'The downloaded model was removed.',
       };
-      render();
     } catch (error) {
       state = { kind: 'error', message: mapDownloadError(error) };
-      render();
     }
+    render();
+  }
+
+  removeButton.addEventListener('click', async () => {
+    await remove();
+    // The button has gone. Leave the focus alone if the user has moved it.
+    if ([null, document.body, removeButton].includes(document.activeElement)) {
+      downloadButton.focus();
+    }
+  });
+
+  menuRemoveButton.addEventListener('click', () => {
+    moreMenu?.close({ returnFocus: true });
+    remove();
   });
 
   refresh();

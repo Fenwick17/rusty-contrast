@@ -47,7 +47,7 @@ test('flat mode matches the CLI for the parity fixture', async ({ page }) => {
     height: 200,
     colour: '#ffffff',
   });
-  await expect(page.locator('#status-badge')).toContainText('PASS');
+  await expect(page.locator('#status-badge')).toContainText('Pass');
   const leftReport = await readReport(page);
   expect(leftReport.areas[0].status).toBe('pass');
   expect(Math.abs(leftReport.areas[0].median_ratio - 11.5)).toBeLessThan(0.05);
@@ -66,7 +66,7 @@ test('flat mode matches the CLI for the parity fixture', async ({ page }) => {
     height: 200,
     colour: '#ffffff',
   });
-  await expect(page.locator('#status-badge')).toContainText('FAIL');
+  await expect(page.locator('#status-badge')).toContainText('Fail');
   const rightReport = await readReport(page);
   expect(rightReport.areas[0].status).toBe('fail');
   expect(Math.abs(rightReport.areas[0].median_ratio - 2.01)).toBeLessThan(0.05);
@@ -122,7 +122,7 @@ test('a no-text area is unverified in the page and an error in the CLI', async (
     1,
   );
 
-  await expect(page.locator('#status-badge')).toContainText('FAIL');
+  await expect(page.locator('#status-badge')).toContainText('Fail');
   const report = await readReport(page);
   expect(report.areas).toHaveLength(2);
   expect(report.areas[0].status).toBe('unverified');
