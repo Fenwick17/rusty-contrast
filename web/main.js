@@ -3132,6 +3132,7 @@ fileInput.addEventListener('change', async () => {
     findTextButton.disabled = !state.wasmReady;
     findClassicalButton.disabled = !state.wasmReady;
     updateAreasFileControls();
+    imageStatus.title = file.name;
     imageStatus.textContent = `Loaded ${bitmap.width}x${bitmap.height} (${file.name})`;
     computePalette();
   } catch (error) {
