@@ -295,7 +295,7 @@ export function initDetectorUi({ onDownloaded, moreMenu } = {}) {
     dialogInvoker = invoker;
     pendingAutoDetect = autoDetect;
     dialogText.textContent =
-      (autoDetect ? 'Finding text needs this model. ' : '') +
+      'Finding text needs this model. ' +
       'This is a one-time download from this site. The model runs on your ' +
       'device; your images never leave it. It uses memory and CPU while it ' +
       'runs. It is stored in your browser and can be removed at any time. ' +

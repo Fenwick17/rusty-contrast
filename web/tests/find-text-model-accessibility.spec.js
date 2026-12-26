@@ -44,6 +44,29 @@ test('the download question has no accessibility violations', async ({
   await expectNoViolations(page, 'download question');
 });
 
+test('the download question says finding text needs the model from both routes', async ({
+  page,
+}) => {
+  await useStubDetector(page, { status: 'not-downloaded', mode: 'boxes' });
+  await loadImage(page, photoFixturePath, '400x200');
+
+  const footerButton = page
+    .getByRole('contentinfo')
+    .getByRole('button', { name: 'Download text detection model' });
+  for (const opener of [findButton(page), footerButton]) {
+    await opener.click();
+    const dialog = page.getByRole('dialog', {
+      name: 'Download the text detection model?',
+    });
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('#detector-confirm-text')).toHaveText(
+      /^Finding text needs this model\. This is a one-time download from this site\. /,
+    );
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(dialog).toBeHidden();
+  }
+});
+
 test('the running model state has no accessibility violations', async ({
   page,
 }) => {

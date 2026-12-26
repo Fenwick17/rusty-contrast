@@ -144,7 +144,7 @@ for (const [status, heard] of [
     const size = (await page.locator('#detector-size').textContent()).trim();
     expect(size).toMatch(/^\(\d+\.\d MB\)$/);
     await expect(footer.locator('p').nth(1)).toHaveText(
-      `The text detection model is an optional one-time download ${size} that runs on this device and is stored in your browser; your images never leave this device, and you can remove the model at any time.`,
+      `Find text needs a text detection model: a one-time download ${size} that you start yourself. It runs on this device and is stored in your browser, and you can remove it at any time. Your images never leave this device.`,
     );
     await expect(footer.locator('p')).toHaveCount(2);
   });
