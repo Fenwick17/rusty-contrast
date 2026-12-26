@@ -125,6 +125,10 @@ The Playwright suite in `web/tests/` also covers:
 - the other possible colour (`web/tests/other-possibility.spec.js`): choosing it and
   going back, when it is not offered, focus, announcements, the keyboard, saving,
   no pass on outlined text, and axe, height and overflow at 1440, 390 and 320 px;
+- "Make the box larger" (`web/tests/make-box-larger.spec.js`): one press from each of
+  the two texts that ask for it, a second press when it is still too small, the
+  overlap and edge refusals, turned areas, focus, announcements, and axe, height and
+  overflow at 1440, 390 and 320 px;
 - the hand-drawn estimate flow (`web/tests/estimate-areas.spec.js`): a drawn
   box on the real `photo-contrast-4.jpg` gets a High estimate within 16 per
   channel with the marker; an empty-sky box stays not set with the per-area
@@ -294,6 +298,11 @@ checked by the implementation, **M** = left for the manual audit.
   to the colour input. A chosen colour, from here or from the Low options, has the
   "Confirm this colour" button until it is confirmed or typed; confirming moves
   focus to the colour input and is announced at once.
+- **Make the box larger** (`web/main.js`): a button of at least 44 px after the text that
+  asks for a larger box, with the area number in its name. A press is announced at
+  once ("Area 2 made larger."). When the button goes, focus moves to the area's
+  heading. If the box cannot grow, the reason is announced and shown beside the
+  button, and focus stays on it.
 - **Finding text with the model** (`web/main.js`, `web/detector-ui.js`): when the
   model is not stored, Find text opens the download `<dialog>`, and focus returns
   to Find text when it closes. While a search runs, Find text is disabled with
@@ -472,6 +481,9 @@ before making any conformance statement.
   the description "Confirm the estimated colour if it matches the letters. It is then checked as if
   you typed it." Pressing it moves to the colour field and announces the confirmed colour once.
 
+- [ ] "Make the box larger (Area 1)" follows the text that asks for it. Pressing it says "Area 1 made
+  larger." once, and the focus then on the area's heading does not cut that off. When the box cannot
+  grow, "Can't make Area 1 larger without overlapping Area 2." is said and the focus stays.
 - [ ] An area that is "Not run" for a reason reads it as the description of its row, after the name:
   "Not checked: Areas 2 and 3 overlap.", or "Not checked while Areas 2 and 3 overlap." on the others.
 - [ ] Typing a colour announces nothing until the field is left. Then the overall
