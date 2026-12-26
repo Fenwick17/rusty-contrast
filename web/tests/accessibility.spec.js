@@ -236,7 +236,8 @@ test('an error state has no accessibility violations', async ({ page }) => {
     colour: '#ffffff',
   });
   await expect(page.getByRole('alert')).toContainText(/overlap/i);
-  await expect(page.locator('#stale-note')).toBeVisible();
+  await expect(first.locator('.badge')).toHaveText('Not run');
+  await expect(page.locator('#status-badge')).toHaveText('Not run');
 
   await expectNoViolations(page, 'error');
   await saveScreenshot(page, 'axe-error');

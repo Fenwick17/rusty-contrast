@@ -76,6 +76,14 @@ export function usesGradient(area) {
   return area?.gradientForm?.applied === true;
 }
 
+/**
+ * True while a colour in use is only half typed. The area keeps its last valid
+ * gradient until the field is left, but the result is not for what it shows.
+ */
+export function isGradientHalfTyped(area) {
+  return usesGradient(area) && hasTypedGradient(area) && !gradientOf(area.gradientForm);
+}
+
 /** Which of the two colours show an error. */
 export function gradientErrors(area) {
   return area.gradientForm.errors;

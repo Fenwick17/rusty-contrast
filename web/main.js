@@ -15,6 +15,7 @@ import {
   nextAreaId,
   keyToRotation,
   normaliseColour,
+  outdatedAreas,
   parseAngleInput,
   rotateHandlePosition,
   turnedBounds,
@@ -48,6 +49,7 @@ import {
   endLabel,
   gradientErrors,
   gradientSetWords,
+  isGradientHalfTyped,
   leaveGradient,
   loadedGradient,
   movedWithGradient,
@@ -75,6 +77,8 @@ import {
 const ANALYSIS_DEBOUNCE_MS = 150;
 const ANNOUNCE_DEBOUNCE_MS = 400;
 const ESTIMATE_DEBOUNCE_MS = 600;
+/** How long a result may stay after its area changed: until "Checking…" shows. */
+const OUTDATED_DELAY_MS = 500;
 // A pending estimate can finish just after a delete or another user action.
 // Writing it immediately would replace that announcement before a screen reader
 // has spoken it. A short announcement such as "Area 1 deleted. 2 areas
@@ -129,12 +133,11 @@ const paletteHint = document.getElementById('palette-hint');
 const palettePhotoNote = document.getElementById('palette-photo-note');
 const paletteSwatches = document.getElementById('palette-swatches');
 
-const resultsPanel = document.getElementById('results-panel');
 const statusBadge = document.getElementById('status-badge');
 const statusSummary = document.getElementById('status-summary');
 const errorBox = document.getElementById('error');
 const busyNote = document.getElementById('busy-note');
-const staleNote = document.getElementById('stale-note');
+const statusRegion = document.getElementById('status');
 const warningsList = document.getElementById('warnings');
 const warningsHeading = document.getElementById('warnings-heading');
 const reportJson = document.getElementById('report-json');
@@ -154,8 +157,11 @@ const state = {
   reportIds: [],
   // The places in the report of marked text that only the text-share limit stops.
   onlyShareLimited: new Set(),
+  // The request the report answers.
+  reportRequest: null,
+  // The areas whose result is out of date, so it is not shown.
+  outdated: new Set(),
   heatmap: false,
-  stale: false,
   error: null,
   dragging: false,
   lastRequest: null,
@@ -177,6 +183,13 @@ let loadFailure = null;
 let renderFrame = null;
 
 let analysisTimer = null;
+let outdatedTimer = null;
+// The area row that holds the focus for "Measurement details" until they return.
+let measurementsFocus = null;
+// True while the check that is due or running was caused only by automatic steps.
+let automaticCheck = false;
+// True when an automatic step lost the result and this has not been said yet.
+let notRunUnsaid = false;
 let announceTimer = null;
 let pendingAnnouncement = null;
 let pendingAnnounce = null;
@@ -231,6 +244,9 @@ const controller = createCanvasController({
   },
   onInteractionChange: (active) => {
     state.dragging = active;
+    if (active) {
+      automaticCheck = false;
+    }
     if (active && analysisTimer !== null) {
       clearTimeout(analysisTimer);
       analysisTimer = null;
@@ -343,10 +359,7 @@ function applyLoadedAreas(result) {
   state.selectedId = state.areas[0]?.id ?? null;
   state.rowClosed = false;
   state.preview = null;
-  state.report = null;
-  state.reportIds = [];
-  state.heatmap = false;
-  state.stale = false;
+  dropReport();
   state.error = null;
   state.lastRequest = null;
   applyLoadedSettings(result.settings);
@@ -372,9 +385,66 @@ function areaById(id) {
   return state.areas.find((area) => area.id === id) ?? null;
 }
 
-/** Where an area is in the report, or -1 when it has not been measured. */
+/**
+ * Where an area is in the report, or -1 when it has no result for what it is
+ * now. Everything that shows a result asks here, so an old one never shows.
+ */
 function reportIndexFor(area) {
-  return canMeasure(area) ? state.reportIds.indexOf(area.id) : -1;
+  return canMeasure(area) && !state.outdated.has(area.id)
+    ? state.reportIds.indexOf(area.id)
+    : -1;
+}
+
+/** Forget the report and everything drawn from it. */
+function dropReport() {
+  state.report = null;
+  state.reportIds = [];
+  state.reportRequest = null;
+  state.onlyShareLimited = new Set();
+  state.outdated = new Set();
+  state.heatmap = false;
+  clearHeatmap();
+}
+
+/** True while an area's colour field, or a gradient one, holds an unfinished colour. */
+function hasInvalidColour(area) {
+  return (
+    isGradientHalfTyped(area) ||
+    areaList
+      .querySelector(`li[data-area-id="${area.id}"] [data-field="colour"]`)
+      ?.getAttribute('aria-invalid') === 'true'
+  );
+}
+
+/**
+ * Find the areas whose result is out of date. One with an invalid colour is
+ * marked at once. One that has changed is marked when no new result has come
+ * after `OUTDATED_DELAY_MS`, so a quick check does not make the result flash; a
+ * failed check drops the report at once.
+ */
+function updateOutdated({ waited = false } = {}) {
+  const changed = state.report
+    ? outdatedAreas({
+        areas: state.areas,
+        request: buildRequest(),
+        ids: state.reportIds,
+        checked: JSON.parse(state.reportRequest.json),
+        settings: state.report.settings,
+      })
+    : [];
+  const invalid = state.areas.filter(hasInvalidColour).map((area) => area.id);
+  const known = changed.filter((id) => waited || state.outdated.has(id));
+  state.outdated = new Set([...invalid, ...known]);
+  if (waited || known.length === changed.length) {
+    clearTimeout(outdatedTimer);
+    outdatedTimer = null;
+  } else {
+    outdatedTimer ??= setTimeout(() => {
+      outdatedTimer = null;
+      updateOutdated({ waited: true });
+      render();
+    }, OUTDATED_DELAY_MS);
+  }
 }
 
 function statusForArea(area) {
@@ -395,7 +465,7 @@ function statusForArea(area) {
  * confirmed. An area that was not measured outweighs one that was.
  */
 function reportForDisplay() {
-  if (state.report) {
+  if (state.report && state.areas.some((area) => reportIndexFor(area) >= 0)) {
     const statuses = state.areas.map((area) => {
       if (!canMeasure(area)) {
         return 'unverified';
@@ -422,6 +492,8 @@ function reportForDisplay() {
     }
     return {
       ...state.report,
+      // The warnings name areas, so they go when one of those has changed.
+      warnings: state.outdated.size > 0 ? [] : state.report.warnings,
       status,
       areas: statuses.map((value) => ({ status: value })),
     };
@@ -521,7 +593,6 @@ function openMostUrgent(ids) {
       state.selectedId !== selectedId ||
       state.rowClosed ||
       state.dragging ||
-      state.stale ||
       !state.report ||
       areaList.contains(active) ||
       areaBoxes.contains(active)
@@ -552,7 +623,7 @@ function currentStep() {
  */
 function announce(message, { immediate = false, onAnnounce = null } = {}) {
   lastUserActionAt = Date.now();
-  if (pendingEstimateAnnouncement !== null) {
+  if (pendingEstimateAnnouncement !== null || notRunUnsaid) {
     scheduleEstimateAnnouncement();
   }
   pendingAnnouncement = message;
@@ -606,12 +677,15 @@ function dropEstimateAnnouncement(name) {
   }
 }
 
+/** Said with the estimate when an automatic step leaves no result. */
+const NOT_RUN_SAID = 'Result: Not run. Waiting for a valid result.';
+
 function scheduleEstimateAnnouncement() {
   if (estimateAnnounceTimer !== null) {
     clearTimeout(estimateAnnounceTimer);
     estimateAnnounceTimer = null;
   }
-  if (pendingEstimateAnnouncement === null) {
+  if (pendingEstimateAnnouncement === null && !notRunUnsaid) {
     return;
   }
   const wait = Math.max(
@@ -620,7 +694,14 @@ function scheduleEstimateAnnouncement() {
   );
   estimateAnnounceTimer = setTimeout(() => {
     estimateAnnounceTimer = null;
-    const text = pendingEstimateAnnouncement;
+    // While a check is due or running, its result may still come.
+    const notRun = notRunUnsaid && analysisTimer === null && !analysisRunning;
+    const text = [pendingEstimateAnnouncement, notRun && NOT_RUN_SAID]
+      .filter(Boolean)
+      .join(' ');
+    if (notRun) {
+      notRunUnsaid = false;
+    }
     const after = pendingEstimateAfter;
     pendingEstimateAnnouncement = null;
     pendingEstimateAfter = null;
@@ -1428,8 +1509,8 @@ async function runEstimate(areaId, { explicit = false } = {}) {
         oneColour,
         ...(closes ? { gradient: null, gradientForm: null } : {}),
       });
+      scheduleAnalysis({ automatic: !explicit });
       render();
-      scheduleAnalysis();
     }
     const typedGradient =
       closes && Boolean(area.gradientForm.from || area.gradientForm.to);
@@ -1478,8 +1559,8 @@ async function runEstimate(areaId, { explicit = false } = {}) {
       colourCandidates: nextCandidates,
       thinText,
     });
+    scheduleAnalysis({ automatic: !explicit });
     render();
-    scheduleAnalysis();
   }
   const message = thinText
     ? `${name}: ${THIN_TEXT_NOTE}`
@@ -1778,13 +1859,14 @@ function renderNextFrame() {
 function render({ skipInput, skipBoxLabels = false } = {}) {
   cancelAnimationFrame(renderFrame);
   renderFrame = null;
+  updateOutdated();
   renderScene(interactiveCanvas, {
     image: state.image,
     areas: state.areas,
     selectedId: state.selectedId,
     preview: state.preview,
     statusForArea,
-    heatmapCanvas: state.heatmap ? heatmapCanvas : null,
+    heatmapCanvas: state.heatmap && state.outdated.size === 0 ? heatmapCanvas : null,
     showHeatmap: showHeatmapInput.checked,
     opacity: heatmapOpacityInput.valueAsNumber,
   });
@@ -1797,8 +1879,33 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
 
   const active = document.activeElement;
   const defaultSkip = areaList.contains(active) ? active : null;
+  const activeItem = defaultSkip?.closest('li');
+  const wasHeld = activeItem?.dataset.held;
+  const activeTop = active?.getBoundingClientRect().top;
   syncList(skipInput === undefined ? defaultSkip : skipInput);
+  if (activeItem?.isConnected && !active.isConnected) {
+    // The focused control was part of a result that has gone.
+    const row = activeItem.querySelector('.area-select');
+    row.focus();
+    measurementsFocus = row;
+    row.addEventListener(
+      'blur',
+      () => {
+        measurementsFocus = null;
+      },
+      { once: true },
+    );
+  }
+  // Back to the same section when the result returns, unless the user has moved.
+  if (measurementsFocus && measurementsFocus === document.activeElement) {
+    measurementsFocus
+      .closest('li')
+      .querySelector('.area-measurements > summary')
+      ?.focus();
+  }
 
+  const display = reportForDisplay();
+  setStatusVoice(display);
   renderOverall(
     {
       badge: statusBadge,
@@ -1807,15 +1914,16 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
       warningsHeading,
     },
     {
-      report: reportForDisplay(),
+      report: display,
       areaCount: state.areas.length,
-      stale: state.stale,
     },
   );
-  renderReportJson(reportJson, state.report);
+  if (activeItem?.isConnected && activeItem.dataset.held !== wasHeld && active.isConnected) {
+    // The overall result above can now take more or fewer lines.
+    window.scrollBy(0, active.getBoundingClientRect().top - activeTop);
+  }
+  renderReportJson(reportJson, state.outdated.size > 0 ? null : state.report);
 
-  resultsPanel.classList.toggle('stale', state.stale);
-  staleNote.hidden = !state.stale;
   const error = state.error ?? '';
   if (errorBox.textContent !== error) {
     errorBox.textContent = error;
@@ -1823,6 +1931,23 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
   // The element stays in the layout so showing or clearing a message never
   // shifts the canvas. CSS hides it visually while it is empty.
   errorBox.hidden = false;
+}
+
+/**
+ * Let the overall result announce its next change, or not. A result the user's
+ * own action loses is announced at once. One that an automatic step loses is
+ * kept for the estimate's delayed message, so it is not said over the user.
+ */
+function setStatusVoice(display) {
+  const automatic =
+    automaticCheck && state.areas.length > 0 && (!display || state.outdated.size > 0);
+  statusRegion.setAttribute('aria-live', automatic ? 'off' : 'polite');
+  if (display || state.areas.length === 0) {
+    notRunUnsaid = false;
+  } else if (automatic && statusBadge.dataset.status !== 'none') {
+    // Said when the check has ended, with the estimate that caused it.
+    notRunUnsaid = true;
+  }
 }
 
 function rebuildList() {
@@ -2297,6 +2422,49 @@ function renderColourInput(input, value) {
   }
 }
 
+/**
+ * When an area loses its result while one of its own controls has the focus,
+ * leave the room the result took, so the field being edited does not move. The
+ * room goes when there is a result again. Call the returned function after the
+ * result has been rendered.
+ */
+function holdPlace(item, { lost, result, figures }) {
+  const row = item.querySelector('.area-select');
+  const justLost = lost && item.dataset.hasResult === 'true';
+  item.dataset.hasResult = String(!lost);
+  if (!lost) {
+    delete item.dataset.held;
+    for (const room of [row, result, figures]) {
+      room.style.display = '';
+      room.style.minHeight = '';
+    }
+  }
+  if (!justLost || !item.contains(document.activeElement)) {
+    return () => {};
+  }
+  item.dataset.held = 'true';
+  // The ratio takes two lines in the row, and goes too.
+  row.style.minHeight = `${row.getBoundingClientRect().height}px`;
+  const top = (element) =>
+    element.getBoundingClientRect().top - item.getBoundingClientRect().top;
+  // What comes after each: the colour field, and the position fields.
+  const places = [
+    [result, item.querySelector('.area-controls')],
+    [figures, item.querySelector('.area-position')],
+  ].map(([room, next]) => ({ room, next, before: top(next) }));
+  return () => {
+    for (const { room, next, before } of places) {
+      if (before - top(next) < 1) {
+        continue;
+      }
+      // An empty one is not in the layout. Its gap counts once it is.
+      room.style.display = 'block';
+      const missing = Math.max(0, before - top(next));
+      room.style.minHeight = `${room.getBoundingClientRect().height + missing}px`;
+    }
+  };
+}
+
 function syncList(skipInput) {
   state.areas.forEach((area, index) => {
     const item = areaList.querySelector(`li[data-area-id="${area.id}"]`);
@@ -2447,8 +2615,14 @@ function syncList(skipInput) {
 
     const result = item.querySelector('[data-role="result"]');
     if (result) {
-      result.classList.toggle('stale', state.stale);
       const requestIndex = reportIndexFor(area);
+      const figures = item.querySelector('[data-role="figures"]');
+      const keepPlace = holdPlace(item, {
+        lost: requestIndex < 0 && canMeasure(area),
+        result,
+        figures,
+      });
+      const held = item.dataset.held === 'true';
       renderAreaRow(select, {
         report: requestIndex >= 0 ? state.report : null,
         index: requestIndex,
@@ -2461,16 +2635,17 @@ function syncList(skipInput) {
         index: requestIndex,
         area,
         areaNumber: index + 1,
+        held,
         confirm: item.querySelector('[data-role="colour-confirm"]'),
       });
-      const figures = item.querySelector('[data-role="figures"]');
-      figures.classList.toggle('stale', state.stale);
       renderAreaFigures(figures, {
         report: requestIndex >= 0 ? state.report : null,
         index: requestIndex,
         area,
         areaNumber: index + 1,
+        held,
       });
+      keepPlace();
     }
     // After the result, which can add a section of its own. Only when a section
     // first appears: `toggle` fires late, so restoring the state on every render
@@ -2756,10 +2931,15 @@ function runAfterCheck() {
   }
 }
 
-function scheduleAnalysis({ immediate = false } = {}) {
+/** `automatic` is true for a change the user did not ask for: an estimate. */
+function scheduleAnalysis({ immediate = false, automatic = false } = {}) {
   if (state.dragging || !state.image) {
     return;
   }
+  // A user action that is still waiting for its result counts for more.
+  automaticCheck =
+    automatic && (automaticCheck || (analysisTimer === null && !analysisRunning));
+  updateOutdated();
   if (analysisTimer !== null) {
     clearTimeout(analysisTimer);
   }
@@ -2768,6 +2948,9 @@ function scheduleAnalysis({ immediate = false } = {}) {
       analysisTimer = null;
       await runAnalysis();
       runAfterCheck();
+      if (notRunUnsaid) {
+        scheduleEstimateAnnouncement();
+      }
     },
     immediate ? 0 : ANALYSIS_DEBOUNCE_MS,
   );
@@ -2807,13 +2990,9 @@ async function runAnalysis() {
   }
   const request = buildRequest();
   if (request.areas.length === 0) {
-    state.report = null;
-    state.reportIds = [];
-    state.heatmap = false;
-    state.stale = false;
+    dropReport();
     state.error = null;
     state.lastRequest = null;
-    clearHeatmap();
     render();
     return;
   }
@@ -2883,8 +3062,8 @@ async function analyse(request) {
     state.report = report;
     state.onlyShareLimited = onlyShareLimited;
     state.reportIds = request.ids;
+    state.reportRequest = request;
     state.heatmap = true;
-    state.stale = false;
     // The per-area result carries the no-text-pixels message. The page-level
     // alert is reserved for genuine errors, so a no-text area no longer
     // writes to it and the canvas does not shift when the message appears.
@@ -2904,7 +3083,8 @@ async function analyse(request) {
       return;
     }
     state.error = friendlyError(messageOf(error));
-    state.stale = state.report !== null;
+    // The old results are for areas or settings that have changed since.
+    dropReport();
   }
   render();
 }
@@ -2955,10 +3135,15 @@ function handleAreaInput(event, commit) {
     }
     const colour = normaliseColour(target.value);
     if (!colour) {
-      target.setAttribute('aria-invalid', 'true');
+      // The result was for the old colour, so it is not shown beside this text.
+      // Leaving the field puts the old colour back, and its result.
       if (commit) {
-        render({ skipInput: null });
+        target.removeAttribute('aria-invalid');
+      } else {
+        target.setAttribute('aria-invalid', 'true');
       }
+      automaticCheck = false;
+      render({ skipInput: commit ? null : target });
       return;
     }
     target.removeAttribute('aria-invalid');
@@ -3096,17 +3281,13 @@ fileInput.addEventListener('change', async () => {
     state.selectedId = null;
     state.nextId = 1;
     state.preview = null;
-    state.report = null;
-    state.reportIds = [];
-    state.heatmap = false;
-    state.stale = false;
+    dropReport();
     state.error = null;
     state.lastRequest = null;
     state.palette = null;
     state.paletteError = null;
     state.searched = false;
     hideFindTextModel();
-    clearHeatmap();
     // The header controls are shown first, so the focus can move to them.
     document.body.classList.remove('no-image');
     imageStatus.classList.remove('visually-hidden');
@@ -3136,7 +3317,6 @@ fileInput.addEventListener('change', async () => {
       ? `Loaded ${state.image.width}x${state.image.height}`
       : 'No image loaded.';
     state.error = friendlyError(`Could not decode the image: ${messageOf(error)}`);
-    state.stale = state.report !== null;
     render();
   }
 });
@@ -3296,8 +3476,13 @@ for (const input of [
   maxFailingInput,
   maxTextShareInput,
 ]) {
-  input.addEventListener('input', () => scheduleAnalysis());
-  input.addEventListener('change', () => scheduleAnalysis());
+  for (const type of ['input', 'change']) {
+    input.addEventListener(type, () => {
+      scheduleAnalysis();
+      // A setting put back to what was checked makes the results right again.
+      render();
+    });
+  }
 }
 
 showHeatmapInput.addEventListener('change', () => render());

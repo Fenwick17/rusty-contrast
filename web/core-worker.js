@@ -19,6 +19,8 @@ let image = null;
 
 /** Read the pixels of a decoded image. They replace the previous image's. */
 function setImage(core, bitmap) {
+  // If this one cannot be read, nothing may be measured on the last one.
+  image = null;
   const { width, height } = bitmap;
   const context = new OffscreenCanvas(width, height).getContext('2d', {
     willReadFrequently: true,
@@ -111,9 +113,21 @@ const methods = {
       .boxes,
 };
 
+const NEEDS_IMAGE = new Set([
+  'dominantColours',
+  'estimateTextColour',
+  'estimateAreaColour',
+  'proposeAreas',
+  'analyseFlat',
+]);
+
 self.addEventListener('message', async ({ data: { id, method, args } }) => {
   try {
-    const result = methods[method](await ready, ...args);
+    const core = await ready;
+    if (image === null && NEEDS_IMAGE.has(method)) {
+      throw new Error('Could not read the image. Choose a PNG or JPEG file and try again.');
+    }
+    const result = methods[method](core, ...args);
     const buffers = [result, result?.heatmap]
       .filter(ArrayBuffer.isView)
       .map((view) => view.buffer);

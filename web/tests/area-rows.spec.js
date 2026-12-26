@@ -141,7 +141,7 @@ test('an error stays in view and does not move the field being edited', async ({
   await expect(page.getByRole('alert')).toContainText(/overlap/i);
   await expect(page.getByRole('alert')).toBeInViewport();
   const after = await field.boundingBox();
-  // The stale note in the result above may appear; the message must not add to it.
+  // The figures below the field go and the result above changes; the field stays.
   expect(Math.abs(after.y - before.y)).toBeLessThan(1);
 });
 

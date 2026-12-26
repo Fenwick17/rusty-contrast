@@ -12,6 +12,7 @@ import {
   gradientErrors,
   gradientPrompt,
   gradientSetWords,
+  isGradientHalfTyped,
   leaveGradient,
   loadedGradient,
   movedWithGradient,
@@ -250,4 +251,16 @@ test('the note says which part the letters show when it is not all of it', () =>
   assert.equal(note(undefined, undefined), null);
   assert.equal(partOfGradientNote({}), null);
   assert.equal(partOfGradientNote(undefined), null);
+});
+
+test('a colour in use is half typed until it is valid or left', () => {
+  assert.equal(isGradientHalfTyped(UNSET), false);
+  // Not in use yet, so the area's result is still for its one colour.
+  assert.equal(isGradientHalfTyped(editGradient(openGradient(UNSET), 'from', '#12')), false);
+  let area = openGradient(UNSET);
+  area = applyGradient(editGradient(editGradient(area, 'from', '#000000'), 'to', '#646464'));
+  assert.equal(isGradientHalfTyped(area), false);
+  area = editGradient(area, 'to', '#64');
+  assert.equal(isGradientHalfTyped(area), true);
+  assert.equal(isGradientHalfTyped(editGradient(area, 'to', '#646464')), false);
 });

@@ -648,6 +648,41 @@ export function requestArea(area) {
   };
 }
 
+/** The settings a result depends on, as named in the request. */
+const RESULT_SETTINGS = [
+  'threshold',
+  'text_tolerance',
+  'edge_radius',
+  'max_failing_pct',
+  'max_text_share',
+];
+
+/**
+ * The ids of the areas whose result in the report is out of date: the area or
+ * a setting has changed since. `checked` is the request the report answers, with
+ * its area ids in `ids`, and `request` is what would be asked now. A setting that is
+ * left out means the core's default, which `settings` (the report's) gives.
+ */
+export function outdatedAreas({ areas, request, ids, checked, settings }) {
+  const setting = (from, key) => from[key] ?? settings?.[key];
+  const sameSettings = RESULT_SETTINGS.every(
+    (key) => setting(request, key) === setting(checked, key),
+  );
+  return areas
+    .filter((area) => {
+      const at = ids.indexOf(area.id);
+      return (
+        at >= 0 &&
+        canMeasure(area) &&
+        !(
+          sameSettings &&
+          JSON.stringify(requestArea(area)) === JSON.stringify(checked.areas[at])
+        )
+      );
+    })
+    .map((area) => area.id);
+}
+
 /**
  * True when an area has no colour but a low-confidence estimate offered
  * possible colours to choose from.

@@ -38,6 +38,8 @@ const STATUS_TEXT = {
 
 const KNOWN_STATUSES = new Set(['pass', 'fail', 'unverified', 'unconfirmed']);
 
+const NO_RESULT = 'No result yet.';
+
 function badgeStatus(status) {
   return KNOWN_STATUSES.has(status) ? status : 'none';
 }
@@ -122,7 +124,7 @@ function warningList(warnings) {
 /**
  * Render the overall status badge, summary and warnings.
  */
-export function renderOverall(elements, { report, areaCount, stale }) {
+export function renderOverall(elements, { report, areaCount }) {
   const { badge, summary, warnings, warningsHeading } = elements;
   if (report) {
     // The page's report says "unconfirmed" for a measured result the core
@@ -136,15 +138,7 @@ export function renderOverall(elements, { report, areaCount, stale }) {
     const text =
       `${report.areas.length} area${report.areas.length === 1 ? '' : 's'}: ` +
       `${counts.pass} pass, ${counts.fail} fail, ${counts.unconfirmed} can’t confirm${unmeasured}.`;
-    const staleText = stale ? ' Showing the last valid result.' : '';
-    if (summary.textContent !== text + staleText) {
-      // Sighted users get the stale note under the list. Showing it here too
-      // would wrap this line and move the field being edited.
-      const note = document.createElement('span');
-      note.className = 'visually-hidden';
-      note.textContent = staleText;
-      summary.replaceChildren(text, note);
-    }
+    setText(summary, text);
   } else {
     setBadge(badge, 'none');
     setText(
@@ -445,11 +439,12 @@ function isRendered(container, inputs) {
 /**
  * Render what the result means, above the area's fields. The status itself is in
  * the row, so it is not repeated here. `confirm` is the place beside the colour
- * for "Confirm this colour".
+ * for "Confirm this colour". `held` is true when the room of a lost result is
+ * kept: then `renderAreaFigures` says there is none, below the field in use.
  */
 export function renderAreaResult(
   container,
-  { report, index, area, areaNumber, confirm },
+  { report, index, area, areaNumber, confirm, held = false },
 ) {
   const number = areaNumber ?? index + 1;
   const areaResult = report?.areas?.[index];
@@ -458,6 +453,7 @@ export function renderAreaResult(
     index,
     number,
     canMeasure(area),
+    held,
     gradientPrompt(area, number),
     canSwapGradient(area, report?.areas?.[index]),
     hasColourSuggestions(area),
@@ -482,7 +478,7 @@ export function renderAreaResult(
     return;
   }
   if (!areaResult) {
-    reconcileChildren(container, [textNode('area-empty', 'No result yet.')]);
+    reconcileChildren(container, held ? [] : [textNode('area-empty', NO_RESULT)]);
     return;
   }
   if (areaResult.reason === 'no_text_pixels') {
@@ -567,7 +563,10 @@ function confirmControls(container, areaResult, area, number) {
  * Render one area's numbers, their notes and warnings, and the closed
  * "Measurement details" section. Empty when nothing was measured.
  */
-export function renderAreaFigures(container, { report, index, area, areaNumber }) {
+export function renderAreaFigures(
+  container,
+  { report, index, area, areaNumber, held = false },
+) {
   const areaResult = report?.areas?.[index];
   const measured = canMeasure(area) && hasNumbers(areaResult);
   const inputs = [
@@ -575,6 +574,7 @@ export function renderAreaFigures(container, { report, index, area, areaNumber }
     index,
     areaNumber,
     measured,
+    held,
     area.colourEstimated,
     area.oneColour,
     area.outlined,
@@ -584,7 +584,7 @@ export function renderAreaFigures(container, { report, index, area, areaNumber }
     return;
   }
   if (!measured) {
-    reconcileChildren(container, []);
+    reconcileChildren(container, held ? [textNode('area-empty', NO_RESULT)] : []);
     return;
   }
 
