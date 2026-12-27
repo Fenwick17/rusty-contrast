@@ -187,6 +187,8 @@ checked by the implementation, **M** = left for the manual audit.
   box-shadow. In forced-colors mode both are replaced by the system `Highlight`
   colour. The focusable area boxes use the same ring; they sit above the canvas
   and are not clipped by the stage.
+  Checkboxes share a smaller ring in the same two tones (2px black, 1px from the
+  box, 5px white halo).
 - **Focusable area boxes** (`web/main.js`): one absolutely positioned element
   per area, matching the drawn rectangle. Only the selected area's box has
   `tabindex="0"`; the others are `-1` and are reached by selecting them in the
