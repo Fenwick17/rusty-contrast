@@ -400,6 +400,7 @@
         accent-color: var(--focus);
         height: 1.5rem;
         margin: 0;
+        min-height: 1.5rem;
         width: 1.5rem;
       }
 
@@ -460,6 +461,16 @@
         outline: 3px solid #000000;
         outline-offset: 2px;
         box-shadow: 0 0 0 6px #ffffff;
+      }
+
+      /* The same two tones, closer to the box. Each tone stays 2px wide where
+         it has to stand out: black on a light page, white on a dark one.
+         Chromium ignores the radius on a native checkbox. */
+      input[type="checkbox"]:is(:focus-visible, :focus) {
+        border-radius: 0.25rem;
+        box-shadow: 0 0 0 5px #ffffff;
+        outline: 2px solid #000000;
+        outline-offset: 1px;
       }
 
       .badge {
@@ -1455,6 +1466,12 @@
         :focus {
           box-shadow: none;
           outline: 2px solid Highlight;
+        }
+
+        input[type="checkbox"]:is(:focus-visible, :focus) {
+          box-shadow: none;
+          outline: 2px solid Highlight;
+          outline-offset: 2px;
         }
 
         .badge,
