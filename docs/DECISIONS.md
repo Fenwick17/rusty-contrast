@@ -564,14 +564,13 @@ Adam's decision, page only: an area with no current result says why, in one shor
 - **The alert never shows the core's raw text** for a text tolerance or edge radius that is out of range. It says the same as the areas, and the raw text goes to the console.
 - **Announcements.** The error alert says what stops the whole check at once, so the delayed message after an automatic estimate does not repeat it. Nothing is announced while a colour is typed. When the field is left, an invalid colour is said once, with what the field went back to, and so is the overall result if it changed.
 
-## "Make the box larger" (2026-12-26)
+## "Make the box larger": removed 2026-12-28
 
-Adam's decision, page only: where the page tells the user to make a box larger, one button does it. No verdict and no advice text changed.
+Adam's decision, page only: the button added on 2026-12-26 (PR 150) is gone. No verdict and no advice text changed.
 
-- **Where.** Only with the text-share limit advice and with "this area has no background left to compare with. Draw it larger."
-- **How much.** A quarter of the letter height on each side, the amount in the advice. It comes from the "grown" box of the drawn sets (`docs/TEXT-SHARE-LIMIT-DIAGNOSIS.md`, section 3). The core gives no letter height here, so the height of the box stands for it, rounded to whole pixels and at least 1. A box round several lines therefore grows by more than the advice says.
-- **When it does not grow.** It never makes an overlap, also not with an area that has no colour. An upright box stops at the edges of the image. A turned one keeps its angle and centre, and does not grow if any of it would be outside. The reason is announced and shown beside the button until an area changes.
-- **Afterwards** everything is as after any change of the box: a new check, and a new estimate that never replaces a typed colour. A second press before that check has ended does nothing.
+- It grew the box evenly on every side, so on stacked lines it reached into the next line.
+- On a turned box it moved the box off the text (seen in a screenshot).
+- Dragging a handle, or the fields under "Position, size and angle", does the job with more control.
 
 ## Font and type scale (2026-12-26)
 

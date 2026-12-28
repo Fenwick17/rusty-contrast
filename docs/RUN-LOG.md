@@ -422,3 +422,17 @@ Reasons to go past the defaults of the task:
    place for a second click. This replaces "The first still covers the image" in `docs/DECISIONS.md`.
 2. A search that ends must leave the focus and the selected area alone while the user is on a box, because the focus is
    now there after a click.
+
+## 2026-12-28: "Make the box larger" removed, and blank gaps in the area card (report only)
+
+Branch `remove-make-box-larger`, page only. The button of PR 150 is gone; the reasons are in `docs/DECISIONS.md`.
+
+**The gaps are reproduced, and not fixed here.** `photo-contrast-4.jpg`, one area turned by 1 and 5 degrees, a check held back by 1.5 to 2.5 s.
+
+- **Cause:** `holdPlace` in `web/main.js`. When an area loses its result while one of its own controls has the focus, the card keeps the old
+  height as `min-height`, so the field in use does not move. A drag on the image leaves the focus in the card, so it does this too.
+- **Above "Text colour":** the empty result keeps the height of the old sentence, 86 px (47 px after a FAIL).
+- **Above "Position, size and angle":** the figures keep 102 px for one line, "No result yet." When there were no figures, that line adds 40 px.
+- **Not a layout shift there:** after a FAIL nothing in the card moved. The shifts measured, 0.013 to 0.023 each way, come mostly from the
+  overall result above the list, which loses and regains lines. With the focus on the box in the image no room is kept: "Text colour" moves up 57 px and back.
+- A turned box is not needed for it. The room shows only while a check takes more than 500 ms, and goes when the result returns.

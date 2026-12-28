@@ -169,8 +169,7 @@ How bad a mistake is, worst first:
    outlined offers "Confirm this colour", which makes it a typed colour. Ratios are cut down to two
    decimals, never rounded up. A typed colour over 40% of its box says why it is "CAN'T CONFIRM".
    Every measured result the core marks `unverified` reads "CAN'T CONFIRM"; UNVERIFIED is only for
-   an area with no colour or no result yet. "Make the box larger" does what the two "larger box" texts
-   ask for (`docs/DECISIONS.md` "Make the box larger"). A small FAIL of very thin typed text keeps its verdict
+   an area with no colour or no result yet. A small FAIL of very thin typed text keeps its verdict
    and gets a note to check by eye (`thin_text_fail`). "Worst single pixel" (`worst_ratio`) does
    not decide the result; the page never measures its own overlay (`docs/OVERLAY-MEASURE-CHECK.md`).
 
