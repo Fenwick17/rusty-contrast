@@ -70,8 +70,9 @@ test('no text found is never worded as a pass', () => {
   );
 });
 
-test('the first area covers the whole image', () => {
-  assert.deepEqual(freeRect([], 400, 200), box(0, 0, 400, 200));
+test('the first area is a small box, so it can be moved', () => {
+  // 30% by 15% of 400x200.
+  assert.deepEqual(freeRect([], 400, 200), box(0, 0, 120, 30));
 });
 
 test('a later area takes free space', () => {
@@ -92,11 +93,8 @@ test('a later area shrinks to fit a narrow gap', () => {
   );
 });
 
-test('with no free space the new area covers the image', () => {
-  assert.deepEqual(
-    freeRect([box(0, 0, 400, 200)], 400, 200),
-    box(0, 0, 400, 200),
-  );
+test('with no free space there is no place for a new area', () => {
+  assert.equal(freeRect([box(0, 0, 400, 200)], 400, 200), null);
 });
 
 test('an area with a gradient is measured, so its overlap counts', () => {

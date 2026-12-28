@@ -194,6 +194,8 @@ test('a new offer for a moved box is not announced and keeps focus', async ({ pa
   await setStubEstimate(page, high(FIRST, [FIRST, '#0000ff']));
   const box = page.locator('.area-box').first();
   await box.focus();
+  // The first estimate is said two seconds after the area was added.
+  await expect(page.locator('#area-announcements')).toHaveText(/text colour estimated/);
   await recordAnnouncements(page);
   await page.keyboard.press('ArrowRight');
   await expect(offer(item, '#0000ff')).toBeVisible();

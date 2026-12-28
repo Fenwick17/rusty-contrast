@@ -61,7 +61,7 @@ async function thinFail(page) {
   await page.goto('/');
   await page.setInputFiles('#file', await thinGradient(page));
   await expect(page.locator('#image-status')).toContainText('Loaded 140x60');
-  await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add area' }).first()).toBeEnabled();
   const item = await addArea(page);
   await setAreaFields(item, BOX);
   await expect(item.locator('.area-select .badge')).toContainText('Fail');

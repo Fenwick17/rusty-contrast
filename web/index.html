@@ -761,6 +761,8 @@
       .area-box {
         pointer-events: none;
         position: absolute;
+        /* Room for the focus ring and the handles when it is scrolled into view. */
+        scroll-margin: 1.5rem;
       }
 
       /* A turned box turns about its centre and can reach past the image, so
@@ -1410,6 +1412,11 @@
         margin: 0;
       }
 
+      .missing-text .no-room {
+        flex-basis: 100%;
+        font-weight: 600;
+      }
+
       pre {
         font-family: var(--font-code);
         font-size: var(--text-xs);
@@ -1556,9 +1563,19 @@
           <button id="find-text" class="primary" type="button" disabled>
             Find text
           </button>
-          <button id="add-area" class="quiet" type="button" disabled>
+          <button
+            id="add-area"
+            class="quiet"
+            type="button"
+            aria-describedby="add-area-help"
+            disabled
+          >
             Add area
           </button>
+          <!-- Describes both "Add area" buttons, so they are known as one action. -->
+          <p id="add-area-help" hidden>
+            Adds a box to the image for you to move over the text.
+          </p>
           <!-- A disclosure, not an ARIA menu: it holds a file input and help. -->
           <div id="more-actions" class="more-actions">
             <button
@@ -1694,10 +1711,15 @@
           </figure>
           <div id="missing-text" class="missing-text" hidden>
             <p>
-              Check the boxes. Add any text that was missed. Delete any box that
-              is not text, or it will count in the result.
+              Check the boxes. If text was missed, add an area and move it over
+              the text. Delete any box that is not text, or it will count in the
+              result.
             </p>
-            <button id="add-missing-text" type="button">Add missing text</button>
+            <button id="add-area-prompt" type="button" aria-describedby="add-area-help">
+              Add area
+            </button>
+            <!-- Not a live region: a click on either button announces it. -->
+            <p id="no-room" class="no-room" hidden></p>
           </div>
           <!-- Describes each area box. It is outside "Help and notes" because the browser
                does not read a description from a closed section. -->
@@ -1757,12 +1779,12 @@
               </select>
             </div>
             <ul class="help">
-              <li>Drag on the image to draw an area, or use the Add area button.</li>
+              <li>Drag on the image to draw an area, or use an Add area button. The new box is then focused, ready to move.</li>
               <li>Select an area in the list or focus its box on the image. The arrow keys or Ctrl plus an arrow key move it by the step size.</li>
               <li>Shift plus an arrow key resizes from the top-left corner: Right and Down grow the width and height, Left and Up shrink them.</li>
               <li>Shift+Alt plus an arrow key resizes from the bottom-right corner.</li>
               <li>[ turns the focused area 1 degree anticlockwise and ] 1 degree clockwise; with Shift they turn it by 15 degrees. The Angle field under Position, size and angle does the same without the keys.</li>
-              <li>Delete or Backspace removes the focused area and moves focus to the Add area button.</li>
+              <li>Delete or Backspace removes the focused area and moves focus to the Add area button at the top of the page.</li>
               <li>The number inputs edit the same position and size without dragging.</li>
               <li>Estimate colour again fills the colour from the image. It replaces a colour you typed.</li>
             </ul>

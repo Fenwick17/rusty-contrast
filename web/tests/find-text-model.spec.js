@@ -401,9 +401,9 @@ test.describe('the find flow with a stubbed detector', () => {
     await expect(page.locator('#missing-text')).toBeHidden();
     await findText(page);
     await expect(page.locator('#missing-text')).toContainText(
-      'Add any text that was missed.',
+      'If text was missed, add an area and move it over the text.',
     );
-    await page.getByRole('button', { name: 'Add missing text' }).click();
+    await page.locator('#add-area-prompt').click();
     await expect(page.locator('#area-list > li')).toHaveCount(2);
     await expect(areaItem(page, 1).locator('.area-body')).toBeVisible();
     // A new area is 120x30 here. The top left corner is free: the line starts
@@ -422,12 +422,12 @@ test.describe('the find flow with a stubbed detector', () => {
   test('after a search the page says a box may not be text', async ({ page }) => {
     await useStubDetector(page, { status: 'ready', mode: 'boxes' });
     await loadImage(page, photoFixturePath, '400x200');
-    const prompt = page.locator('#missing-text p');
+    const prompt = page.locator('#missing-text p').first();
     await expect(prompt).toBeHidden();
     await findText(page);
     await expect(prompt).toBeVisible();
     await expect(prompt).toHaveText(
-      'Check the boxes. Add any text that was missed. Delete any box that is not text, or it will count in the result.',
+      'Check the boxes. If text was missed, add an area and move it over the text. Delete any box that is not text, or it will count in the result.',
       { useInnerText: true },
     );
     // It stays while a box is left.
@@ -448,7 +448,7 @@ test.describe('the find flow with a stubbed detector', () => {
     await loadImage(page, photoFixturePath, '400x200');
     await findText(page);
     await expect(page.locator('#result-heading')).toBeFocused();
-    const addButton = page.getByRole('button', { name: 'Add area', exact: true });
+    const addButton = page.getByRole('button', { name: 'Add area', exact: true }).first();
     for (const left of [1, 0]) {
       await expect(page.locator('#missing-text')).toBeVisible();
       await page.locator('#area-boxes [tabindex="0"]').focus();

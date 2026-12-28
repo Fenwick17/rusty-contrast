@@ -59,7 +59,7 @@ export async function loadFixture(page) {
   await page.setInputFiles('#file', fixturePath);
   await expect(page.locator('#image-status')).toContainText('Loaded 400x200');
   // The button only enables once both the image and the WASM module are ready.
-  await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add area' }).first()).toBeEnabled();
 }
 
 /** Open a section under "Help and notes" the way a user does, if it is not open yet. */
@@ -138,7 +138,7 @@ export function areaItem(page, index = 0) {
 
 export async function addArea(page) {
   const before = await page.locator('#area-list > li').count();
-  await page.getByRole('button', { name: 'Add area' }).click();
+  await page.getByRole('button', { name: 'Add area' }).first().click();
   await expect(page.locator('#area-list > li')).toHaveCount(before + 1);
   const item = areaItem(page, before);
   await openArea(item);

@@ -225,9 +225,13 @@ const SHARE_REASON =
   'This colour covers 56.25% of the box (at most 40% may be covered), so it may be the background, not the text. ' +
   'Draw the box larger, by about a quarter of the letter height on each side, or check the colour.';
 
-async function addOverShareArea(page) {
+async function addOverShareArea(page, { withUnset = false } = {}) {
   await loadImage(page, path.join(repoRoot, SHARE_FIXTURE), '400x200');
   const item = await addArea(page);
+  if (withUnset) {
+    // Before the first covers the image, which leaves no place for another.
+    await addArea(page);
+  }
   await setAreaFields(item, SHARE_BOX);
   await expect(item.locator('.area-select .badge')).toContainText('Can’t confirm');
   return item;
@@ -277,8 +281,8 @@ test('an area with no colour stays UNVERIFIED beside one that cannot be confirme
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  const item = await addOverShareArea(page);
-  const unset = await addArea(page);
+  const item = await addOverShareArea(page, { withUnset: true });
+  const unset = areaItem(page, 1);
   await expect(unset.locator('.area-select .badge')).toContainText('Unverified');
   await expect(item.locator('.area-select .badge')).toContainText('Can’t confirm');
   // An area that was not measured outweighs one that was.

@@ -35,9 +35,9 @@ test('flat mode matches the CLI for the parity fixture', async ({ page }) => {
   await page.goto('/');
   await page.setInputFiles('#file', fixturePath);
   await expect(page.locator('#image-status')).toContainText('Loaded 400x200');
-  await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add area' }).first()).toBeEnabled();
 
-  await page.getByRole('button', { name: 'Add area' }).click();
+  await page.getByRole('button', { name: 'Add area' }).first().click();
 
   // Left area: white on navy passes at 11.50:1.
   await setArea(page, {
@@ -89,7 +89,7 @@ test('flat mode matches the CLI for the parity fixture', async ({ page }) => {
   // not a panic, and must not keep the last result on screen. The new
   // full-image area needs a colour to join the analysis request, where the
   // overlap is detected.
-  await page.getByRole('button', { name: 'Add area' }).click();
+  await page.getByRole('button', { name: 'Add area' }).first().click();
   await setArea(
     page,
     { x: 0, y: 0, width: 400, height: 200, colour: '#ffffff' },
@@ -106,17 +106,17 @@ test('a no-text area is unverified in the page and an error in the CLI', async (
   await page.goto('/');
   await page.setInputFiles('#file', fixturePath);
   await expect(page.locator('#image-status')).toContainText('Loaded 400x200');
-  await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add area' }).first()).toBeEnabled();
 
   // Area 1: a colour that appears nowhere in the left half.
-  await page.getByRole('button', { name: 'Add area' }).click();
+  await page.getByRole('button', { name: 'Add area' }).first().click();
   await setArea(
     page,
     { x: 0, y: 0, width: 200, height: 200, colour: '#ff0000' },
     0,
   );
   // Area 2: the right half, white on pale, which fails.
-  await page.getByRole('button', { name: 'Add area' }).click();
+  await page.getByRole('button', { name: 'Add area' }).first().click();
   await setArea(
     page,
     { x: 200, y: 0, width: 200, height: 200, colour: '#ffffff' },

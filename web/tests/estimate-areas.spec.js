@@ -609,7 +609,7 @@ test('an estimate finishing keeps focus on the Add area button', async ({
   const { areaB } = await prepareFocusScenario(page);
   await expectFocusSurvivesEstimate(
     page,
-    page.getByRole('button', { name: 'Add area' }),
+    page.getByRole('button', { name: 'Add area' }).first(),
     areaB,
   );
 });

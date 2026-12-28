@@ -62,7 +62,7 @@ test('a visit without an image does not download the WASM module', async ({
   expect(requests.filter((url) => /\.(wasm|onnx)$/.test(url))).toEqual([]);
 
   await page.setInputFiles('#file', fixturePath);
-  await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add area' }).first()).toBeEnabled();
   expect(requests.filter((url) => url.endsWith('.wasm'))).toHaveLength(1);
 });
 
@@ -150,14 +150,14 @@ test('a failed WASM download is reported, and opening the file picker tries agai
   await page.goto('/');
   await page.setInputFiles('#file', fixturePath);
   await expect(page.locator('#error')).toContainText('Could not load');
-  await expect(page.getByRole('button', { name: 'Add area' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Add area' }).first()).toBeDisabled();
 
   await page.unroute('**/*.wasm');
   // Cancelling the picker must leave the image that is already there usable.
   const chooser = page.waitForEvent('filechooser');
   await page.locator('#file').click();
   await chooser;
-  await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add area' }).first()).toBeEnabled();
   await expect(page.locator('#error')).toBeEmpty();
   const item = await addArea(page);
   await item.locator('[data-field="colour"]').fill('#ffffff');
