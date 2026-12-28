@@ -393,3 +393,32 @@ Stopped after round 1 as agreed. Nothing was tuned.
 2026-12-26, branch `gradient-word-diagnosis`: stopped before any measurement (`docs/GRADIENT-WORD-DIAGNOSIS.md`). The docs give only totals for the 11 wrong FAILs of the gradient fix, round 1, not a list, and no evaluation flag reports which letters were found in a typed gradient. Two decisions wait for Adam. No long step was run.
 2026-12-26, branch `gradient-word-diagnosis`: finished after Adam's two answers (`docs/GRADIENT-WORD-DIAGNOSIS.md`). All 11 have one cause: the end of the typed gradient is searched for no further than half a box past the box, and the real end is further away. Readings taken: the last commit of PR 130 has the code reverted, so d673306 was read; the other fading `word` boxes of the same set were printed too, for comparison. No step took over 20 seconds, so the 20-minute guard was never near. The scratch worktree is deleted.
 2026-12-26, branch `gradient-limit-costing`: counted what CAN'T CONFIRM at the gradient search limit would cost (`docs/GRADIENT-LIMIT-COSTING.md`). It removes all 42 wrong FAILs (and all 11 of round 1), and loses 13 of 1,909 right FAILs and 163 of 1,949 right PASSes. The 20-minute guard was set on every run and never reached: the longest took 3 min 36 s, on 2 of 16 cores, and no run used all cores. The scratch worktree is deleted.
+
+## 2026-12-28: "Add area" and "Add missing text" (report before the change)
+
+Branch `ui-add-area-buttons`, page only. Measured in headless Chromium on the 400x200 fixtures, with a stub in place of
+the model. Both buttons run the same function, so every answer is the same for both unless it says otherwise.
+
+- **Name and description.** "Add area" and "Add missing text". Neither has a description.
+- **Where the box lands.** With no areas: the whole image (0,0 400x200). Otherwise the first free place from the top left,
+  30% of the width by 15% of the height (120x30), then smaller sizes down to 5%.
+- **Selected and open.** Yes, the new area is selected and its card is open.
+- **Scrolled into view.** No. At 320 px wide the prompt button leaves the new box above the window.
+- **Focus.** Stays on the button. **Announced:** nothing. About a second later the estimate may say
+  "Area 1: could not estimate the text colour. Set it yourself.", which is the first sign of a new area.
+- **No free space.** A box over the whole image is added on top of the others, with no message.
+- **Several clicks.** After a search: 0,0 then 120,0, no overlap. Before a search: every click adds another box over the
+  whole image, so all of them overlap, and nothing says so until two of them have a colour.
+- **Before any search.** Only "Add area" shows. The prompt box shows after a search or while there are areas.
+- **While a search runs.** The area is added. When the search ends, focus moves to the Result heading or to "Find text",
+  and another area can be selected, even if the user is moving the new box. After a click before the search, every found
+  line overlaps the whole-image box, so none is added.
+- **Keyboard only.** Works after finding the box: one Shift+Tab from the prompt button, more tabs from the header. Arrow
+  keys then move it and Shift with them resizes it. A whole-image box cannot move until it is made smaller.
+
+Reasons to go past the defaults of the task:
+
+1. The first area must be a small box too. A box over the whole image cannot be moved with the arrow keys, and leaves no
+   place for a second click. This replaces "The first still covers the image" in `docs/DECISIONS.md`.
+2. A search that ends must leave the focus and the selected area alone while the user is on a box, because the focus is
+   now there after a click.
