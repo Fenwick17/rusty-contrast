@@ -129,7 +129,7 @@ jobs:
         # and take minutes without it. Timeouts (3) count as caught.
         run: |
           code=0
-          cargo mutants -p contrasty-cli -p contrasty-wasm -p contrasty-xtask -j 2 \
+          cargo mutants -p contrasty-cli -p contrasty-heic -p contrasty-wasm -p contrasty-xtask -j 2 \
             --minimum-test-timeout 20 \
             --shard ${{ matrix.shard }} --sharding round-robin \
             -- --tests || code=$?

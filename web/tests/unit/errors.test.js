@@ -80,12 +80,25 @@ test('setting errors use the page labels, not only the CLI flags', () => {
 test('image and module failures say what to do', () => {
   assert.equal(
     friendlyError('Could not decode the image: The source image could not be decoded.'),
-    'Could not decode the image. Choose a PNG or JPEG file and try again.',
+    'Could not decode the image. Choose a PNG, JPEG, WebP or HEIC file and try again.',
   );
   assert.equal(
     friendlyError('Could not load the WASM module: fetch failed'),
     'The analysis module could not load. Reload the page; if it keeps failing, ' +
       'check that the WASM build is being served.',
+  );
+});
+
+test('a HEIC photo that cannot be opened says why', () => {
+  assert.equal(
+    friendlyError('Could not decode the image: could not load the HEIC reader'),
+    'The part of this page that opens HEIC photos could not load. Check your ' +
+      'connection, then choose the photo again.',
+  );
+  assert.equal(
+    friendlyError('Could not decode the image: the photo is larger than 100 megapixels'),
+    'This photo is too large to open. A HEIC photo can have up to 100 megapixels. ' +
+      'Choose a smaller one.',
   );
 });
 

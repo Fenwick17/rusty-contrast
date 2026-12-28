@@ -702,6 +702,18 @@ Method, experiment and results: "Letters hidden by their own colour" in `docs/DE
 - **No header rules.** Netlify compresses `.wasm` with brotli; this was seen on another site with a file of 16 MB after compression. Its default caching asks for a fresh copy each time, which is right because file names do not change between versions.
 - **Cost.** The Free plan has a hard monthly limit of 300 credits and cannot bill more. A production deploy uses 15 and 1 GB of traffic uses 20; deploy previews are free. When the credits run out, every site in the account is paused until the next month. Builds are skipped when nothing the site is made from changed.
 
+## Image formats (2026-12-28)
+
+- **The page opens PNG, JPEG, WebP and HEIC.** The browser decodes the first three. The CLI, a test tool, still reads PNG and JPEG only.
+- **HEIC has its own reader.** Only Safari can open HEIC. `crates/contrasty-heic` wraps `heic-rs` 0.2.0 (MIT OR Apache-2.0, <https://github.com/tbraun96/heic-rs>), with its default features off, so it brings no other crate. It is used in every browser, Safari too, so one photo gives one result everywhere.
+- **Why this one.** The usual decoder, libheif, is LGPL, and so are the npm packages built on it, whatever licence they state. `heic-rs` says it was written from the published standard with no copyleft code read, and it forbids `unsafe`. `heic-decoder` was ruled out because its comments say parts were checked against libde265 (LGPL).
+- **Patents.** A copyright licence does not cover HEVC patents, and `heic-rs` says it grants none. This matters if the tool is ever sold.
+- **Checked against libheif.** Lossless files are identical. With full colour detail (4:4:4) no channel differs by more than 1. With reduced colour detail (4:2:0, as phones store) brightness differs by less than 1, and colours at sharp edges differ more, because the two smooth them differently.
+- **Downloaded only when needed.** It is a second WASM module, 235 KB (74 KB with brotli), fetched from this site the first time a HEIC photo is chosen. It runs in a worker that ends with the photo, or when another image is chosen. A 12 megapixel photo took about 0.7 s on Adam's computer. The page says "Opening the HEIC photo…".
+- **Known by content, not name,** because many systems give a HEIC file no type.
+- **Colour profiles are not applied,** as for the other formats. iPhone photos are usually Display P3, so their strong colours are read as slightly duller than they look.
+- **Limit.** A HEIC photo can have up to 100 megapixels.
+
 ## Rotated areas: the areas file and the CLI (2026-12-15)
 
 Design: `docs/ROTATION-DESIGN.md` sections 1 and 6 (slice 2). The core and WASM request already

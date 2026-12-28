@@ -22,11 +22,13 @@ tests/
   fixtures/
     generated/               small PNGs and one JPEG written by the generator
     real/                    real-world images you add by hand
+    formats/                 one picture as WebP and HEIC, made by other tools
 crates/contrasty-cli/
   examples/gen_fixtures.rs   deterministic fixture generator
   examples/visual_check.rs   HTML contact sheet
   tests/manifest.rs          the runner
   tests/common/manifest.rs   shared manifest loading and checking
+crates/contrasty-heic/      HEIC reader for the page (its own WASM module)
 crates/contrasty-wasm/      wasm-bindgen wrapper around core
 crates/contrasty-xtask/     cargo web / web-test / mutate / check-fast helper
 web/                         browser page, static server, Node unit tests, Playwright tests
@@ -282,8 +284,8 @@ redirect it to a file and read the file afterwards.
 
 The browser page runs the same core analysis as the CLI. It is plain HTML and
 ES modules; there is no framework and no bundler. `wasm-pack --target web`
-writes the JavaScript glue and the `.wasm` file into `web/pkg/`, which is
-gitignored.
+writes the JavaScript glue and the `.wasm` file into `web/pkg/`, and those of the
+HEIC reader into `web/pkg-heic/`. Both are gitignored.
 
 ### Prerequisites
 

@@ -32,6 +32,7 @@
     <link rel="modulepreload" href="./explain.js" />
     <link rel="modulepreload" href="./find-text.js" />
     <link rel="modulepreload" href="./gradient.js" />
+    <link rel="modulepreload" href="./image-file.js" />
     <link rel="modulepreload" href="./more-menu.js" />
     <link rel="modulepreload" href="./results.js" />
     <style>
@@ -1550,7 +1551,7 @@
         <div class="header-actions">
           <div class="button quiet file-button">
             <label for="file">Change image</label>
-            <input id="file" type="file" accept="image/png,image/jpeg" />
+            <input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif" />
           </div>
           <button id="find-text" class="primary" type="button" disabled>
             Find text
@@ -1672,7 +1673,7 @@
             <button id="choose-image" class="primary" type="button">
               Choose an image
             </button>
-            <p class="help">PNG or JPEG.</p>
+            <p id="formats" class="help">PNG, JPEG, WebP or HEIC.</p>
           </div>
           <figure id="preview-figure" hidden>
             <div id="stage">

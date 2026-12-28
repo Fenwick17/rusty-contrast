@@ -45,9 +45,10 @@ const MUTANT_TEST_TIMEOUT_SECONDS: &str = "20";
 const MEMORY_PER_MUTANT_JOB_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// The crates in the workspace, in the order used for a workspace-wide check.
-const WORKSPACE_CRATES: [&str; 4] = [
+const WORKSPACE_CRATES: [&str; 5] = [
     "contrasty-cli",
     "contrasty-core",
+    "contrasty-heic",
     "contrasty-wasm",
     "contrasty-xtask",
 ];
@@ -102,12 +103,20 @@ const ONNXRUNTIME_LICENCE: (&str, &str) = (
     "vendor/onnxruntime-web.LICENSE.txt",
 );
 
+/// The WASM modules the page loads: the crate, its folder in `web/` and the name
+/// of its files. The HEIC reader is separate so that only a visitor who chooses a
+/// HEIC photo downloads it.
+const WASM_MODULES: [(&str, &str, &str); 2] = [
+    ("crates/contrasty-wasm", "pkg", "contrasty_wasm"),
+    ("crates/contrasty-heic", "pkg-heic", "contrasty_heic"),
+];
+
 /// The folder `cargo site` writes. Generated, never committed.
 const SITE_DIR: &str = "dist";
 
 /// What the site needs besides the page's own modules, relative to `web/`.
 /// The notices and licences must travel with the files they cover.
-const SITE_FILES: [&str; 14] = [
+const SITE_FILES: [&str; 17] = [
     "index.html",
     "THIRD-PARTY-NOTICES.md",
     "fonts/lexend-latin.woff2",
@@ -116,7 +125,10 @@ const SITE_FILES: [&str; 14] = [
     "models/PP-OCRv6_tiny_det.onnx",
     "pkg/contrasty_wasm.js",
     "pkg/contrasty_wasm_bg.wasm",
+    "pkg-heic/contrasty_heic.js",
+    "pkg-heic/contrasty_heic_bg.wasm",
     "third-party/Lexend.OFL.txt",
+    "third-party/heic-rs.LICENSE.txt",
     "third-party/onnxruntime-web.LICENSE.txt",
     "vendor/manifest.json",
     "vendor/ort-wasm-simd-threaded.mjs",
@@ -334,25 +346,27 @@ fn run_unit_tests(web_dir: &Path) -> Result<(), String> {
 }
 
 fn build_wasm(root: &Path, profile: Profile) -> Result<(), String> {
-    let crate_dir = root.join("crates/contrasty-wasm");
-    run_in(
-        "wasm-pack",
-        &[
-            "build",
-            ".",
-            profile.wasm_pack_flag(),
-            "--target",
-            "web",
-            "--out-dir",
-            "../../web/pkg",
-            "--out-name",
-            "contrasty_wasm",
-        ],
-        &crate_dir,
-    )?;
-    let marker = root.join("web/pkg/.contrasty-profile");
-    std::fs::write(&marker, profile.marker())
-        .map_err(|error| format!("could not write {}: {error}", marker.display()))
+    for (crate_dir, folder, name) in WASM_MODULES {
+        run_in(
+            "wasm-pack",
+            &[
+                "build",
+                ".",
+                profile.wasm_pack_flag(),
+                "--target",
+                "web",
+                "--out-dir",
+                &format!("../../web/{folder}"),
+                "--out-name",
+                name,
+            ],
+            &root.join(crate_dir),
+        )?;
+        let marker = root.join(format!("web/{folder}/.contrasty-profile"));
+        std::fs::write(&marker, profile.marker())
+            .map_err(|error| format!("could not write {}: {error}", marker.display()))?;
+    }
+    Ok(())
 }
 
 /// Copy the onnxruntime-web files the app needs into `web/vendor/` and write
@@ -434,15 +448,21 @@ fn manifest_entry(role: &'static str, url: &str, path: &Path) -> Result<Manifest
     })
 }
 
-/// True when `web/pkg` was built from the current sources with the requested
+/// True when every WASM module was built from the current sources with the requested
 /// profile. The check is mtime based: a source file newer than the package
 /// forces a rebuild, and a missing or mismatched profile marker forces one too.
 fn wasm_is_current(root: &Path, profile: Profile) -> bool {
-    let pkg = root.join("web/pkg/contrasty_wasm_bg.wasm");
+    WASM_MODULES
+        .iter()
+        .all(|(_, folder, name)| module_is_current(root, profile, folder, name))
+}
+
+fn module_is_current(root: &Path, profile: Profile, folder: &str, name: &str) -> bool {
+    let pkg = root.join(format!("web/{folder}/{name}_bg.wasm"));
     let Ok(pkg_time) = std::fs::metadata(&pkg).and_then(|meta| meta.modified()) else {
         return false;
     };
-    let marker = root.join("web/pkg/.contrasty-profile");
+    let marker = root.join(format!("web/{folder}/.contrasty-profile"));
     let Ok(built) = std::fs::read_to_string(&marker) else {
         return false;
     };
@@ -456,9 +476,11 @@ fn wasm_is_current(root: &Path, profile: Profile) -> bool {
         root.join("rust-toolchain.toml"),
         root.join("crates/contrasty-wasm/Cargo.toml"),
         root.join("crates/contrasty-core/Cargo.toml"),
+        root.join("crates/contrasty-heic/Cargo.toml"),
     ];
     collect_files(&root.join("crates/contrasty-wasm/src"), &mut inputs);
     collect_files(&root.join("crates/contrasty-core/src"), &mut inputs);
+    collect_files(&root.join("crates/contrasty-heic/src"), &mut inputs);
     inputs.iter().all(|path| {
         std::fs::metadata(path)
             .and_then(|meta| meta.modified())
@@ -1243,6 +1265,7 @@ mod tests {
             vec![
                 "contrasty-cli",
                 "contrasty-core",
+                "contrasty-heic",
                 "contrasty-wasm",
                 "contrasty-xtask",
             ]

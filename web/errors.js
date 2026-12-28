@@ -144,8 +144,23 @@ export function friendlyError(message) {
     return 'Region gap must be a positive whole number.';
   }
 
+  if (/could not load the HEIC reader/i.test(text)) {
+    return (
+      'The part of this page that opens HEIC photos could not load. Check your ' +
+      'connection, then choose the photo again.'
+    );
+  }
+
+  const tooLarge = /the photo is larger than (\d+) megapixels/i.exec(text);
+  if (tooLarge) {
+    return (
+      `This photo is too large to open. A HEIC photo can have up to ${tooLarge[1]} ` +
+      'megapixels. Choose a smaller one.'
+    );
+  }
+
   if (/could not decode the image/i.test(text)) {
-    return 'Could not decode the image. Choose a PNG or JPEG file and try again.';
+    return 'Could not decode the image. Choose a PNG, JPEG, WebP or HEIC file and try again.';
   }
 
   if (/could not load the wasm module/i.test(text)) {

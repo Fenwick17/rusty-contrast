@@ -125,7 +125,7 @@ self.addEventListener('message', async ({ data: { id, method, args } }) => {
   try {
     const core = await ready;
     if (image === null && NEEDS_IMAGE.has(method)) {
-      throw new Error('Could not read the image. Choose a PNG or JPEG file and try again.');
+      throw new Error('Could not read the image. Choose a PNG, JPEG, WebP or HEIC file and try again.');
     }
     const result = methods[method](core, ...args);
     const buffers = [result, result?.heatmap]

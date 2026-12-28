@@ -1,6 +1,6 @@
 # Third-party notices
 
-The web app ships three third-party components. All are served from this app's
+The web app ships four third-party components. All are served from this app's
 own origin; none is fetched from a third party at runtime.
 
 ## onnxruntime-web 1.31.1
@@ -36,3 +36,12 @@ Version 2.0.
 Copyright 2018 The Lexend Project Authors
 (https://github.com/googlefonts/lexend), with Reserved Font Name
 "RevReading Lexend". Licensed under the SIL Open Font License, Version 1.1.
+
+## heic-rs 0.2.0 (HEIC reader)
+
+- Licence: MIT (also offered under Apache-2.0)
+- Source: <https://github.com/tbraun96/heic-rs>
+- File served: `pkg-heic/contrasty_heic_bg.wasm`, which is compiled from it
+- Licence text: `third-party/heic-rs.LICENSE.txt`
+
+Copyright (c) 2026 Thomas Braun. Licensed under the MIT License.

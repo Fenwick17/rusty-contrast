@@ -118,6 +118,7 @@ rusty-contrast/
         memory.rs           answers kept between checks
         apca.rs             (Slice 7, not yet)
     contrasty-cli/         development and test tool: clap, PNG/file IO, JSON output, exit codes
+    contrasty-heic/        reads HEIC photos for the page, as its own WASM module
     contrasty-wasm/        (Slice 5) wasm-bindgen wrapper around core
     contrasty-xtask/       cargo web, site, web-test, mutate and check-fast
   web/                      (Slice 5) browser UI, real DOM for accessibility

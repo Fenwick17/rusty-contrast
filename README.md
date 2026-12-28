@@ -5,11 +5,12 @@ Contrasty checks the colour contrast of text over images, in the browser, with n
 The command-line tool in this repository is for
 development and testing.
 
-Supported input formats: PNG and JPEG. Heatmap output is PNG.
+Supported input formats: PNG, JPEG, WebP and HEIC on the page; PNG and JPEG in the
+command-line tool. Heatmap output is PNG.
 
 ## Features
 
-- Load a PNG or JPEG and draw one or more area boxes over the text, with the
+- Load a PNG, JPEG, WebP or HEIC and draw one or more area boxes over the text, with the
   mouse or the keyboard.
 - Check each area's background against its text colour with the same core
   analysis as the command-line tool, and see a heatmap and a failing-regions
