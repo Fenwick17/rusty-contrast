@@ -474,6 +474,9 @@ checks that the final message is announced once and that cancel keeps focus.
 `web/tests/unit/find-text.test.js` covers the overlap rule, the skip rule, the
 result message and the free space for a new area with hand-worked values.
 
+`web/tests/add-area.spec.js` covers the two "Add area" buttons: what a click adds, selects,
+focuses and announces, and the message when there is no free space.
+
 The unit tests in `web/tests/unit/areas-file.test.js` cover the `null` colour
 round trip and still reject a missing colour. `web/tests/unit/state.test.js`
 covers `hasTextColour` and `requestIndexForArea`, the mapping from an area to

@@ -168,7 +168,7 @@ async function loadBars(page, background, bands = BLACK_OUTLINE, across = 8) {
     buffer: Buffer.from(url.split(',')[1], 'base64'),
   });
   await expect(page.locator('#image-status')).toContainText('Loaded 188x100');
-  await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add area' }).first()).toBeEnabled();
 }
 
 async function addBars(page, background, { bands, across, box = BARS } = {}) {

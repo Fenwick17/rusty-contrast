@@ -50,6 +50,10 @@ The Playwright suite in `web/tests/` also covers:
   y Y0." message; the live region exists before any area and is polite, atomic
   and visually hidden; and Delete, Backspace and the list Delete button remove
   the area and focus the Add area button;
+- the two Add area buttons (`add-area.spec.js`): the same name and description, the new box
+  selected, in view, focused and announced, two clicks without an overlap, no free space,
+  the keyboard alone, a search that ends while a box is in use, and axe before a search,
+  after one and with no free space;
 - 24x24 CSS px minimum target size for every button, input, select, disclosure
   summary and resize handle via `getBoundingClientRect`
   (`accessible-interaction.spec.js`);
@@ -98,7 +102,7 @@ The Playwright suite in `web/tests/` also covers:
   downloading and makes no model request until the dialog is confirmed;
   confirming downloads and searches once; declining returns focus and changes
   nothing; found lines become areas; a second search adds nothing; a line that
-  overlaps the user's own area is skipped; missing text can be added without an
+  overlaps the user's own area is skipped; an area can be added without an
   overlap; cancel and a second press are handled; no text found never claims a pass;
   missing files reset the panel; unsupported browsers show the reason and the
   manual fallback; a worker failure and an image too small are reported; Save
@@ -237,7 +241,7 @@ checked by the implementation, **M** = left for the manual audit.
   attention is, unless the user has opened, changed or moved to an area. This moves no focus and
   is not announced. After a search, or
   while there are areas, a box under the image asks the user to check the boxes,
-  with an Add missing text button. It is not announced. The measurement
+  with an Add area button. It is not announced. The measurement
   details of an area with an estimated colour say "Estimated colours can be wrong,
   especially for outlined or shadowed text."
 - **Gradient text and unconfirmed results** (`web/results.js`): the colours of
@@ -387,10 +391,14 @@ before making any conformance statement.
   estimated line, edit the colour and confirm the "Estimated from the image.
   Check it." marker disappears; clear it and confirm the line is UNVERIFIED.
 - Press Find text again and confirm nothing is added and the message says so.
-  Press Add missing text and move the new box with the arrow keys.
-- Read on from the image after a search. Confirm "Check the boxes. Add any
-  text that was missed. Delete any box that is not text, or it will count in the
-  result." is read, then delete every box. Confirm focus is on Add area.
+  Press Add area under the image. Confirm focus is on the new box, "Area N added. Drag it
+  over the text, or move it with the arrow keys." is read, and the arrow keys move it.
+- Confirm both Add area buttons are read with the same name and description. Make one box
+  cover the image and press each: "No free space for a new area. Delete a box or make one
+  smaller, then try again." is read and focus stays on the button.
+- Read on from the image after a search. Confirm "Check the boxes. If text
+  was missed, add an area and move it over the text. Delete any box that is not text, or
+  it will count in the result." is read, then delete every box. Confirm focus is on Add area.
 - Open More with Enter. Confirm it is read as expanded, that each action and its
   help are read, and that Escape closes it with focus on More. Open an areas file
   and cancel the dialog; confirm focus is on More.

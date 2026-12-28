@@ -97,7 +97,7 @@ test('a section stays open while its fields are edited, and in the next area', a
   page,
 }) => {
   await loadFixture(page);
-  await page.getByRole('button', { name: 'Add area' }).click();
+  await page.getByRole('button', { name: 'Add area' }).first().click();
   const position = areaItem(page).locator('details[data-group="position"]');
   // Open and edit in one task: the browser reports the opening only later.
   await position.evaluate((section) => {
@@ -107,7 +107,7 @@ test('a section stays open while its fields are edited, and in the next area', a
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
   await expect(position).toHaveAttribute('open');
-  await page.getByRole('button', { name: 'Add area' }).click();
+  await page.getByRole('button', { name: 'Add area' }).first().click();
   await expect(
     areaItem(page, 1).locator('details[data-group="position"]'),
   ).toHaveAttribute('open');

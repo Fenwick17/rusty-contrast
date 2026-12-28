@@ -61,5 +61,5 @@ export async function loadBars(page) {
   });
   await page.goto('/');
   await page.setInputFiles('#file', await barsFile(page));
-  await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add area' }).first()).toBeEnabled();
 }

@@ -125,7 +125,7 @@ test('the real image palette is close to navy, pale and white', async ({ page })
   await page.goto('/');
   await page.setInputFiles('#file', realFixturePath);
   await expect(page.locator('#image-status')).toContainText('Loaded 1080x1920');
-  await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add area' }).first()).toBeEnabled();
   await waitForPalette(page);
 
   const data = await swatchData(page);

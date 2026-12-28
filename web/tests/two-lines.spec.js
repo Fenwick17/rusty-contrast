@@ -50,7 +50,7 @@ async function bothLinesInOneArea(page) {
   await page.goto('/');
   await page.setInputFiles('#file', await twoLines(page));
   await expect(page.locator('#image-status')).toContainText('Loaded 150x110');
-  await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add area' }).first()).toBeEnabled();
   const item = await addArea(page);
   await setAreaFields(item, BOTH_LINES);
   await expect(item.locator('.area-select .badge')).toHaveText(/Can.t confirm/);

@@ -54,7 +54,7 @@ async function loadBars(page) {
     buffer: Buffer.from(url.split(',')[1], 'base64'),
   });
   await expect(page.locator('#image-status')).toContainText('Loaded 156x60');
-  await expect(page.getByRole('button', { name: 'Add area' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Add area' }).first()).toBeEnabled();
 }
 
 /** The bars in a roomy box, with the colour the page estimates. */

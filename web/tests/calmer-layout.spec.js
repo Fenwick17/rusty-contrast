@@ -193,8 +193,9 @@ test('the hints of an open area are beside what they are about', async ({ page }
   );
   await expect(page.locator('#colour-help')).toBeHidden();
 
-  // The warning is in the details until the box is ticked.
-  await item.locator('[data-field="colour"]').fill('#ffffff');
+  // The warning is in the details until the box is ticked. A new area is small,
+  // so it is made to cover the white text first.
+  await setAreaFields(item, { x: 0, y: 0, width: 400, height: 200, colour: '#ffffff' });
   await openAreaSection(item, 'measurements');
   await expect(item.locator('.area-outline-note')).toHaveText(
     'If the text has an outline, shadow or glow and the box for it is not ticked, a pass or fail can be wrong.',
@@ -531,7 +532,7 @@ for (const [width, zoom, rows] of [
     for (const control of [
       page.locator('.header-actions > .file-button'),
       page.getByRole('button', { name: 'Find text', exact: true }),
-      page.getByRole('button', { name: 'Add area', exact: true }),
+      page.getByRole('button', { name: 'Add area', exact: true }).first(),
       more(page),
     ]) {
       const box = await control.boundingBox();

@@ -138,7 +138,8 @@ const areaList = document.getElementById('area-list');
 const areasEmpty = document.getElementById('areas-empty');
 
 const missingText = document.getElementById('missing-text');
-const addMissingButton = document.getElementById('add-missing-text');
+const addAreaPromptButton = document.getElementById('add-area-prompt');
+const noRoomNote = document.getElementById('no-room');
 const resultHeading = document.getElementById('result-heading');
 
 const paletteEmpty = document.getElementById('palette-empty');
@@ -183,6 +184,8 @@ const state = {
   // Why "Make the box larger" did nothing, for one area, or null. It holds the
   // areas it was about, so it goes when any of them changes.
   notLarger: null,
+  // A new area was asked for and there was no free place for it.
+  noRoom: false,
   dragging: false,
   lastRequest: null,
   settingsInitialised: false,
@@ -1919,8 +1922,12 @@ function hideFindTextModel() {
  * A High estimate sets the colour, marked as estimated. A Low one leaves the
  * colour unset and offers the possible colours, so an uncertain colour is never
  * measured on its own. Lines that overlap an existing area are skipped.
+ *
+ * A user who is on a box while the search ends keeps that box and the focus.
  */
 function addFoundLines(lines, warnings = []) {
+  const { selectedId, rowClosed } = state;
+  const onBox = areaBoxes.contains(document.activeElement);
   const { add, skipped } = splitFound(lines, state.areas);
   const ids = [];
   let estimated = 0;
@@ -1939,13 +1946,17 @@ function addFoundLines(lines, warnings = []) {
       }),
     );
   }
-  if (ids.length > 0) {
+  if (onBox) {
+    // `addArea` selects what it adds.
+    state.selectedId = selectedId;
+    state.rowClosed = rowClosed;
+  } else if (ids.length > 0) {
     openFirstUnset(ids);
   }
   state.searched = true;
   render();
   scheduleAnalysis();
-  if (ids.length > 0) {
+  if (ids.length > 0 && !onBox) {
     openMostUrgent(ids);
   }
   findTextModelDownload.hidden = true;
@@ -1960,6 +1971,9 @@ function addFoundLines(lines, warnings = []) {
       ...warnings,
     ].join(' '),
   );
+  if (onBox) {
+    return;
+  }
   if (ids.length > 0) {
     resultHeading.focus();
   } else {
@@ -2123,7 +2137,7 @@ async function runModelDetection() {
     findTextController = null;
     // The button is disabled while the run is in progress, so focus it only
     // after it is enabled again.
-    if (focusFindButton) {
+    if (focusFindButton && !areaBoxes.contains(document.activeElement)) {
       findTextButton.focus();
     }
   }
@@ -2153,6 +2167,10 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
   renderHandles();
   // Also after a search that found nothing, when text is most likely missed.
   missingText.hidden = !state.searched && state.areas.length === 0;
+  // The message stays until there is room again.
+  state.noRoom = state.noRoom && state.areas.length > 0 && !freePlace();
+  noRoomNote.textContent = state.noRoom ? NO_ROOM : '';
+  noRoomNote.hidden = !state.noRoom;
   updateCanvasLabel();
   updatePaletteState();
 
@@ -3712,17 +3730,40 @@ fileInput.addEventListener('change', async () => {
 
 chooseImageButton.addEventListener('click', () => fileInput.click());
 
+const NO_ROOM =
+  'No free space for a new area. Delete a box or make one smaller, then try again.';
+
+function freePlace() {
+  return freeRect(state.areas, state.image.width, state.image.height);
+}
+
+/** Add a box and move the focus to it, so the arrow keys move it at once. */
 function addNewArea() {
   if (!state.image) {
     return;
   }
-  addArea(freeRect(state.areas, state.image.width, state.image.height));
+  const place = freePlace();
+  if (!place) {
+    state.noRoom = true;
+    render();
+    noRoomNote.scrollIntoView({ block: 'nearest' });
+    announce(NO_ROOM, { immediate: true });
+    return;
+  }
+  const id = addArea(place);
   render();
   scheduleAnalysis();
+  const box = areaBoxes.querySelector(`[data-area-id="${id}"]`);
+  box.focus({ preventScroll: true });
+  box.scrollIntoView({ block: 'nearest' });
+  announce(
+    `${nameOf(id)} added. Drag it over the text, or move it with the arrow keys.`,
+    { immediate: true },
+  );
 }
 
 addAreaButton.addEventListener('click', addNewArea);
-addMissingButton.addEventListener('click', addNewArea);
+addAreaPromptButton.addEventListener('click', addNewArea);
 
 findTextButton.addEventListener('click', findText);
 findClassicalButton.addEventListener('click', () => {

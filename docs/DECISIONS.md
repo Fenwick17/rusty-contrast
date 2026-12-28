@@ -522,7 +522,7 @@ button".
 - **Header.** "Find text" is the only filled button once an image is loaded. "Add area" is an outline button.
 - **"More" button.** A disclosure with "Search without the model", "Save areas", "Open areas file" and "Remove model". Escape closes it and returns focus to the button. The areas file dialog also returns focus there. Keyboard help, the colours, the advanced settings and the full report stay at the bottom, in the section "Help and notes" (called "More" before).
 - **One status line above the image,** with "Large text (3:1)" and "Show failing areas" at its right. The search message keeps its words.
-- **One box replaces the two questions under the image.** "Check the boxes. Add any text that was missed. Delete any box that is not text, or it will count in the result." It shows while there are areas and after every search, also one that finds nothing, because that is when text is most likely missed.
+- **One box replaces the two questions under the image.** "Check the boxes. If text was missed, add an area and move it over the text. Delete any box that is not text, or it will count in the result." (words changed 2026-12-28, see "One name for adding an area"). It shows while there are areas and after every search, also one that finds nothing, because that is when text is most likely missed.
 - **Only the selected area is a card.** The others are one line. The reason for a FAIL shows only for the selected area; the button of a closed row still has it as its description. After a search or a loaded file one area is always open: the one that most needs attention. That is the first FAIL, then the first CAN'T CONFIRM, then the first with no colour, then the first. After a search only the lines it added count. The results come a moment later, so until then it is the first with no colour, or the first. It never changes once the user has opened, changed or moved to an area.
 - **Badges are words only,** with no icon, and in ordinary letters: Pass, Fail, Can't confirm, Unverified, Not run. The messages that start with one follow ("Fail: 45.76% of the background..."). The docs keep the capitals as names for the verdicts, and older quotes of messages have them too. The word says the result, so colour is still never the only cue.
 - **Card order:** row, message, text colour with "Confirm this colour", the estimate note, the outline checkbox, the three figures, "Measurement details", "Position, size and angle", "Gradient colours", then "Estimate colour again" and "Delete". The gradient fields open in their section. The section is not shown while a found gradient is, because that has its own "Set gradient colours" button.
@@ -606,9 +606,9 @@ Adam's decision. Typography only: no measurement, wording or logic changed.
 - **An uncertain colour is never measured on its own.** A High colour is set and marked as estimated. A Low colour, from the model flow or the classical detector, leaves the area unset with the possible colours to choose from. An unset area is UNVERIFIED and never a pass.
 - **Overlaps are skipped, and the page says how many.** A found line that overlaps an existing area, or a line already added, is not added. The user's own areas are never changed, and a second search adds nothing new.
 - **One question before the download.** "Find text" opens the consent dialog directly. Declining changes nothing.
-- **"Is any text missing?"** shows after every search, including one that finds nothing, with "Add missing text".
+- **"Is any text missing?"** shows after every search, including one that finds nothing. (Since 2026-12-28 this is part of the "Check the boxes" text, and its button says "Add area".)
 - **"Is any box not text?"** shows next to it while at least one box from a search is left (2026-12-24, page only). It does not show when the search found nothing, or for hand-drawn areas or a loaded areas file alone, and it goes when the last found box is deleted. Find text can box things in the picture that are not text, and a false box can fail (`docs/FALSE-BOXES-DIAGNOSIS.md`, option (a)). It asks the user to delete such a box. It says "The search", not "the model", because it also shows after the search without the model. No box is removed or left out of the result automatically.
-- **A new area takes free space.** The first still covers the image. Later ones are a smaller box in the first free place, because a full-image box would always overlap the found lines.
+- **A new area takes free space.** (Until 2026-12-28 the first covered the image; now it is a small box too, see "One name for adding an area".) It is a smaller box in the first free place, because a full-image box would always overlap the found lines.
 
 ## Tidy-up (2026-12-12)
 
@@ -690,7 +690,7 @@ Method, experiment and results: "Letters hidden by their own colour" in `docs/DE
 - **No jump while loading.** The model status text arrives after the first paint, so its room is reserved. If the download size changes, change the copy of that text in the `index.html` styles too.
 - **Release build.** `lto = "fat"` and one codegen unit make the module 5% smaller and slightly faster. `opt-level = "s"` would make it 370 KB but checks take about 60% longer, so it was rejected. SIMD gave no gain.
 - **Measured.** Headless Chromium, 390x844, 4x CPU slowdown, 1.6 Mbit/s, 150 ms latency, cold cache, median of three runs. LCP 0.35 s. CLS 0 on load and at most 0.037 in any later step. The slowest of six interactions took 120 ms. The longest main-thread task was 64 ms; before this it was 130 s, after "Add area" on a 1280x720 photo. These are lab numbers. There is no field data, and real-user monitoring is ruled out.
-- **Known gap.** A first area covers the whole image, and estimating its colour is slow. The page no longer freezes, but "Checking…" stays up for that long.
+- **Known gap.** A first area covers the whole image, and estimating its colour is slow. The page no longer freezes, but "Checking…" stays up for that long. (Since 2026-12-28 a first area is a small box, so this is only for a box drawn over the whole image.)
 - **Browser support.** The page now needs module workers and 2D `OffscreenCanvas`: Chrome and Edge 80, Safari 16.4, Firefox 114.
 - **Hosting.** Compression and caching are still the server's job. The host must compress `.js`, `.html` and `.wasm`.
 
@@ -1001,6 +1001,22 @@ Part 2 of the section above. It is option C of `docs/OUTLINE-DESIGN.md`; experim
      weekly run covers the whole workspace, and survivors are reviewed there: only that run sees a weakened test or a
      change that affects code elsewhere
 - Work one roadmap slice at a time and stop at the end of each for review
+
+## One name for adding an area (2026-12-28)
+
+Page only. The report on the old behaviour is in `docs/RUN-LOG.md`, "2026-12-28". "Add area" and "Add missing text" did
+the same thing under two names, and the second sounded as if the app would find the text.
+
+- **Both buttons say "Add area"** and have the same description, "Adds a box to the image for you to move over the text."
+- **After a click** the new area is selected and open, its box is scrolled into view and has the focus, and the page says
+  at once "Area N added. Drag it over the text, or move it with the arrow keys." The focus moves because the box can be
+  moved and resized with the keyboard.
+- **The first area is a small box too,** 30% by 15% of the image, like the later ones. A box over the whole image cannot be
+  moved with the arrow keys and leaves no place for a second one. To check a whole image, draw or size the box to it.
+- **No free space:** nothing is added, the focus stays on the button, and the page shows and says "No free space for a new
+  area. Delete a box or make one smaller, then try again." The message goes when there is room.
+- **A search that ends** leaves the focus and the open area alone while the user is on a box on the image.
+- **Unchanged:** after a delete the focus goes to the "Add area" button in the header.
 
 ## Agent workflow
 

@@ -13,7 +13,7 @@ async function reportFor(page, file) {
   await page.goto('/');
   await page.setInputFiles('#file', file);
   await expect(page.locator('#image-status')).toContainText('Loaded 400x200');
-  const add = page.getByRole('button', { name: 'Add area' });
+  const add = page.getByRole('button', { name: 'Add area' }).first();
   await expect(add).toBeEnabled();
   for (const [index, x] of [0, 200].entries()) {
     await add.click();

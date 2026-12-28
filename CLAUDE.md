@@ -127,7 +127,7 @@ How bad a mistake is, worst first:
    settle; typed colours are never replaced automatically. Overlapping areas are
    rejected with "Areas X and Y overlap...". "No text found" is never a pass.
    After every search, and while there are areas, one box asks the user to check the boxes,
-   with an "Add missing text" button. Only the selected area is open as a card
+   with an "Add area" button, the same as in the header (`docs/DECISIONS.md` "One name for adding an area"). Only the selected area is open as a card
    (`docs/DECISIONS.md` "Calmer layout").
 6. **Outlined text.** The user ticks "This text has an outline, shadow or glow"
    on an area (`outlined` in code and files covers all three). It then never fails. It
@@ -227,7 +227,7 @@ Corpus: 17 images, 42 labelled lines. "Correct" means every RGB channel within 1
 
 **Near-invisible text (accepted detection gap).** Text that blends into the picture
 can be missed by the model. This is accepted as long as the page prompts the user to add
-the box ("Add any text that was missed" and "Add missing text" after every search). Do not start
+the box ("If text was missed, add an area..." with "Add area" after every search). Do not start
 detector work for it unless that prompt is removed or a real image shows it failing.
 
 **Box sensitivity (known safety hole).** Moving the box a few percent can flip

@@ -179,14 +179,10 @@ export function foundMessage({ estimated, unset, skipped }) {
 }
 
 /**
- * Where a new area goes. The first covers the image. Later ones take the first
- * free space, in smaller sizes if needed, because an overlap stops the check.
+ * Where a new area goes: the first free space from the top left, in smaller
+ * sizes if needed, because an overlap stops the check. Null when there is none.
  */
 export function freeRect(areas, imageWidth, imageHeight) {
-  const whole = { x: 0, y: 0, width: imageWidth, height: imageHeight };
-  if (areas.length === 0) {
-    return whole;
-  }
   for (const scale of [0.3, 0.2, 0.1, 0.05]) {
     const width = Math.max(1, Math.round(imageWidth * scale));
     const height = Math.max(1, Math.round((imageHeight * scale) / 2));
@@ -201,5 +197,5 @@ export function freeRect(areas, imageWidth, imageHeight) {
       }
     }
   }
-  return whole;
+  return null;
 }
