@@ -30,6 +30,7 @@ import {
   parseAreasFile,
 } from './areas-file.js';
 import { createCanvasController, renderScene } from './canvas.js';
+import { FORMATS, decodeImage } from './image-file.js';
 import { initMoreMenu } from './more-menu.js';
 import { detectText, detectorSupport, modelStatus } from './detector.js';
 import { mapDownloadError } from './detector-helpers.js';
@@ -122,6 +123,7 @@ const maxFailingInput = document.getElementById('max-failing-pct');
 const maxTextShareInput = document.getElementById('max-text-share');
 
 const emptyState = document.getElementById('empty-state');
+const formatsHelp = document.getElementById('formats');
 const chooseImageButton = document.getElementById('choose-image');
 const previewFigure = document.getElementById('preview-figure');
 const interactiveCanvas = document.getElementById('interactive');
@@ -196,6 +198,7 @@ let detectorUi = null;
 let findTextController = null;
 let findTextRunId = 0;
 let loadRunId = 0;
+let loadController = null;
 let analysisRunning = false;
 let loadFailure = null;
 let renderFrame = null;
@@ -390,14 +393,6 @@ function applyLoadedAreas(result) {
   }
   const count = state.areas.length;
   announce(`Loaded ${count} area${count === 1 ? '' : 's'}`, { immediate: true });
-}
-
-async function decodeImage(file) {
-  try {
-    return await createImageBitmap(file, { colorSpaceConversion: 'none' });
-  } catch {
-    return await createImageBitmap(file);
-  }
 }
 
 function areaById(id) {
@@ -3620,6 +3615,23 @@ function handleAngleInput(target, area, commit) {
   }
 }
 
+/**
+ * Say that a HEIC photo is being opened, which can take seconds, or go back to the image there is. The
+ * status is only heard until there is an image, so the line under the button
+ * says it too.
+ */
+function showOpening(opening) {
+  const message = 'Opening the HEIC photo…';
+  formatsHelp.textContent = opening ? message : `${FORMATS}.`;
+  if (opening) {
+    imageStatus.textContent = message;
+  } else {
+    imageStatus.textContent = state.image
+      ? `Loaded ${state.image.width}x${state.image.height}`
+      : 'No image loaded.';
+  }
+}
+
 fileInput.addEventListener('change', async () => {
   const file = fileInput.files?.[0];
   if (!file) {
@@ -3630,9 +3642,14 @@ fileInput.addEventListener('change', async () => {
   cancelAllEstimates();
   loadRunId += 1;
   const runId = loadRunId;
+  loadController?.abort();
+  loadController = new AbortController();
   prepareCore();
   try {
-    const bitmap = await decodeImage(file);
+    const bitmap = await decodeImage(file, {
+      signal: loadController.signal,
+      onHeic: () => showOpening(true),
+    });
     if (runId !== loadRunId) {
       // Another image was chosen while this one was being decoded.
       bitmap.close();
@@ -3685,9 +3702,9 @@ fileInput.addEventListener('change', async () => {
     if (runId !== loadRunId) {
       return;
     }
-    imageStatus.textContent = state.image
-      ? `Loaded ${state.image.width}x${state.image.height}`
-      : 'No image loaded.';
+    showOpening(false);
+    // Without this, choosing the same file again would do nothing.
+    fileInput.value = '';
     state.error = friendlyError(`Could not decode the image: ${messageOf(error)}`);
     render();
   }

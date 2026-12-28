@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/contrasty-core",
     "crates/contrasty-cli",
+    "crates/contrasty-heic",
     "crates/contrasty-wasm",
     "crates/contrasty-xtask",
 ]
