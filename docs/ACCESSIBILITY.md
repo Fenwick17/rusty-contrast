@@ -141,6 +141,9 @@ The Playwright suite in `web/tests/` also covers:
   keyboard, keeps focus, has the area number in its name and is at least 24 px;
   the "Can't confirm" badge and message pass axe; the message for text that depends on
   its effect is plain text before the figures, is not announced, keeps focus and fits 320 px;
+- the resize hint and the checking label (`web/tests/resize-hint.spec.js`): the hint shows
+  only with its two messages, for upright and turned boxes, and is not announced; the label shows only
+  while a check runs, moves nothing, has 4.5:1 contrast in both themes, and passes axe;
 - the crop finding: a crop around the box
   matches the full frame on 32 of 34 labelled boxes and differs on two because
   the estimator's component-height cap is relative to the frame height, which is
@@ -490,6 +493,12 @@ before making any conformance statement.
   to #000000." once. While it is not valid, "Not checked: the colour is not valid." is the end of the
   field's description; check that it is not read out by itself while typing.
 - [ ] When an automatic estimate makes an overlap, only the alert says which areas overlap.
+- [ ] "Drag a handle on the image, or change the size in Position, size and angle." is read when moving
+  on from "Draw the box larger, ..." under the row of the selected area, and from "Not checked: this
+  area has no background left to compare with. Draw it larger." It is not announced by itself, and
+  the row's button does not read it.
+- [ ] While a slow check runs, "Checking this area…" in the gaps of the open area is never read, and
+  "Checking…" is still announced.
 
 ### 200% zoom
 

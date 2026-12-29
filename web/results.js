@@ -4,8 +4,10 @@ import {
   CONFIRM_HINT,
   ESTIMATE_NOTE,
   FAILS_NEARLY_EVERYWHERE,
+  NO_BACKGROUND_REASON,
   ONE_COLOUR_NOTE,
   OUTLINE_NOTE,
+  RESIZE_HINT,
   TYPICAL_LABEL,
   WORST_PIXEL_LABEL,
   WORST_PIXEL_NOTE,
@@ -363,6 +365,8 @@ function areaFailReason(report, area, areaResult) {
  * when only the text-share limit stops text marked as outlined.
  * `notChecked` is why there is no result. It shows on every row, open or not,
  * unless `held`: then `renderAreaFigures` shows it, below the field in use.
+ * Advice to draw the area larger has a line under it that says how. It is only
+ * shown, and is not part of the button's description.
  */
 export function renderAreaRow(
   row,
@@ -376,16 +380,22 @@ export function renderAreaRow(
     measured ? formatRatio(areaResult.median_ratio) : '',
   );
   setBadge(row.querySelector('.badge'), areaStatus(area, areaResult));
-  const shown =
+  const failed = measured && areaFailReason(report, area, areaResult);
+  const tooMuch =
     measured &&
-    (areaFailReason(report, area, areaResult) ||
-      textShareReason(areaResult, report?.settings, { onlyLimit: onlyShareLimited }));
+    !failed &&
+    textShareReason(areaResult, report?.settings, { onlyLimit: onlyShareLimited });
+  const shown = failed || tooMuch;
   setRowText(
     row,
     '.area-reason',
     notChecked || shown || (measured && otherLineReason(areaResult)),
     { visible: notChecked ? !held : selected && Boolean(shown) },
   );
+  const canEnlarge = notChecked
+    ? !held && notChecked === NO_BACKGROUND_REASON
+    : selected && Boolean(tooMuch);
+  setRowText(row, '.area-resize-hint', canEnlarge ? RESIZE_HINT : '');
   setRowText(row, '.area-fail-note', measured && failNote(areaResult), {
     visible: selected,
   });
@@ -597,10 +607,11 @@ export function renderAreaFigures(
     return;
   }
   if (!measured) {
-    reconcileChildren(
-      container,
-      held ? [textNode('area-empty', notChecked ?? NO_RESULT)] : [],
-    );
+    const nodes = held ? [textNode('area-empty', notChecked ?? NO_RESULT)] : [];
+    if (held && notChecked === NO_BACKGROUND_REASON) {
+      nodes.push(textNode('area-resize-hint', RESIZE_HINT));
+    }
+    reconcileChildren(container, nodes);
     return;
   }
 
