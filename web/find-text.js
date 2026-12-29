@@ -1,14 +1,7 @@
 // Pure helpers for turning found text lines into areas. No DOM, so they run
 // under `node --test` unchanged.
 
-import {
-  areaName,
-  canMeasure,
-  clampArea,
-  isTurned,
-  turnedAreasOverlap,
-  turnedCorners,
-} from './state.js';
+import { canMeasure, isTurned, turnedAreasOverlap } from './state.js';
 
 /**
  * True when two areas share a pixel. Areas that only touch do not overlap.
@@ -52,61 +45,6 @@ export function overlapFor(areas, id) {
 export function stillOverlap(areas, ids) {
   const [first, second] = ids.map((id) => areas.find((area) => area.id === id));
   return canMeasure(first) && canMeasure(second) && areasOverlap(first, second);
-}
-
-/** How far a turned corner may be past the edge and still count as on it. */
-const ON_THE_EDGE = 1e-9;
-
-/**
- * The area with a larger box, as `{ area }`, or why it cannot be, as
- * `{ refused }`. The box grows by a quarter of the letter height on each side,
- * the amount the advice on the page gives. The page does not know the letter
- * height, so the height of the box stands for it: the box is round one line. The
- * growth is rounded to whole pixels, at least one.
- *
- * An upright box stops at the edges of the image. A turned one grows in its own
- * frame, about the same centre, and must fit inside the image as a whole.
- */
-export function largerArea(areas, id, imageWidth, imageHeight) {
-  const index = areas.findIndex((area) => area.id === id);
-  const area = areas[index];
-  const refuse = (why) => ({ refused: `Can't make ${areaName(index)} larger${why}` });
-  const by = Math.max(1, Math.round(area.height / 4));
-  const left = area.x - by;
-  const top = area.y - by;
-  const right = area.x + area.width + by;
-  const bottom = area.y + area.height + by;
-  let larger = { ...area, x: left, y: top, width: right - left, height: bottom - top };
-  if (isTurned(area)) {
-    // The stored box must be inside the image too, or it would be moved there.
-    const stored = clampArea(larger, imageWidth, imageHeight);
-    const fits =
-      ['x', 'y', 'width', 'height'].every((key) => stored[key] === larger[key]) &&
-      turnedCorners(larger).every(
-        ({ x, y }) =>
-          Math.min(x, y, imageWidth - x, imageHeight - y) >= -ON_THE_EDGE,
-      );
-    if (!fits) {
-      return refuse(': it would not fit inside the image.');
-    }
-  } else {
-    const x = Math.max(0, left);
-    const y = Math.max(0, top);
-    larger = {
-      ...area,
-      x,
-      y,
-      width: Math.min(imageWidth, right) - x,
-      height: Math.min(imageHeight, bottom) - y,
-    };
-    if (larger.width === area.width && larger.height === area.height) {
-      return refuse(': it already fills the image.');
-    }
-  }
-  const other = areas.findIndex((each, at) => at !== index && areasOverlap(each, larger));
-  return other < 0
-    ? { area: larger }
-    : refuse(` without overlapping ${areaName(other)}.`);
 }
 
 /**
