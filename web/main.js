@@ -43,6 +43,7 @@ import {
   withPageNumbers,
 } from './errors.js';
 import {
+  NO_BACKGROUND_REASON,
   OUTLINE_HINT,
   foundGradient,
   gradientWords,
@@ -575,7 +576,7 @@ function notCheckedReason(area) {
       return `Not checked while ${cause}`;
     }
     if (state.failure.kind === 'small') {
-      return 'Not checked: this area has no background left to compare with. Draw it larger.';
+      return NO_BACKGROUND_REASON;
     }
   }
   return cause && `Not checked: ${cause}`;
@@ -2220,6 +2221,9 @@ function rebuildList() {
     reason.className = 'area-reason';
     reason.id = `area-${area.id}-reason`;
     reason.hidden = true;
+    const resizeHint = document.createElement('p');
+    resizeHint.className = 'area-resize-hint';
+    resizeHint.hidden = true;
     const failNote = document.createElement('p');
     failNote.className = 'area-fail-note';
     failNote.id = `area-${area.id}-fail-note`;
@@ -2451,7 +2455,7 @@ function rebuildList() {
       actions,
     );
 
-    item.append(header, reason, failNote, body);
+    item.append(header, reason, failNote, resizeHint, body);
     areaList.append(item);
   });
 }
@@ -2720,6 +2724,48 @@ function holdPlace(item, { lost, result, figures }) {
   };
 }
 
+/** True while a check is due or running. */
+function isCheckPending() {
+  return analysisTimer !== null || analysisRunning;
+}
+
+/**
+ * Label the room `holdPlace` keeps while a check runs, so it does not look
+ * broken. The label is out of the layout, so it moves nothing, and is left out
+ * where it does not fit. It is only for the eye: "Checking…" beside the Result
+ * heading is announced.
+ */
+function labelHeldRooms() {
+  const pending = isCheckPending();
+  for (const area of state.areas) {
+    const item = areaList.querySelector(`li[data-area-id="${area.id}"]`);
+    if (!item) {
+      continue;
+    }
+    const waiting =
+      pending && item.dataset.held === 'true' && notCheckedReason(area) === null;
+    for (const room of item.querySelectorAll('[data-role="result"], [data-role="figures"]')) {
+      let label = room.querySelector(':scope > .area-waiting');
+      if (!waiting || room.style.minHeight === '') {
+        label?.remove();
+        continue;
+      }
+      if (!label) {
+        label = document.createElement('p');
+        label.className = 'area-waiting';
+        label.setAttribute('aria-hidden', 'true');
+        label.textContent = 'Checking this area…';
+        room.append(label);
+      }
+      const spare =
+        room.getBoundingClientRect().bottom - label.getBoundingClientRect().bottom;
+      if (spare < -0.5) {
+        label.remove();
+      }
+    }
+  }
+}
+
 function syncList(skipInput) {
   state.areas.forEach((area, index) => {
     const item = areaList.querySelector(`li[data-area-id="${area.id}"]`);
@@ -2920,6 +2966,7 @@ function syncList(skipInput) {
       }
     }
   });
+  labelHeldRooms();
 }
 
 /**
@@ -3204,7 +3251,7 @@ function whenChecked(callback) {
 }
 
 function runAfterCheck() {
-  if (analysisTimer !== null || analysisRunning) {
+  if (isCheckPending()) {
     return;
   }
   const waiting = afterCheck;
@@ -3220,8 +3267,7 @@ function scheduleAnalysis({ immediate = false, automatic = false } = {}) {
     return;
   }
   // A user action that is still waiting for its result counts for more.
-  automaticCheck =
-    automatic && (automaticCheck || (analysisTimer === null && !analysisRunning));
+  automaticCheck = automatic && (automaticCheck || !isCheckPending());
   updateOutdated();
   if (analysisTimer !== null) {
     clearTimeout(analysisTimer);
@@ -3230,6 +3276,7 @@ function scheduleAnalysis({ immediate = false, automatic = false } = {}) {
     async () => {
       analysisTimer = null;
       await runAnalysis();
+      labelHeldRooms();
       runAfterCheck();
       if (notRunUnsaid) {
         scheduleEstimateAnnouncement();
@@ -3237,6 +3284,7 @@ function scheduleAnalysis({ immediate = false, automatic = false } = {}) {
     },
     immediate ? 0 : ANALYSIS_DEBOUNCE_MS,
   );
+  labelHeldRooms();
 }
 
 function clearHeatmap() {

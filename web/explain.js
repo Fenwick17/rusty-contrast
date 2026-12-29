@@ -176,6 +176,14 @@ export function textShareReason(areaResult, settings, { onlyLimit = false } = {}
   );
 }
 
+/** Why an area whose every pixel is text or an edge was not checked. */
+export const NO_BACKGROUND_REASON =
+  'Not checked: this area has no background left to compare with. Draw it larger.';
+
+/** How to follow advice to draw an area larger. A line of its own beside it. */
+export const RESIZE_HINT =
+  'Drag a handle on the image, or change the size in Position, size and angle.';
+
 /**
  * True when the text-share limit may be all that stops a pass for text marked as
  * outlined. The report cannot tell, so the page then checks that area again

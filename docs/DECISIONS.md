@@ -572,6 +572,14 @@ Adam's decision, page only: the button added on 2026-12-26 (PR 150) is gone. No 
 - On a turned box it moved the box off the text (seen in a screenshot).
 - Dragging a handle, or the fields under "Position, size and angle", does the job with more control.
 
+## How to make a box larger, and a label while a check runs (2026-12-29)
+
+Adam's decision, page only. No verdict, no advice text and nothing in the core changed.
+
+- **A line under the advice.** Where the page says "Draw the box larger, by about a quarter of the letter height..." or "Not checked: this area has no background left to compare with. Draw it larger.", a line of its own says "Drag a handle on the image, or change the size in Position, size and angle." No other message has it. It is the same for turned boxes. It is not announced and is not part of the description of the row's button.
+- **A label in the held room.** While a check runs and the card keeps the room of the lost result, each gap says "Checking this area…". It is out of the layout, so it changes no height, and it is left out where it does not fit. It is hidden from screen readers, because "Checking…" beside the Result heading is announced. When no check is running, such as after an unfinished colour, there is no label.
+- **Layout shift, measured** (1440 px, a check held back by 3 s, an area over the 40% limit): 0.024 before, 0.039 after, each way. The label adds nothing: the figure is the same with it hidden. The rise is the hint line, which goes with its advice, so the held room above the colour field is taller. The fields do not move.
+
 ## Font and type scale (2026-12-26)
 
 Adam's decision. Typography only: no measurement, wording or logic changed.
