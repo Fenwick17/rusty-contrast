@@ -32,7 +32,7 @@ function stop(message) {
   worker?.terminate();
   worker = null;
   for (const id of [...pending.keys()]) {
-    settle(id).reject(new Error(message));
+    settle(id).reject(Object.assign(new Error(message), { workerStopped: true }));
   }
 }
 
@@ -68,10 +68,16 @@ export function callCore(method, ...args) {
     nextId += 1;
     pending.set(id, { resolve, reject });
     busyTimer ??= setTimeout(() => onBusy?.(true), BUSY_DELAY_MS);
-    target.postMessage(
-      { id, method, args },
-      args.filter(ArrayBuffer.isView).map((view) => view.buffer),
-    );
+    try {
+      target.postMessage(
+        { id, method, args },
+        args.filter(ArrayBuffer.isView).map((view) => view.buffer),
+      );
+    } catch (error) {
+      // There was no room for the copy, so the worker never answers this one.
+      settle(id);
+      reject(error);
+    }
   });
 }
 

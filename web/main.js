@@ -3665,6 +3665,31 @@ function handleAngleInput(target, area, commit) {
   }
 }
 
+/** What the status says about the image there is. */
+function imageStatusText() {
+  const { image } = state;
+  return image
+    ? `Loaded ${image.width}x${image.height} (${image.name})`
+    : 'No image loaded.';
+}
+
+/**
+ * Give the core worker the pixels of an image that is being loaded. The image
+ * there is stays in use until `useNextImage`, so a failure changes nothing.
+ */
+async function sendNextImage(bitmap, loadId) {
+  try {
+    await callCore('readNextImage', bitmap, loadId);
+  } catch (error) {
+    bitmap.close();
+    if (error.workerStopped && state.image) {
+      // The new worker has no image yet.
+      sendImage(state.image);
+    }
+    throw new Error(`Could not read the image: ${messageOf(error)}`);
+  }
+}
+
 /**
  * Say that a HEIC photo is being opened, which can take seconds, or go back to the image there is. The
  * status is only heard until there is an image, so the line under the button
@@ -3676,9 +3701,11 @@ function showOpening(opening) {
   if (opening) {
     imageStatus.textContent = message;
   } else {
-    imageStatus.textContent = state.image
-      ? `Loaded ${state.image.width}x${state.image.height}`
-      : 'No image loaded.';
+    const loaded = imageStatusText();
+    // Writing the same text again could make a screen reader repeat it.
+    if (imageStatus.textContent !== loaded) {
+      imageStatus.textContent = loaded;
+    }
   }
 }
 
@@ -3687,14 +3714,11 @@ fileInput.addEventListener('change', async () => {
   if (!file) {
     return;
   }
-  findTextRunId += 1;
-  findTextController?.abort();
-  cancelAllEstimates();
   loadRunId += 1;
   const runId = loadRunId;
   loadController?.abort();
   loadController = new AbortController();
-  prepareCore();
+  const coreStarted = prepareCore();
   try {
     const bitmap = await decodeImage(file, {
       signal: loadController.signal,
@@ -3705,6 +3729,25 @@ fileInput.addEventListener('change', async () => {
       bitmap.close();
       return;
     }
+    await coreStarted;
+    const sent = state.wasmReady && runId === loadRunId;
+    if (sent) {
+      await sendNextImage(bitmap, runId);
+    }
+    if (runId !== loadRunId) {
+      bitmap.close();
+      if (sent) {
+        callCore('dropNextImage', runId).catch(() => {});
+      }
+      return;
+    }
+    // Nothing has changed up to here, and nothing below can fail.
+    if (sent) {
+      callCore('useNextImage', runId).catch(() => {});
+    }
+    findTextRunId += 1;
+    findTextController?.abort();
+    cancelAllEstimates();
     state.image?.bitmap.close();
     state.image = {
       name: file.name,
@@ -3712,15 +3755,13 @@ fileInput.addEventListener('change', async () => {
       height: bitmap.height,
       bitmap,
     };
-    if (state.wasmReady) {
-      sendImage(state.image);
-    }
     state.areas = [];
     state.selectedId = null;
     state.nextId = 1;
     state.preview = null;
     dropReport();
-    state.error = null;
+    // A checker that could not load is still a problem with the new image.
+    state.error = state.wasmReady ? null : loadFailure;
     state.failure = null;
     state.lastRequest = null;
     state.palette = null;
@@ -3746,7 +3787,7 @@ fileInput.addEventListener('change', async () => {
     findClassicalButton.disabled = !state.wasmReady;
     updateAreasFileControls();
     imageStatus.title = file.name;
-    imageStatus.textContent = `Loaded ${bitmap.width}x${bitmap.height} (${file.name})`;
+    imageStatus.textContent = imageStatusText();
     computePalette();
   } catch (error) {
     if (runId !== loadRunId) {
@@ -3755,7 +3796,12 @@ fileInput.addEventListener('change', async () => {
     showOpening(false);
     // Without this, choosing the same file again would do nothing.
     fileInput.value = '';
-    state.error = friendlyError(`Could not decode the image: ${messageOf(error)}`);
+    const message = messageOf(error);
+    state.error = friendlyError(
+      message.startsWith('Could not read the image')
+        ? message
+        : `Could not decode the image: ${message}`,
+    );
     render();
   }
 });

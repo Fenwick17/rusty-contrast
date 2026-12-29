@@ -4,6 +4,8 @@
 // that is read by `heic-worker.js` in every browser: the same photo then gives
 // the same pixels, and so the same result, everywhere.
 
+import { checkSize, headerSize, heicSize } from './image-size.js';
+
 /** For a person to read, and to put in "Choose a ... file". */
 export const FORMATS = 'PNG, JPEG, WebP or HEIC';
 
@@ -64,19 +66,55 @@ function decodeHeic(file, signal) {
 }
 
 /**
- * Decode a chosen file. `onHeic` is called first for a HEIC photo, which takes
+ * Ask the browser how large an image is. It reads the header for this, and
+ * decodes the picture only to draw it, which never happens here.
+ */
+async function browserSize(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    await new Promise((resolve, reject) => {
+      image.addEventListener('load', resolve);
+      image.addEventListener('error', () => reject(new Error('the browser cannot open it')));
+      image.src = url;
+    });
+    return { width: image.naturalWidth, height: image.naturalHeight };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** The last word, if the size read from the file was not the real one. */
+function withinLimit(bitmap) {
+  try {
+    checkSize(bitmap);
+  } catch (error) {
+    bitmap.close();
+    throw error;
+  }
+  return bitmap;
+}
+
+/**
+ * Decode a chosen file, unless it has too many pixels: that is known, and
+ * refused, before it is decoded. `onHeic` is called first for a HEIC photo, which takes
  * longer than the others.
  */
 export async function decodeImage(file, { signal, onHeic }) {
   const head = new Uint8Array(await file.slice(0, HEAD_BYTES).arrayBuffer());
-  if (isHeic(head)) {
-    signal.throwIfAborted();
+  const heic = isHeic(head);
+  // Only Safari can say how large a HEIC photo is, so its own header is read.
+  checkSize((await (heic ? heicSize : headerSize)(file)) ?? (await browserSize(file)));
+  signal.throwIfAborted();
+  if (heic) {
     onHeic();
-    return decodeHeic(file, signal);
+    return withinLimit(await decodeHeic(file, signal));
   }
+  let bitmap;
   try {
-    return await createImageBitmap(file, { colorSpaceConversion: 'none' });
+    bitmap = await createImageBitmap(file, { colorSpaceConversion: 'none' });
   } catch {
-    return await createImageBitmap(file);
+    bitmap = await createImageBitmap(file);
   }
+  return withinLimit(bitmap);
 }

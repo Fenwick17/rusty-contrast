@@ -264,13 +264,25 @@ test('an invalid colour in an area that has none keeps its wording', async ({ pa
 });
 
 test('the image could not be read', async ({ page }) => {
-  await loadBars(page);
-  const worker = page.workers().find((each) => each.url().includes('core-worker'));
-  await worker.evaluate(() => {
-    OffscreenCanvas.prototype.getContext = () => null;
+  // An image that cannot be read is not loaded, except when the checker itself
+  // could not load at first: then the image is already on the page.
+  await page.route('**/core-worker.js', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      body: `OffscreenCanvas.prototype.getContext = () => null;\n${await response.text()}`,
+    });
   });
+  await page.route('**/*.wasm', (route) => route.abort());
+  await page.goto('/');
   await page.setInputFiles('#file', await barsFile(page, 'second.png'));
   await expect(page.locator('#image-status')).toContainText('second.png');
+  await expect(page.getByRole('alert')).toContainText('Could not load');
+  await page.unroute('**/*.wasm');
+  const chooser = page.waitForEvent('filechooser');
+  await page.locator('#file').click();
+  await chooser;
+  await expect(page.getByRole('alert')).toContainText('Could not read the image');
   const item = await addArea(page);
   await setAreaFields(item, { ...ROWS[0], colour: '#000000' });
   await expectReason(item, 'Not checked: the image could not be read.');

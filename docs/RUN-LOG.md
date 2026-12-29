@@ -436,3 +436,16 @@ Branch `remove-make-box-larger`, page only. The button of PR 150 is gone; the re
 - **Not a layout shift there:** after a FAIL nothing in the card moved. The shifts measured, 0.013 to 0.023 each way, come mostly from the
   overall result above the list, which loses and regains lines. With the focus on the box in the image no room is kept: "Text colour" moves up 57 px and back.
 - A turned box is not needed for it. The room shows only while a check takes more than 500 ms, and goes when the result returns.
+
+## 2026-12-29: image size limit (slice image-size-cap)
+
+Branch `image-size-cap`, page only. No step reached the 20-minute guard.
+
+- **One load path.** `web/main.js`, the `change` event of the file input, which calls `decodeImage` in `web/image-file.js`. A file dropped
+  on the input takes the same path. There is no drop or paste handler, and an areas file never opens an image.
+- **Real files, Chromium only.** 8001x8000 JPEG, PNG, AVIF, WebP and BMP were refused in 33 to 156 ms. 8000x8000 PNG and JPEG loaded in under 1 s.
+- **Not checked.** Firefox and Safari, a real iPhone photo, and running out of memory for real. The words that count as "out of memory" come from
+  known browser messages; a browser that says something else gets the general message. The HEIC reader gives no such reason when it runs out.
+- **Known.** A check that was already running when a file is refused clears the message when it ends, as it does for every other error.
+- **Two tests changed on purpose.** An image the worker cannot read no longer replaces the one there is (`stale-results.spec.js`). "Not checked:
+  the image could not be read." now shows only when the checker loaded late (`not-checked.spec.js`, same assertion, reached that way).

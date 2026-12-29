@@ -16,11 +16,10 @@ wasm.catch(() => {});
 ready.catch(() => {});
 
 let image = null;
+// The next image, read but not in use yet, and the page's number for its load.
+let next = null;
 
-/** Read the pixels of a decoded image. They replace the previous image's. */
-function setImage(core, bitmap) {
-  // If this one cannot be read, nothing may be measured on the last one.
-  image = null;
+function readPixels(bitmap) {
   const { width, height } = bitmap;
   const context = new OffscreenCanvas(width, height).getContext('2d', {
     willReadFrequently: true,
@@ -30,13 +29,47 @@ function setImage(core, bitmap) {
   }
   context.drawImage(bitmap, 0, 0);
   bitmap.close();
-  image = { rgba: context.getImageData(0, 0, width, height).data, width, height };
+  return { rgba: context.getImageData(0, 0, width, height).data, width, height };
+}
+
+/** Use a decoded image in place of the one there is. */
+function setImage(core, bitmap) {
+  // If this one cannot be read, nothing may be measured on the last one.
+  image = null;
+  image = readPixels(bitmap);
+}
+
+/**
+ * Read the pixels of a decoded image without using them yet. If that fails, or
+ * the page no longer wants it, the image there is stays in use.
+ */
+function readNextImage(core, bitmap, loadId) {
+  next = null;
+  next = { ...readPixels(bitmap), loadId };
+}
+
+/** Use the image that was read for this load. */
+function useNextImage(core, loadId) {
+  if (next?.loadId === loadId) {
+    image = next;
+    next = null;
+  }
+}
+
+/** Forget the image that was read for this load, which frees its memory. */
+function dropNextImage(core, loadId) {
+  if (next?.loadId === loadId) {
+    next = null;
+  }
 }
 
 const methods = {
   ready: () => null,
 
   setImage,
+  readNextImage,
+  useNextImage,
+  dropNextImage,
 
   dominantColours: (core, maxColours) =>
     JSON.parse(

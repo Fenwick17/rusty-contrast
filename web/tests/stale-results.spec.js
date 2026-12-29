@@ -233,19 +233,23 @@ test('deleting the last area leaves no pass', async ({ page }) => {
   expect((await said(page)).filter((text) => /pass/i.test(text))).toEqual([]);
 });
 
-test('an image that cannot be read is never checked with the last image', async ({ page }) => {
-  await onePass(page);
+test('an image that cannot be read does not replace the last image or its result', async ({
+  page,
+}) => {
+  const item = await onePass(page);
+  const status = await page.locator('#image-status').textContent();
   const worker = page.workers().find((each) => each.url().includes('core-worker'));
   await worker.evaluate(() => {
     OffscreenCanvas.prototype.getContext = () => null;
   });
   await page.setInputFiles('#file', await barsFile(page, 'second.png'));
-  await expect(page.locator('#image-status')).toContainText('second.png');
-  const item = await addArea(page);
-  await setAreaFields(item, { ...FIRST, colour: '#000000' });
-  await page.waitForTimeout(1300);
-  await expectNotRun(page, [item]);
   await expect(page.getByRole('alert')).toContainText('Could not read the image');
+  await page.waitForTimeout(1300);
+  // The result is still beside the name of the image it was measured on.
+  await expect(page.locator('#image-status')).toHaveText(status);
+  expect(status).not.toContain('second.png');
+  await expect(page.locator('#area-list > li')).toHaveCount(1);
+  await expect(badge(item)).toHaveText('Pass');
 });
 
 test('the heatmap shows nothing from the old report', async ({ page }) => {
