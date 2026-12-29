@@ -2747,8 +2747,12 @@ let kept = null;
  */
 function keepOnScreen(active, before, item) {
   // Scrolling is in whole pixels. Aim for the first place again, so the parts of
-  // a pixel do not add up.
-  const wanted = kept?.active === active && kept.top === before ? kept.wanted : before;
+  // a pixel do not add up. A place it could not get back to is given up.
+  const again =
+    kept?.active === active &&
+    kept.top === before &&
+    Math.abs(kept.wanted - before) < 1;
+  const wanted = again ? kept.wanted : before;
   scrollBackTo(active, wanted, item);
   kept = { active, wanted, top: active.getBoundingClientRect().top };
 }

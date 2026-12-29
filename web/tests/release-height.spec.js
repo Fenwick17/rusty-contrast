@@ -138,7 +138,13 @@ async function watchControl(page) {
 
 /** The focused control kept the focus and its place in every frame. */
 async function expectStill(page) {
-  const tops = await page.evaluate(() => window.__tops);
+  // At least two more frames, however quick the steps before this were.
+  const tops = await page.evaluate(async () => {
+    for (let frame = 0; frame < 2; frame += 1) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+    return window.__tops;
+  });
   expect(tops.length).toBeGreaterThan(1);
   for (const top of tops) {
     expect(Math.abs(top - tops[0])).toBeLessThan(1);
