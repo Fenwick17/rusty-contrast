@@ -487,6 +487,11 @@ before making any conformance statement.
 
 - [ ] An area that is "Not run" for a reason reads it as the description of its row, after the name:
   "Not checked: Areas 2 and 3 overlap.", or "Not checked while Areas 2 and 3 overlap." on the others.
+- [ ] The reason moved on 2026-12-29. Texts: every "Not checked: ..." and "Not checked while ..." line,
+  and "Drag a handle on the image, or change the size in Position, size and angle." with the one about
+  no background. Old place while the focus was in the card: after the outline checkbox, before
+  "Position, size and angle". New place, always: right after the area's row, before "Text colour". Check
+  that it is read once, in that place, and that the focus stays in the field when it appears.
 - [ ] Typing a colour announces nothing until the field is left. Then the overall
   result is announced once if it changed.
 - [ ] Leaving the field with an unfinished colour says "Area 2: the colour is not valid. Changed back

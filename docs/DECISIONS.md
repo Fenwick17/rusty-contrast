@@ -551,7 +551,7 @@ Adam's decision, page only: a result that is out of date must never show as a pa
 - **A slow check does not leave an old result.** An area that has changed since its check reads "Not run" once 500 ms have passed without a new result, which is when "Checking…" shows. This is also so during a drag. Areas that have not changed keep their result. The 500 ms keep a quick check from making every result flash.
 - **A new image that cannot be read is never measured on the last image's pixels.** The worker forgets the last image first.
 - **Announcements.** A result lost through the user's own action is announced at once by the overall result. One lost through an automatic estimate is added to the estimate's delayed message.
-- **The field being edited does not move.** While its area has no result, the card keeps the room the result took. When a focused control goes with the result, focus moves to the area's row, and back when the result returns unless the user has moved.
+- **The field being edited does not move.** While a check runs, the card keeps the room the result took (since 2026-12-29 only then: "Letting go of a lost result's room"). When a focused control goes with the result, focus moves to the area's row, and back when the result returns unless the user has moved.
 
 ## Why an area is "Not run" (2026-12-26)
 
@@ -559,7 +559,7 @@ Adam's decision, page only: an area with no current result says why, in one shor
 
 - **The reasons.** "Not checked: Areas 2 and 3 overlap." on those two areas, and "Not checked while Areas 2 and 3 overlap." on every other one, because one overlap stops the whole check. "Not checked: <setting name> is out of range." uses the setting's label. "Not checked: the colour is not valid." is only for its own area, and comes first when there is another reason. "Not checked: the image could not be read." "Not checked: this area has no background left to compare with. Draw it larger." when the text and its edges leave no background in the box, with "Not checked while Area 2 has no background to compare." on the others. The core gives the same error for a box that holds only the text's colour, whatever its size, so the reason does not say the area is too small. A larger box is the fix for both.
 - **A late result is not a reason.** It still says "No result yet." A reason goes as soon as its cause does, before the next check ends. An area with no colour keeps its wording.
-- **Where.** Under the area's row, open or not, and as the description of the row's button. While a control in the area has the focus it shows below the text colour instead, so the field in use does not move. The badge stays the words "Not run".
+- **Where.** Under the area's row, open or not, and as the description of the row's button. Until 2026-12-29 it showed below the text colour while a control in the area had the focus; now it is always above. The badge stays the words "Not run".
 - **Area numbers in errors are the page's.** The core numbers only the areas it is given, so with Area 1 not set it called Areas 2 and 3 "Areas 1 and 2". The page now maps the numbers, in the warnings too, and does so again when an area is deleted. The full report (JSON) is the core's own and keeps its numbers.
 - **The alert never shows the core's raw text** for a text tolerance or edge radius that is out of range. It says the same as the areas, and the raw text goes to the console.
 - **Announcements.** The error alert says what stops the whole check at once, so the delayed message after an automatic estimate does not repeat it. Nothing is announced while a colour is typed. When the field is left, an invalid colour is said once, with what the field went back to, and so is the overall result if it changed.
@@ -579,6 +579,24 @@ Adam's decision, page only. No verdict, no advice text and nothing in the core c
 - **A line under the advice.** Where the page says "Draw the box larger, by about a quarter of the letter height..." or "Not checked: this area has no background left to compare with. Draw it larger.", a line of its own says "Drag a handle on the image, or change the size in Position, size and angle." No other message has it. It is the same for turned boxes. It is not announced and is not part of the description of the row's button.
 - **A label in the held room.** While a check runs and the card keeps the room of the lost result, each gap says "Checking this area…". It is out of the layout, so it changes no height, and it is left out where it does not fit. It is hidden from screen readers, because "Checking…" beside the Result heading is announced. When no check is running, such as after an unfinished colour, there is no label.
 - **Layout shift, measured** (1440 px, a check held back by 3 s, an area over the 40% limit): 0.024 before, 0.039 after, each way. The label adds nothing: the figure is the same with it hidden. The rise is the hint line, which goes with its advice, so the held room above the colour field is taller. The fields do not move.
+
+## Letting go of a lost result's room (2026-12-29)
+
+Adam's decision, page only. No verdict and no wording changed.
+
+- **The room goes when nothing is running.** When a check ends without a result (no background left, an overlap, a setting out of range) or a colour is unfinished, the card gives back the room of the lost result. Before, it kept it until a result returned, and the blank gap looked like a fault. While a check runs nothing changes: the room and "Checking this area…" stay.
+- **The field in use stays where it is on the screen.** The page scrolls by as much as the card shrinks. At the top of the page there is nothing left to scroll, so the rest of the room stays, under the reason. At the bottom the page keeps its height instead.
+- **"Not checked: ..." has one place,** under the area's row and above "Text colour", with its hint line, whether or not the focus is in the card and wherever the page is scrolled.
+- **Layout shift, measured** (page scrolled so the control in use is in the middle, all shifts added up; losing the result, then getting it back). A normal check is as before: 0.066 each way at 1440 px, and 0.567 before and 0.566 after at 320 px.
+
+  | | 1440 before | 1440 after | 320 before | 320 after |
+  |---|---|---|---|---|
+  | No background left, colour typed | 0.012, 0.011 | 0.021, 0.024 | 0.038, 0.040 | 0.093, 0.154 |
+  | No background left, on a button | 0.069, 0.031 | 0.051, 0.027 | 0.199, 0.201 | 0.160, 0.185 |
+  | Overlap | 0.048, 0.056 | 0.042, 0.109 | 0.271, 0.328 | 0.029, 0.457 |
+  | Unfinished colour | 0.033, 0.033 | 0.038, 0.045 | 0.278, 0.288 | 0.291, 0.415 |
+
+  Several rise because the parts of the card around the control in use now move. The control does not.
 
 ## Font and type scale (2026-12-26)
 
