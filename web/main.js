@@ -2105,6 +2105,9 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
     Array.from(areaList.querySelectorAll('.area-reason'), (each) => each.textContent).join();
   const oldReasons = activeItem ? reasons() : '';
   syncList(skipInput === undefined ? defaultSkip : skipInput);
+  if (!areaList.querySelector('[data-held="true"]')) {
+    document.body.style.minHeight = '';
+  }
   if (activeItem?.isConnected && !active.isConnected) {
     // The focused control was part of a result that has gone.
     const row = activeItem.querySelector('.area-select');
@@ -2148,8 +2151,9 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
     (activeItem.dataset.held !== wasHeld || reasons() !== oldReasons)
   ) {
     // The overall result and the rows above can now take more or fewer lines.
-    window.scrollBy(0, active.getBoundingClientRect().top - activeTop);
+    keepOnScreen(active, activeTop, activeItem);
   }
+  releaseHeldRooms();
   renderReportJson(reportJson, state.outdated.size > 0 ? null : state.report);
 
   const error = state.error ?? '';
@@ -2681,10 +2685,21 @@ function renderColourInput(input, value) {
   }
 }
 
+/** Give back the room an area's card keeps. */
+function clearHeldRooms(item) {
+  for (const room of item.querySelectorAll(
+    '.area-select, [data-role="result"], [data-role="figures"]',
+  )) {
+    room.style.display = '';
+    room.style.minHeight = '';
+  }
+}
+
 /**
  * When an area loses its result while one of its own controls has the focus,
  * leave the room the result took, so the field being edited does not move. The
- * room goes when there is a result again. Call the returned function after the
+ * room goes when there is a result again, or when none is coming
+ * (`releaseHeldRooms`). Call the returned function after the
  * result has been rendered.
  */
 function holdPlace(item, { lost, result, figures }) {
@@ -2693,10 +2708,7 @@ function holdPlace(item, { lost, result, figures }) {
   item.dataset.hasResult = String(!lost);
   if (!lost) {
     delete item.dataset.held;
-    for (const room of [row, result, figures]) {
-      room.style.display = '';
-      room.style.minHeight = '';
-    }
+    clearHeldRooms(item);
   }
   if (!justLost || !item.contains(document.activeElement)) {
     return () => {};
@@ -2722,6 +2734,69 @@ function holdPlace(item, { lost, result, figures }) {
       room.style.minHeight = `${room.getBoundingClientRect().height + missing}px`;
     }
   };
+}
+
+/** The control last kept in place, where it should be and where it came to be. */
+let kept = null;
+
+/**
+ * Keep `active` where it was on the screen, at `before`: scroll by as much as it
+ * moved. At the top of the page there may be nothing left to scroll. Then its
+ * card, `item`, keeps the rest as room above the colour field. At the bottom a
+ * page that got shorter pulls everything down. Then the page keeps its height.
+ */
+function keepOnScreen(active, before, item) {
+  // Scrolling is in whole pixels. Aim for the first place again, so the parts of
+  // a pixel do not add up.
+  const wanted = kept?.active === active && kept.top === before ? kept.wanted : before;
+  scrollBackTo(active, wanted, item);
+  kept = { active, wanted, top: active.getBoundingClientRect().top };
+}
+
+function scrollBackTo(active, wanted, item) {
+  const moved = () => active.getBoundingClientRect().top - wanted;
+  window.scrollBy(0, moved());
+  if (item?.dataset.held !== 'true' || !item.contains(active)) {
+    return;
+  }
+  if (moved() >= 1) {
+    const bottom = window.scrollY + window.innerHeight + moved();
+    document.body.style.minHeight = `${Math.ceil(bottom)}px`;
+    window.scrollBy(0, moved());
+  }
+  if (moved() > -1) {
+    return;
+  }
+  const room = item.querySelector('[data-role="result"]');
+  // An empty one is not in the layout. Its gap counts once it is.
+  room.style.display = 'block';
+  const missing = Math.max(0, -moved());
+  room.style.minHeight = `${room.getBoundingClientRect().height + missing}px`;
+}
+
+/**
+ * Let go of the room `holdPlace` keeps, once no check is running and no result
+ * is coming. The control in use stays where it is, so at the top of the page some
+ * room can be left, under the reason. `ended` is true right after a check.
+ */
+function releaseHeldRooms({ ended = false } = {}) {
+  if (isCheckPending() || state.dragging) {
+    return;
+  }
+  const active = document.activeElement;
+  for (const area of state.areas) {
+    const item = areaList.querySelector(`li[data-area-id="${area.id}"]`);
+    // With no reason yet, a check is about to be asked for.
+    if (item?.dataset.held !== 'true' || (!ended && notCheckedReason(area) === null)) {
+      continue;
+    }
+    const before = active.getBoundingClientRect().top;
+    clearHeldRooms(item);
+    // A hidden control has no place to keep.
+    if (active.getClientRects().length > 0) {
+      keepOnScreen(active, before, item);
+    }
+  }
 }
 
 /** True while a check is due or running. */
@@ -2935,7 +3010,6 @@ function syncList(skipInput) {
         onlyShareLimited: state.onlyShareLimited.has(requestIndex),
         selected: area.id === state.selectedId,
         notChecked,
-        held: held && isRowOpen(area.id),
       });
       renderAreaResult(result, {
         report: requestIndex >= 0 ? state.report : null,
@@ -2951,8 +3025,7 @@ function syncList(skipInput) {
         index: requestIndex,
         area,
         areaNumber: index + 1,
-        notChecked,
-        held,
+        held: held && notChecked === null,
       });
       keepPlace();
     }
@@ -3277,6 +3350,7 @@ function scheduleAnalysis({ immediate = false, automatic = false } = {}) {
       analysisTimer = null;
       await runAnalysis();
       labelHeldRooms();
+      releaseHeldRooms({ ended: true });
       runAfterCheck();
       if (notRunUnsaid) {
         scheduleEstimateAnnouncement();

@@ -363,14 +363,13 @@ function areaFailReason(report, area, areaResult) {
  * describes the row's button for a screen reader. So does every reason of an area
  * that is not selected, whose row is one line. `onlyShareLimited` is true
  * when only the text-share limit stops text marked as outlined.
- * `notChecked` is why there is no result. It shows on every row, open or not,
- * unless `held`: then `renderAreaFigures` shows it, below the field in use.
+ * `notChecked` is why there is no result. It shows on every row, open or not.
  * Advice to draw the area larger has a line under it that says how. It is only
  * shown, and is not part of the button's description.
  */
 export function renderAreaRow(
   row,
-  { report, index, area, onlyShareLimited, selected, notChecked = null, held = false },
+  { report, index, area, onlyShareLimited, selected, notChecked = null },
 ) {
   const areaResult = report?.areas?.[index];
   const measured = canMeasure(area) && hasNumbers(areaResult);
@@ -390,10 +389,10 @@ export function renderAreaRow(
     row,
     '.area-reason',
     notChecked || shown || (measured && otherLineReason(areaResult)),
-    { visible: notChecked ? !held : selected && Boolean(shown) },
+    { visible: Boolean(notChecked) || (selected && Boolean(shown)) },
   );
   const canEnlarge = notChecked
-    ? !held && notChecked === NO_BACKGROUND_REASON
+    ? notChecked === NO_BACKGROUND_REASON
     : selected && Boolean(tooMuch);
   setRowText(row, '.area-resize-hint', canEnlarge ? RESIZE_HINT : '');
   setRowText(row, '.area-fail-note', measured && failNote(areaResult), {
@@ -587,7 +586,7 @@ function confirmControls(container, areaResult, area, number) {
  */
 export function renderAreaFigures(
   container,
-  { report, index, area, areaNumber, notChecked = null, held = false },
+  { report, index, area, areaNumber, held = false },
 ) {
   const areaResult = report?.areas?.[index];
   const measured = canMeasure(area) && hasNumbers(areaResult);
@@ -597,7 +596,6 @@ export function renderAreaFigures(
     areaNumber,
     measured,
     held,
-    notChecked,
     isEstimate(area),
     area.oneColour,
     area.outlined,
@@ -607,11 +605,7 @@ export function renderAreaFigures(
     return;
   }
   if (!measured) {
-    const nodes = held ? [textNode('area-empty', notChecked ?? NO_RESULT)] : [];
-    if (held && notChecked === NO_BACKGROUND_REASON) {
-      nodes.push(textNode('area-resize-hint', RESIZE_HINT));
-    }
-    reconcileChildren(container, nodes);
+    reconcileChildren(container, held ? [textNode('area-empty', NO_RESULT)] : []);
     return;
   }
 

@@ -103,8 +103,8 @@ for (const { name, angle, tight, full } of SHAPES) {
     const advice = item.getByText(NO_BACKGROUND, { exact: true }).filter({ visible: true });
     await expect(advice).toHaveCount(1);
     await expect(hint(page)).toHaveCount(1);
-    // The field in use is in the card, so both are in the room of the result.
-    await expect(item.locator('.area-figures').getByText(HINT)).toBeVisible();
+    // Under the row, above "Text colour", also with the field in use in the card.
+    await expect(item.locator('> .area-resize-hint')).toBeVisible();
     await expect(label(page)).toHaveCount(0);
     await expectNoViolations(page);
   });
@@ -112,7 +112,7 @@ for (const { name, angle, tight, full } of SHAPES) {
 
 test('the hint is under the row when the area is closed', async ({ page }) => {
   const item = await areaAt(page, SHAPES[0].full);
-  await expect(item.locator('.area-figures').getByText(HINT)).toBeVisible();
+  await expect(item.locator('> .area-resize-hint')).toBeVisible();
   await item.locator('.area-select').click();
   await expect(item.locator('.area-body')).toBeHidden();
   await expect(item.locator('.area-reason')).toHaveText(NO_BACKGROUND);
@@ -150,9 +150,10 @@ test('no other result or reason has the hint', async ({ page }) => {
   await expect(page.getByText(HINT)).toHaveCount(0);
 
   await field(first, 'colour').fill('#12');
-  await expect(first.locator('.area-figures')).toHaveText(
+  await expect(first.locator('.area-reason')).toHaveText(
     'Not checked: the colour is not valid.',
   );
+  await expect(first.locator('.area-reason')).toBeVisible();
   await expect(page.getByText(HINT)).toHaveCount(0);
   await field(first, 'colour').fill('#000000');
 
@@ -272,18 +273,20 @@ test('the label shows only while a check runs and room is held', async ({ page }
   const item = await areaAt(page, ROOMY);
   const colour = field(item, 'colour');
 
-  // Room is held, but nothing is being checked.
+  // Nothing is being checked, so no room is held.
   await colour.fill('#12');
-  await expect(item.locator('.area-figures')).toHaveText(
+  await expect(item.locator('.area-reason')).toHaveText(
     'Not checked: the colour is not valid.',
   );
+  await expect(item.locator('.area-reason')).toBeVisible();
   await page.waitForTimeout(1300);
   await expect(label(page)).toHaveCount(0);
 
-  // The room is still held when a slow check starts.
+  // The room below the colour is gone, so a slow check has none there to label.
   await slow(page, 2000);
   await colour.fill('#010101');
-  await expect(item.locator('.area-figures').getByText(LABEL)).toBeVisible();
+  await expect(item.locator('.area-figures')).toHaveText('No result yet.');
+  await expect(item.locator('.area-figures').getByText(LABEL)).toHaveCount(0);
   await expect(badge(item)).toHaveText('Pass');
   await expect(label(page)).toHaveCount(0);
 
@@ -291,7 +294,8 @@ test('the label shows only while a check runs and room is held', async ({ page }
   await setAreaFields(item, SHAPES[0].full);
   await field(item, 'x').fill('39');
   await expect(label(page).first()).toBeVisible();
-  await expect(item.locator('.area-figures').getByText(NO_BACKGROUND)).toBeVisible();
+  await expect(item.locator('.area-reason')).toHaveText(NO_BACKGROUND);
+  await expect(item.locator('.area-reason')).toBeVisible();
   await expect(label(page)).toHaveCount(0);
 
   // No room is held for an area whose controls are not in use.
