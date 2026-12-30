@@ -48,7 +48,7 @@ Long runs are for the end of a task, not for every edit.
 
 - While working: `cargo check-fast` (fmt, clippy and the tests for the crates
   that changed against `main`) and only the browser test files the change
-  affects, for example `cargo web-test palette outlined-text`.
+  affects, for example `cargo web-test layout outlined-text`.
 - Once, when the work is finished: the list above. After a fix, repeat only
   the steps the fix can affect.
 - Once, and only when text finding or colour logic in `contrasty-core`

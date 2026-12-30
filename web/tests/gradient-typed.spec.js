@@ -14,7 +14,6 @@ import {
   screenshotSlug,
   setAreaFields,
   waitForChecks,
-  waitForPalette,
 } from './helpers.js';
 
 // docs/GRADIENT-TYPED-LARGE-DESIGN.md, "3. The page". The expected numbers are
@@ -497,20 +496,6 @@ test('a moved box keeps typed colours, and only a high estimate replaces them', 
   );
   await expect(group(item)).toBeHidden();
   await expect(estimate).toBeFocused();
-});
-
-test('a palette swatch goes to the gradient colour used last', async ({ page }) => {
-  const item = await areaOver(page, TO_100);
-  await waitForPalette(page);
-  await openGradientSection(item);
-  await setButton(item).click();
-  await end(item).focus();
-  const swatch = page.locator('#palette-swatches .swatch').first();
-  const colour = await swatch.getAttribute('data-colour');
-  await swatch.click();
-  await expect(end(item)).toHaveValue(colour);
-  await expect(start(item)).toHaveValue('');
-  await expect(said(page)).toHaveText(`Area 1 end colour (bottom of the letters) set to ${colour}`);
 });
 
 test('a typed gradient is saved and loaded with its fields', async ({ page }) => {

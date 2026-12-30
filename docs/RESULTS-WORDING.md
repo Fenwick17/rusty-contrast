@@ -36,7 +36,6 @@ Both limits are fixed and must not be changed after a run. The sentence also tak
 | "Area 1 start colour (top of the letters), hex" and "... picker", and the same for the end colour | The colour fields and pickers |
 | The "Use the colours you can see..." line, as the description | The Direction field |
 | "Area 1 end colour (bottom of the letters): Enter a hex colour, such as #ffcc00." | Announced after leaving a field with a wrong colour |
-| "Area 1 end colour (bottom of the letters) set to #ffcc00" | Announced after a palette swatch |
 
 With the sentence there is no table and no "Failing regions in Area 1" region to reach. If the focus is on the table when the sentence takes its place, it moves to "Measurement details".
 

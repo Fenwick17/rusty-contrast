@@ -99,7 +99,6 @@ const OUTDATED_DELAY_MS = 500;
 // remaining." takes about two seconds at a typical screen-reader rate, so the
 // estimate waits two seconds after the last user action before it is written.
 const ESTIMATE_ANNOUNCE_DELAY_MS = 2000;
-const MAX_SWATCHES = 8;
 
 const fileInput = document.getElementById('file');
 const imageStatus = document.getElementById('image-status');
@@ -144,11 +143,6 @@ const addAreaPromptButton = document.getElementById('add-area-prompt');
 const noRoomNote = document.getElementById('no-room');
 const resultHeading = document.getElementById('result-heading');
 
-const paletteEmpty = document.getElementById('palette-empty');
-const paletteHint = document.getElementById('palette-hint');
-const palettePhotoNote = document.getElementById('palette-photo-note');
-const paletteSwatches = document.getElementById('palette-swatches');
-
 const statusBadge = document.getElementById('status-badge');
 const statusSummary = document.getElementById('status-summary');
 const errorBox = document.getElementById('error');
@@ -189,8 +183,6 @@ const state = {
   lastRequest: null,
   settingsInitialised: false,
   wasmReady: false,
-  palette: null,
-  paletteError: null,
   searched: false,
   findTextRunning: false,
 };
@@ -1221,139 +1213,6 @@ function renderHandles() {
   }
 }
 
-/**
- * Compute the dominant colours once, from the pixels the core worker already
- * holds. The image is never decoded a second time.
- */
-async function computePalette() {
-  const image = state.image;
-  if (!state.wasmReady || !image) {
-    return;
-  }
-  try {
-    const palette = await callCore('dominantColours', MAX_SWATCHES);
-    if (state.image !== image) {
-      return;
-    }
-    state.palette = palette;
-    state.paletteError = null;
-  } catch (error) {
-    if (state.image !== image) {
-      return;
-    }
-    state.palette = null;
-    state.paletteError = friendlyError(messageOf(error));
-  }
-  renderPalette();
-}
-
-/** Build the swatch buttons for the current palette. */
-function renderPalette() {
-  paletteSwatches.replaceChildren();
-  const hasImage = state.image !== null;
-  if (!hasImage) {
-    paletteEmpty.hidden = false;
-    paletteEmpty.textContent = 'Load an image to see its colours.';
-    paletteSwatches.hidden = true;
-    paletteHint.hidden = true;
-    palettePhotoNote.hidden = true;
-    return;
-  }
-
-  const palette = state.palette;
-  if (!palette) {
-    paletteEmpty.hidden = false;
-    paletteEmpty.textContent =
-      state.paletteError ?? 'Colours are not available for this image.';
-    paletteSwatches.hidden = true;
-    paletteHint.hidden = true;
-    palettePhotoNote.hidden = true;
-    return;
-  }
-
-  paletteEmpty.hidden = true;
-  paletteSwatches.hidden = false;
-  paletteSwatches.dataset.flatGraphic = String(palette.flat_graphic);
-  paletteSwatches.dataset.topShare = String(palette.top_share);
-  for (const colour of palette.colours) {
-    const percent = (colour.share * 100).toFixed(1);
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'swatch';
-    button.dataset.colour = colour.colour;
-    button.dataset.share = String(colour.share);
-    button.setAttribute(
-      'aria-label',
-      `Use colour ${colour.colour}, ${percent} percent of the image`,
-    );
-
-    const chip = document.createElement('span');
-    chip.className = 'swatch-chip';
-    chip.style.backgroundColor = colour.colour;
-    chip.setAttribute('aria-hidden', 'true');
-
-    const text = document.createElement('span');
-    text.className = 'swatch-text';
-    const hex = document.createElement('span');
-    hex.className = 'swatch-hex';
-    hex.textContent = colour.colour;
-    const share = document.createElement('span');
-    share.className = 'swatch-share';
-    share.textContent = `${percent}%`;
-    text.append(hex, share);
-
-    button.append(chip, text);
-    button.addEventListener('click', () => applySwatch(colour.colour));
-    paletteSwatches.append(button);
-  }
-  updatePaletteState();
-}
-
-/** Update the swatches' disabled state and the visible hints without rebuilding. */
-function updatePaletteState() {
-  const hasSelection =
-    state.selectedId !== null &&
-    state.areas.some((area) => area.id === state.selectedId);
-  for (const button of paletteSwatches.querySelectorAll('button.swatch')) {
-    button.disabled = !hasSelection;
-  }
-  paletteHint.hidden = !state.image || !state.palette || hasSelection;
-  palettePhotoNote.hidden =
-    !state.image || !state.palette || state.palette.flat_graphic !== false;
-}
-
-/** Apply a swatch colour to the selected area and announce the change. */
-function applySwatch(colour) {
-  const area = areaById(state.selectedId);
-  if (!area) {
-    return;
-  }
-  const index = state.areas.findIndex((current) => current.id === area.id);
-  if (area.gradientForm) {
-    // The one colour field is not shown, so the swatch goes to the gradient.
-    const end = area.gradientForm.last;
-    updateArea(editGradient(area, end, colour, { commit: true }));
-    render();
-    scheduleAnalysis();
-    const label = endLabel(end, area.gradientForm.direction).toLowerCase();
-    announce(`Area ${index + 1} ${label} set to ${colour}`, { immediate: true });
-    return;
-  }
-  cancelEstimate(area.id);
-  dropColourDraft(area.id);
-  updateArea({
-    ...area,
-    colour,
-    colourEstimated: false,
-    colourSuggested: false,
-    colourCandidates: [],
-    thinText: false,
-  });
-  render();
-  scheduleAnalysis();
-  announce(`Area ${index + 1} colour set to ${colour}`, { immediate: true });
-}
-
 /** The note for text so thin that blur may have changed its colour. */
 const THIN_TEXT_NOTE =
   'This text is very thin, so the detected colour may be off. Check it or type your own.';
@@ -2123,7 +1982,6 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
   noRoomNote.textContent = state.noRoom ? NO_ROOM : '';
   noRoomNote.hidden = !state.noRoom;
   updateCanvasLabel();
-  updatePaletteState();
 
   const active = document.activeElement;
   const defaultSkip = areaList.contains(active) ? active : null;
@@ -3905,8 +3763,6 @@ fileInput.addEventListener('change', async () => {
     state.error = state.wasmReady ? null : loadFailure;
     state.failure = null;
     state.lastRequest = null;
-    state.palette = null;
-    state.paletteError = null;
     state.searched = false;
     hideFindTextModel();
     // The header controls are shown first, so the focus can move to them.
@@ -3929,7 +3785,6 @@ fileInput.addEventListener('change', async () => {
     updateAreasFileControls();
     imageStatus.title = file.name;
     imageStatus.textContent = imageStatusText();
-    computePalette();
   } catch (error) {
     if (runId !== loadRunId) {
       return;
@@ -4107,16 +3962,6 @@ areaList.addEventListener('mousedown', (event) => {
   }
 });
 
-// A palette swatch goes to the gradient colour that was used last.
-areaList.addEventListener('focusin', (event) => {
-  const [, end] =
-    /^gradient-(from|to)/.exec(event.target.dataset?.field ?? '') ?? [];
-  const area = areaById(Number(event.target.closest('li')?.dataset.areaId));
-  if (end && area?.gradientForm) {
-    updateArea({ ...area, gradientForm: { ...area.gradientForm, last: end } });
-  }
-});
-
 areaList.addEventListener('input', (event) => {
   const input = event.target;
   if (
@@ -4278,7 +4123,6 @@ async function prepareCore() {
     findTextButton.disabled = !state.image;
     findClassicalButton.disabled = !state.image;
     updateAreasFileControls();
-    computePalette();
   } catch (error) {
     loadFailure = `Could not load the WASM module: ${messageOf(error)}`;
     state.error = loadFailure;

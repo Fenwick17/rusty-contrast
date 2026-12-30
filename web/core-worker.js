@@ -71,11 +71,6 @@ const methods = {
   useNextImage,
   dropNextImage,
 
-  dominantColours: (core, maxColours) =>
-    JSON.parse(
-      core.dominant_colours(image.rgba, image.width, image.height, maxColours),
-    ),
-
   estimateTextColour: (core, box) =>
     JSON.parse(
       core.estimate_text_colour(
@@ -147,7 +142,6 @@ const methods = {
 };
 
 const NEEDS_IMAGE = new Set([
-  'dominantColours',
   'estimateTextColour',
   'estimateAreaColour',
   'proposeAreas',

@@ -16,7 +16,6 @@ import {
   gradientLinesPath,
   loadImage,
   openArea,
-  openMore,
   openMoreMenu,
   repoRoot,
   saveScreenshot,
@@ -599,15 +598,6 @@ test('the thin note goes when the colour is picked or cleared', async ({
   await item.locator('.colour-suggestion').first().click();
   await item.locator('[data-field="colour"]').fill('');
   await expect(note).toBeHidden();
-});
-
-test('the thin note goes when a palette colour is used', async ({ page }) => {
-  const item = await thinArea(page);
-  await expect(item.locator(AREA_NOTE)).toBeVisible();
-  await openMore(page, 'more-colours');
-  await page.locator('#palette-swatches button').first().click();
-  await expect(item.locator('[data-field="colour"]')).not.toHaveValue('');
-  await expect(item.locator(AREA_NOTE)).toBeHidden();
 });
 
 test('the thin note goes when the box moves or turns', async ({ page }) => {

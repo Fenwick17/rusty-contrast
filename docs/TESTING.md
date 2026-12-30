@@ -328,7 +328,7 @@ a message that says to run it. The runtime files are copied into the generated
   runs the Node unit tests, and runs the Playwright tests. It writes screenshots
   to `target/web-test/`. Pass `--release` to build the WASM in release mode
   instead. Name test files to run only those, for example
-  `cargo web-test palette outlined-text`. It does not install dependencies; run `npm ci` in `web/` first.
+  `cargo web-test layout outlined-text`. It does not install dependencies; run `npm ci` in `web/` first.
 
 Both aliases live in `.cargo/config.toml` and call `contrasty-xtask`.
 
@@ -533,26 +533,6 @@ same fixture and scale:
 - Delete, Backspace and the list Delete button remove the area and focus the Add
   area button, both when other areas remain and when it was the last one.
 
-`web/tests/palette.spec.js` covers the dominant-colour swatches on the parity
-fixture, the real image and a gradient:
-
-- the parity fixture lists `#1e3a5f`, `#b0b7c7` and `#ffffff` with shares
-  derived by arithmetic (each half is 38,200 of 80,000 pixels, 47.75 percent;
-  the three white rectangles are 3,600 pixels, 4.5 percent), tolerance 0.5
-  percentage points, and `flat_graphic` is true;
-- the swatches are disabled with the hint "Select an area to use a colour"
-  until an area is selected, then enabled;
-- clicking the white swatch sets the selected area's colour field, re-runs the
-  analysis and announces "Area 1 colour set to #ffffff", keeping focus on the
-  swatch;
-- on `tests/fixtures/real/colour-contrast-test.jpg` the top colours are within
-  12 per channel of `#1e3a5f`, `#b0b7c7` and white, the navy and pale shares are
-  each between 40 and 50 percent, and `flat_graphic` is true;
-- on `palette_gradient_400x200.png` `flat_graphic` is false, the photographic
-  note is shown and the swatches stay visible;
-- each swatch's accessible name and visible text carry the hex value and the
-  share.
-
 `web/tests/find-text-classical.spec.js` covers the flat graphics search:
 
 - on `text_rows_400x200.png` it adds three areas with the expected colour,
@@ -592,8 +572,7 @@ no work when the value is unchanged.
 `wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa` and `wcag22aa` on: the empty state,
 two areas with results, a focused area box, the error state, the dark theme,
 forced-colors emulation, a 320 CSS px viewport and a 200% zoom emulation. It
-also covers the palette states (swatches disabled with the hint, swatches
-enabled, and the photographic note), the suggestion states (before searching,
+also covers the suggestion states (before searching,
 suggestions shown with both High and Low confidence, no suggestions, and the
 photographic warning), the areas file controls, and the load confirmation
 dialog. Zero violations are required; no rules are disabled. If axe reports
@@ -630,8 +609,7 @@ Every Playwright test writes a screenshot to `target/web-test/` even when it
 passes. The axe states are saved as `axe-empty.png`, `axe-two-areas.png`,
 `axe-area-box-focused.png`, `axe-error.png`, `axe-dark.png`,
 `axe-forced-colors.png`, `axe-320px.png`, `axe-zoom-200.png`,
-`axe-swatches-disabled.png`, `axe-swatches-enabled.png`,
-`axe-photographic-note.png`, `axe-suggestions-high-low.png`,
+`axe-suggestions-high-low.png`,
 `axe-suggestions-none.png`, `axe-suggestions-photographic.png`,
 `axe-areas-file-controls.png` and `axe-load-confirm.png`, and the parity test
 keeps `finished.png`. The `browser` GitHub Actions job uploads
@@ -1215,7 +1193,7 @@ so no mutation run is required.
   the WASM estimator on the full frame. A High estimate sets the colour and the
   marker; Low or None leaves or returns the colour to not set. A user-entered
   colour is never changed. The timer is per area and resets on every geometry
-  change; colour edits, swatch clicks, deletes and loads cancel it.
+  change; colour edits, deletes and loads cancel it.
 - **Announcements.** The estimate writes at most once per settled change to
   `#area-announcements`, and only when the colour state changes:
   "Area N: text colour estimated #rrggbb." or "Area N: could not estimate the
