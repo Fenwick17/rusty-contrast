@@ -285,13 +285,13 @@ Checklist:
    - [ ] FAQ
 2. **Page basics**
    - [ ] On every page: unique title and meta description, canonical URL, language, favicon
-   - [ ] For the site: web manifest and 404 page
+   - [ ] For the site: web manifest (the 404 page is done, 2026-12-30)
 3. **Sharing**
    - [ ] Open Graph and Twitter card tags, with a made-up sample image (never a user's picture; stock is labelled stock)
 4. **Structured data**
    - [ ] `WebApplication` JSON-LD that describes the app truthfully: free, works in the browser, no sign-up
 5. **Crawling**
-   - [ ] `sitemap.xml`, `robots.txt`, HTTPS with correct headers, and a redirect between www and non-www
+   - [ ] `sitemap.xml` and its line in `robots.txt` (`robots.txt` and the security headers are done, 2026-12-30), HTTPS, and a redirect between www and non-www
    - [ ] Search Console (if Adam accepts it) and Bing Webmaster ownership by DNS record
 6. **Performance (Core Web Vitals)**
    - [ ] The 16.7 MB model download (runtime and model) stays out of the first load, and the page works before it is downloaded

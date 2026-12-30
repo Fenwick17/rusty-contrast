@@ -6,6 +6,7 @@ import path from 'node:path';
 import { useStubDetector } from './detector-stub.js';
 import { THIN_LOW, setStubEstimate, useStubEstimate } from './estimate-stub.js';
 import {
+  addStyles,
   addArea,
   areaItem,
   canvasBox,
@@ -749,9 +750,7 @@ test('the thin note has no accessibility violations and fits 320 px', async ({
   await expect(item.locator(AREA_NOTE)).toBeVisible();
   await expectNoViolations(page, 'thin note');
   // The fonts on GitHub are wider than here.
-  await page.addStyleTag({
-    content: '* { font-family: "DejaVu Sans", sans-serif !important; }',
-  });
+  await addStyles(page, '* { font-family: "DejaVu Sans", sans-serif !important; }');
   const overflow = await page.evaluate(() => {
     const root = document.documentElement;
     return root.scrollWidth - root.clientWidth;

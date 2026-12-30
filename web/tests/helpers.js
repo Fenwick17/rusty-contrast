@@ -116,13 +116,23 @@ export async function findTextClassical(page) {
 }
 
 /**
+ * Add CSS to the page for a test. Playwright's `addStyleTag` writes a <style>
+ * element, which the page's policy blocks; a constructed sheet is not inline.
+ */
+export async function addStyles(page, css) {
+  await page.evaluate((text) => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(text);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+  }, css);
+}
+
+/**
  * Pin the displayed image width so the image-to-CSS scale is a known integer.
  * The 400 px fixture shown at 200 px is two image pixels per CSS pixel.
  */
 export async function constrainStage(page, width = 200) {
-  await page.addStyleTag({
-    content: `#stage { width: ${width}px !important; max-width: ${width}px !important; }`,
-  });
+  await addStyles(page, `#stage { width: ${width}px !important; max-width: ${width}px !important; }`);
   await page.waitForFunction(
     (expected) => {
       const canvas = document.querySelector('#interactive');

@@ -459,3 +459,13 @@ Branch `ui-colour-field-typing`, page only. No step reached the 20-minute guard.
 - **Half a pixel at 320 px.** The overall result is a line shorter without a result, and scrolling makes up for whole pixels only. It now
   keeps its height while a colour is typed.
 - **Known.** A blank gap stays in the open card while an error waits to be corrected, because letting it go would move the card.
+
+## 2026-12-30: security headers and launch basics (slice launch-basics)
+
+Branch `launch-basics`, page and config, plus the file list of `cargo site`. No step reached the 20-minute guard.
+
+- **Blocked by the policy at first:** the inline styles, the `blob:` worker that checks for module workers, and the `blob:`
+  scripts of the model runtime. The last one made Find text fail. The app was changed, not the policy.
+- **A worker's import from `blob:` is not in the page's console.** Only an event inside the worker says so, so the test
+  listens in the workers too.
+- **Not checked:** the headers and the 404 page on Netlify itself, and Firefox and Safari.

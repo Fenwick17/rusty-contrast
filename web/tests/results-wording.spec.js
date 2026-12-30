@@ -3,6 +3,7 @@ import AxeBuilder from '@axe-core/playwright';
 
 import { useStubEstimate } from './estimate-stub.js';
 import {
+  addStyles,
   addArea,
   openAreaSection,
   readReport,
@@ -181,9 +182,7 @@ test('at 320 px the sentence and the note wrap without sideways scroll', async (
   await page.setViewportSize({ width: 320, height: 800 });
   const item = await checkArea(page, 400);
   // The fonts on GitHub are wider than here.
-  await page.addStyleTag({
-    content: '* { font-family: "DejaVu Sans", sans-serif !important; }',
-  });
+  await addStyles(page, '* { font-family: "DejaVu Sans", sans-serif !important; }');
   await expect(item.locator('.area-pixel-note')).toBeVisible();
   await expect(item.locator('.regions-everywhere')).toBeVisible();
   const overflow = await page.evaluate(

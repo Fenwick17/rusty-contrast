@@ -3,6 +3,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 
 import { useStubDetector } from './detector-stub.js';
 import {
+  addStyles,
   findButton,
   findStatus,
   findText,
@@ -95,9 +96,7 @@ test('found lines have no accessibility violations', async ({ page }) => {
 
   // The box under the image, on a narrow screen and in a wider font.
   await page.emulateMedia({ colorScheme: 'dark' });
-  await page.addStyleTag({
-    content: '* { font-family: "DejaVu Sans", sans-serif !important; }',
-  });
+  await addStyles(page, '* { font-family: "DejaVu Sans", sans-serif !important; }');
   await page.setViewportSize({ width: 320, height: 800 });
   await expectNoViolations(page, 'find text model suggestions, dark at 320 px');
   const overflow = await page.evaluate(

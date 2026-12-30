@@ -506,6 +506,10 @@ before making any conformance statement.
   the row's button does not read it.
 - [ ] While a slow check runs, "Checking this area…" in the gaps of the open area is never read, and
   "Checking…" is still announced.
+- [ ] An unknown address, such as `/nothing-here`, reads the title "Page not found - Contrasty", the heading "Page not
+  found", "There is no page at this address." and the link "Go to Contrasty".
+- [ ] With JavaScript off, "Contrasty needs JavaScript to check an image. Turn it on for this site, then reload the page.
+  The check runs on your device, and nothing you open leaves it." is read after the heading and tagline.
 
 ### 200% zoom
 

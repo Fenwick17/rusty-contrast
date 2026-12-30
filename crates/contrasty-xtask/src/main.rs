@@ -116,8 +116,11 @@ const SITE_DIR: &str = "dist";
 
 /// What the site needs besides the page's own modules, relative to `web/`.
 /// The notices and licences must travel with the files they cover.
-const SITE_FILES: [&str; 17] = [
+const SITE_FILES: [&str; 20] = [
+    "404.html",
     "index.html",
+    "robots.txt",
+    "styles.css",
     "THIRD-PARTY-NOTICES.md",
     "fonts/lexend-latin.woff2",
     "models/LICENSE-APACHE-2.0.txt",

@@ -2,12 +2,16 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { siteHeaders } from './site-headers.mjs';
 
 // `node web/serve.mjs dist` serves the built site instead of the sources.
 const root = process.argv[2]
   ? resolve(process.argv[2]) + sep
   : fileURLToPath(new URL('.', import.meta.url));
 const port = Number(process.env.PORT ?? 8080);
+
+// The live site's headers. Read once: restart the server after a change.
+const headers = siteHeaders();
 
 const contentTypes = {
   '.css': 'text/css; charset=utf-8',
@@ -20,6 +24,7 @@ const contentTypes = {
   '.mjs': 'text/javascript; charset=utf-8',
   '.onnx': 'application/octet-stream',
   '.png': 'image/png',
+  '.txt': 'text/plain; charset=utf-8',
   '.wasm': 'application/wasm',
   '.webp': 'image/webp',
   '.woff2': 'font/woff2',
@@ -37,12 +42,16 @@ const server = createServer(async (request, response) => {
     }
     const filePath = resolve(root, `.${pathname}`);
     if (!filePath.startsWith(root)) {
-      response.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      response.writeHead(403, {
+        ...headers,
+        'Content-Type': 'text/plain; charset=utf-8',
+      });
       response.end('Forbidden');
       return;
     }
     const body = await readFile(filePath);
     response.writeHead(200, {
+      ...headers,
       'Cache-Control': 'no-store',
       'Content-Type':
         contentTypes[extname(filePath).toLowerCase()] ??
@@ -50,10 +59,23 @@ const server = createServer(async (request, response) => {
     });
     response.end(body);
   } catch {
-    response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-    response.end('Not found');
+    await sendNotFound(response);
   }
 });
+
+/** Like the live site: the 404 page, whatever the unknown path is. */
+async function sendNotFound(response) {
+  const body = await readFile(resolve(root, '404.html')).catch(() => 'Not found');
+  response.writeHead(404, {
+    ...headers,
+    'Cache-Control': 'no-store',
+    'Content-Type':
+      typeof body === 'string'
+        ? 'text/plain; charset=utf-8'
+        : 'text/html; charset=utf-8',
+  });
+  response.end(body);
+}
 
 server.on('error', (error) => {
   console.error(`Could not start the web server on port ${port}: ${error.message}`);

@@ -3,6 +3,7 @@ import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 
 import {
+  addStyles,
   addArea,
   fixturePath,
   gradientLinesPath,
@@ -162,7 +163,7 @@ test('at 320 px both messages wrap without sideways scroll', async ({ page }) =>
     );
   const item = await tooClose(page);
   // The CI runner's font is wider than the one here.
-  await page.addStyleTag({ content: '* { font-family: "DejaVu Sans" !important; }' });
+  await addStyles(page, '* { font-family: "DejaVu Sans" !important; }');
   await expect(item.locator('.area-unconfirmed')).toHaveText(TOO_CLOSE);
   expect(await overflow()).toBeLessThanOrEqual(0);
 

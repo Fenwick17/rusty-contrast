@@ -641,6 +641,23 @@ PNG parity is exact because both sides decode the same PNG to the same RGBA
 bytes. JPEG decoders differ between the browser and the Rust `image` crate, so
 exact parity is only guaranteed for PNG.
 
+### Security headers
+
+`web/tests/security-headers.spec.js` runs under the headers in `netlify.toml`, which `web/serve.mjs` sends too
+(`web/site-headers.mjs` reads them; restart the server after a change). It checks:
+
+- the headers on the page, a worker script and an unknown path, and the exact policy;
+- that nothing is blocked while an image is opened (also HEIC), text is found with the model just downloaded and with it
+  stored, and without the model, and while an area is added, estimated, turned, saved and loaded;
+- that a block would be seen, by causing one in the page and one in a worker;
+- the 404 page (with axe), `robots.txt`, the description and the message without JavaScript.
+
+If something is blocked, change the page, not the policy. Every other browser test runs under the policy too, so a test
+adds CSS with `addStyles` from `helpers.js`: Playwright's `addStyleTag` is blocked.
+
+To check the built site, run `cargo site`, then `node web/serve.mjs dist`. Whether Netlify sends the headers can only be
+seen on a deployed page.
+
 ### Image size limit
 
 `web/tests/unit/image-size.test.js` checks the header reader with headers written

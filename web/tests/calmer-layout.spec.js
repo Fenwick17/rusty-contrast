@@ -5,6 +5,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 
 import { useStubDetector } from './detector-stub.js';
 import {
+  addStyles,
   addArea,
   openAreaSection,
   areaItem,
@@ -361,9 +362,7 @@ for (const media of [
     await openMoreMenu(page);
     await expectNoViolations(page);
     // The fonts on GitHub are wider than here.
-    await page.addStyleTag({
-      content: '* { font-family: "DejaVu Sans", sans-serif !important; }',
-    });
+    await addStyles(page, '* { font-family: "DejaVu Sans", sans-serif !important; }');
     for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 800 });
       await expectNoSidewaysScroll(page);
