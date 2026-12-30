@@ -26,7 +26,6 @@
   /* Shapes for `mask`, so each takes its colour from the theme. */
   --icon-cross: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='3.5' stroke-linecap='round'%3E%3Cpath d='M5 5l14 14M19 5L5 19'/%3E%3C/svg%3E");
   --icon-warning: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3.5L2.5 20h19zM12 10v4.5M12 17.4v.1'/%3E%3C/svg%3E");
-  --icon-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M7.5 12.5l3 3 6-7'/%3E%3C/svg%3E");
   /* Shape and spacing. */
   --radius-card: 0.875rem;
   --radius-inset: 0.625rem;
@@ -603,7 +602,7 @@ input[type="checkbox"]:is(:focus-visible, :focus) {
   column-gap: var(--space-m);
   display: grid;
   font-size: var(--text-s);
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: 1.5rem minmax(0, 1fr);
   margin-top: var(--space-l);
   padding: var(--space-l);
 }
@@ -612,22 +611,20 @@ input[type="checkbox"]:is(:focus-visible, :focus) {
   grid-column: 2;
 }
 
-/* An empty ring until the model is stored, then a check. */
-.page-footer::before {
-  border: 2px solid var(--border);
-  border-radius: 50%;
-  content: "";
+/* Its column keeps its width while there is no icon. */
+.model-icon {
   grid-column: 1;
   grid-row: 1 / span 3;
   height: 1.5rem;
   width: 1.5rem;
 }
 
-.page-footer:has(#detector-remove:not([hidden]))::before {
-  background: var(--pass-border);
-  border: 0;
-  border-radius: 0;
-  mask: var(--icon-check) center / contain no-repeat;
+.model-icon[data-icon="ready"] {
+  color: var(--pass-border);
+}
+
+.model-icon[data-icon="warning"] {
+  color: var(--callout-icon);
 }
 
 .page-footer p {
@@ -649,7 +646,7 @@ input[type="checkbox"]:is(:focus-visible, :focus) {
 @media (min-width: 901px) {
   .page-footer {
     column-gap: var(--space-l);
-    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-columns: 1.5rem minmax(0, 1fr) auto;
   }
 
   .footer-links {
@@ -1713,8 +1710,7 @@ dialog::backdrop {
 
   /* A masked shape is all background, which this mode would paint over. */
   .badge.fail::before,
-  .area-item:has(.area-select .badge.fail) .area-reason::before,
-  .page-footer:has(#detector-remove:not([hidden]))::before {
+  .area-item:has(.area-select .badge.fail) .area-reason::before {
     background: CanvasText;
     forced-color-adjust: none;
   }

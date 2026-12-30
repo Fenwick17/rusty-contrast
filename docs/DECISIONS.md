@@ -1110,7 +1110,9 @@ Slice `restyle-1`, from Adam's mockup. Looks only: no word, control, announcemen
   `#b0565f` and light `#d79a9d` became `#c06a70`, at least 3.19:1 and 3.38:1 on every surface.
 - **Fail has a cross** beside the word, which replaces "Badges are words only" in "Calmer layout" for Fail alone. The reason
   for a Fail is a callout. The shapes are CSS masks in the theme's colours, so the badge still holds only its word.
-- **The model card shows a check only when the model is stored,** and an empty ring otherwise, so it never says ready too early.
+- **The model card has an icon for its state:** a check when the model is stored, a download arrow when it is not or while it
+  downloads, and a warning triangle when it failed or cannot run here. None while it is being checked. Never a ring: an empty
+  one looked like a radio button.
 - **"Remove model" and "Download text detection model"** in the footer look like buttons. They always were `<button>`s.
 - **The colour error and the note about an estimate share one line.** While the error shows, the note is hidden from view; it is
   still in the description of the field.
