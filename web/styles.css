@@ -170,23 +170,16 @@ legend {
 }
 
 .page-header h1 {
-  align-items: center;
-  display: flex;
   font-size: var(--text-xl);
-  gap: 0.6rem;
+  line-height: 1.5;
 }
 
-.logo {
-  fill: var(--primary);
-  flex: none;
-  height: 1.75rem;
-  width: 1.75rem;
+.tagline {
+  font-size: var(--text-xs);
 }
 
-.logo path {
-  fill: none;
-  stroke: var(--primary-text);
-  stroke-width: 2;
+.page-header .tagline {
+  margin-top: 2px;
 }
 
 /* Decoration only: each icon is hidden from assistive technology. */
@@ -312,14 +305,16 @@ button:has(> .icon),
   overflow-wrap: anywhere;
 }
 
-/* Both lines are chips. The status is one only while it can be seen. */
-.tagline,
-#image-status:not(.visually-hidden) {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
+#image-status {
   font-size: var(--text-s);
-  padding: 0.05rem 0.75rem;
+}
+
+/* The status goes under the title here. Its line and gap are kept free before
+   there is an image, so it moves nothing when it appears. */
+@media (max-width: 32rem) {
+  .no-image .page-header {
+    padding-bottom: calc(1.25rem + 1.5 * var(--text-s));
+  }
 }
 
 /* Unseen, it waits where it will be shown, so an image does not make it jump
@@ -1713,14 +1708,6 @@ dialog::backdrop {
   .area-item:has(.area-select .badge.fail) .area-reason::before {
     background: CanvasText;
     forced-color-adjust: none;
-  }
-
-  .logo {
-    fill: CanvasText;
-  }
-
-  .logo path {
-    stroke: Canvas;
   }
 
   .area-select {

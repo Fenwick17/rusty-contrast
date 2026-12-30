@@ -1116,7 +1116,9 @@ Slice `restyle-1`, from Adam's mockup. Looks only: no word, control, announcemen
 - **"Remove model" and "Download text detection model"** in the footer look like buttons. They always were `<button>`s.
 - **The colour error and the note about an estimate share one line.** While the error shows, the note is hidden from view; it is
   still in the description of the field.
-- **The unseen image status waits beside the tagline,** where it is later shown. Before, it jumped across the page when an
+- **The header has no logo and no chips** (Adam, after the first version). The tagline is under the title and the image status
+  beside them, both as plain muted text. The tagline is 15 px, the smallest size of the type scale, not the 14 px asked for.
+- **The unseen image status waits beside the title,** where it is later shown. Before, it jumped across the page when an
   image was opened, and that counted as layout shift.
 
 ## Agent workflow
