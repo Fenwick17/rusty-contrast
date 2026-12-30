@@ -641,6 +641,19 @@ PNG parity is exact because both sides decode the same PNG to the same RGBA
 bytes. JPEG decoders differ between the browser and the Rust `image` crate, so
 exact parity is only guaranteed for PNG.
 
+### Image size limit
+
+`web/tests/unit/image-size.test.js` checks the header reader with headers written
+by hand, byte by byte, with the arithmetic beside them. `web/tests/image-size.spec.js`
+checks the page. No large file is committed or written to disk; each is built in memory:
+
+- **PNG:** the first 33 bytes only, with a size of 8001x8000 and no pixels.
+- **HEIC:** the small photo in `tests/fixtures/formats/`, with its size records changed to 8001x8000.
+- **A file only the browser can size:** a one-line SVG of 8001x8000.
+
+A failure to read the image is caused by a changed `core-worker.js` that the test serves.
+Real memory use is not tested.
+
 ### Request JSON
 
 `analyse_flat` takes this request object and returns one `FlatOutput` with the

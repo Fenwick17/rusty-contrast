@@ -737,7 +737,17 @@ Method, experiment and results: "Letters hidden by their own colour" in `docs/DE
 - **Downloaded only when needed.** It is a second WASM module, 235 KB (74 KB with brotli), fetched from this site the first time a HEIC photo is chosen. It runs in a worker that ends with the photo, or when another image is chosen. A 12 megapixel photo took about 0.7 s on Adam's computer. The page says "Opening the HEIC photo…".
 - **Known by content, not name,** because many systems give a HEIC file no type.
 - **Colour profiles are not applied,** as for the other formats. iPhone photos are usually Display P3, so their strong colours are read as slightly duller than they look.
-- **Limit.** A HEIC photo can have up to 100 megapixels.
+- **Limit.** The page's own limit applies, see "Image size limit" below. The reader itself stops at 100 megapixels.
+
+## Image size limit (2026-12-29)
+
+- **64,000,000 pixels** (width x height). Exactly that many is allowed; one more is refused. The number is `MAX_PIXELS` in `web/image-size.js`.
+- **Why.** Two Firefox profiles show a peak of about 731 MB + 20 bytes per pixel: about 1.4 GB at 33 megapixels, 2.0 GB at 64 and 2.7 GB at 102.
+- **Refused before it is decoded.** The size is read from the header of a PNG, JPEG or WebP, and from the size records of a HEIC photo, because only Safari can open HEIC in an `<img>`. For any other file, or a header that cannot be read, an `<img>` is asked. The decoded size is checked again at the end.
+- **No downscaling,** because it could change a verdict.
+- **A load that fails changes nothing.** The image, areas and results stay, and so does a search or colour estimate that is running. The worker reads the new image beside the old one and swaps only when that has worked, so while one image replaces another it also holds the old one's 4 bytes per pixel. The first image is shown once the checker has loaded.
+- **Out of memory is said only when the browser gives that as the reason.** Any other failure to decode keeps "Could not decode the image...", because a broken file fails too.
+- **Later:** a leaner pipeline, to raise the limit (`ROADMAP.md`).
 
 ## Rotated areas: the areas file and the CLI (2026-12-15)
 

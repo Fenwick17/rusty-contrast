@@ -4,6 +4,8 @@
 //
 // This module has no DOM dependencies and is covered by `node --test`.
 
+import { MAX_PIXELS } from './image-size.js';
+
 /**
  * Give a core error the area numbers shown on the page. The core counts only the
  * areas in the request, and `numbers` holds the page's number for each of those.
@@ -149,6 +151,25 @@ export function friendlyError(message) {
       'The part of this page that opens HEIC photos could not load. Check your ' +
       'connection, then choose the photo again.'
     );
+  }
+
+  const tooMany = /the image has too many pixels: (\d+)/i.exec(text);
+  if (tooMany) {
+    // Rounded up, so an image just over the limit never reads as the limit.
+    const megapixels = (Math.ceil(Number(tooMany[1]) / 100_000) / 10).toFixed(1);
+    return (
+      `This image is ${megapixels} megapixels. The limit is ${MAX_PIXELS / 1_000_000} ` +
+      'megapixels. Make it smaller and try again.'
+    );
+  }
+
+  // Only when the browser gave memory as the reason. A broken file fails too.
+  if (
+    /could not (decode|read) the image: .*(out.of.memory|could not be allocated|allocation failed)/i.test(
+      text,
+    )
+  ) {
+    return 'This device ran out of memory loading the image. Make it smaller and try again.';
   }
 
   const tooLarge = /the photo is larger than (\d+) megapixels/i.exec(text);

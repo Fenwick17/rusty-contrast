@@ -307,6 +307,7 @@ Not scheduled. Revisit after Slice 5c.
 
 - Eyedropper for picking a text colour from the image
 - Zoom controls for precise placement
+- Leaner image pipeline (fewer full-size copies, decode in the worker) to raise the 64 MP cap
 - Frontend design, performance and size of the model download: Adam wants to improve all three
 
 ---
