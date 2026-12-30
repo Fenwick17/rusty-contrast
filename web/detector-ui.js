@@ -22,8 +22,18 @@ import {
 
 const ANNOUNCE_DEBOUNCE_MS = 400;
 
+/** The icon beside the status. "checking" has none: nothing is known yet. */
+const STATE_ICONS = {
+  ready: 'ready',
+  'not-downloaded': 'download',
+  downloading: 'download',
+  error: 'warning',
+  unsupported: 'warning',
+};
+
 export function initDetectorUi({ onDownloaded, moreMenu } = {}) {
   const status = document.getElementById('detector-status');
+  const icons = document.querySelectorAll('.model-icon');
   const size = document.getElementById('detector-size');
   const downloadButton = document.getElementById('detector-download');
   const removeButton = document.getElementById('detector-remove');
@@ -166,6 +176,9 @@ export function initDetectorUi({ onDownloaded, moreMenu } = {}) {
     // download.
     downloadButton.setAttribute('aria-disabled', String(downloading));
     toolbarDownload.setAttribute('aria-disabled', String(downloading));
+    for (const icon of icons) {
+      icon.toggleAttribute('hidden', icon.dataset.icon !== STATE_ICONS[state.kind]);
+    }
     const ready = state.kind === 'ready';
     removeButton.disabled = !ready;
     menuRemoveButton.disabled = !ready;

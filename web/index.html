@@ -45,16 +45,20 @@
   <body class="no-image">
     <main>
       <header class="page-header">
-        <h1>Contrasty</h1>
-        <p class="tagline">Check text contrast on images</p>
+        <div class="title-block">
+          <h1>Contrasty</h1>
+          <p class="tagline">Check text contrast on images</p>
+        </div>
         <!-- Heard, not seen, until there is an image: the big button says it. -->
         <p id="image-status" class="visually-hidden" aria-live="polite">No image loaded.</p>
         <div class="header-actions">
           <div class="button quiet file-button">
+            <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4" /></svg>
             <label for="file">Change image</label>
             <input id="file" type="file" accept="image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif" />
           </div>
           <button id="find-text" class="primary" type="button" disabled>
+            <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M4 8V4h4m8 0h4v4m0 8v4h-4m-8 0H4v-4m4-7h8m-4 0v7" /></svg>
             Find text
           </button>
           <button
@@ -64,6 +68,7 @@
             aria-describedby="add-area-help"
             disabled
           >
+            <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
             Add area
           </button>
           <!-- Describes both "Add area" buttons, so they are known as one action. -->
@@ -80,6 +85,7 @@
               aria-controls="more-menu"
             >
               More
+              <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
             </button>
             <div id="more-menu" class="more-menu" hidden>
               <button
@@ -189,6 +195,7 @@
               Your image never leaves this device.
             </p>
             <button id="choose-image" class="primary" type="button">
+              <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4" /></svg>
               Choose an image
             </button>
             <p id="formats" class="help">PNG, JPEG, WebP or HEIC.</p>
@@ -217,6 +224,7 @@
               result.
             </p>
             <button id="add-area-prompt" type="button" aria-describedby="add-area-help">
+              <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg>
               Add area
             </button>
             <!-- Not a live region: a click on either button announces it. -->
@@ -401,6 +409,10 @@
     </main>
 
     <footer class="page-footer">
+      <!-- One shows at a time, beside the status text that says the same. -->
+      <svg class="icon model-icon" data-icon="ready" aria-hidden="true" focusable="false" viewBox="0 0 24 24" hidden><path d="m4 12.5 5.5 5.5L20 6.5" /></svg>
+      <svg class="icon model-icon" data-icon="download" aria-hidden="true" focusable="false" viewBox="0 0 24 24" hidden><path d="M12 4v11m-5-5 5 5 5-5M4 15v5h16v-5" /></svg>
+      <svg class="icon model-icon" data-icon="warning" aria-hidden="true" focusable="false" viewBox="0 0 24 24" hidden><path d="M12 3.5 2.5 20h19zM12 10v4.5M12 17.4v.1" /></svg>
       <p class="footer-status">
         <!-- Always in the page: a live region in a closed section is not
              announced. -->

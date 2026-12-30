@@ -1100,6 +1100,27 @@ policy as the live site. `web/tests/security-headers.spec.js` runs the whole flo
 **Not included:** `Strict-Transport-Security`, canonical address, Open Graph and sitemap wait for the domain. There is no
 service worker.
 
+## Restyle (2026-12-30)
+
+Slice `restyle-1`, from Adam's mockup. Looks only: no word, control, announcement or tab stop changed.
+
+- **One set of custom properties for each theme** in `web/styles.css`: colours, radius (cards 14 px, controls 9 px, pills
+  round) and spacing. The theme still follows the system setting; there is no switch on the page.
+- **Two values of the mockup were changed.** The border of "Delete" was under 3:1 (2.0 to 2.4:1). Dark `#8a3a42` became
+  `#b0565f` and light `#d79a9d` became `#c06a70`, at least 3.19:1 and 3.38:1 on every surface.
+- **Fail has a cross** beside the word, which replaces "Badges are words only" in "Calmer layout" for Fail alone. The reason
+  for a Fail is a callout. The shapes are CSS masks in the theme's colours, so the badge still holds only its word.
+- **The model card has an icon for its state:** a check when the model is stored, a download arrow when it is not or while it
+  downloads, and a warning triangle when it failed or cannot run here. None while it is being checked. Never a ring: an empty
+  one looked like a radio button.
+- **"Remove model" and "Download text detection model"** in the footer look like buttons. They always were `<button>`s.
+- **The colour error and the note about an estimate share one line.** While the error shows, the note is hidden from view; it is
+  still in the description of the field.
+- **The header has no logo and no chips** (Adam, after the first version). The tagline is under the title and the image status
+  beside them, both as plain muted text. The tagline is 15 px, the smallest size of the type scale, not the 14 px asked for.
+- **The unseen image status waits beside the title,** where it is later shown. Before, it jumped across the page when an
+  image was opened, and that counted as layout shift.
+
 ## Agent workflow
 
 - Zed with DeepSeek via OpenRouter; project instructions in the root `AGENTS.md`

@@ -356,6 +356,13 @@ checked by the implementation, **M** = left for the manual audit.
   below so it fits at 320 px in wide fonts. Every measured result that cannot be confirmed uses
   CAN’T CONFIRM, also in the overall badge, the summary and the canvas label; UNVERIFIED is kept
   for an area whose colour is not set, so the two states never share a word.
+- **Colour tokens** (`:root` in `web/styles.css`, 2026-12-30): one light and one dark set. Worked out with the WCAG formula on
+  the page, card and inset backgrounds: text, muted text and danger text are at least 4.5:1; control borders (`--border`),
+  the accent and the border of "Delete" are at least 3:1. `--line`, the edge of cards, is decoration and lower. So are
+  the edges of the Fail badge and the callout, which carry their meaning in words. Check the numbers again when a value changes.
+- **Icons** are decoration beside a word: inline SVG with `aria-hidden`, or a CSS mask with no text. With forced colours the
+  masks are drawn in `CanvasText`. Checkboxes stay 24 px, not the
+  20 px of the mockup, because the tests ask for at least 24 px.
 
 ## Manual audit (project owner)
 
