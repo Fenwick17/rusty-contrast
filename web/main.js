@@ -3707,11 +3707,8 @@ function showOpening(opening) {
   }
 }
 
-fileInput.addEventListener('change', async () => {
-  const file = fileInput.files?.[0];
-  if (!file) {
-    return;
-  }
+/** Open an image file, whether it was chosen or dropped. */
+async function openImageFile(file) {
   loadRunId += 1;
   const runId = loadRunId;
   loadController?.abort();
@@ -3800,9 +3797,69 @@ fileInput.addEventListener('change', async () => {
     );
     render();
   }
+}
+
+fileInput.addEventListener('change', () => {
+  const file = fileInput.files?.[0];
+  if (file) {
+    openImageFile(file);
+  }
 });
 
 chooseImageButton.addEventListener('click', () => fileInput.click());
+
+/** True over the dotted area, which is only there while there is no image. */
+function isOverDropZone(event) {
+  return event.target instanceof Node && emptyState.contains(event.target);
+}
+
+/**
+ * Take what is dragged over the dotted area, and refuse a file anywhere else:
+ * the browser would leave the page to open it, or a file input would take it.
+ * Text dragged into a field is left alone.
+ */
+function onDragOver(event) {
+  const over = isOverDropZone(event);
+  emptyState.classList.toggle('drag-over', over);
+  if (over || event.dataTransfer.types.includes('Files')) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = over ? 'copy' : 'none';
+  }
+}
+
+function onDrop(event) {
+  const over = isOverDropZone(event);
+  emptyState.classList.remove('drag-over');
+  if (!over && !event.dataTransfer.types.includes('Files')) {
+    return;
+  }
+  event.preventDefault();
+  if (!over) {
+    return;
+  }
+  const { files } = event.dataTransfer;
+  if (files.length === 1) {
+    // Without this, choosing the file chosen before this one would do nothing.
+    fileInput.value = '';
+    openImageFile(files[0]);
+    return;
+  }
+  state.error =
+    files.length > 1
+      ? 'Drop one image at a time.'
+      : friendlyError('Could not decode the image: no file was dropped');
+  render();
+}
+
+window.addEventListener('dragenter', onDragOver);
+window.addEventListener('dragover', onDragOver);
+window.addEventListener('dragleave', (event) => {
+  // Also sent on the way from one part of the area to another.
+  if (!emptyState.contains(event.relatedTarget)) {
+    emptyState.classList.remove('drag-over');
+  }
+});
+window.addEventListener('drop', onDrop);
 
 const NO_ROOM =
   'No free space for a new area. Delete a box or make one smaller, then try again.';
