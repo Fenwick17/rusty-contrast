@@ -6,6 +6,7 @@ import path from 'node:path';
 import { useStubDetector } from './detector-stub.js';
 import { setStubEstimate, useStubEstimate } from './estimate-stub.js';
 import {
+  addStyles,
   addArea,
   areaItem,
   findText,
@@ -473,9 +474,7 @@ for (const width of [1440, 390, 320]) {
       await waitForChecks(page);
     }
     // The fonts on GitHub are wider than here.
-    await page.addStyleTag({
-      content: '* { font-family: "DejaVu Sans", sans-serif !important; }',
-    });
+    await addStyles(page, '* { font-family: "DejaVu Sans", sans-serif !important; }');
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );

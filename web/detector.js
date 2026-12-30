@@ -65,28 +65,23 @@ function moduleWorkerSupported() {
   if (moduleWorkerCache !== null) {
     return moduleWorkerCache;
   }
-  if (
-    typeof Worker !== 'function' ||
-    typeof Blob !== 'function' ||
-    typeof URL?.createObjectURL !== 'function'
-  ) {
-    moduleWorkerCache = false;
-    return moduleWorkerCache;
-  }
-  let url = null;
-  let probe = null;
-  try {
-    url = URL.createObjectURL(
-      new Blob(['export {};'], { type: 'text/javascript' }),
-    );
-    probe = new Worker(url, { type: 'module' });
-    moduleWorkerCache = true;
-  } catch {
-    moduleWorkerCache = false;
-  } finally {
-    probe?.terminate();
-    if (url) {
-      URL.revokeObjectURL(url);
+  moduleWorkerCache = false;
+  if (typeof Worker === 'function') {
+    // A browser that knows module workers reads `type`; an older one ignores
+    // it. A real file is used because the page's policy blocks object URLs.
+    const options = {
+      get type() {
+        moduleWorkerCache = true;
+        return 'module';
+      },
+    };
+    try {
+      new Worker(
+        new URL('./module-worker-check.js', import.meta.url),
+        options,
+      ).terminate();
+    } catch {
+      moduleWorkerCache = false;
     }
   }
   return moduleWorkerCache;

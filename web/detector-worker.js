@@ -1,9 +1,16 @@
 // Runs PP-OCRv6 tiny detection off the main thread.
 //
 // The main thread sends the cached runtime and model bytes once, then sends
-// the prepared NCHW input for each run. onnxruntime-web is loaded from object
-// URLs built from those bytes, so nothing is fetched from a third party and
-// the image never leaves the device.
+// the prepared NCHW input for each run. The WASM runtime and the model are used
+// from those bytes. The two small runtime scripts are loaded from this site,
+// because the page's policy lets no script run from an object URL. Nothing is
+// fetched from a third party and the image never leaves the device.
+
+const RUNTIME_MAIN = new URL('./vendor/ort.wasm.min.mjs', import.meta.url).href;
+const RUNTIME_LOADER = new URL(
+  './vendor/ort-wasm-simd-threaded.mjs',
+  import.meta.url,
+).href;
 
 let ort = null;
 let session = null;
@@ -34,24 +41,16 @@ async function initialise(files) {
     throw new Error('The model files were not provided to the detection worker.');
   }
   const byRole = new Map(files.map((file) => [file.role, file.buffer]));
-  for (const role of ['runtime-main', 'runtime-loader', 'runtime-wasm', 'model']) {
+  for (const role of ['runtime-wasm', 'model']) {
     if (!byRole.get(role)) {
       throw new Error(`The ${role} file was not provided to the detection worker.`);
     }
   }
-  const mainUrl = URL.createObjectURL(
-    new Blob([byRole.get('runtime-main')], { type: 'text/javascript' }),
-  );
-  const loaderUrl = URL.createObjectURL(
-    new Blob([byRole.get('runtime-loader')], { type: 'text/javascript' }),
-  );
-  const wasmUrl = URL.createObjectURL(
-    new Blob([byRole.get('runtime-wasm')], { type: 'application/wasm' }),
-  );
-  ort = await import(mainUrl);
+  ort = await import(RUNTIME_MAIN);
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.proxy = false;
-  ort.env.wasm.wasmPaths = { mjs: loaderUrl, wasm: wasmUrl };
+  ort.env.wasm.wasmPaths = { mjs: RUNTIME_LOADER };
+  ort.env.wasm.wasmBinary = byRole.get('runtime-wasm');
   session = await ort.InferenceSession.create(
     new Uint8Array(byRole.get('model')),
     { executionProviders: ['wasm'] },

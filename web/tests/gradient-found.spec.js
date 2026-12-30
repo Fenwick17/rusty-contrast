@@ -4,6 +4,7 @@ import fs from 'node:fs';
 
 import { setStubEstimate, useStubEstimate } from './estimate-stub.js';
 import {
+  addStyles,
   addArea,
   openAreaSection,
   gradientLinesPath,
@@ -368,9 +369,7 @@ test('at 320 px the colours and the sentence fit without sideways scroll', async
   await openGradientSection(item);
   await expectNoViolations(page, 'found gradient at 320 px');
   // The fonts on GitHub are wider than here.
-  await page.addStyleTag({
-    content: '* { font-family: "DejaVu Sans", sans-serif !important; }',
-  });
+  await addStyles(page, '* { font-family: "DejaVu Sans", sans-serif !important; }');
   const area = await item.boundingBox();
   for (const part of [
     group(item),

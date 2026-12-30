@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 
 import {
+  addStyles,
   addArea,
   openMore,
   readReport,
@@ -196,9 +197,7 @@ test('at 320 px the note wraps without sideways scroll', async ({ page }) => {
   const item = await thinFail(page);
   await expectNoViolations(page, 'thin fail note at 320 px');
   // The fonts on GitHub are wider than here.
-  await page.addStyleTag({
-    content: '* { font-family: "DejaVu Sans", sans-serif !important; }',
-  });
+  await addStyles(page, '* { font-family: "DejaVu Sans", sans-serif !important; }');
   const area = await item.boundingBox();
   const box = await item.locator('.area-fail-note').boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(area.x - 0.5);

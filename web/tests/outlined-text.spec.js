@@ -4,6 +4,7 @@ import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
 
 import {
+  addStyles,
   addArea,
   areaItem,
   loadImage,
@@ -218,7 +219,7 @@ test('the message fits a 320 px viewport', async ({ page }) => {
   await outlineBox(page).check();
   await page.setViewportSize({ width: 320, height: 800 });
   // The CI runner's font is wider than the one here.
-  await page.addStyleTag({ content: '* { font-family: "DejaVu Sans" !important; }' });
+  await addStyles(page, '* { font-family: "DejaVu Sans" !important; }');
   const message = item.locator('.area-unconfirmed');
   await expect(message).toHaveText(DEPENDS_ON_EFFECT);
   await message.scrollIntoViewIfNeeded();
@@ -305,7 +306,7 @@ test('the pass message fits a 320 px viewport', async ({ page }) => {
   const item = await addBars(page, '#404040');
   await outlineBox(page).check();
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.addStyleTag({ content: '* { font-family: "DejaVu Sans" !important; }' });
+  await addStyles(page, '* { font-family: "DejaVu Sans" !important; }');
   const message = item.locator('.area-passed');
   await expect(message).toHaveText(PASSES);
   await message.scrollIntoViewIfNeeded();
@@ -495,7 +496,7 @@ test('marked text that only the 40% limit stops is told to draw a larger box, an
   await expectAccessible(page);
 
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.addStyleTag({ content: '* { font-family: "DejaVu Sans" !important; }' });
+  await addStyles(page, '* { font-family: "DejaVu Sans" !important; }');
   await expect(reason).toBeVisible();
   await expectNoSidewaysScroll(page);
   await expectAccessible(page);
@@ -578,7 +579,7 @@ test('an estimated colour of marked text can be confirmed with the keyboard', as
 test('the confirm button and its hint fit a 320 px viewport', async ({ page }, testInfo) => {
   const item = await loadMarkedBars(page, testInfo, { colour_estimated: true, outlined: true });
   await page.setViewportSize({ width: 320, height: 800 });
-  await page.addStyleTag({ content: '* { font-family: "DejaVu Sans" !important; }' });
+  await addStyles(page, '* { font-family: "DejaVu Sans" !important; }');
   await expect(item.locator('.area-unconfirmed')).toHaveText(toConfirm('#ffffff'));
   for (const part of [
     item.locator('.area-unconfirmed'),

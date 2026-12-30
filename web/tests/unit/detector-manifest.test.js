@@ -5,6 +5,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { DETECTOR_CACHE_NAME } from '../../detector-helpers.js';
+
 const webRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../..',
@@ -48,4 +50,19 @@ test('the committed model has the pinned size and checksum', () => {
   );
   assert.equal(model.length, MODEL_BYTES);
   assert.equal(sha256(model), MODEL_SHA256);
+});
+
+// The worker takes the WASM runtime from the browser's store and its two scripts
+// from the site. A new runtime with an old store would mix two versions.
+test('a new runtime comes with a new cache name', () => {
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  const runtime = manifest.files.find((file) => file.role === 'runtime-wasm');
+  assert.deepEqual(
+    [DETECTOR_CACHE_NAME, runtime.sha256],
+    [
+      'framecheck-detector-v1',
+      '4b884c203b0fa48d057be3332c65513ff85aa3c5bddd6946acc0fab7ecda001d',
+    ],
+    'raise the version in DETECTOR_CACHE_NAME with the runtime, and update both here',
+  );
 });

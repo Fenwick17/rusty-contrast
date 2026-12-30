@@ -4,6 +4,7 @@ import fs from 'node:fs';
 
 import { setStubEstimate, useStubEstimate } from './estimate-stub.js';
 import {
+  addStyles,
   addArea,
   gradientLinesPath,
   loadImage,
@@ -570,9 +571,7 @@ test('at 320 px the fields are one column with no sideways scroll', async ({ pag
   await openGradientSection(item);
   await setButton(item).click();
   // The fonts on GitHub are wider than here.
-  await page.addStyleTag({
-    content: '* { font-family: "DejaVu Sans", sans-serif !important; }',
-  });
+  await addStyles(page, '* { font-family: "DejaVu Sans", sans-serif !important; }');
   const picker = item.getByLabel(/^Area 1 end colour \(bottom of the letters\) picker/);
   const fits = async (...parts) => {
     const area = await item.boundingBox();

@@ -350,7 +350,7 @@ These are standing product constraints. They apply to every slice, not only the 
 - **Generated vendor folder, never committed.** `cargo web` and `cargo web-test` copy `ort.wasm.min.mjs`, `ort-wasm-simd-threaded.mjs`, `ort-wasm-simd-threaded.wasm` and the MIT licence into `web/vendor/`, then write `web/vendor/manifest.json` from the real bytes (role, URL, byte count, SHA-256, total). `web/vendor/` is gitignored. If `npm ci` has not been run, the copy fails with a message that says to run it. The manifest is the single source for the download list and the visible size; a unit test recomputes every byte count and checksum from the files.
 - **Cache Storage, versioned.** The model and runtime are stored in the cache `framecheck-detector-v1`, together with the manifest. `modelStatus` reads the manifest from the cache, so a reload shows "ready" without a network request. `downloadModel` verifies every SHA-256 before it stores anything; an abort leaves nothing stored; a storage quota failure deletes the partial cache and reports it. `removeModel` deletes the cache. If Cache Storage is missing, the model still runs but is only held in memory for the session, and the UI says so. The `-v1` suffix is deliberate: shipping a new model or runtime version needs a new cache name and an explicit clean-up of the old cache. That clean-up is not built yet.
 - **Compression is the server's job.** The raw total is 16,707,905 bytes (16.7 MB): 14,927,315 bytes of runtime plus the 1,780,590-byte model. `docs/DETECTOR-EVAL.md` measured 3,962,807 bytes with brotli and 5,415,445 with gzip. The app must be served with compression for `.wasm`, `.mjs` and `.onnx` (brotli preferred, gzip acceptable). The UI shows the raw total computed from the manifest and says "usually about 4 MB with compression"; it never claims a compressed size it cannot know.
-- **Detection runs off the page.** The page caps the longer side at 960 px with `detector_input_size`, resizes with a canvas, and gets the prepared input from the core worker (see "Page performance"). A module Worker (`web/detector-worker.js`) loads onnxruntime-web from object URLs built from the cached bytes, runs the model, and returns the probability map. The core worker turns it into boxes in original image pixels. The Worker is created lazily, only after the model is ready. Cancel terminates the Worker (a run cannot be interrupted) and the next call recreates it. No image data or derived data is sent anywhere; every request is to this origin.
+- **Detection runs off the page.** The page caps the longer side at 960 px with `detector_input_size`, resizes with a canvas, and gets the prepared input from the core worker (see "Page performance"). A module Worker (`web/detector-worker.js`) loads the two onnxruntime-web scripts from this site and gives them the cached WASM and model bytes (object URLs until 2026-12-30; see "Security headers and the policy"), runs the model, and returns the probability map. The core worker turns it into boxes in original image pixels. The Worker is created lazily, only after the model is ready. Cancel terminates the Worker (a run cannot be interrupted) and the next call recreates it. No image data or derived data is sent anywhere; every request is to this origin.
 - **New build-only dependencies.** `sha2` 0.10 (MIT OR Apache-2.0) is used by `framecheck-xtask` to compute the manifest checksums, with its transitive `digest`, `block-buffer`, `crypto-common`, `cpufeatures`, `generic-array` (MIT), `typenum` and `version_check` (all MIT OR Apache-2.0). `onnxruntime-web` 1.31.1 (MIT) is the runtime; its transitive dependencies are `onnxruntime-common` (MIT), `flatbuffers` and `long` (Apache-2.0), `protobufjs` and its `@protobufjs/*` packages (BSD-3-Clause), `platform` (MIT) and `guid-typescript` (ISC). ISC is permissive and OSI-approved but outside the literal MIT/Apache-2.0/BSD list; it is recorded here rather than hidden. None of this touches `framecheck-core`; the runtime is shipped, the Rust crates are build-only.
 
 ## Find text on photos (Slice 5c.2-2c)
@@ -1065,6 +1065,40 @@ the same thing under two names, and the second sounded as if the app would find 
   area. Delete a box or make one smaller, then try again." The message goes when there is room.
 - **A search that ends** leaves the focus and the open area alone while the user is on a box on the image.
 - **Unchanged:** after a delete the focus goes to the "Add area" button in the header.
+
+## Security headers and the policy (2026-12-30)
+
+`netlify.toml` holds the headers, and `web/serve.mjs` reads them from there, so the browser tests run under the same
+policy as the live site. `web/tests/security-headers.spec.js` runs the whole flow and fails on anything the policy blocks.
+
+- **`X-Content-Type-Options: nosniff`:** the browser never guesses that a file is a script.
+- **`Referrer-Policy: no-referrer`:** another site never learns which page a visitor came from.
+- **`Permissions-Policy`:** turns off the camera, microphone, location and other device features. The page uses none.
+- **`Content-Security-Policy`:** a second lock on "images never leave the device".
+
+| Part | Why |
+|---|---|
+| `default-src 'self'` | Anything not named below comes from this site only |
+| `script-src 'self' 'wasm-unsafe-eval'` | Scripts from this site only. The second value allows WebAssembly, not `eval` |
+| `worker-src 'self'` | The workers are files of this site |
+| `connect-src 'self'` | No request from a script can go to another host |
+| `img-src 'self' data: blob:` | `data:` is the tab icon; `blob:` is for the image the user opens |
+| `font-src 'self'`, `style-src 'self'` | Lexend and `styles.css`, both from this site |
+| `object-src 'none'`, `base-uri 'self'`, `form-action 'self'` | No plug-ins, no changed base address, no form to another host |
+| `frame-ancestors 'none'` | No other site can show the page inside its own |
+
+**The app was changed to fit, not the policy.** Under this policy the old page lost its styles and Find text failed. So:
+
+- The styles moved from `index.html` to `web/styles.css`, unchanged. No `'unsafe-inline'`.
+- The check for module workers starts an empty file, `module-worker-check.js`, instead of a `blob:` script.
+- The two small scripts of the model runtime (78 KB) are loaded from this site, not from `blob:` copies. The WASM file and
+  the model still come from the browser's store. After a reload, the first search therefore needs the site to answer for
+  those two scripts, unless the browser has them. The SHA-256 check at download does not cover the scripts that run.
+- **A new runtime version must come with a new cache name.** The scripts and the stored WASM must be the same version. A
+  unit test fails when one changes without the other.
+
+**Not included:** `Strict-Transport-Security`, canonical address, Open Graph and sitemap wait for the domain. There is no
+service worker.
 
 ## Agent workflow
 
