@@ -990,6 +990,25 @@
         margin: 0.25rem 0 0;
       }
 
+      /* The message's own words, unseen, keep its room at any width and text size. */
+      .colour-error {
+        display: grid;
+        flex-basis: 100%;
+        font-size: var(--text-s);
+      }
+
+      .colour-error::before {
+        content: attr(data-room);
+        font-weight: 700;
+        visibility: hidden;
+      }
+
+      .colour-error::before,
+      .colour-error .field-error {
+        grid-area: 1 / 1;
+        margin: 0;
+      }
+
       .mini-field input {
         background: var(--surface);
         border: 1px solid var(--border);

@@ -363,13 +363,14 @@ function areaFailReason(report, area, areaResult) {
  * describes the row's button for a screen reader. So does every reason of an area
  * that is not selected, whose row is one line. `onlyShareLimited` is true
  * when only the text-share limit stops text marked as outlined.
- * `notChecked` is why there is no result. It shows on every row, open or not.
+ * `notChecked` is why there is no result. It shows on every row, open or not,
+ * unless the colour field shows it (`saidInField`).
  * Advice to draw the area larger has a line under it that says how. It is only
  * shown, and is not part of the button's description.
  */
 export function renderAreaRow(
   row,
-  { report, index, area, onlyShareLimited, selected, notChecked = null },
+  { report, index, area, onlyShareLimited, selected, notChecked = null, saidInField = false },
 ) {
   const areaResult = report?.areas?.[index];
   const measured = canMeasure(area) && hasNumbers(areaResult);
@@ -389,7 +390,7 @@ export function renderAreaRow(
     row,
     '.area-reason',
     notChecked || shown || (measured && otherLineReason(areaResult)),
-    { visible: Boolean(notChecked) || (selected && Boolean(shown)) },
+    { visible: (Boolean(notChecked) && !saidInField) || (selected && Boolean(shown)) },
   );
   const canEnlarge = notChecked
     ? notChecked === NO_BACKGROUND_REASON
@@ -458,11 +459,12 @@ function isRendered(container, inputs) {
  * the row, so it is not repeated here. `confirm` is the place beside the colour
  * for "Confirm this colour". `held` is true when the room of a lost result is
  * kept: then `renderAreaFigures` says there is none, below the field in use.
- * With a reason in `notChecked`, the row says it instead.
+ * With a reason in `notChecked`, the row says it instead. While a colour is typed
+ * (`typing`), the confirm button is hidden but keeps its room.
  */
 export function renderAreaResult(
   container,
-  { report, index, area, areaNumber, confirm, notChecked = null, held = false },
+  { report, index, area, areaNumber, confirm, notChecked = null, held = false, typing = false },
 ) {
   const number = areaNumber ?? index + 1;
   const areaResult = report?.areas?.[index];
@@ -472,6 +474,7 @@ export function renderAreaResult(
     number,
     canMeasure(area),
     held || notChecked !== null,
+    typing,
     gradientPrompt(area, number),
     canSwapGradient(area, report?.areas?.[index]),
     hasColourSuggestions(area),
@@ -483,9 +486,12 @@ export function renderAreaResult(
   if (isRendered(container, inputs)) {
     return;
   }
-  const confirmNodes = confirmControls(confirm, areaResult, area, number);
-  confirm.hidden = confirmNodes.length === 0;
-  reconcileChildren(confirm, confirmNodes);
+  confirm.style.visibility = typing ? 'hidden' : '';
+  if (!typing) {
+    const confirmNodes = confirmControls(confirm, areaResult, area, number);
+    confirm.hidden = confirmNodes.length === 0;
+    reconcileChildren(confirm, confirmNodes);
+  }
   if (area && !canMeasure(area)) {
     const message =
       gradientPrompt(area, number) ??

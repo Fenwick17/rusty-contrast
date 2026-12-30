@@ -552,6 +552,10 @@ test('a re-render does not overwrite a colour the user is part way through typin
   );
   await expect(colourInput).toHaveValue('#12');
   await expect(colourInput).toBeFocused();
+  await expect(colourInput).not.toHaveAttribute('aria-invalid');
+  await page.keyboard.press('Enter');
+  await expect(colourInput).toHaveValue('#12');
+  await expect(colourInput).toBeFocused();
   await expect(colourInput).toHaveAttribute('aria-invalid', 'true');
 });
 

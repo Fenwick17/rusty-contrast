@@ -555,6 +555,7 @@ test('the thin note describes the colour field and the suggestions', async ({
   );
 
   await field.fill('#123456');
+  await field.press('Enter');
   expect(await descriptions(field)).not.toContain(THIN_NOTE);
   expect(await descriptions(group)).toEqual([]);
 });

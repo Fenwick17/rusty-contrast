@@ -592,6 +592,14 @@ export function normaliseColour(value) {
 }
 
 /**
+ * True while typing more, or nothing more, can make `value` a colour: an optional
+ * leading `#` and at most six hex digits.
+ */
+export function canBecomeColour(value) {
+  return /^#?[0-9a-f]{0,6}$/i.test(value.trim());
+}
+
+/**
  * The colour picker's value while no text colour is set. A native picker
  * cannot be empty, and it fires no event when the user picks the value it
  * already holds, so this must not be a likely text colour such as white.

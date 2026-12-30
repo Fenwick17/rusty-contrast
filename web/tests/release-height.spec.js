@@ -81,17 +81,15 @@ const CASES = [
     reason: 'Not checked: Areas 1 and 2 overlap.',
     restore: (item) => field(item, 'y').fill('130'),
   },
-  {
-    name: 'unfinished colour',
-    box: TIGHT,
-    colour: '#000000',
-    had: TOO_MUCH,
-    control: (item) => field(item, 'colour'),
-    lose: (item) => field(item, 'colour').fill('#12'),
-    reason: 'Not checked: the colour is not valid.',
-    restore: (item) => field(item, 'colour').fill('#000000'),
-  },
 ];
+
+/** An unfinished colour keeps the room: neither typing nor its error moves the card. */
+const TYPED = {
+  box: TIGHT,
+  colour: '#000000',
+  had: TOO_MUCH,
+  control: (item) => field(item, 'colour'),
+};
 
 /** The case's area with its result, its control focused, at `block` or the page top. */
 async function start(page, each, width, block) {
@@ -236,9 +234,8 @@ for (const width of [1440, 320]) {
     });
   }
 
-  test(`the room is held while a check runs, then released at ${width}px`, async ({ page }) => {
-    const each = CASES[3];
-    const { item } = await start(page, each, width, 'start');
+  test(`the room is held while a check runs, and while a colour is typed, at ${width}px`, async ({ page }) => {
+    const { item } = await start(page, TYPED, width, 'start');
     const places = () =>
       item.evaluate((card) => {
         const top = card.getBoundingClientRect().top;
@@ -259,12 +256,26 @@ for (const width of [1440, 320]) {
 
     // An unfinished colour while the check of the last one still runs.
     await field(item, 'colour').fill('#12');
-    await expectReasonAbove(item, each);
-    (await places()).forEach((top, at) => expect(top).toBeGreaterThan(before[at] - 1));
+    await expect(label(page)).toHaveCount(0);
+    const still = async () =>
+      (await places()).forEach((top, at) =>
+        expect(Math.abs(top - before[at])).toBeLessThan(1),
+      );
+    await still();
     // The check ends without a result for what is typed now.
-    await expect.poll(async () => (await room(item)).above).toBeLessThan(ONE_LINE);
-    expect((await room(item)).figures).toBe(0);
+    await page.waitForTimeout(6000);
+    await still();
+    await field(item, 'colour').press('Enter');
+    await expect(item.getByText('Not checked: the colour is not valid.')).toHaveCount(2);
+    await still();
     await expect(field(item, 'colour')).toBeFocused();
     await expectStill(page);
+    await expectNoViolations(page);
+
+    // It goes when the area is closed.
+    await item.locator('.area-select').click();
+    await expect
+      .poll(() => item.locator('.area-select').evaluate((row) => row.style.minHeight))
+      .toBe('');
   });
 }

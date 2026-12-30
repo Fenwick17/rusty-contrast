@@ -547,7 +547,7 @@ disagrees with, such as the footer and the gradient button in "Calmer layout".
 Adam's decision, page only: a result that is out of date must never show as a pass. No measurement or verdict changed.
 
 - **A failed check drops the old report.** Every area it covered reads "Not run", and so does the overall result, with "Waiting for a valid result." The figures, the heatmap, the outlines on the image, the warnings, the image's label and the full report show nothing from it. "Showing the last valid result." is gone. Before, two passing areas moved into an overlap both stayed "Pass", even with `#eeeeee` typed on white.
-- **An unfinished colour is not checked.** While a colour field, or a gradient colour in use, holds an invalid colour, that area reads "Not run". Leaving the one colour field puts the last valid colour back, as before, and its result with it.
+- **An unfinished colour is not checked.** While a colour field, or a gradient colour in use, holds an invalid colour, that area reads "Not run". Since 2026-12-30 leaving the one colour field keeps what is typed, with an error ("No errors while a colour is typed"); before, it put the last valid colour back.
 - **A slow check does not leave an old result.** An area that has changed since its check reads "Not run" once 500 ms have passed without a new result, which is when "Checking…" shows. This is also so during a drag. Areas that have not changed keep their result. The 500 ms keep a quick check from making every result flash.
 - **A new image that cannot be read is never measured on the last image's pixels.** The worker forgets the last image first.
 - **Announcements.** A result lost through the user's own action is announced at once by the overall result. One lost through an automatic estimate is added to the estimate's delayed message.
@@ -738,6 +738,19 @@ Method, experiment and results: "Letters hidden by their own colour" in `docs/DE
 - **Known by content, not name,** because many systems give a HEIC file no type.
 - **Colour profiles are not applied,** as for the other formats. iPhone photos are usually Display P3, so their strong colours are read as slightly duller than they look.
 - **Limit.** The page's own limit applies, see "Image size limit" below. The reader itself stops at 100 megapixels.
+
+## No errors while a colour is typed (2026-12-30)
+
+Adam's decision, page only, for the one colour field. The gradient fields are as before. No verdict changed.
+
+- **Applied after a pause.** A valid colour, or an emptied field, is applied 600 ms after the last key, or at once on Enter or on leaving the field. Until then the area reads "Not run", from the first key, so the old result is never beside another colour.
+- **When it is an error.** On Enter, on leaving the field, or at once for a text that can never be a colour: a character that is not a hex digit or one leading `#`, or more than six digits.
+- **Where.** "Not checked: the colour is not valid." is under the colour field, in room that is always there, and is the field's description. When the area is closed it is under the row, as before.
+- **What is typed stays.** Leaving the field no longer changes an unfinished colour back, because the error would then be about a text that has gone. The area keeps its last valid colour underneath, which is what "Save areas" writes, but shows no result for it.
+- **Nothing moves.** While a colour is typed or is not valid, the open card keeps the room of its lost result, and the overall result keeps its height. This replaces "or a colour is unfinished" in "Letting go of a lost result's room". The room goes when the area is closed.
+- **Announced once,** on Enter or on leaving the field: "Area 2: the colour is not valid." Correcting it says nothing about the error. The overall result is said when the field is left, if it is not what it was before the error.
+- **A click that leaves the field is not lost.** The colour is applied when the button is released, because applying it can move what is pressed. A button then acts on what was typed.
+- **An automatic estimate never replaces an unfinished colour.** The "Estimate colour again" button does.
 
 ## Image size limit (2026-12-29)
 

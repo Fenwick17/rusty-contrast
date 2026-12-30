@@ -150,10 +150,10 @@ test('no other result or reason has the hint', async ({ page }) => {
   await expect(page.getByText(HINT)).toHaveCount(0);
 
   await field(first, 'colour').fill('#12');
-  await expect(first.locator('.area-reason')).toHaveText(
+  await field(first, 'colour').press('Enter');
+  await expect(first.locator('.colour-error')).toHaveText(
     'Not checked: the colour is not valid.',
   );
-  await expect(first.locator('.area-reason')).toBeVisible();
   await expect(page.getByText(HINT)).toHaveCount(0);
   await field(first, 'colour').fill('#000000');
 
@@ -273,20 +273,17 @@ test('the label shows only while a check runs and room is held', async ({ page }
   const item = await areaAt(page, ROOMY);
   const colour = field(item, 'colour');
 
-  // Nothing is being checked, so no room is held.
+  // Nothing is being checked. The room is held for the typing, with no label.
   await colour.fill('#12');
-  await expect(item.locator('.area-reason')).toHaveText(
-    'Not checked: the colour is not valid.',
-  );
-  await expect(item.locator('.area-reason')).toBeVisible();
+  await expect(badge(item)).toHaveText('Not run');
+  await expect(item.locator('.area-reason')).toBeHidden();
   await page.waitForTimeout(1300);
   await expect(label(page)).toHaveCount(0);
 
-  // The room below the colour is gone, so a slow check has none there to label.
+  // The room is still there, so a slow check labels it.
   await slow(page, 2000);
   await colour.fill('#010101');
-  await expect(item.locator('.area-figures')).toHaveText('No result yet.');
-  await expect(item.locator('.area-figures').getByText(LABEL)).toHaveCount(0);
+  await expect(item.locator('.area-figures').getByText(LABEL)).toBeVisible();
   await expect(badge(item)).toHaveText('Pass');
   await expect(label(page)).toHaveCount(0);
 
