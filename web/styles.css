@@ -809,7 +809,7 @@ dd {
 
 @media (min-width: 1200px) {
   .more-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -1563,43 +1563,6 @@ figcaption {
   padding-left: 1.2rem;
 }
 
-.palette-swatches {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.swatch {
-  align-items: center;
-  display: inline-flex;
-  gap: 0.5rem;
-  min-height: 2.75rem;
-  padding: 0.35rem 0.6rem;
-  text-align: left;
-}
-
-.swatch-chip {
-  border: 1px solid var(--border);
-  border-radius: 0.2rem;
-  flex: none;
-  height: 1.5rem;
-  width: 1.5rem;
-}
-
-.swatch-text {
-  display: flex;
-  flex-direction: column;
-}
-
-.swatch-hex {
-  font-family: var(--font-code);
-}
-
-.swatch-share {
-  color: var(--muted);
-  font-size: var(--text-xs);
-}
-
 .missing-text {
   align-items: center;
   background: var(--surface);
@@ -1731,15 +1694,10 @@ dialog::backdrop {
   .area-warnings,
   .regions caption,
   .regions-omitted,
-  .swatch-share,
   .colour-estimated-marker,
   .colour-suggestion-label,
   .area-estimated {
     color: CanvasText;
-  }
-
-  .swatch-chip {
-    border: 2px solid CanvasText;
   }
 
   .colour-suggestion-chip,

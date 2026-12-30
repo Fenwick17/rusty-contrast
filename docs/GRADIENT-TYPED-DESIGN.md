@@ -131,8 +131,7 @@ End colour (bottom)  [#ffcc00] [picker]
 - **A wrong hex** gets `aria-invalid` and the text "Enter a hex colour, such as #ffcc00." Until both are valid the area is UNVERIFIED: "Set both gradient colours for Area 1 to check it."
 - **`gradient_reversed`** shows a button "Swap the two colours".
 - **When the letters show only part of it** (`seen_from` or `seen_to` more than 12 from what was typed): "The letters show only part of this gradient, from #… to #…. That part was measured."
-- **Other controls.** Moving the box never replaces typed colours. "Estimate text colour" replaces them only with a High answer and says so, as today. A palette swatch goes to the gradient field used last,
-  or the start colour.
+- **Other controls.** Moving the box never replaces typed colours. "Estimate text colour" replaces them only with a High answer and says so, as today.
 
 **Screen readers and keyboard**
 

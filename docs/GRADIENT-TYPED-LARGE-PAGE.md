@@ -59,7 +59,6 @@ All are in the existing live region, at once, because the person did it.
 | "Area 1 end colour (bottom): Enter a hex colour, such as #ffcc00." | Leaving a field with a wrong colour | Not moved |
 | "Area 1 gradient colours swapped." | "Swap the two colours" | Moves to the start colour, because the button goes |
 | "Area 1 now uses one text colour." | "Not a gradient: use one colour" | Moves to the text colour |
-| "Area 1 end colour (bottom) set to #ffcc00" | A palette swatch while the group is open. It goes to the gradient colour used last, or the start colour | Not moved |
 | "Area 1: replaced the gradient colours with estimated #ffbe00." | "Estimate text colour" with a high answer, over typed gradient colours | Not moved |
 | "Area 1: gradient colours replaced, gradient text found, about #ffdd00 at the top to about #ff9e00 at the bottom." | The same, when the image shows a gradient | Not moved |
 
@@ -69,7 +68,7 @@ The result itself is announced by the summary under "Result", as for any check.
 
 ## Choices the design left open
 
-- **Added wording:** "Choose “Use these colours” to check Area 1.", because "Set both gradient colours" would be wrong when both are filled in. Also the three announcements about a wrong colour, a swatch
+- **Added wording:** "Choose “Use these colours” to check Area 1.", because "Set both gradient colours" would be wrong when both are filled in. Also the two announcements about a wrong colour
   and an estimate that replaces the gradient.
 - **A half-typed colour** keeps the last result until the field is left, as for one colour. An emptied field is UNVERIFIED at once.
 - **One suggestion only** does not fill a field, because it does not say which end it is.

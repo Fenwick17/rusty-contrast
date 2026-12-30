@@ -80,12 +80,6 @@ export async function openMoreMenu(page) {
   await expect(page.locator('#more-menu')).toBeVisible();
 }
 
-/** Wait until the dominant-colour swatches have been computed and rendered. */
-export async function waitForPalette(page) {
-  await openMore(page, 'more-colours');
-  await expect(page.locator('#palette-swatches .swatch').first()).toBeVisible();
-}
-
 /** Load an image and wait until the WASM module has enabled the controls. */
 export async function loadImage(page, filePath, size) {
   await page.goto('/');

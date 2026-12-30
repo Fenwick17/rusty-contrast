@@ -10,7 +10,6 @@
 //   applied     true once "Use these colours" was pressed
 //   fromImage   true while both colours are as read from the image
 //   errors      which colours show an error
-//   last        the colour used last, which a palette swatch fills
 //   before      the one colour the area had, to go back to
 //   box         where the area was when it had that colour
 
@@ -107,7 +106,6 @@ export function openGradient(area, found = null) {
       applied: false,
       fromImage: from !== '',
       errors: { from: false, to: false },
-      last: 'from',
       before: null,
     },
   };
@@ -137,7 +135,6 @@ export function editGradient(area, field, value, { commit = false } = {}) {
   let halfTyped = false;
   if (ENDS.includes(field)) {
     const colour = normaliseColour(value);
-    form.last = field;
     if (value !== area.gradientForm[field]) {
       form.fromImage = false;
     }
