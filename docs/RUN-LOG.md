@@ -449,3 +449,13 @@ Branch `image-size-cap`, page only. No step reached the 20-minute guard.
 - **Known.** A check that was already running when a file is refused clears the message when it ends, as it does for every other error.
 - **Two tests changed on purpose.** An image the worker cannot read no longer replaces the one there is (`stale-results.spec.js`). "Not checked:
   the image could not be read." now shows only when the checker loaded late (`not-checked.spec.js`, same assertion, reached that way).
+
+## 2026-12-30: no errors while a colour is typed (slice ui-colour-field-typing)
+
+Branch `ui-colour-field-typing`, page only. No step reached the 20-minute guard.
+
+- **Two instructions disagreed.** The brief wants an error, with `aria-invalid`, after leaving the field with "12". The page changed it
+  back to the last valid colour, and tests said so. The brief was followed: "12" stays. The changed tests are listed in the pull request.
+- **Half a pixel at 320 px.** The overall result is a line shorter without a result, and scrolling makes up for whole pixels only. It now
+  keeps its height while a colour is typed.
+- **Known.** A blank gap stays in the open card while an error waits to be corrected, because letting it go would move the card.

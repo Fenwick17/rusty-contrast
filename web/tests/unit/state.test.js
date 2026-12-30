@@ -24,6 +24,7 @@ import {
   requestArea,
   rectFromPoints,
   resizeArea,
+  canBecomeColour,
 } from '../../state.js';
 
 test('clampArea clamps size first, then position', () => {
@@ -543,4 +544,13 @@ test('the other possibility is only beside an estimated or suggested colour', ()
     otherPossibility({ ...area, colourCandidates: [], colourEstimated: true }),
     null,
   );
+});
+
+test('canBecomeColour allows an optional # and at most six hex digits', () => {
+  for (const text of ['', '#', '0', '#12', '0000', 'aBcDeF', '#abcdef', ' fff ']) {
+    assert.equal(canBecomeColour(text), true, text);
+  }
+  for (const text of ['x', '#12g', '##', '1#', '1 2', '1234567', '#1234567']) {
+    assert.equal(canBecomeColour(text), false, text);
+  }
 });

@@ -4,6 +4,7 @@ import {
   UNSET_PICKER_COLOUR,
   adjustAreaForKey,
   areaName,
+  canBecomeColour,
   canMeasure,
   clampArea,
   colourForPicker,
@@ -88,6 +89,8 @@ import {
 const ANALYSIS_DEBOUNCE_MS = 150;
 const ANNOUNCE_DEBOUNCE_MS = 400;
 const ESTIMATE_DEBOUNCE_MS = 600;
+/** How long typing must pause before a valid colour is applied. */
+const COLOUR_SETTLE_MS = 600;
 /** How long a result may stay after its area changed: until "Checking…" shows. */
 const OUTDATED_DELAY_MS = 500;
 // A pending estimate can finish just after a delete or another user action.
@@ -219,6 +222,14 @@ let pendingEstimateAnnouncement = null;
 let pendingEstimateAfter = null;
 let handlesAreaId = null;
 const estimateTimers = new Map();
+
+/**
+ * What is typed in each area's colour field and is not the area's colour yet:
+ * `text`, `error` when the field says it is not valid, `said` once that has been
+ * announced, `before` for the overall result then, and the `timer` that applies a
+ * valid one after a pause.
+ */
+const colourDrafts = new Map();
 
 /** Half of a 24 CSS px handle, and the rotate handle's distance from the edge. */
 const HANDLE_HALF_PX = 12;
@@ -372,6 +383,7 @@ function applyLoadedSettings(settings) {
 /** Replace the current areas with a validated file and re-run the analysis. */
 function applyLoadedAreas(result) {
   cancelAllEstimates();
+  dropAllColourDrafts();
   state.areas = result.areas.map((area, index) =>
     loadedGradient({ id: index + 1, ...area }),
   );
@@ -419,19 +431,9 @@ function dropReport() {
   clearHeatmap();
 }
 
-/** True while an area's colour field, or a gradient one, holds an unfinished colour. */
-function hasInvalidColour(area) {
-  return (
-    isGradientHalfTyped(area) ||
-    areaList
-      .querySelector(`li[data-area-id="${area.id}"] [data-field="colour"]`)
-      ?.getAttribute('aria-invalid') === 'true'
-  );
-}
-
 /**
- * Find the areas whose result is out of date. One with an invalid colour is
- * marked at once. One that has changed is marked when no new result has come
+ * Find the areas whose result is out of date. One whose colour is being typed or
+ * is not valid is marked at once. One that has changed is marked when no new result has come
  * after `OUTDATED_DELAY_MS`, so a quick check does not make the result flash; a
  * failed check drops the report at once.
  */
@@ -445,10 +447,11 @@ function updateOutdated({ waited = false } = {}) {
         settings: state.report.settings,
       })
     : [];
-  const invalid = state.areas.filter(hasInvalidColour).map((area) => area.id);
+  const invalid = state.areas.filter(isGradientHalfTyped).map((area) => area.id);
   state.invalidColours = new Set(invalid);
+  const typed = state.areas.filter(({ id }) => colourDrafts.has(id)).map(({ id }) => id);
   const known = changed.filter((id) => waited || state.outdated.has(id));
-  state.outdated = new Set([...invalid, ...known]);
+  state.outdated = new Set([...invalid, ...typed, ...known]);
   if (waited || known.length === changed.length) {
     clearTimeout(outdatedTimer);
     outdatedTimer = null;
@@ -559,6 +562,8 @@ function whatStopsCheck() {
   return failure?.kind === 'image' ? 'the image could not be read.' : null;
 }
 
+const COLOUR_NOT_VALID = 'Not checked: the colour is not valid.';
+
 /**
  * Why an area has no result, or null: it has one, it has no colour, or its
  * result is only late.
@@ -568,10 +573,13 @@ function notCheckedReason(area) {
     return null;
   }
   if (state.invalidColours.has(area.id)) {
-    return 'Not checked: the colour is not valid.';
+    return COLOUR_NOT_VALID;
   }
   const cause = whatStopsCheck();
-  if (cause && ['overlap', 'small'].includes(state.failure.kind)) {
+  if (!cause) {
+    return colourDrafts.get(area.id)?.error ? COLOUR_NOT_VALID : null;
+  }
+  if (['overlap', 'small'].includes(state.failure.kind)) {
     if (!state.failure.about.includes(area.id)) {
       return `Not checked while ${cause}`;
     }
@@ -579,10 +587,10 @@ function notCheckedReason(area) {
       return NO_BACKGROUND_REASON;
     }
   }
-  return cause && `Not checked: ${cause}`;
+  return `Not checked: ${cause}`;
 }
 
-/** True when an area's reason is about its colour, so it describes the field too. */
+/** True when a gradient colour is the reason, so it describes the field too. */
 function hasInvalidReason(area) {
   return state.invalidColours.has(area.id) && notCheckedReason(area) !== null;
 }
@@ -1332,6 +1340,7 @@ function applySwatch(colour) {
     return;
   }
   cancelEstimate(area.id);
+  dropColourDraft(area.id);
   updateArea({
     ...area,
     colour,
@@ -1360,6 +1369,7 @@ function applySuggestion(areaId, colour, { back = false, keep = null } = {}) {
     return;
   }
   cancelEstimate(areaId);
+  dropColourDraft(areaId);
   updateArea({
     ...area,
     colour,
@@ -1406,6 +1416,7 @@ function confirmColour(areaId) {
     return;
   }
   cancelEstimate(areaId);
+  dropColourDraft(areaId);
   updateArea({
     ...area,
     colourEstimated: false,
@@ -1476,6 +1487,7 @@ function setGradient(areaId) {
     return;
   }
   const found = foundGradient(area, state.report?.areas?.[reportIndexFor(area)]);
+  dropColourDraft(areaId);
   updateArea(openGradient(area, found));
   render();
   focusGradientField(areaId, 'from');
@@ -1604,6 +1616,18 @@ function cancelAllEstimates() {
   estimateTimers.clear();
 }
 
+/** Forget what is typed in an area's colour field. True when there was something. */
+function dropColourDraft(areaId) {
+  clearTimeout(colourDrafts.get(areaId)?.timer);
+  return colourDrafts.delete(areaId);
+}
+
+function dropAllColourDrafts() {
+  for (const areaId of [...colourDrafts.keys()]) {
+    dropColourDraft(areaId);
+  }
+}
+
 /**
  * Schedule an automatic colour estimate for an area whose box just changed.
  *
@@ -1652,13 +1676,15 @@ async function runEstimate(areaId, { explicit = false } = {}) {
   }
   const userColour =
     usesGradient(before) || (hasTextColour(before) && !before.colourEstimated);
-  if (!explicit && userColour) {
+  // What is typed in the colour field is the user's too, finished or not.
+  if (!explicit && (userColour || colourDrafts.has(areaId))) {
     return;
   }
   const estimate = await estimateForBox(before);
   const area = areaById(areaId);
   if (
     !area ||
+    (!explicit && colourDrafts.has(areaId)) ||
     state.image !== image ||
     area.colour !== before.colour ||
     area.gradient !== before.gradient ||
@@ -1683,6 +1709,9 @@ async function runEstimate(areaId, { explicit = false } = {}) {
   const thinText = low && isThinText(estimate);
 
   if (high) {
+    if (dropColourDraft(areaId)) {
+      render();
+    }
     const nextColour = estimate.colour;
     const textColours = estimate.text_colours ?? null;
     // The button asks for a new answer, so it also takes back "use one colour".
@@ -2130,6 +2159,7 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
   }
 
   const display = reportForDisplay();
+  holdOverall();
   setStatusVoice(display);
   renderOverall(
     {
@@ -2163,6 +2193,21 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
   // The element stays in the layout so showing or clearing a message never
   // shifts the canvas. CSS hides it visually while it is empty.
   errorBox.hidden = false;
+}
+
+/**
+ * Keep the overall result's height while a colour is typed, and until its result
+ * is back. It can be a line shorter meanwhile, and scrolling makes up for whole
+ * pixels only.
+ */
+function holdOverall() {
+  if (colourDrafts.size > 0) {
+    if (statusRegion.style.minHeight === '') {
+      statusRegion.style.minHeight = `${statusRegion.getBoundingClientRect().height}px`;
+    }
+  } else if (!areaList.querySelector('[data-held="true"]')) {
+    statusRegion.style.minHeight = '';
+  }
 }
 
 /**
@@ -2383,11 +2428,23 @@ function rebuildList() {
     confirm.dataset.role = 'colour-confirm';
     confirm.hidden = true;
 
+    // Its room is always there, so the message moves nothing. The words are only
+    // in it while it shows.
+    const colourError = document.createElement('div');
+    colourError.className = 'colour-error';
+    colourError.dataset.room = COLOUR_NOT_VALID;
+    const colourErrorText = document.createElement('p');
+    colourErrorText.className = 'field-error';
+    colourErrorText.id = `area-${area.id}-colour-error`;
+    colourErrorText.dataset.role = 'colour-error';
+    colourError.append(colourErrorText);
+
     colourWrap.append(
       colourLabel,
       colourInput,
       picker,
       confirm,
+      colourError,
       marker,
       other,
       gradient,
@@ -2794,6 +2851,10 @@ function releaseHeldRooms({ ended = false } = {}) {
     if (item?.dataset.held !== 'true' || (!ended && notCheckedReason(area) === null)) {
       continue;
     }
+    // Neither typing a colour nor its error moves the open card.
+    if (colourDrafts.has(area.id) && isRowOpen(area.id)) {
+      continue;
+    }
     const before = active.getBoundingClientRect().top;
     clearHeldRooms(item);
     // A hidden control has no place to keep.
@@ -2822,7 +2883,10 @@ function labelHeldRooms() {
       continue;
     }
     const waiting =
-      pending && item.dataset.held === 'true' && notCheckedReason(area) === null;
+      pending &&
+      item.dataset.held === 'true' &&
+      !colourDrafts.has(area.id) &&
+      notCheckedReason(area) === null;
     for (const room of item.querySelectorAll('[data-role="result"], [data-role="figures"]')) {
       let label = room.querySelector(':scope > .area-waiting');
       if (!waiting || room.style.minHeight === '') {
@@ -2883,7 +2947,13 @@ function syncList(skipInput) {
       area.outlined === true;
 
     const colourInput = item.querySelector('[data-field="colour"]');
-    if (
+    const draft = colourDrafts.get(area.id);
+    if (draft) {
+      // Only a rebuilt list has another text in the field.
+      if (colourInput.value !== draft.text) {
+        colourInput.value = draft.text;
+      }
+    } else if (
       colourInput &&
       (colourInput !== skipInput || !hasUnrenderedEdit(colourInput))
     ) {
@@ -2914,8 +2984,16 @@ function syncList(skipInput) {
       if (hasThinNote) {
         ids.push(thinNote.id);
       }
-      if (hasInvalidReason(area)) {
-        ids.push(`area-${area.id}-reason`);
+      const error = item.querySelector('[data-role="colour-error"]');
+      const message = draft?.error ? COLOUR_NOT_VALID : '';
+      if (error.textContent !== message) {
+        error.textContent = message;
+      }
+      if (message) {
+        ids.push(error.id);
+        colourInput.setAttribute('aria-invalid', 'true');
+      } else {
+        colourInput.removeAttribute('aria-invalid');
       }
       colourInput.setAttribute('aria-describedby', ids.join(' '));
     }
@@ -3007,6 +3085,9 @@ function syncList(skipInput) {
       });
       const held = item.dataset.held === 'true';
       const notChecked = notCheckedReason(area);
+      // An open card says it under the colour field instead of under the row.
+      const saidInField =
+        Boolean(draft?.error) && notChecked === COLOUR_NOT_VALID && isRowOpen(area.id);
       renderAreaRow(select, {
         report: requestIndex >= 0 ? state.report : null,
         index: requestIndex,
@@ -3014,14 +3095,17 @@ function syncList(skipInput) {
         onlyShareLimited: state.onlyShareLimited.has(requestIndex),
         selected: area.id === state.selectedId,
         notChecked,
+        saidInField,
       });
       renderAreaResult(result, {
         report: requestIndex >= 0 ? state.report : null,
         index: requestIndex,
         area,
         areaNumber: index + 1,
-        notChecked,
+        // With no room held, "No result yet." stays, so nothing moves.
+        notChecked: saidInField && !held ? null : notChecked,
         held,
+        typing: draft !== undefined,
         confirm: item.querySelector('[data-role="colour-confirm"]'),
       });
       renderAreaFigures(figures, {
@@ -3079,10 +3163,11 @@ function syncGradient(item, area) {
   colourWrap.hidden = false;
   const inField = active === field || active === picker || typed.contains(active);
   const colours =
-    (active === field || active === picker) && hasUnrenderedEdit(active)
+    colourDrafts.has(area.id) ||
+    ((active === field || active === picker) && hasUnrenderedEdit(active))
       ? null
       : foundGradient(area, state.report?.areas?.[reportIndexFor(area)]);
-  const single = [field.labels[0], field, picker];
+  const single = [field.labels[0], field, picker, item.querySelector('.colour-error')];
   // What takes over is shown before the focus moves to it, and only then is the
   // focused control hidden.
   if (colours) {
@@ -3249,6 +3334,7 @@ function deleteArea(id) {
     return;
   }
   cancelEstimate(id);
+  dropColourDraft(id);
   const name = `Area ${index + 1}`;
   state.areas = state.areas.filter((area) => area.id !== id);
   if (state.selectedId === id) {
@@ -3526,55 +3612,18 @@ function handleAreaInput(event, commit) {
     return;
   }
 
-  if (field === 'colour' || field === 'colour-picker') {
+  if (field === 'colour') {
+    // Leaving it is handled by `leaveColourField`.
+    typeColour(target, area);
+    return;
+  }
+
+  if (field === 'colour-picker') {
     // Editing the colour makes it the user's, so any pending automatic
     // estimate must not overwrite it.
     cancelEstimate(area.id);
-    // An empty text field means "text colour not set", not an invalid value.
-    if (field === 'colour' && target.value.trim() === '') {
-      target.removeAttribute('aria-invalid');
-      updateArea({
-        ...area,
-        colour: null,
-        colourEstimated: false,
-        colourSuggested: false,
-        colourCandidates: [],
-        thinText: false,
-      });
-      render({ skipInput: target });
-      scheduleAnalysis({ immediate: commit });
-      return;
-    }
-    const colour = normaliseColour(target.value);
-    if (!colour) {
-      // The result was for the old colour, so it is not shown beside this text.
-      // Leaving the field puts the old colour back, and its result.
-      if (commit) {
-        target.removeAttribute('aria-invalid');
-      } else {
-        target.setAttribute('aria-invalid', 'true');
-      }
-      automaticCheck = false;
-      render({ skipInput: commit ? null : target });
-      if (commit) {
-        const kept = hasTextColour(area)
-          ? `Changed back to ${area.colour}.`
-          : 'The text colour is not set.';
-        finishTyping(`${nameOf(area.id)}: the colour is not valid. ${kept}`);
-      }
-      return;
-    }
-    target.removeAttribute('aria-invalid');
-    // Any edit makes the colour the user's, so the estimated marker goes away.
-    updateArea({
-      ...area,
-      colour,
-      colourEstimated: false,
-      colourSuggested: false,
-      colourCandidates: [],
-      thinText: false,
-    });
-    render({ skipInput: target });
+    dropColourDraft(area.id);
+    setTypedColour(area, normaliseColour(target.value), target);
     scheduleAnalysis({ immediate: commit });
     return;
   }
@@ -3606,6 +3655,94 @@ function handleAreaInput(event, commit) {
   scheduleEstimate(area.id);
   render({ skipInput: commit ? null : target });
   scheduleAnalysis({ immediate: commit });
+}
+
+/** Make `colour` the user's own. Null means "text colour not set". */
+function setTypedColour(area, colour, input) {
+  // Any edit makes the colour the user's, so the estimated marker goes away.
+  updateArea({
+    ...area,
+    colour,
+    colourEstimated: false,
+    colourSuggested: false,
+    colourCandidates: [],
+    thinText: false,
+  });
+  render({ skipInput: input });
+}
+
+/**
+ * Take one edit of the colour field. Its result is for the old colour, so it
+ * goes at once. The new colour is applied after a pause or by
+ * `commitColourDraft`. A text that can still become a colour is no error yet.
+ */
+function typeColour(input, area) {
+  cancelEstimate(area.id);
+  dropColourDraft(area.id);
+  const text = input.value;
+  const draft = { text, error: !canBecomeColour(text), said: '', timer: null };
+  if (isFinishedColour(text)) {
+    draft.timer = setTimeout(() => {
+      if (pressing) {
+        leftByPress = area.id;
+      } else {
+        applyColourDraft(area.id);
+      }
+    }, COLOUR_SETTLE_MS);
+  }
+  colourDrafts.set(area.id, draft);
+  automaticCheck = false;
+  render({ skipInput: input });
+}
+
+/** True for a valid colour, and for an empty field, which means "not set". */
+function isFinishedColour(text) {
+  return text.trim() === '' || normaliseColour(text) !== null;
+}
+
+/** Check the finished colour in an area's field. */
+function applyColourDraft(areaId) {
+  const area = areaById(areaId);
+  const { text } = colourDrafts.get(areaId);
+  dropColourDraft(areaId);
+  const input = areaList.querySelector(
+    `li[data-area-id="${areaId}"] [data-field="colour"]`,
+  );
+  setTypedColour(area, normaliseColour(text), input);
+  scheduleAnalysis({ immediate: true });
+}
+
+/**
+ * Enter was pressed in the colour field, or it was left: apply what is typed, or
+ * say once that it is not valid. The text stays, so it can be corrected.
+ */
+function commitColourDraft(areaId) {
+  const draft = colourDrafts.get(areaId);
+  if (!draft || draft.said) {
+    return;
+  }
+  if (isFinishedColour(draft.text)) {
+    applyColourDraft(areaId);
+    return;
+  }
+  draft.error = true;
+  draft.said = `${nameOf(areaId)}: the colour is not valid.`;
+  render();
+  // Only the error is said. Once it is corrected, the overall result is said if it
+  // is not what it was before the error.
+  draft.before = typing?.before;
+  typing = null;
+  if (announcementRegion.textContent !== draft.said) {
+    announce(draft.said, { immediate: true });
+    return;
+  }
+  // The same mistake again: a live region is silent about a text it has already.
+  announcementRegion.textContent = '';
+  setTimeout(() => {
+    if (colourDrafts.get(areaId) === draft) {
+      announce(draft.said, { immediate: true });
+    }
+  }, 100);
 }
 
 /**
@@ -3748,6 +3885,7 @@ fileInput.addEventListener('change', async () => {
     findTextRunId += 1;
     findTextController?.abort();
     cancelAllEstimates();
+    dropAllColourDrafts();
     state.image?.bitmap.close();
     state.image = {
       name: file.name,
@@ -3982,21 +4120,103 @@ areaList.addEventListener('input', (event) => {
     typing?.input !== input &&
     ['colour', 'gradient-from', 'gradient-to'].includes(input.dataset.field)
   ) {
-    typing = { input, before: overallText() };
+    const draft = colourDrafts.get(Number(input.closest('li').dataset.areaId));
+    typing = { input, before: draft?.before ?? overallText() };
   }
   handleAreaInput(event, false);
 });
 areaList.addEventListener('change', (event) => {
+  if (event.target.dataset?.field === 'colour') {
+    leaveColourField(event.target);
+    return;
+  }
   handleAreaInput(event, true);
   if (typing) {
     finishTyping();
   }
 });
-areaList.addEventListener('focusout', () => {
-  if (typing) {
+areaList.addEventListener('keydown', (event) => {
+  // The browser fires no `change` when the text is the same as at the last one.
+  if (
+    event.key === 'Enter' &&
+    !event.isComposing &&
+    event.target.dataset?.field === 'colour'
+  ) {
+    leaveColourField(event.target);
+  }
+});
+areaList.addEventListener('focusout', (event) => {
+  if (event.target.dataset?.field === 'colour' && event.target.isConnected) {
+    leaveColourField(event.target);
+  } else if (typing) {
     finishTyping();
   }
 });
+
+/** True while a mouse button, finger or pen is down. */
+let pressing = false;
+/** The area whose colour field was left by the press, or null. */
+let leftByPress = null;
+
+/**
+ * Enter was pressed in a colour field, or it was left. When a press leaves it,
+ * this waits for the release: applying the colour can move what is pressed, and
+ * the click would be lost.
+ */
+function leaveColourField(input) {
+  const areaId = Number(input.closest('li').dataset.areaId);
+  if (pressing) {
+    leftByPress = areaId;
+  } else {
+    finishColourField(areaId);
+  }
+}
+
+function finishColourField(areaId) {
+  if (colourDrafts.has(areaId)) {
+    commitColourDraft(areaId);
+  } else if (typing) {
+    // Applied already. A change made as the field is left is waited for, so that
+    // no result that is about to go is announced.
+    scheduleAnalysis({ immediate: true });
+  }
+  if (typing) {
+    finishTyping();
+  }
+}
+
+function finishPress() {
+  pressing = false;
+  if (leftByPress !== null) {
+    const areaId = leftByPress;
+    leftByPress = null;
+    finishColourField(areaId);
+  }
+}
+
+document.addEventListener(
+  'pointerdown',
+  () => {
+    pressing = true;
+  },
+  true,
+);
+for (const type of ['pointerup', 'pointercancel']) {
+  // After the click, which comes in the same task.
+  document.addEventListener(type, () => setTimeout(finishPress), true);
+}
+window.addEventListener('blur', finishPress);
+// A button acts on the colour that was typed. Not a checkbox: a render now would
+// undo its change.
+document.addEventListener(
+  'click',
+  (event) => {
+    if (event.target.closest?.('button')) {
+      finishPress();
+    }
+  },
+  true,
+);
 
 for (const input of [
   largeTextInput,

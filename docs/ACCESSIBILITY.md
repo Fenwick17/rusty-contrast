@@ -494,9 +494,11 @@ before making any conformance statement.
   that it is read once, in that place, and that the focus stays in the field when it appears.
 - [ ] Typing a colour announces nothing until the field is left. Then the overall
   result is announced once if it changed.
-- [ ] Leaving the field with an unfinished colour says "Area 2: the colour is not valid. Changed back
-  to #000000." once. While it is not valid, "Not checked: the colour is not valid." is the end of the
-  field's description; check that it is not read out by itself while typing.
+- [ ] Typing "12" in a colour field shows and says no error. Enter, or leaving the field, says
+  "Area 2: the colour is not valid." once, and "12" stays. "Not checked: the colour is not valid." is
+  then under the field and the end of its description; check that it is not also read out by itself.
+  Correcting it removes the error silently. A character that can never be part of a colour, such as
+  "x", shows the error at once but says nothing until Enter or leaving the field.
 - [ ] When an automatic estimate makes an overlap, only the alert says which areas overlap.
 - [ ] "Drag a handle on the image, or change the size in Position, size and angle." is read when moving
   on from "Draw the box larger, ..." under the row of the selected area, and from "Not checked: this

@@ -131,6 +131,10 @@ test('d: an invalid typed colour is not checked until it is valid', async ({ pag
   const item = await onePass(page);
   const colour = field(item, 'colour');
   await colour.fill('#12');
+  await expectNotRun(page, [item]);
+  // Not an error until Enter, or leaving the field.
+  await expect(colour).not.toHaveAttribute('aria-invalid');
+  await colour.press('Enter');
   await expect(colour).toHaveAttribute('aria-invalid', 'true');
   await expectNotRun(page, [item]);
   await expect(colour).toBeFocused();
@@ -140,11 +144,14 @@ test('d: an invalid typed colour is not checked until it is valid', async ({ pag
   await expect(badge(item)).toHaveText('Pass');
   await expect(summary(page)).toHaveText(ONE_PASS);
 
-  // Leaving the field puts the area's valid colour back, and its result.
+  // Leaving the field keeps what is typed, with no result, until it is corrected.
   await colour.fill('#12');
   await expect(badge(item)).toHaveText('Not run');
   await colour.press('Tab');
-  await expect(colour).toHaveValue('#000000');
+  await expect(colour).toHaveValue('#12');
+  await expect(colour).toHaveAttribute('aria-invalid', 'true');
+  await expectNotRun(page, [item]);
+  await colour.fill('#000000');
   await expect(badge(item)).toHaveText('Pass');
   await expect(overall(page)).toHaveText('Pass');
 });

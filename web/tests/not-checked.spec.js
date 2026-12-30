@@ -158,13 +158,20 @@ test('a colour that is not valid: only its own area says so', async ({ page }) =
   await page.waitForTimeout(1000);
   await forget(page);
   await field(second, 'colour').fill('#12');
+  await expect(badge(second)).toHaveText('Not run');
+  await expectNoReason(second);
+  await field(second, 'colour').press('Enter');
   await expectReason(second, NOT_VALID);
   await expect(badge(first)).toHaveText('Pass');
   await expectNoReason(first);
   await expect(field(second, 'colour')).toHaveAccessibleDescription(/Not checked: the colour is not valid\.$/);
+  await page.waitForTimeout(1300);
+  expect(await said(page)).toEqual(['Area 2: the colour is not valid.']);
+  await forget(page);
   await field(second, 'colour').fill('#1');
   await page.waitForTimeout(2500);
-  // Shown, but not said while the user types.
+  // Neither shown nor said while the user types.
+  await expectNoReason(second);
   expect(await said(page)).toEqual([]);
 
   await field(second, 'colour').fill('#000');
@@ -183,23 +190,19 @@ test('an invalid colour is said once, when the field is left', async ({ page }) 
   await page.waitForTimeout(1000);
   await forget(page);
   await field(second, 'colour').fill('#12');
-  await expectReason(second, NOT_VALID);
+  await expectNoReason(second);
   await field(second, 'colour').press('Tab');
-  await expect(field(second, 'colour')).toHaveValue('#000000');
-  await expect(badge(second)).toHaveText('Pass');
+  await expect(field(second, 'colour')).toHaveValue('#12');
+  await expectReason(second, NOT_VALID);
   await page.waitForTimeout(2500);
-  expect(await said(page)).toEqual([
-    'Area 2: the colour is not valid. Changed back to #000000.',
-  ]);
+  expect(await said(page)).toEqual(['Area 2: the colour is not valid.']);
 
   await openArea(first);
   await forget(page);
   await field(first, 'colour').fill('#12');
   await field(first, 'colour').press('Tab');
   await page.waitForTimeout(2500);
-  expect(await said(page)).toEqual([
-    'Area 1: the colour is not valid. The text colour is not set.',
-  ]);
+  expect(await said(page)).toEqual(['Area 1: the colour is not valid.']);
 });
 
 test('typing a colour says nothing until the field is left', async ({ page }) => {
