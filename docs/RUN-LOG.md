@@ -469,3 +469,15 @@ Branch `launch-basics`, page and config, plus the file list of `cargo site`. No 
 - **A worker's import from `blob:` is not in the page's console.** Only an event inside the worker says so, so the test
   listens in the workers too.
 - **Not checked:** the headers and the 404 page on Netlify itself, and Firefox and Safari.
+
+## 2026-12-30: restyle (slice restyle-1)
+
+Branch `restyle-1`, page only. No step reached the 20-minute guard.
+
+- **The mockup image did not reach the session.** The page was built from the written values and layout in the brief.
+- **Layout shift was worse at first** after an image was opened (0.34 to 0.36 at 1440 px), from the extra padding. Slimmer chips, a
+  smaller hint and a taller empty box on phones fixed most of it. The rest came from the unseen image status jumping across
+  the page, as it did before. Now, opening an image and three areas: 0.34 to 0.17 at 1440 px, 0.58 to 0.54 at 768 px and 0.44 to
+  0.36 at 320 px. The empty page: 0.003 to 0.002, 0.005 to 0.005 and 0.
+- **"100.00%" was cut off** in the new figures box at 320 px. The columns are now as wide as their text there.
+- **Checkboxes stay 24 px.** The mockup has 20 px, but two tests ask for at least 24 px, and an assertion is never loosened.

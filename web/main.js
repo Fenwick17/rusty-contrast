@@ -2438,14 +2438,17 @@ function rebuildList() {
     colourErrorText.id = `area-${area.id}-colour-error`;
     colourErrorText.dataset.role = 'colour-error';
     colourError.append(colourErrorText);
+    // The error and the note about an estimate share one reserved line.
+    const colourLine = document.createElement('div');
+    colourLine.className = 'colour-line';
+    colourLine.append(colourError, marker);
 
     colourWrap.append(
       colourLabel,
       colourInput,
       picker,
       confirm,
-      colourError,
-      marker,
+      colourLine,
       other,
       gradient,
       thinNote,
