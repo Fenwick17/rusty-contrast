@@ -28,7 +28,7 @@ Settled design decisions for Contrasty. Read this before starting a slice. If a 
 - **The CLI stays as a development and test tool.** The parity, truth and fixture tests use it. It is not packaged or published for users.
 - **`contrasty-core` stays pure and WASM-safe**, because the browser runs it.
 - **Optional later:** a PWA, so the page opens offline.
-- `docs/WEB-ONLY-AUDIT.md` records what was removed, rewritten and kept.
+- `docs/archive/WEB-ONLY-AUDIT.md` records what was removed, rewritten and kept.
 
 ## Product constraints
 
@@ -478,7 +478,7 @@ Written and committed before the rule was run on any corpus image. Neither the r
 
 - **Problem.** Lines that share one colour get slightly different estimates (`flat-contrast-1.jpg`: `#0208fd` and `#0107fd`). It looks wrong, and the colour feeds the ratio.
 - **Rule.** After one model run, take the High estimates in list order. An estimate joins the first group where every member is within **12** per channel of it; otherwise it starts a new group. Each group uses one colour: the exact colour most of its lines have, then (on a tie) the one with the highest estimate score, then the earliest in the list.
-- **Why 12.** It is `DEFAULT_TEXT_TOLERANCE`, the distance at which the analysis already treats two pixels as the same text colour. It was proposed in `docs/ISSUES-2026-12.md` before measuring.
+- **Why 12.** It is `DEFAULT_TEXT_TOLERANCE`, the distance at which the analysis already treats two pixels as the same text colour. It was proposed in `docs/archive/ISSUES-2026-12.md` before measuring.
 - **Scope.** Web page only, for model suggestions. Low and None estimates, hand-drawn areas, typed colours and loaded files are never changed. Confidence does not change.
 - **Success needs all five,** measured on the model's boxes for all 16 corpus images:
   1. both lines of `flat-contrast-1.jpg` get the same colour;
@@ -630,7 +630,7 @@ Adam's decision. Typography only: no measurement, wording or logic changed.
 - **Overlaps are skipped, and the page says how many.** A found line that overlaps an existing area, or a line already added, is not added. The user's own areas are never changed, and a second search adds nothing new.
 - **One question before the download.** "Find text" opens the consent dialog directly. Declining changes nothing.
 - **"Is any text missing?"** shows after every search, including one that finds nothing. (Since 2026-12-28 this is part of the "Check the boxes" text, and its button says "Add area".)
-- **"Is any box not text?"** shows next to it while at least one box from a search is left (2026-12-24, page only). It does not show when the search found nothing, or for hand-drawn areas or a loaded areas file alone, and it goes when the last found box is deleted. Find text can box things in the picture that are not text, and a false box can fail (`docs/FALSE-BOXES-DIAGNOSIS.md`, option (a)). It asks the user to delete such a box. It says "The search", not "the model", because it also shows after the search without the model. No box is removed or left out of the result automatically.
+- **"Is any box not text?"** shows next to it while at least one box from a search is left (2026-12-24, page only). It does not show when the search found nothing, or for hand-drawn areas or a loaded areas file alone, and it goes when the last found box is deleted. Find text can box things in the picture that are not text, and a false box can fail (`docs/archive/FALSE-BOXES-DIAGNOSIS.md`, option (a)). It asks the user to delete such a box. It says "The search", not "the model", because it also shows after the search without the model. No box is removed or left out of the result automatically.
 - **A new area takes free space.** (Until 2026-12-28 the first covered the image; now it is a small box too, see "One name for adding an area".) It is a smaller box in the first free place, because a full-image box would always overlap the found lines.
 
 ## Tidy-up (2026-12-12)
@@ -702,7 +702,7 @@ Method, experiment and results: "Letters hidden by their own colour" in `docs/DE
   compare, and a box with one solid shape and no letters.
 - **A dot is not a patch (2026-12-20).** A shape that stands alone and is at most 10% of the height of the
   tallest letter, both ways, is ignored, because the dot of an "i" in thin text is far thicker than its
-  strokes. A patch that small is no longer reported. `docs/THIN-FIX-2A-RESULT.md`.
+  strokes. A patch that small is no longer reported. `docs/archive/THIN-FIX-2A-RESULT.md`.
 
 ## Page performance (2026-12-13)
 
@@ -852,7 +852,7 @@ the outline policy are unchanged.
   colour that is too close to call, the page gives the failing share and no longer says that setting the
   colour gives a result: the text-share limit can stop a typed colour too. The text-share message now gives
   the share measured and asks for a larger box that holds more of the background. The page replaces the
-  core's message; the report and the CLI keep it. Texts: `docs/CANT-CONFIRM-WORDING.md`.
+  core's message; the report and the CLI keep it. Texts: `docs/archive/CANT-CONFIRM-WORDING.md`.
 - **The 1.1 margin for estimated colours has no recorded reason** (noted 2026-12-24). `trust()` in
   `crates/contrasty-core/src/flat.rs` confirms a pass only when at most 5% of the background is below
   `CLOSE_FACTOR` (1.1) times the threshold. It came with gradient text on 2026-12-12 (cba171a). It guards
@@ -872,7 +872,7 @@ the outline policy are unchanged.
   colour, text that was followed and is thin, and a failing share of up to 3 times the limit. Its
   code is `note: "thin_text_fail"` in the report (additive, omitted when there is none). It also
   shows on right FAILs, which the failing share cannot tell apart from blur
-  (`docs/THIN-FAIL-NOTE-RESULT.md`).
+  (`docs/archive/THIN-FAIL-NOTE-RESULT.md`).
 
 ## Showing contrast ratios (2026-12-17)
 
@@ -891,7 +891,7 @@ Evidence: `docs/RATIO-AUDIT.md` defect 1.
 - Text with strokes at most 1 deep gets a High colour only when that colour is within 12 per channel of the strongest text colour and at least 20% of the text pixels are too. Otherwise it is Low, with suggestions and a note on the page
 - High-to-Low downgrades have their own limit, 10% of the right High results. Lost PASS and FAIL verdicts keep the 2% limit
 - A right verdict that depended on a wrong High is neither a lost verdict nor a downgrade. It is listed separately
-- Numbers: `docs/THIN-FIX-1-RESULT.md`. One wrong High on a held-out 60 px picture stays
+- Numbers: `docs/archive/THIN-FIX-1-RESULT.md`. One wrong High on a held-out 60 px picture stays
 
 ## Typed gradients (2026-12-20)
 
@@ -901,20 +901,20 @@ Design: `docs/GRADIENT-TYPED-DESIGN.md`. Rules and results: "Typed gradients (G1
 - **Why.** 18 of 36 checks in `docs/GRADIENT-BASELINE.md` had no result, because the colour was only Low. Typing the gradient is the way round that.
 - **What does not change.** The photo flow stays automatic, and a gradient that the app finds is still followed without any typing. An area with one colour works as before.
 - **Order.** The core, WASM and command line first, scored by the registered rules. The page only if every rule holds. If one fails, the code is taken out again.
-- **Stopped (2026-12-21).** The second and last round (option A, colour lost to the surroundings) held rules 1 to 5 but missed the held-out rule: on unseen drawn text only 70% of the readable neat boxes pass, because small letters drop. It was taken out again: `docs/GRADIENT-G1B-RESULT.md`. There is no third round, so an area keeps one colour.
-- **Back for large letters only (2026-12-21).** Adam approved a new feature: a typed gradient is measured only when the tallest letter is at least 64 px tall in the image; smaller text is CAN'T CONFIRM, `gradient_text_too_small`, with its own message. Measurement: option A of round 2, unchanged. Every registered rule held, including a new drawn held-out set: `docs/GRADIENT-TYPED-LARGE-DESIGN.md` and `docs/GRADIENT-TYPED-LARGE-RESULT.md`. Core, WASM, CLI and areas file are in; the page followed on 2026-12-22 (`docs/GRADIENT-TYPED-LARGE-PAGE.md`). The report adds `tallest_letter_px` to `gradient` (additive, `schema_version` stays 1).
-- **Not built (2026-12-20).** The first version missed two of its rules, on small text in JPEGs, and was taken out again: `docs/GRADIENT-G1-RESULT.md`. The decision itself still stands; what comes next waits for Adam.
+- **Stopped (2026-12-21).** The second and last round (option A, colour lost to the surroundings) held rules 1 to 5 but missed the held-out rule: on unseen drawn text only 70% of the readable neat boxes pass, because small letters drop. It was taken out again: `docs/archive/GRADIENT-G1B-RESULT.md`. There is no third round, so an area keeps one colour.
+- **Back for large letters only (2026-12-21).** Adam approved a new feature: a typed gradient is measured only when the tallest letter is at least 64 px tall in the image; smaller text is CAN'T CONFIRM, `gradient_text_too_small`, with its own message. Measurement: option A of round 2, unchanged. Every registered rule held, including a new drawn held-out set: `docs/GRADIENT-TYPED-LARGE-DESIGN.md` and `docs/archive/GRADIENT-TYPED-LARGE-RESULT.md`. Core, WASM, CLI and areas file are in; the page followed on 2026-12-22 (`docs/archive/GRADIENT-TYPED-LARGE-PAGE.md`). The report adds `tallest_letter_px` to `gradient` (additive, `schema_version` stays 1).
+- **Not built (2026-12-20).** The first version missed two of its rules, on small text in JPEGs, and was taken out again: `docs/archive/GRADIENT-G1-RESULT.md`. The decision itself still stands; what comes next waits for Adam.
 
 ## Showing a found gradient (2026-12-20)
 
-- A gradient found from an estimated colour is shown as two colours with their places, not as one. The result names its weakest third. Nothing about the verdict or its numbers changed (`docs/GRADIENT-G2-RESULT.md`)
+- A gradient found from an estimated colour is shown as two colours with their places, not as one. The result names its weakest third. Nothing about the verdict or its numbers changed (`docs/archive/GRADIENT-G2-RESULT.md`)
 - The report has `gradient_parts` and the estimate has `text_colours`. Both are additive; `schema_version` stays 1
 - "Not a gradient: use one colour" only changes what the page shows. The check still follows the gradient and the result says so
 - An estimated colour is announced after its check, because the check can find a gradient that the estimate missed
 
 ## Two lines in one box (2026-12-23)
 
-Rules and results: "Two lines in one box, round 2" in `docs/DETECTOR-EVAL.md` and `docs/SURE-TWO-LINES-2-RESULT.md`.
+Rules and results: "Two lines in one box, round 2" in `docs/DETECTOR-EVAL.md` and `docs/archive/SURE-TWO-LINES-2-RESULT.md`.
 
 - **The bug.** When a box holds two lines in different colours, both are measured. A strong line then fails because of
   the faint line beside it.
@@ -926,12 +926,12 @@ Rules and results: "Two lines in one box, round 2" in `docs/DETECTOR-EVAL.md` an
   a second line. The advice, one area for each line, is right there too.
 - **Not fixed.** A faint line that the finder does not see can still give a wrong pass.
 - **On the page (2026-12-24).** The result says "The box may hold part of another line of text. Draw one area for each
-  line." Where it is shown and heard: `docs/TWO-LINES-WORDING.md`.
+  line." Where it is shown and heard: `docs/archive/TWO-LINES-WORDING.md`.
 
 ## Letters hidden behind bars that the finder took for text (2026-12-24)
 
 Rules and results: "Letters hidden behind bars" and "adoption check" in `docs/DETECTOR-EVAL.md`,
-`docs/SURE-HIDDEN-FOUND-RESULT.md` and `docs/SURE-HIDDEN-FOUND-ADOPT-RESULT.md`.
+`docs/archive/SURE-HIDDEN-FOUND-RESULT.md` and `docs/archive/SURE-HIDDEN-FOUND-ADOPT-RESULT.md`.
 
 - **The bug.** Bars of nearly the text's colour behind the letters can be joined to the text by the finder. They are then
   never measured, and text that is partly hidden passes.
@@ -945,7 +945,7 @@ Rules and results: "Letters hidden behind bars" and "adoption check" in `docs/DE
 - **Known gap, wrong PASS.** One JPEG picture, `trap-script-96-solid-photo-patch` (script letters, size 96, three bars),
   still passes with the boxes neat, tight, loose and shifted, typed and estimated. Its box `cut`, not one of the 14, does
   too. The bars supply over a quarter of the middle lines, so they count as the usual stroke
-  (`docs/SURE-HIDDEN-FOUND-DIAGNOSIS.md`). Any picture where bars do that can pass wrongly.
+  (`docs/archive/SURE-HIDDEN-FOUND-DIAGNOSIS.md`). Any picture where bars do that can pass wrongly.
 
 ## Text that depends on its outline, shadow or glow (2026-12-24)
 

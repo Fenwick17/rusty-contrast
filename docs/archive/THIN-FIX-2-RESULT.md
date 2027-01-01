@@ -1,7 +1,7 @@
 # Result: fix 2 (2a, 2b, 2c), a dot is not a patch and not a stranger
 
 2026-12-20, branch `thin-fix-2`. One round, nothing tuned. Rules and sets: `docs/DETECTOR-EVAL.md`, "Fixes for thin text", with the hidden-letters reading in force. The rule:
-`docs/THIN-FIX-DESIGN.md`. `main` is 989d503; its core is the one the stored results of fix 1 and of `docs/HIDDEN-LETTERS-READING.md` were made with, so those are the "before".
+`docs/THIN-FIX-DESIGN.md`. `main` is 989d503; its core is the one the stored results of fix 1 and of `docs/archive/HIDDEN-LETTERS-READING.md` were made with, so those are the "before".
 
 **Rule 1 fails: two new wrong High. The code is reverted. Sweeps D and Db were not run or opened, so they are still blind.**
 

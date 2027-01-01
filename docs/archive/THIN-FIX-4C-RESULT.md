@@ -53,7 +53,7 @@ JPEG noise and blurred edges then push more pixels under it. Without following t
 
 ## The row of 34
 
-Typed FAIL only because thin strokes of visible letters were measured as background (`docs/HIDDEN-LETTERS-READING.md`): **34 before, the same 34 after.** In only one of them is the text followed,
+Typed FAIL only because thin strokes of visible letters were measured as background (`docs/archive/HIDDEN-LETTERS-READING.md`): **34 before, the same 34 after.** In only one of them is the text followed,
 and only that one has another number. The others go by the plain route, which 4c does not touch.
 
 ## What changed otherwise

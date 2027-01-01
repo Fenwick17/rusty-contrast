@@ -1,6 +1,6 @@
 # Turned boxes from Find text: design
 
-Written 2026-12-25. **Tried and not adopted (2026-12-25): both rounds of the experiment failed**, because the model's shape leans on some words. The code was taken out and the app draws upright boxes. There is no round 3. Approved by Adam and registered on 2026-12-25 in [DETECTOR-EVAL.md](DETECTOR-EVAL.md), "Turned boxes from Find text". Where that text differs from section 8, it wins. This is slice 4 of [ROTATION-DESIGN.md](ROTATION-DESIGN.md), and replaces the outline in its section 4.
+Written 2026-12-25. **Tried and not adopted (2026-12-25): both rounds of the experiment failed**, because the model's shape leans on some words. The code was taken out and the app draws upright boxes. There is no round 3. Approved by Adam and registered on 2026-12-25 in [DETECTOR-EVAL.md](../DETECTOR-EVAL.md), "Turned boxes from Find text". Where that text differs from section 8, it wins. This is slice 4 of [ROTATION-DESIGN.md](../ROTATION-DESIGN.md), and replaces the outline in its section 4.
 
 **Why now.** Adam reported from real use that Find text finds slanted text but draws an upright box, which has to be turned by hand. How common slanted text is has not been counted. No example picture was supplied for this document.
 
@@ -33,7 +33,7 @@ Written 2026-12-25. **Tried and not adopted (2026-12-25): both rounds of the exp
 | 5 degrees | 603 x 112 | 53% |
 | 30 degrees | 550 x 352 | 19% |
 
-- The rest of the box is picture away from the text. This can hide a failure: on one drawn line at 45 degrees, 5.9% of the background near the letters fails but only 1.64% of the whole box, so it passed ("Big boxes hide failures on tilted text" in [DETECTOR-EVAL.md](DETECTOR-EVAL.md)).
+- The rest of the box is picture away from the text. This can hide a failure: on one drawn line at 45 degrees, 5.9% of the background near the letters fails but only 1.64% of the whole box, so it passed ("Big boxes hide failures on tilted text" in [DETECTOR-EVAL.md](../DETECTOR-EVAL.md)).
 - Two such lines 80 px apart get overlapping boxes from about 3 degrees. At 5 degrees step 8 splits them, which can cut letters. At 10 degrees the overlap is over 50%, so it stays, and the page skips one of the lines.
 
 ## 2. The smallest rotated rectangle

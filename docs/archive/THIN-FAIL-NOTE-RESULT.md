@@ -35,7 +35,7 @@ The `main` side is the run made for fix 3. The code and pictures have not change
 | Sweep E, 100 px | 4.5:1 | 12.96% | 12.72% | right FAIL | yes |
 | Sweep E, 100 px | 3:1 | 10.63% | 9.65% | right FAIL | yes |
 
-The note also shows on right FAILs, because the failing share cannot tell blur from a real fail (`docs/THIN-FIX-3-RESULT.md`). That is why it asks for a look and does not call the result wrong.
+The note also shows on right FAILs, because the failing share cannot tell blur from a real fail (`docs/archive/THIN-FIX-3-RESULT.md`). That is why it asks for a look and does not call the result wrong.
 
 ## Tests
 

@@ -1,6 +1,6 @@
 # Result: fix 1, two lines in one box
 
-2026-12-23, branch `sure-two-lines`. Round 1, one run, nothing tuned. Rules and readings: `docs/DETECTOR-EVAL.md`, "Two lines in one box". The fix: `docs/SURE-VERDICT-DESIGN-2.md`, "Fix 1".
+2026-12-23, branch `sure-two-lines`. Round 1, one run, nothing tuned. Rules and readings: `docs/DETECTOR-EVAL.md`, "Two lines in one box". The fix: `docs/archive/SURE-VERDICT-DESIGN-2.md`, "Fix 1".
 `main` is 62906eb. The fix was commit 626c5f7, its tests 9be9588.
 
 **Rules 1, 3, 5 and 6 hold. Rule 2 fails for typed colours (29 stay, at most 26 may). Rule 4 fails on both shadow sets (3.16% to 5.66% lost, at most 1% may be). The code is reverted.**

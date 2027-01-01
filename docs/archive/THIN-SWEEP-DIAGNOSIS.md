@@ -168,7 +168,7 @@ B alone does not fix A with a typed colour: the patch test is separate. With an 
 | Option | Cost | What it could break |
 |---|---|---|
 | C1. Use the thin-text allowance for typed colours too: a FAIL of 5 to 15% becomes CAN'T CONFIRM | One use of the fail part of `trust` | Correct FAILs of thin typed text in that range are lost. Never a new PASS |
-| C2. Measure both ways when the text is thin, and say CAN'T CONFIRM if they disagree (2B in `docs/BACKGROUND-FIX-DESIGN.md`) | A second measurement | Up to 18 correct FAILs on small fading text |
+| C2. Measure both ways when the text is thin, and say CAN'T CONFIRM if they disagree (2B in `docs/archive/BACKGROUND-FIX-DESIGN.md`) | A second measurement | Up to 18 correct FAILs on small fading text |
 | C3. Always compare with the typed colour | One condition | Already ruled out: 23 wrong PASSes on fading text |
 
 2A, which failed its round 1, would not have helped: the finder sees two colours here (`#000000` to `#13161b`), so 2A keeps today's rule.

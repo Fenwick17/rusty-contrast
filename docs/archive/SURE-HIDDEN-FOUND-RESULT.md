@@ -1,12 +1,12 @@
 # Result: fix 2, letters hidden behind bars
 
-2026-12-24, branch `sure-hidden-found`. Round 1, one run, nothing tuned. Rules: `docs/DETECTOR-EVAL.md`, "Letters hidden behind bars, when the finder found the text". The fix: `docs/SURE-VERDICT-DESIGN-2.md`, "Fix 2".
+2026-12-24, branch `sure-hidden-found`. Round 1, one run, nothing tuned. Rules: `docs/DETECTOR-EVAL.md`, "Letters hidden behind bars, when the finder found the text". The fix: `docs/archive/SURE-VERDICT-DESIGN-2.md`, "Fix 2".
 The fix was commit 60897ae, its tests ee4cc72.
 
 **Rule 1 fails: 4 of the 14 known wrong PASSes stay, typed and estimated. Every other rule that was judged holds. The code is reverted.**
 `bars-held-out` is drawn but was not scored. Sweep F was not opened.
 
-**Later, 2026-12-24:** the same code was adopted outside rule 1 (`docs/SURE-HIDDEN-FOUND-ADOPT-RESULT.md`).
+**Later, 2026-12-24:** the same code was adopted outside rule 1 (`docs/archive/SURE-HIDDEN-FOUND-ADOPT-RESULT.md`).
 
 ## The rules
 

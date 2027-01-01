@@ -143,7 +143,7 @@ All eight must hold. Otherwise the result is CAN'T CONFIRM.
 
 **Why condition 4 matters.** Fix 3 failed because the failing share cannot tell blurred thin text (true 0%, measured 13.68%) from thin text that really fails (true 12.74%). The two ways of measuring
 may tell them
-apart: on the first one the plain way gives 1.87% (`docs/THIN-SWEEP-DIAGNOSIS.md`). On the second its share is not known. On the drawn sets, condition 4 alone halves the typed wrong FAILs, 12 to 6,
+apart: on the first one the plain way gives 1.87% (`docs/archive/THIN-SWEEP-DIAGNOSIS.md`). On the second its share is not known. On the drawn sets, condition 4 alone halves the typed wrong FAILs, 12 to 6,
 and
 costs 23 right ones (stored).
 
@@ -162,7 +162,7 @@ and 6.
 | Estimated | 348 / 315 | 334 / about 300 | 0 / 15 |
 
 - **The 4 typed ones** (rows 12 and 13) should fall to condition 2: letters were measured as background there, so the finder had not separated them.
-- **The 15 estimated ones:** 10 fall to condition 2, because `docs/ESTIMATED-COLOUR-DIAGNOSIS.md` traced them all to the fallback. So does row 14. The other 4 are row 11, for condition 4.
+- **The 15 estimated ones:** 10 fall to condition 2, because `docs/archive/ESTIMATED-COLOUR-DIAGNOSIS.md` traced them all to the fallback. So does row 14. The other 4 are row 11, for condition 4.
 - **What conditions 1, 2, 5 and 7 cost is not known.** Condition 2 is likely the most expensive: 489 of 1,035 High colours came from the fallback, though many of those are on hidden-letters boxes.
 
 ## 4. What the page says

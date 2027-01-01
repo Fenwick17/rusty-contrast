@@ -1,7 +1,7 @@
 # Result: fix 1, two lines in one box, round 2
 
 2026-12-23, branch `sure-two-lines-2`. The last round, one run, nothing tuned. Rules and readings: `docs/DETECTOR-EVAL.md`, "Two lines in one box, round 2".
-`main` is 06f11fa. The fix is commit 0844b55. Round 1 failed and stays on record: `docs/SURE-TWO-LINES-RESULT.md`.
+`main` is 06f11fa. The fix is commit 0844b55. Round 1 failed and stays on record: `docs/archive/SURE-TWO-LINES-RESULT.md`.
 
 **Every rule holds, on the opened sets and on both held-out sets. The code stays.** Sweep F was not opened.
 

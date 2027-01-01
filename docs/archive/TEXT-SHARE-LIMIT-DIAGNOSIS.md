@@ -1,6 +1,6 @@
 # The 40% text-share limit: what it costs and what it saves
 
-2026-12-25, branch `text-share-limit-diagnosis`. Investigation only: no code, constant or test changed, and no picture was drawn. Earlier note: [CONFIRM-LIMIT-NOTE.md](CONFIRM-LIMIT-NOTE.md).
+2026-12-25, branch `text-share-limit-diagnosis`. Investigation only: no code, constant or test changed, and no picture was drawn. Earlier note: [CONFIRM-LIMIT-NOTE.md](../CONFIRM-LIMIT-NOTE.md).
 
 ## Answers
 
