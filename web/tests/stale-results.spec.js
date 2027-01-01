@@ -13,7 +13,6 @@ import {
   loadFixture,
   openArea,
   openAreaSection,
-  openMore,
   saveScreenshot,
   screenshotSlug,
   setAreaFields,
@@ -112,19 +111,6 @@ test('b: a colour typed during an overlap does not show the old pass', async ({ 
   await page.waitForTimeout(1300);
   await expect(page.getByRole('alert')).toHaveText(OVERLAP);
   await expectNotRun(page, [first, second]);
-});
-
-test('c: a setting out of range leaves no old pass', async ({ page }) => {
-  const item = await onePass(page);
-  await openMore(page, 'more-advanced');
-  await page.locator('#max-failing-pct').fill('200');
-  await expect(page.getByRole('alert')).toHaveText(
-    'Max failing (%) must be between 0 and 100; got 200.',
-  );
-  await openArea(item);
-  await field(item, 'colour').fill('#eeeeee');
-  await page.waitForTimeout(1300);
-  await expectNotRun(page, [item]);
 });
 
 test('d: an invalid typed colour is not checked until it is valid', async ({ page }) => {
@@ -355,8 +341,10 @@ test('focus inside figures that go moves to the area row', async ({ page }) => {
   await openAreaSection(first, 'measurements');
   // A setting changed from outside the page's focus, as an automatic step does.
   await first.locator('.area-measurements > summary').focus();
-  await page.locator('#max-failing-pct').evaluate((input) => {
-    input.value = '200';
+  await page.evaluate(() => {
+    window.__delay = 5000;
+    const input = document.getElementById('large-text');
+    input.checked = true;
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
   await expect(badge(first)).toHaveText('Not run');

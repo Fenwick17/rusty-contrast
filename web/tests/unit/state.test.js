@@ -480,7 +480,6 @@ test('requestArea sends a chosen suggestion as an estimate', () => {
 test('outdatedAreas names the areas that changed since they were checked', () => {
   const first = { id: 4, x: 1, y: 2, width: 3, height: 4, colour: '#000000' };
   const second = { id: 7, x: 9, y: 2, width: 3, height: 4, colour: '#000000' };
-  const settings = { threshold: 4.5, text_tolerance: 12, edge_radius: 2, max_failing_pct: 5 };
   const checked = { areas: [requestArea(first), requestArea(second)], threshold: 4.5 };
   const outdated = (areas, options = {}) =>
     outdatedAreas({
@@ -488,7 +487,6 @@ test('outdatedAreas names the areas that changed since they were checked', () =>
       request: { threshold: 4.5, ...options },
       ids: [4, 7],
       checked,
-      settings,
     });
   assert.deepEqual(outdated([first, second]), []);
   // By id, not by place: the first was deleted.
@@ -498,11 +496,7 @@ test('outdatedAreas names the areas that changed since they were checked', () =>
   assert.deepEqual(outdated([{ ...first, outlined: true }, second]), [4]);
   // An area that was not in the check has no result to be out of date.
   assert.deepEqual(outdated([first, second, { ...second, id: 8 }]), []);
-  // The core's default, typed out, is the same setting.
-  assert.deepEqual(outdated([first, second], { max_failing_pct: 5 }), []);
-  assert.deepEqual(outdated([first, second], { max_failing_pct: 200 }), [4, 7]);
   assert.deepEqual(outdated([first, second], { threshold: 3 }), [4, 7]);
-  assert.deepEqual(outdated([first, second], { max_text_share: 0.9 }), [4, 7]);
 });
 
 const estimateOf = (confidence, colour, ...candidates) => ({

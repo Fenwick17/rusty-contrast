@@ -19,11 +19,6 @@ export function withPageNumbers(message, numbers) {
   );
 }
 
-/** True for the core's raw message about a number that does not fit its setting. */
-export function isUnreadableSetting(message) {
-  return /invalid (request|options) JSON: invalid (value|type)/i.test(message);
-}
-
 /** The warnings of a report, with the page's area numbers as in `withPageNumbers`. */
 export function warningsOnPage(warnings, numbers) {
   return warnings
@@ -40,10 +35,6 @@ export function failureKind(message) {
   const text = String(message);
   if (/areas \d+ and \d+ overlap/i.test(text)) {
     return 'overlap';
-  }
-  // A number that does not fit its setting's type is an error in the request.
-  if (/^--[a-z-]+ must be/i.test(text) || isUnreadableSetting(text)) {
-    return 'setting';
   }
   if (/no background pixels remain in area \d+/i.test(text)) {
     return 'small';
@@ -108,8 +99,7 @@ export function friendlyError(message) {
     const [, index, colour, tolerance] = noText;
     return (
       `Area ${index} has no pixels matching text colour ${colour} within ` +
-      `tolerance ${tolerance}. Check the colour, or raise the text tolerance ` +
-      'in Advanced settings.'
+      `tolerance ${tolerance}. Check the colour.`
     );
   }
 
@@ -117,8 +107,7 @@ export function friendlyError(message) {
   if (noBackground) {
     return (
       `Area ${noBackground[1]} has no background pixels left after excluding ` +
-      'text and edges. Make the area larger, or reduce the edge radius in ' +
-      'Advanced settings.'
+      'text and edges. Make the area larger.'
     );
   }
 
@@ -130,16 +119,6 @@ export function friendlyError(message) {
   const threshold = /--threshold must be between 1 and 21, got (.+)/i.exec(text);
   if (threshold) {
     return `The contrast threshold must be between 1 and 21; got ${threshold[1]}.`;
-  }
-
-  const maxFailing = /--max-failing-pct must be between 0 and 100, got (.+)/i.exec(text);
-  if (maxFailing) {
-    return `Max failing (%) must be between 0 and 100; got ${maxFailing[1]}.`;
-  }
-
-  const maxShare = /--max-text-share must be between 0 and 1, got (.+)/i.exec(text);
-  if (maxShare) {
-    return `Max text share must be between 0 and 1; got ${maxShare[1]}.`;
   }
 
   if (/--region-gap must be a positive integer/i.test(text)) {

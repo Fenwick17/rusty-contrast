@@ -405,7 +405,10 @@ a network request.
   an unknown `schema_version` are each rejected with the expected `role="alert"`
   message, the dialog does not open, and the current areas, canvas boxes and
   report are unchanged;
-- cancelling the confirmation leaves the current areas and report unchanged.
+- cancelling the confirmation leaves the current areas and report unchanged;
+- an old file with `max_failing_pct` 100 and the other removed settings still gives FAIL on the
+  right half of `flat_parity_split_400x200.png` (2.01:1 everywhere), says once that the settings are
+  not used, and is saved again without them; a file with the default values says nothing.
 
 The confirmation is a native `<dialog>`, not `window.confirm`. Focus moves to
 its heading, Escape and Cancel close it, and focus returns to the More

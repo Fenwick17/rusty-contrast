@@ -137,7 +137,9 @@ How bad a mistake is, worst first:
    the fill would pass on its own or needs the effect. The page cannot detect these effects.
 7. **Areas file** (`schema_version` 1, additive only): `colour` may be null;
    optional `colour_estimated`, `colour_suggested` and `outlined` booleans; optional `angle`; and
-   optional `gradient` (`from`, `to`, `direction`), which takes the place of a colour.
+   optional `gradient` (`from`, `to`, `direction`), which takes the place of a colour. The page
+   sends and saves only `threshold`: the other check settings are always the core defaults, and old
+   files' values for them are ignored (`docs/DECISIONS.md` "Advanced settings removed").
 
 8. **Gradient text** (`text_finder.rs`, decision "Gradient text"). The finder
    reads all of the text from what stands out in the area and follows its colour

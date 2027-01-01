@@ -11,8 +11,6 @@ import { setStubEstimate } from './estimate-stub.js';
 import {
   addArea,
   openArea,
-  openMore,
-  openMoreMenu,
   saveScreenshot,
   screenshotSlug,
   setAreaFields,
@@ -128,29 +126,6 @@ test('overlap: the numbers are those on the page when an area has no colour', as
   await expectReason(items.nth(0), 'Not checked: Areas 1 and 2 overlap.');
   await expectReason(items.nth(1), 'Not checked: Areas 1 and 2 overlap.');
 });
-
-for (const { id, value, name } of [
-  { id: 'text-tolerance', value: '300', name: 'Text tolerance (per channel)' },
-  { id: 'edge-radius', value: '-1', name: 'Edge radius (px)' },
-  { id: 'max-failing-pct', value: '200', name: 'Max failing (%)' },
-  { id: 'max-text-share', value: '2', name: 'Max text share (0–1)' },
-]) {
-  test(`a setting out of range: ${id}`, async ({ page }) => {
-    const items = await trio(page);
-    await openMore(page, 'more-advanced');
-    const input = page.locator(`#${id}`);
-    const good = await input.inputValue();
-    await input.fill(value);
-    for (const item of items) {
-      await expectReason(item, `Not checked: ${name} is out of range.`);
-    }
-    await input.fill(good);
-    for (const item of items) {
-      await expect(badge(item)).toHaveText('Pass');
-      await expectNoReason(item);
-    }
-  });
-}
 
 test('a colour that is not valid: only its own area says so', async ({ page }) => {
   const [first, second] = await trio(page);
@@ -346,35 +321,6 @@ test('an overlap made by an automatic estimate is said once, by the alert', asyn
   ]);
 });
 
-for (const { id, value, text } of [
-  {
-    id: 'text-tolerance',
-    value: '300',
-    text: 'Not checked: Text tolerance (per channel) is out of range.',
-  },
-  { id: 'edge-radius', value: '-1', text: 'Not checked: Edge radius (px) is out of range.' },
-  {
-    id: 'edge-radius',
-    value: '5000000000',
-    text: 'Not checked: Edge radius (px) is out of range.',
-  },
-]) {
-  test(`the alert for ${id} ${value} is in plain words`, async ({ page }) => {
-    const [first] = await trio(page);
-    await openMore(page, 'more-advanced');
-    await page.locator(`#${id}`).fill(value);
-    await expect(alert(page)).toHaveText(text);
-    await expectReason(first, text);
-    if (id === 'text-tolerance') {
-      await openMoreMenu(page);
-      await page.getByRole('button', { name: 'Search without the model' }).click();
-      await page.waitForTimeout(1000);
-      await expect(alert(page)).toHaveText(text);
-    }
-    await expect(page.locator('body')).not.toContainText(/JSON: |expected u/);
-  });
-}
-
 test('an area with no background left says so', async ({ page }) => {
   const [first, second, third] = await trio(page, { unset: [1] });
   // One bar is 6 by 30 at (40, 130). One more pixel each side is edge.
@@ -382,7 +328,7 @@ test('an area with no background left says so', async ({ page }) => {
   await setAreaFields(second, { x: 39, y: 130 });
   await expect(alert(page)).toHaveText(
     'Area 2 has no background pixels left after excluding text and edges. ' +
-      'Make the area larger, or reduce the edge radius in Advanced settings.',
+      'Make the area larger.',
   );
   await expectReason(
     second,

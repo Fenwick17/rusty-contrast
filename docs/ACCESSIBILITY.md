@@ -301,13 +301,14 @@ checked by the implementation, **M** = left for the manual audit.
 - **Areas file** (`web/areas-file.js`, `web/main.js`): Save areas downloads a
   small JSON file with a `Blob` and an object URL; Open areas file is a labelled
   file input. Both are in the More menu. The file holds the image name and size, the integer area boxes and the
-  analysis settings, never image pixels. Loading validates the JSON, the schema
+  large-text setting, never image pixels. Loading validates the JSON, the schema
   version, the image size, every box's bounds and every colour (through the core
   parser exported as WASM `parse_colour`). A rejection uses the existing
   `role="alert"` element and changes nothing. A valid file opens a native
   `<dialog>` with a heading, a description and Replace/Cancel buttons; focus
   moves to the heading, Escape cancels, and focus returns to the file input.
-  Saving and a confirmed load announce through `#area-announcements`.
+  Saving and a confirmed load announce through `#area-announcements`. When an older file had
+  its own check settings, the status line in the toolbar says once that they are not used.
 - **More menu** (`web/more-menu.js`): a disclosure, not an ARIA menu, because it
   holds a file input and help text. The button has `aria-expanded`; Escape closes
   the panel and returns focus to the button, an action closes it with focus on
@@ -495,6 +496,8 @@ before making any conformance statement.
   on from "Draw the box larger, ..." under the row of the selected area, and from "Not checked: this
   area has no background left to compare with. Draw it larger." It is not announced by itself, and
   the row's button does not read it.
+- [ ] Opening an older areas file that had its own check settings reads "This file had custom check settings.
+  They are no longer used." once, after "Loaded N areas". The message is also visible.
 - [ ] While a slow check runs, "Checking this area…" in the gaps of the open area is never read, and
   "Checking…" is still announced.
 - [ ] An unknown address, such as `/nothing-here`, reads the title "Page not found - Contrasty", the heading "Page not

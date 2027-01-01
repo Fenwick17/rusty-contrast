@@ -25,14 +25,9 @@ const RIGHT = { x: 200, y: 0, width: 200, height: 200, colour: '#ffffff' };
 
 /** The check's request for one typed, upright area, with the page's settings. */
 function requestFor(area) {
-  const value = (id) => document.getElementById(id).valueAsNumber;
   return JSON.stringify({
     areas: [area],
     threshold: document.getElementById('large-text').checked ? 3.0 : 4.5,
-    text_tolerance: Math.round(value('text-tolerance')),
-    edge_radius: Math.round(value('edge-radius')),
-    max_failing_pct: value('max-failing-pct'),
-    max_text_share: value('max-text-share'),
   });
 }
 

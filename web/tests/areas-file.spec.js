@@ -5,11 +5,13 @@ import zlib from 'node:zlib';
 import {
   addArea,
   canvasAreas,
+  fixturePath,
   loadImage,
   openMoreMenu,
   readReport,
   saveScreenshot,
   setAreaFields,
+  waitForChecks,
   textRowsFixturePath,
 } from './helpers.js';
 
@@ -302,4 +304,87 @@ test('a rotated area in a loaded file is measured rotated and saved with its ang
   const saved = JSON.parse(fs.readFileSync(savedPath, 'utf8'));
   expect(saved.schema_version).toBe(1);
   expect(saved.areas).toEqual([area]);
+});
+
+// The right half of the fixture is #b0b7c7 with white text, 2.01:1, and all of
+// it is below 4.5:1, so it fails at any limit under 100%.
+const FAILING = { x: 200, y: 0, width: 200, height: 200, colour: '#ffffff' };
+const NOT_USED = 'This file had custom check settings. They are no longer used.';
+
+async function loadWithSettings(page, settings) {
+  await loadBuffer(
+    page,
+    'old.areas.json',
+    JSON.stringify({
+      schema_version: 1,
+      image: { name: 'flat_parity_split_400x200.png', width: 400, height: 200 },
+      areas: [FAILING],
+      settings,
+    }),
+  );
+  await page.getByRole('button', { name: 'Replace areas' }).click();
+  await expect(page.locator('#area-announcements')).toHaveText('Loaded 1 area');
+  await waitForReportAreas(page, 1);
+}
+
+test('an old file with its own check settings cannot loosen the check', async ({
+  page,
+}, testInfo) => {
+  await loadImage(page, fixturePath, '400x200');
+  const status = page.locator('#find-text-model-status');
+  await status.evaluate((element) => {
+    window.__said = [];
+    new MutationObserver(() => {
+      if (element.textContent !== '') {
+        window.__said.push(element.textContent);
+      }
+    }).observe(element, { childList: true });
+  });
+  await loadWithSettings(page, {
+    threshold: 4.5,
+    text_tolerance: 200,
+    edge_radius: 9,
+    max_failing_pct: 100,
+    max_text_share: 1,
+  });
+  const badge = page.locator('#area-list .area-select .badge');
+  await expect(badge).toHaveText('Fail');
+  await expect(page.locator('#status-badge')).toHaveText('Fail');
+  await expect(status).toHaveText(NOT_USED);
+  await expect(status).toBeVisible();
+
+  // Another check does not say it again.
+  await page.getByRole('checkbox', { name: 'Large text (3:1)' }).check();
+  await waitForChecks(page);
+  await expect(badge).toHaveText('Fail');
+  expect(await page.evaluate(() => window.__said)).toEqual([NOT_USED]);
+
+  // A new file leaves the settings out.
+  const downloadPromise = page.waitForEvent('download');
+  await openMoreMenu(page);
+  await page.getByRole('button', { name: 'Save areas' }).click();
+  const savedPath = testInfo.outputPath('new.areas.json');
+  await (await downloadPromise).saveAs(savedPath);
+  expect(JSON.parse(fs.readFileSync(savedPath, 'utf8')).settings).toEqual({ threshold: 3 });
+
+  // The message was about the old file.
+  await page.setInputFiles('#load-areas', savedPath);
+  await page.getByRole('button', { name: 'Replace areas' }).click();
+  await waitForChecks(page);
+  await expect(status).toBeHidden();
+  await expect(badge).toHaveText('Fail');
+});
+
+test('an old file with the default check settings says nothing', async ({ page }) => {
+  await loadImage(page, fixturePath, '400x200');
+  // The defaults the page filled in and saved after its first check.
+  await loadWithSettings(page, {
+    threshold: 4.5,
+    text_tolerance: 12,
+    edge_radius: 2,
+    max_failing_pct: 5,
+  });
+  await waitForChecks(page);
+  await expect(page.locator('#area-list .area-select .badge')).toHaveText('Fail');
+  await expect(page.locator('#find-text-model-status')).toBeHidden();
 });

@@ -8,6 +8,7 @@ import {
   AREAS_SCHEMA_VERSION,
   areasFileName,
   buildAreasFile,
+  hasUnusedSettings,
   parseAreasFile,
 } from '../../areas-file.js';
 
@@ -808,4 +809,24 @@ test('every corpus areas file loads and saves back byte for byte', () => {
     });
     assert.equal(`${JSON.stringify(saved, null, 2)}\n`, text, name);
   }
+});
+
+test('hasUnusedSettings finds a removed setting that is not the default', () => {
+  const defaults = {
+    threshold: 4.5,
+    text_tolerance: 12,
+    edge_radius: 2,
+    max_failing_pct: 5,
+    max_text_share: 0.4,
+  };
+  assert.equal(hasUnusedSettings({}, defaults), false);
+  assert.equal(hasUnusedSettings(defaults, defaults), false);
+  // The large-text setting is still used.
+  assert.equal(hasUnusedSettings({ threshold: 3 }, defaults), false);
+  assert.equal(hasUnusedSettings({ text_tolerance: 20 }, defaults), true);
+  assert.equal(hasUnusedSettings({ edge_radius: 0 }, defaults), true);
+  assert.equal(hasUnusedSettings({ max_failing_pct: 100 }, defaults), true);
+  assert.equal(hasUnusedSettings({ max_text_share: 1 }, defaults), true);
+  // Never used before either.
+  assert.equal(hasUnusedSettings({ max_failing_pct: '100' }, defaults), false);
 });
