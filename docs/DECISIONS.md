@@ -1124,6 +1124,18 @@ Slice `restyle-1`, from Adam's mockup. Looks only: no word, control, announcemen
 
 - Colours in this image section removed (2026-12-30), low value.
 
+## Dropping an image (2026-12-30)
+
+Page only. The dotted area takes a dropped image, by the same path as a chosen one: the same limit, messages and result.
+
+- **One image at a time.** With more than one file nothing is opened: "Drop one image at a time."
+- **Nowhere else.** A file dropped anywhere else does nothing, so the browser never leaves the page to open it. This
+  includes "Change image" and the areas file field, which took a dropped file before: replacing the image discards the areas.
+- **While something is over the area** its border is thicker and solid, and its title reads "Drop the image here". The text is
+  not announced. Nothing moves.
+- **The button is the keyboard and screen reader route,** with the same file input as before. Its list of types stays, not
+  `image/*`, because many systems give a HEIC file no type.
+
 ## Agent workflow
 
 - Zed with DeepSeek via OpenRouter; project instructions in the root `AGENTS.md`

@@ -260,8 +260,8 @@ button:has(> .icon),
   }
 }
 
-/* The native file input covers its label, unseen, so a click, a dropped
-   file and the keyboard all reach the real control. */
+/* The native file input covers its label, unseen, so a click and the keyboard
+   both reach the real control. */
 .file-button {
   align-items: center;
   display: inline-flex;
@@ -292,7 +292,16 @@ button:has(> .icon),
   outline-offset: 2px;
 }
 
-.no-image .header-actions,
+/* Unseen and out of the tab order, but not display: none, because the big
+   button opens the file input in here. */
+.no-image .header-actions {
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  visibility: hidden;
+  width: 1px;
+}
+
 .no-image .toolbar-row,
 .no-image #results-panel,
 .no-image .areas-panel {
@@ -781,8 +790,29 @@ dd {
 }
 
 .empty-state .empty-title {
+  display: grid;
   font-size: var(--text-xl);
   font-weight: 700;
+}
+
+/* Both texts keep their room in one place, so changing them moves nothing. */
+.empty-title > span {
+  grid-area: 1 / 1;
+}
+
+.empty-title .drop-text,
+.drag-over .idle-text {
+  visibility: hidden;
+}
+
+.drag-over .drop-text {
+  visibility: visible;
+}
+
+/* The thicker border takes its width from the padding. */
+.empty-state.drag-over {
+  border: 5px solid var(--accent);
+  padding: calc(2rem - 3px) calc(1rem - 3px);
 }
 
 .more {
@@ -1684,6 +1714,10 @@ dialog::backdrop {
   .file-button:focus-within {
     box-shadow: none;
     outline: 2px solid Highlight;
+  }
+
+  .empty-state.drag-over {
+    border-color: Highlight;
   }
 
   .help,
