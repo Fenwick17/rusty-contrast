@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import {
   failureKind,
   friendlyError,
-  isUnreadableSetting,
   warningsOnPage,
   withPageNumbers,
 } from '../../errors.js';
@@ -44,17 +43,17 @@ test('missing text pixels mention the colour and the tolerance', () => {
       'no pixels in area 1 match text colour #ffffff within tolerance 12; check the colour or raise --text-tolerance',
     ),
     'Area 1 has no pixels matching text colour #ffffff within tolerance 12. ' +
-      'Check the colour, or raise the text tolerance in Advanced settings.',
+      'Check the colour.',
   );
 });
 
-test('missing background pixels suggest a larger area or a smaller edge radius', () => {
+test('missing background pixels suggest a larger area', () => {
   assert.equal(
     friendlyError(
       'no background pixels remain in area 2 after excluding text and edges; the area may be too small or --edge-radius too large',
     ),
     'Area 2 has no background pixels left after excluding text and edges. ' +
-      'Make the area larger, or reduce the edge radius in Advanced settings.',
+      'Make the area larger.',
   );
 });
 
@@ -62,14 +61,6 @@ test('setting errors use the page labels, not only the CLI flags', () => {
   assert.equal(
     friendlyError('--threshold must be between 1 and 21, got 30'),
     'The contrast threshold must be between 1 and 21; got 30.',
-  );
-  assert.equal(
-    friendlyError('--max-failing-pct must be between 0 and 100, got 120'),
-    'Max failing (%) must be between 0 and 100; got 120.',
-  );
-  assert.equal(
-    friendlyError('--max-text-share must be between 0 and 1, got 2'),
-    'Max text share must be between 0 and 1; got 2.',
   );
   assert.equal(
     friendlyError('--region-gap must be a positive integer'),
@@ -135,18 +126,6 @@ test('warnings name the areas by the numbers on the page', () => {
   );
 });
 
-test('a number that does not fit its setting is known as a setting out of range', () => {
-  const raw = [
-    'invalid request JSON: invalid value: integer `300`, expected u8 at line 1 column 9',
-    'invalid request JSON: invalid type: floating point `1e25`, expected u32 at line 1 column 9',
-    'invalid options JSON: invalid value: integer `300`, expected u8 at line 1 column 9',
-  ];
-  for (const message of raw) {
-    assert.equal(isUnreadableSetting(message), true);
-    assert.equal(failureKind(message), 'setting');
-  }
-  const limit = '--max-failing-pct must be between 0 and 100, got 200';
-  assert.equal(isUnreadableSetting(limit), false);
-  assert.equal(failureKind(limit), 'setting');
+test('an area with no background left is known as too small', () => {
   assert.equal(failureKind('no background pixels remain in area 2 after excluding'), 'small');
 });

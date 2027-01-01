@@ -265,13 +265,9 @@ test('a typed colour over the text-share limit says why on its row', async ({ pa
   await expect(warning.filter({ visible: true })).toHaveCount(1);
   await expectNoViolations(page, 'text-share reason');
 
-  // With the limit raised above the share the area passes and has no reason.
-  await page.locator('#more-advanced').evaluate((element) => {
-    for (let details = element; details; details = details.parentElement?.closest('details')) {
-      details.open = true;
-    }
-  });
-  await page.getByLabel('Max text share (0–1)').fill('0.9');
+  // The top 50 rows hold 25 rows of the 300 wide text: 7,500 of 20,000 pixels,
+  // 37.5%. Under the limit the area passes and has no reason.
+  await setAreaFields(item, { height: 50 });
   await expect(row.locator('.badge')).toContainText('Pass');
   await expect(item.locator('.area-reason')).toBeHidden();
   await expect(row).toHaveAccessibleDescription('');

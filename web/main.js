@@ -28,6 +28,7 @@ import {
 import {
   areasFileName,
   buildAreasFile,
+  hasUnusedSettings,
   parseAreasFile,
 } from './areas-file.js';
 import { createCanvasController, renderScene } from './canvas.js';
@@ -39,7 +40,6 @@ import { initDetectorUi } from './detector-ui.js';
 import {
   failureKind,
   friendlyError,
-  isUnreadableSetting,
   warningsOnPage,
   withPageNumbers,
 } from './errors.js';
@@ -118,10 +118,6 @@ const loadConfirmText = document.getElementById('load-confirm-text');
 const loadConfirmReplace = document.getElementById('load-confirm-replace');
 const loadConfirmCancel = document.getElementById('load-confirm-cancel');
 const stepSizeInput = document.getElementById('step-size');
-const textToleranceInput = document.getElementById('text-tolerance');
-const edgeRadiusInput = document.getElementById('edge-radius');
-const maxFailingInput = document.getElementById('max-failing-pct');
-const maxTextShareInput = document.getElementById('max-text-share');
 
 const emptyState = document.getElementById('empty-state');
 const formatsHelp = document.getElementById('formats');
@@ -132,8 +128,6 @@ const areaBoxes = document.getElementById('area-boxes');
 const resizeHandles = document.getElementById('resize-handles');
 const heatmapCanvas = document.getElementById('heatmap');
 const showHeatmapInput = document.getElementById('show-heatmap');
-const heatmapOpacityInput = document.getElementById('heatmap-opacity');
-const heatmapOpacityValue = document.getElementById('heatmap-opacity-value');
 
 const areaList = document.getElementById('area-list');
 const areasEmpty = document.getElementById('areas-empty');
@@ -181,7 +175,8 @@ const state = {
   noRoom: false,
   dragging: false,
   lastRequest: null,
-  settingsInitialised: false,
+  // The settings of a loaded areas file, until a report gives the defaults.
+  loadedSettings: null,
   wasmReady: false,
   searched: false,
   findTextRunning: false,
@@ -359,17 +354,33 @@ function openLoadConfirm(result) {
   loadConfirmHeading.focus();
 }
 
-/** Restore the analysis settings saved in the file. */
+const CUSTOM_SETTINGS_NOT_USED =
+  'This file had custom check settings. They are no longer used.';
+
+/** Restore the large-text setting saved in the file. No other one is used. */
 function applyLoadedSettings(settings) {
   largeTextInput.checked = settings.threshold === 3.0;
-  const setOptional = (input, value) => {
-    input.value =
-      typeof value === 'number' && Number.isFinite(value) ? String(value) : '';
-  };
-  setOptional(textToleranceInput, settings.text_tolerance);
-  setOptional(edgeRadiusInput, settings.edge_radius);
-  setOptional(maxFailingInput, settings.max_failing_pct);
-  setOptional(maxTextShareInput, settings.max_text_share);
+  state.loadedSettings = settings;
+  if (findTextModelStatus.textContent === CUSTOM_SETTINGS_NOT_USED) {
+    // It was about the file before this one.
+    hideFindTextModel();
+  }
+}
+
+/**
+ * Say once that a loaded file had its own check settings. A report is needed to
+ * tell, because only the core knows the defaults. A search keeps its status line.
+ */
+function reportUnusedSettings(defaults) {
+  if (state.loadedSettings === null || state.findTextRunning) {
+    return;
+  }
+  const custom = hasUnusedSettings(state.loadedSettings, defaults);
+  state.loadedSettings = null;
+  if (custom) {
+    hideFindTextModel();
+    showFindTextModelPrompt(CUSTOM_SETTINGS_NOT_USED);
+  }
 }
 
 /** Replace the current areas with a validated file and re-run the analysis. */
@@ -436,7 +447,6 @@ function updateOutdated({ waited = false } = {}) {
         request: buildRequest(),
         ids: state.reportIds,
         checked: JSON.parse(state.reportRequest.json),
-        settings: state.report.settings,
       })
     : [];
   const invalid = state.areas.filter(isGradientHalfTyped).map((area) => area.id);
@@ -456,40 +466,12 @@ function updateOutdated({ waited = false } = {}) {
   }
 }
 
-/** The settings in the order the core checks them. The page has their limits. */
-const LIMITED_SETTINGS = [
-  [textToleranceInput, 'text_tolerance'],
-  [edgeRadiusInput, 'edge_radius'],
-  [maxFailingInput, 'max_failing_pct'],
-  [maxTextShareInput, 'max_text_share'],
-];
-
-/** The name of the first setting in `values` that is out of range, or null. */
-function settingOutOfRange(values) {
-  const found = LIMITED_SETTINGS.find(
-    ([{ min, max }, key]) => values[key] < Number(min) || values[key] > Number(max),
-  );
-  return found ? found[0].labels[0].textContent.trim() : null;
-}
-
-/**
- * The core's message, or plain words when it is the raw one for a number that
- * does not fit its setting. The raw text goes to the console only.
- */
-function plainMessage(message, values) {
-  if (!isUnreadableSetting(message)) {
-    return message;
-  }
-  console.warn(message);
-  return `Not checked: ${settingOutOfRange(values) ?? 'a setting'} is out of range.`;
-}
-
 /** Keep why the check of `request` failed, with ids in place of its numbers. */
 function rememberFailure(message, request) {
   const asked = JSON.parse(request.json);
   const [, ...named] = /areas? (\d+)(?: and (\d+))?/i.exec(message) ?? [];
   state.failure = {
-    message: plainMessage(message, asked),
+    message,
     ids: request.ids,
     kind: failureKind(message),
     // The ids of the areas the message names.
@@ -543,10 +525,6 @@ function whatStopsCheck() {
   const { failure } = state;
   if (failure?.kind === 'overlap' && stillOverlap(state.areas, failure.about)) {
     return `Areas ${failure.about.map(pageNumber).join(' and ')} overlap.`;
-  }
-  if (failure?.kind === 'setting') {
-    const name = settingOutOfRange(buildRequest());
-    return name && `${name} is out of range.`;
   }
   if (failure?.kind === 'small' && isAsAsked(failure.about[0], failure)) {
     return `Area ${pageNumber(failure.about[0])} has no background to compare.`;
@@ -1804,15 +1782,10 @@ async function findTextClassical() {
   state.findTextRunning = true;
   let detection;
   try {
-    const options = {};
-    const tolerance = textToleranceInput.valueAsNumber;
-    if (Number.isFinite(tolerance)) {
-      options.text_tolerance = Math.round(tolerance);
-    }
-    detection = await callCore('proposeAreas', JSON.stringify(options));
+    detection = await callCore('proposeAreas', '{}');
   } catch (error) {
     if (state.image === image) {
-      state.error = friendlyError(plainMessage(messageOf(error), buildRequest()));
+      state.error = friendlyError(messageOf(error));
       render();
     }
     return;
@@ -1971,7 +1944,6 @@ function render({ skipInput, skipBoxLabels = false } = {}) {
     statusForArea,
     heatmapCanvas: state.heatmap && state.outdated.size === 0 ? heatmapCanvas : null,
     showHeatmap: showHeatmapInput.checked,
-    opacity: heatmapOpacityInput.valueAsNumber,
   });
   renderBoxes({ skipLabels: skipBoxLabels });
   renderHandles();
@@ -3237,32 +3209,14 @@ function withoutOldEstimate(area, nextArea) {
   };
 }
 
+/** The check always uses the core's defaults, so only the threshold is sent. */
 function buildRequest() {
-  const request = {
+  return {
     // Areas without a text colour or a gradient are not measured: no colour is
     // guessed for them. The report's area list is this subset, in order.
     areas: state.areas.filter(canMeasure).map(requestArea),
     threshold: largeTextInput.checked ? 3.0 : 4.5,
   };
-
-  const integerOption = (input, key) => {
-    const value = input.valueAsNumber;
-    if (Number.isFinite(value)) {
-      request[key] = Math.round(value);
-    }
-  };
-  const numberOption = (input, key) => {
-    const value = input.valueAsNumber;
-    if (Number.isFinite(value)) {
-      request[key] = value;
-    }
-  };
-
-  integerOption(textToleranceInput, 'text_tolerance');
-  integerOption(edgeRadiusInput, 'edge_radius');
-  numberOption(maxFailingInput, 'max_failing_pct');
-  numberOption(maxTextShareInput, 'max_text_share');
-  return request;
 }
 
 /** What waits for the check that is due or running. */
@@ -3320,23 +3274,6 @@ function clearHeatmap() {
   const context = heatmapCanvas.getContext('2d');
   if (context) {
     context.clearRect(0, 0, width, height);
-  }
-}
-
-function applySettingsDefaults(report) {
-  if (state.settingsInitialised) {
-    return;
-  }
-  state.settingsInitialised = true;
-  const settings = report.settings ?? {};
-  if (textToleranceInput.value === '' && settings.text_tolerance !== undefined) {
-    textToleranceInput.value = String(settings.text_tolerance);
-  }
-  if (edgeRadiusInput.value === '' && settings.edge_radius !== undefined) {
-    edgeRadiusInput.value = String(settings.edge_radius);
-  }
-  if (maxFailingInput.value === '' && settings.max_failing_pct !== undefined) {
-    maxFailingInput.value = String(settings.max_failing_pct);
   }
 }
 
@@ -3435,7 +3372,7 @@ async function analyse(request) {
         0,
         0,
       );
-    applySettingsDefaults(report);
+    reportUnusedSettings(report.settings);
   } catch (error) {
     if (state.lastRequest !== request) {
       return;
@@ -3761,6 +3698,7 @@ async function openImageFile(file) {
     state.failure = null;
     state.lastRequest = null;
     state.searched = false;
+    state.loadedSettings = null;
     hideFindTextModel();
     // The header controls are shown first, so the focus can move to them.
     document.body.classList.remove('no-image');
@@ -4123,28 +4061,15 @@ document.addEventListener(
   true,
 );
 
-for (const input of [
-  largeTextInput,
-  textToleranceInput,
-  edgeRadiusInput,
-  maxFailingInput,
-  maxTextShareInput,
-]) {
-  for (const type of ['input', 'change']) {
-    input.addEventListener(type, () => {
-      scheduleAnalysis();
-      // A setting put back to what was checked makes the results right again.
-      render();
-    });
-  }
+for (const type of ['input', 'change']) {
+  largeTextInput.addEventListener(type, () => {
+    scheduleAnalysis();
+    // A setting put back to what was checked makes the results right again.
+    render();
+  });
 }
 
 showHeatmapInput.addEventListener('change', () => render());
-heatmapOpacityInput.addEventListener('input', () => {
-  heatmapOpacityValue.textContent = `${Math.round(heatmapOpacityInput.valueAsNumber * 100)}%`;
-  renderNextFrame();
-});
-heatmapOpacityValue.textContent = `${Math.round(heatmapOpacityInput.valueAsNumber * 100)}%`;
 
 /** Give the core worker its own copy of the image. */
 async function sendImage(image) {

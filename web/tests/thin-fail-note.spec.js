@@ -4,7 +4,6 @@ import AxeBuilder from '@axe-core/playwright';
 import {
   addStyles,
   addArea,
-  openMore,
   readReport,
   saveScreenshot,
   screenshotSlug,
@@ -68,11 +67,6 @@ async function thinFail(page) {
   await expect(item.locator('.area-select .badge')).toContainText('Fail');
   await expect(item.locator('.area-fail-note')).toBeVisible();
   return item;
-}
-
-async function setLimit(page, value) {
-  await openMore(page, 'more-advanced');
-  await page.getByLabel('Max failing (%)').fill(value);
 }
 
 async function expectNoViolations(page, state) {
@@ -151,22 +145,25 @@ test('the note is ordinary text and is not announced', async ({ page }) => {
   expect(said.join(' ')).not.toContain('very thin');
 });
 
-test('the note goes when the limit makes it a clear fail or a pass', async ({ page }) => {
+test('the note goes when the text becomes a clear fail or a pass', async ({ page }) => {
   const item = await thinFail(page);
   const row = item.locator('.area-select');
   const note = item.locator('.area-fail-note');
 
-  // Over three times 1%: a clear fail, with its reason alone.
-  await setLimit(page, '1');
+  // Only the lower half of the letters, from y 15 (grey 183). The rows from y 22
+  // (grey 162) are below 4.5:1, a far larger part: a clear fail, with its reason alone.
+  await setAreaFields(item, { height: 13, y: 15, colour: '#b7b7b7' });
   await expect(note).toBeHidden();
   await expect(row.locator('.badge')).toContainText('Fail');
   const reason = await item.locator('.area-reason').textContent();
   await expect(row).toHaveAccessibleDescription(reason);
 
-  await setLimit(page, '5');
+  await setAreaFields(item, { y: BOX.y, height: BOX.height, colour: BOX.colour });
   await expect(note).toBeVisible();
 
-  await setLimit(page, '15');
+  // At 3:1 text needs a luminance of 3 x 0.095 - 0.05 = 0.235, which is grey 133.
+  // The darkest row is grey 156.
+  await page.getByRole('checkbox', { name: 'Large text (3:1)' }).check();
   await expect(row.locator('.badge')).toContainText('Pass');
   await expect(note).toBeHidden();
   await expect(row).toHaveAccessibleDescription('');

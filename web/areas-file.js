@@ -18,6 +18,14 @@ const GRADIENT_DIRECTIONS = [
   'right_to_left',
 ];
 
+/** Settings that older files can hold. The page ignores them. */
+const UNUSED_SETTINGS = [
+  'text_tolerance',
+  'edge_radius',
+  'max_failing_pct',
+  'max_text_share',
+];
+
 function isPlainObject(value) {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -122,6 +130,19 @@ export function buildAreasFile({
     ),
     settings: cleanSettings,
   };
+}
+
+/**
+ * True when a file's settings hold an unused one that is not what the check uses.
+ * `defaults` are the settings of a report, so no default is repeated here.
+ */
+export function hasUnusedSettings(saved, defaults) {
+  return UNUSED_SETTINGS.some(
+    (key) =>
+      typeof saved[key] === 'number' &&
+      typeof defaults?.[key] === 'number' &&
+      saved[key] !== defaults[key],
+  );
 }
 
 /** A gradient with normalised colours, or `null` when it is not valid. */

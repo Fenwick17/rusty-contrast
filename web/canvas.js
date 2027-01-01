@@ -85,6 +85,9 @@ function strokeArea(context, area, dash, lineWidth) {
   context.restore();
 }
 
+/** How strongly the failing areas cover the image. */
+const HEATMAP_OPACITY = 0.6;
+
 /** Draw the image, optional heatmap, area boxes, handles and labels. */
 export function renderScene(canvas, options) {
   const {
@@ -95,7 +98,6 @@ export function renderScene(canvas, options) {
     statusForArea,
     heatmapCanvas,
     showHeatmap,
-    opacity,
   } = options;
 
   if (!image) {
@@ -116,7 +118,7 @@ export function renderScene(canvas, options) {
 
   if (showHeatmap && heatmapCanvas) {
     context.save();
-    context.globalAlpha = clamp(opacity, 0, 1);
+    context.globalAlpha = HEATMAP_OPACITY;
     context.drawImage(heatmapCanvas, 0, 0);
     context.restore();
   }
