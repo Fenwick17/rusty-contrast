@@ -113,7 +113,7 @@ How bad a mistake is, worst first:
    at least 2x the runner-up; **Low** if valid but the margin is smaller; **None**
    if no candidate is valid. The result carries up to two `candidates`.
    Very thin text (stroke depth at most 1) is High only when enough of its pixels reach the
-   colour; otherwise it is Low with a note (thin fix 1, `docs/THIN-FIX-1-RESULT.md`).
+   colour; otherwise it is Low with a note (thin fix 1, `docs/archive/THIN-FIX-1-RESULT.md`).
    The page passes the full frame, not a crop (the component-height cap is
    relative to the frame).
 5. **UI behaviour.** High pre-fills the area colour with "Estimated from the
@@ -153,10 +153,10 @@ How bad a mistake is, worst first:
    over 4 px) are never confirmed. The page can take a typed gradient ("Set gradient colours").
    **Typed gradients work for large letters only** (at least 64 px tall in the image; smaller is
    "CAN'T CONFIRM", `gradient_text_too_small`): every registered rule held on 2026-12-21
-   (`docs/GRADIENT-TYPED-LARGE-RESULT.md`). Core, WASM, CLI, areas file and page
-   (`docs/GRADIENT-TYPED-LARGE-PAGE.md`) are built. Typing gradients at every size failed twice and stopped (see the rejected list).
+   (`docs/archive/GRADIENT-TYPED-LARGE-RESULT.md`). Core, WASM, CLI, areas file and page
+   (`docs/archive/GRADIENT-TYPED-LARGE-PAGE.md`) are built. Typing gradients at every size failed twice and stopped (see the rejected list).
    A gradient found from an estimate is shown as two colours and a "weakest part" sentence, never
-   as one colour; "Not a gradient: use one colour" changes only the display (`docs/GRADIENT-G2-RESULT.md`).
+   as one colour; "Not a gradient: use one colour" changes only the display (`docs/archive/GRADIENT-G2-RESULT.md`).
    When clouds or other things stand out too, the one colour that forms a clean line
    of letters is the text and the rest is background (decision "Text on a sky").
    When the only line of letters has a drop shadow, its colour is still the estimate, but the
@@ -179,7 +179,7 @@ How bad a mistake is, worst first:
    (`letters_may_be_hidden`) when something of that colour is far thicker than the strokes
    of the text (decision "Letters hidden by their own colour"). Since 2026-12-24 the text the finder found is checked the same way,
    also for an estimated colour. A shape at most 10% of the tallest
-   letter, such as a dot, does not count (thin fix 2a, `docs/THIN-FIX-2A-RESULT.md`).
+   letter, such as a dot, does not count (thin fix 2a, `docs/archive/THIN-FIX-2A-RESULT.md`).
 
 10. **Rotated areas** (`docs/ROTATION-DESIGN.md`). Core and WASM take an optional `angle` (slice
    1). The areas file (still `schema_version` 1) and the CLI `--area` sixth field carry it (slice
@@ -187,7 +187,7 @@ How bad a mistake is, worst first:
    keys (placeholders until Adam's NVDA and Orca test), announces key turns, and estimates and
    checks overlap for turned areas. Drawing still makes an upright box. Slices 1 to 3 are merged
    (PR 65 to 67). Slice 4 (turned boxes from the detector) failed two registered rounds and is not adopted; see
-   docs/ROTATED-BOXES-DESIGN.md. The `[` and `]` keys still need Adam's manual NVDA and Orca test.
+   docs/archive/ROTATED-BOXES-DESIGN.md. The `[` and `]` keys still need Adam's manual NVDA and Orca test.
 
 On the page an area still holds one colour. Text in several colours is found as a whole when
 the colour is estimated. With a typed colour, a second colour counts as text only
@@ -201,7 +201,7 @@ Corpus: 17 images, 42 labelled lines. "Correct" means every RGB channel within 1
   42 lines at several box sizes): High right 319, High wrong 5, not High 54.
 - **Method C alone, 42 model boxes:** 33 High (32 correct; the wrong one is `cursive-overlap.jpg`
   line 1, which the finder reads right), 8 Low (5 correct), 1 None.
-- **Verdicts on the 1,200 drawn checks** (gradient, sky and patch sets; `docs/HIDDEN-LETTERS-READING.md`,
+- **Verdicts on the 1,200 drawn checks** (gradient, sky and patch sets; `docs/archive/HIDDEN-LETTERS-READING.md`,
   unchanged by every fix since):
 
   | | Right PASS | Right FAIL | Wrong PASS | Wrong FAIL |
@@ -212,10 +212,10 @@ Corpus: 17 images, 42 labelled lines. "Correct" means every RGB channel within 1
   The rest are "CAN'T CONFIRM", have no High colour, or are right for the wrong reason. The close-lines
   gap above is a separate set and is not in this table.
 - **Known wrong verdicts and colours, not fixed:** the close-lines wrong PASS; a wrong PASS when bars of nearly the
-  text's colour behind the letters count as strokes (4 of 14 known boxes, `docs/SURE-HIDDEN-FOUND-ADOPT-RESULT.md`); a PASS or FAIL on
+  text's colour behind the letters count as strokes (4 of 14 known boxes, `docs/archive/SURE-HIDDEN-FOUND-ADOPT-RESULT.md`); a PASS or FAIL on
   outlined text that the user did not tick; a wrong FAIL with a typed colour on hairline strokes of
   about 1.2 px and less (`docs/THIN-SWEEP.md`); three background defects with `should_panic` tests
-  (`docs/BACKGROUND-AUDIT.md`); a wrong High colour on 60 px hairline text (`docs/THIN-FIX-1-RESULT.md`).
+  (`docs/BACKGROUND-AUDIT.md`); a wrong High colour on 60 px hairline text (`docs/archive/THIN-FIX-1-RESULT.md`).
 - Method C alone is wrong or missing on `photo-contrast-small.jpg` lines 1 and 2 (black outline beats
   the white fill), `photo-text-cyan.jpg` line 1 (cloud colours), and `photo-contrast-1.jpg` line 2
   (None: the model box covers only part of a huge letter; the finder reads it; see next candidate 5).
@@ -261,9 +261,9 @@ None of these is in the shipped code.
   letters pass (72.5%, then 70% on held-out text; 90% needed). Last in 9433e50 and 6ba2c71.
 - Rule S, relaxing the 40% text-share limit: 4 false PASS (`docs/CONFIRM-LIMIT-NOTE.md`).
 - 2A (one colour comparison) and 1B (blurred strokes): too few wrong FAILs removed
-  (`docs/BACKGROUND-FIX-DESIGN.md`).
+  (`docs/archive/BACKGROUND-FIX-DESIGN.md`).
 - Thin fixes 2b and 2c (2 new wrong High), 4c (1 new wrong FAIL) and 3 (2 right FAILs lost on held-out
-  pictures): `docs/THIN-FIX-2-RESULT.md`, `docs/THIN-FIX-4C-RESULT.md`, `docs/THIN-FIX-3-RESULT.md`.
+  pictures): `docs/archive/THIN-FIX-2-RESULT.md`, `docs/archive/THIN-FIX-4C-RESULT.md`, `docs/archive/THIN-FIX-3-RESULT.md`.
   Fixes 3 and 4 have stopped.
 - Method J (raise the High bar) and K (outward walk to detect outlines): see
   below.

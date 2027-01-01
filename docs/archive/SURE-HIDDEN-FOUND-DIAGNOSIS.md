@@ -1,6 +1,6 @@
 # Why the check for hidden bars missed four boxes
 
-2026-12-24, branch `sure-hidden-found-diagnosis`. **Diagnosis only.** Nothing was changed, tuned or tried. It explains `docs/SURE-HIDDEN-FOUND-RESULT.md`; the old result stands.
+2026-12-24, branch `sure-hidden-found-diagnosis`. **Diagnosis only.** Nothing was changed, tuned or tried. It explains `docs/archive/SURE-HIDDEN-FOUND-RESULT.md`; the old result stands.
 `bars-held-out` was not scored. Sweep F and Adam's local pictures were not opened.
 
 ## Answer

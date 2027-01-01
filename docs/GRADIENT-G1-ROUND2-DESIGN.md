@@ -1,7 +1,7 @@
 # Design: typed gradients, round 2
 
 2026-12-20, branch `gradient-typed-design-2`. **Design only. Option A approved by Adam on 2026-12-20.** No product code was changed. gradP1, gradP2, gradP3 and sweep F were not opened or run.
-It changes only how letter pixels are matched. Everything else stays as in `docs/GRADIENT-TYPED-DESIGN.md`. Why round 1 failed: `docs/GRADIENT-G1-RESULT.md`.
+It changes only how letter pixels are matched. Everything else stays as in `docs/GRADIENT-TYPED-DESIGN.md`. Why round 1 failed: `docs/archive/GRADIENT-G1-RESULT.md`.
 
 **Forecasts** come from a throwaway copy of the G1 code outside the repository, run on gradN, grad2, `gradient-dev` and `steep-dev` only. With the G1 rule, its result files are byte for byte those of G1.
 

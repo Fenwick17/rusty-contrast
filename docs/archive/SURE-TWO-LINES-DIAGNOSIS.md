@@ -1,6 +1,6 @@
 # Why the check for two lines missed two of its rules
 
-2026-12-23, branch `sure-two-lines-diagnosis`. **Diagnosis only.** Nothing was changed, tuned or tried. It explains `docs/SURE-TWO-LINES-RESULT.md`; the old result stands.
+2026-12-23, branch `sure-two-lines-diagnosis`. **Diagnosis only.** Nothing was changed, tuned or tried. It explains `docs/archive/SURE-TWO-LINES-RESULT.md`; the old result stands.
 `neighbour-held-out` was not scored and sweep F was not opened. All pictures here are drawn ones.
 
 ## Answer
@@ -180,5 +180,5 @@ Nothing here was built or run. "Expected" is worked out from the groups above.
 **Other approaches for the 28**
 
 - **Use the test only inside the "sure" gate.** This is the best fallback if round 2 fails. The test of round 1 stops all 28, and other conditions already stop the 38. The cost would then count under the gate's rule B. But the page would keep showing today's wrong FAILs until the gate exists.
-- **An empty band between the lines** cannot work: none of the 28 has one (`docs/SURE-VERDICT-DESIGN-2.md`, "Fix 1").
+- **An empty band between the lines** cannot work: none of the 28 has one (`docs/archive/SURE-VERDICT-DESIGN-2.md`, "Fix 1").
 - **Fixing thin strokes first** would not remove the 28. Alone, 16 of the 28 typed lines already PASS, so there the neighbour is the whole cause. The other 12 FAIL alone too, and would still FAIL wrongly if the user drew one box for each line.

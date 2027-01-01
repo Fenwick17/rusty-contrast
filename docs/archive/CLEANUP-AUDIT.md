@@ -32,8 +32,8 @@ crate's sources instead (`use`, paths and macros).
 | What | Where | Action | Why |
 |---|---|---|---|
 | `docs/RENAME-PLAN.md` | not in the repo | none | It was never committed |
-| `docs/WEB-ONLY-AUDIT.md` (finished 2026-12-14) | `docs/` | ask Adam | Finished, but `docs/DECISIONS.md` links to it; delete only with that link's wording changed, which the history rule forbids |
-| `docs/ISSUES-2026-12.md` (first manual pass, 2026-12-12) | `docs/` | ask Adam | Same: linked from `docs/DECISIONS.md`. Its rows are now covered by later decisions |
+| `docs/archive/WEB-ONLY-AUDIT.md` (finished 2026-12-14) | `docs/` | ask Adam | Finished, but `docs/DECISIONS.md` links to it; delete only with that link's wording changed, which the history rule forbids |
+| `docs/archive/ISSUES-2026-12.md` (first manual pass, 2026-12-12) | `docs/` | ask Adam | Same: linked from `docs/DECISIONS.md`. Its rows are now covered by later decisions |
 | `docs/RUN-LOG.md` | `docs/` | keep | Active: the latest entry is rotation slice 1 (2026-12-15) |
 | `tests/corpus/synthetic/` (13 tracked files) | `tests/corpus/` | keep | Deterministic, read by the evaluation and by `corpus-classification.spec.js` |
 | `.agents/skills/…/baseline.txt`, `skills-lock.json` | root | keep | Agent tooling, referenced by `AGENTS.md` |

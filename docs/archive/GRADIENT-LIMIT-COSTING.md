@@ -1,6 +1,6 @@
 # What it would cost to stop at the gradient limit
 
-2026-12-26, branch `gradient-limit-costing`. Counting only: no code, threshold or test changed, and nothing is adopted. It follows `docs/GRADIENT-WORD-DIAGNOSIS.md`.
+2026-12-26, branch `gradient-limit-costing`. Counting only: no code, threshold or test changed, and nothing is adopted. It follows `docs/archive/GRADIENT-WORD-DIAGNOSIS.md`.
 
 **The idea.** For a typed gradient, the app looks for the gradient's start and end up to half a box width past the box. If the place it chooses lies exactly on that limit, the result becomes CAN'T CONFIRM, with a reason. It is never PASS or FAIL.
 

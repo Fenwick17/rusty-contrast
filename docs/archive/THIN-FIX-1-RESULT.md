@@ -1,7 +1,7 @@
 # Result: fix 1 (E1), hairline colours
 
 2026-12-19, branch `thin-fix-1`. One round, nothing tuned. Rules and sets: `docs/DETECTOR-EVAL.md`, "Fixes for thin text". Baseline:
-`docs/THIN-FIX-BASELINE.md`. The rule and the note on the page: `docs/THIN-FIX-DESIGN.md`.
+`docs/archive/THIN-FIX-BASELINE.md`. The rule and the note on the page: `docs/THIN-FIX-DESIGN.md`.
 
 **Every rule holds, so fix 1 can ship.**
 

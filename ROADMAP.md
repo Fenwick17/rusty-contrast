@@ -32,26 +32,26 @@ Images only: video, animated text and flash detection are out of scope. APCA com
 - [x] Slice 5c.2: photos with a detector: 5c.2-1 detector evaluation spike, 5c.2-2 opt-in local model, 5c.2-3 colour estimation on photos, 5c.2-4 outline and shadow policy; then a better colour method (5c.2-5), better boxes (5c.2-6) and low-confidence suggestions (5c.2-7)
 - [ ] Slice 5c.2-2d: fix the flat-versus-photo check, which calls every real photo in the corpus a flat graphic
 - [x] Gradient text: text whose colour changes is found as a whole and compared only with the background next to it; steep gradients are measured but not confirmed
-- [x] A found gradient is shown as two colours with its weakest part ([result](docs/GRADIENT-G2-RESULT.md))
+- [x] A found gradient is shown as two colours with its weakest part ([result](docs/archive/GRADIENT-G2-RESULT.md))
 - [x] Text on a sky, text with a drop shadow, and letters hidden by their own colour
 - [x] Page performance: the checks run in a worker, so the page never freezes
 - [x] Rotated areas, slices 1 to 3: core and WASM take an angle, the areas file and CLI carry it, and the page turns a box with a handle, an angle field or the `[` and `]` keys (see `docs/ROTATION-DESIGN.md`). The keys still need the manual NVDA and Orca test
 - [x] Contrast ratios are cut down to two decimals, never rounded up, so a failing 4.4985 never reads 4.50 ([ratio audit](docs/RATIO-AUDIT.md))
 - [x] Results explain themselves: why an area fails, and why a typed colour that covers more than 40% of its box is CAN'T CONFIRM ([confirm limit](docs/CONFIRM-LIMIT-NOTE.md))
-- [x] Thin text, fix 1: the colour of hairline text is a suggestion unless its strokes reach that colour ([result](docs/THIN-FIX-1-RESULT.md))
-- [x] Thin text, fix 2a: a dot no longer counts as a patch that may hide letters ([result](docs/THIN-FIX-2A-RESULT.md))
-- [x] Thin text: a small FAIL with a typed colour has a note asking the user to check by eye. The verdict stays FAIL ([result](docs/THIN-FAIL-NOTE-RESULT.md))
+- [x] Thin text, fix 1: the colour of hairline text is a suggestion unless its strokes reach that colour ([result](docs/archive/THIN-FIX-1-RESULT.md))
+- [x] Thin text, fix 2a: a dot no longer counts as a patch that may hide letters ([result](docs/archive/THIN-FIX-2A-RESULT.md))
+- [x] Thin text: a small FAIL with a typed colour has a note asking the user to check by eye. The verdict stays FAIL ([result](docs/archive/THIN-FAIL-NOTE-RESULT.md))
 - [x] Overlay check: the page never measures its own drawings, and a browser test guards it ([check](docs/OVERLAY-MEASURE-CHECK.md)). Finding: "Worst point" is one single pixel, often of the photo away from the letters. It does not decide the result. Whether to reword it waits for Adam
-- [x] Typed gradients for large letters (at least 64 px tall in the image): [result](docs/GRADIENT-TYPED-LARGE-RESULT.md), [page](docs/GRADIENT-TYPED-LARGE-PAGE.md); the NVDA and Orca check is still to do
-- [x] Two CAN'T CONFIRM messages reworded to say what was measured: too close to call, and a colour that covers too much of its box (PR 121, [wording](docs/CANT-CONFIRM-WORDING.md)); the NVDA and Orca check is still to do
-- [x] "Is any box not text?" prompt after a search, asking the user to delete false boxes (PR 123, [diagnosis](docs/FALSE-BOXES-DIAGNOSIS.md)); the NVDA and Orca check is still to do
+- [x] Typed gradients for large letters (at least 64 px tall in the image): [result](docs/archive/GRADIENT-TYPED-LARGE-RESULT.md), [page](docs/archive/GRADIENT-TYPED-LARGE-PAGE.md); the NVDA and Orca check is still to do
+- [x] Two CAN'T CONFIRM messages reworded to say what was measured: too close to call, and a colour that covers too much of its box (PR 121, [wording](docs/archive/CANT-CONFIRM-WORDING.md)); the NVDA and Orca check is still to do
+- [x] "Is any box not text?" prompt after a search, asking the user to delete false boxes (PR 123, [diagnosis](docs/archive/FALSE-BOXES-DIAGNOSIS.md)); the NVDA and Orca check is still to do
 - [x] Clearer CAN'T CONFIRM message for ticked text that depends on its outline, shadow or glow ([design](docs/OUTLINE-DESIGN.md), option A); no verdict changes; the NVDA and Orca check is still to do
 - [x] PASS for ticked text that does not need its outline, shadow or glow, in a typed or confirmed colour ([design](docs/OUTLINE-DESIGN.md), option C); FAIL is not shipped; the NVDA and Orca check is still to do
 - [x] Calmer page layout: one filled button, a More menu, one prompt box, one open area and a quiet footer (`docs/DECISIONS.md`, "Calmer layout"); the NVDA and Orca check is still to do
 - [ ] **Outline and shadow (reopened).** Text marked as outlined, shadowed or glowing is never a FAIL, and a PASS only when it does not need the effect, and the page cannot detect these effects itself. Most real thumbnails have outlines or shadows, so the tool gives no verdict on much of its core use case. Today's rules ("Outlined text" and "A pass for text that does not need its effect" in `docs/DECISIONS.md`) stand until new ones are decided; options are in `docs/RUN-LOG.md`, "2026-12-17: three local web images"
 - [ ] Known wrong PASS: a neighbouring line in another colour can turn a FAIL into a PASS (178 of 800 drawn boxes; "Text from a neighbouring line" in `docs/DETECTOR-EVAL.md`)
 - [ ] Known wrong PASS: bars of nearly the text's colour behind the letters, when they count as the usual stroke (4 of 14 known boxes, one picture; [decision](docs/DECISIONS.md), "Letters hidden behind bars that the finder took for text")
-- [ ] Detector draws turned boxes for slanted text (rotation slice 4). Added 2026-12-25: Adam reported from real use that Find text finds slanted text but draws an upright box, which has to be turned by hand. This meets the condition in `docs/ROTATION-DESIGN.md` for starting slice 4. [Design and experiment plan](docs/ROTATED-BOXES-DESIGN.md). **Stopped 2026-12-25:** both registered rounds failed the angle rule ("Turned boxes from Find text, round 2" in `docs/DETECTOR-EVAL.md`), so boxes stay upright
+- [ ] Detector draws turned boxes for slanted text (rotation slice 4). Added 2026-12-25: Adam reported from real use that Find text finds slanted text but draws an upright box, which has to be turned by hand. This meets the condition in `docs/ROTATION-DESIGN.md` for starting slice 4. [Design and experiment plan](docs/archive/ROTATED-BOXES-DESIGN.md). **Stopped 2026-12-25:** both registered rounds failed the angle rule ("Turned boxes from Find text, round 2" in `docs/DETECTOR-EVAL.md`), so boxes stay upright
 - [ ] Overlapping areas
 - [ ] Slice 6: web polish, hosting and the manual accessibility audit (the Netlify build is done)
 - [ ] Slice 7: APCA toggle
@@ -63,11 +63,11 @@ None of this is in the shipped code. Do not run it again without a new decision.
 | Work | Why it stopped |
 |---|---|
 | [Rule S](docs/CONFIRM-LIMIT-NOTE.md), relaxing the 40% text-share limit | 4 false PASS results |
-| 2A, one colour comparison, and 1B, blurred strokes ([design and results](docs/BACKGROUND-FIX-DESIGN.md)) | Removed too few wrong FAILs. The three defects in the [background audit](docs/BACKGROUND-AUDIT.md) are still open |
-| [Thin fix 2, first round](docs/THIN-FIX-2-RESULT.md) (2b and 2c) | 2 new wrong High colours; only 2a was kept |
-| [Thin fix 4c](docs/THIN-FIX-4C-RESULT.md) | 1 new wrong FAIL and a worst point 0.68 off; fix 4 stopped |
-| [Thin fix 3](docs/THIN-FIX-3-RESULT.md) | Lost 2 right FAILs on unseen pictures; replaced by the note |
-| Typed gradients at every size, [round 1](docs/GRADIENT-G1-RESULT.md) and [round 2](docs/GRADIENT-G1B-RESULT.md) | Too few right PASS results on small letters; replaced by large letters only |
+| 2A, one colour comparison, and 1B, blurred strokes ([design and results](docs/archive/BACKGROUND-FIX-DESIGN.md)) | Removed too few wrong FAILs. The three defects in the [background audit](docs/BACKGROUND-AUDIT.md) are still open |
+| [Thin fix 2, first round](docs/archive/THIN-FIX-2-RESULT.md) (2b and 2c) | 2 new wrong High colours; only 2a was kept |
+| [Thin fix 4c](docs/archive/THIN-FIX-4C-RESULT.md) | 1 new wrong FAIL and a worst point 0.68 off; fix 4 stopped |
+| [Thin fix 3](docs/archive/THIN-FIX-3-RESULT.md) | Lost 2 right FAILs on unseen pictures; replaced by the note |
+| Typed gradients at every size, [round 1](docs/archive/GRADIENT-G1-RESULT.md) and [round 2](docs/archive/GRADIENT-G1B-RESULT.md) | Too few right PASS results on small letters; replaced by large letters only |
 
 ### Ready to publish
 
@@ -75,9 +75,9 @@ Open before the app is announced or any conformance claim is made:
 
 - [ ] A reliability standard for PASS and FAIL: how sure the app must be before it gives a verdict (to be set out in `docs/SURE-VERDICT-DESIGN.md`, not written yet)
 - [ ] The manual NVDA and Orca audit, including the `[` and `]` rotate keys (`docs/ACCESSIBILITY.md`)
-- [ ] Licence notes: decide on ISC (the transitive `semver`), and record `axe-core` and `@axe-core/playwright` (MPL-2.0, test-only, never shipped) as an exception or replace them (`docs/CLEANUP-AUDIT.md`, section f)
+- [ ] Licence notes: decide on ISC (the transitive `semver`), and record `axe-core` and `@axe-core/playwright` (MPL-2.0, test-only, never shipped) as an exception or replace them (`docs/archive/CLEANUP-AUDIT.md`, section f)
 - [ ] Trademark and domain check for the name "Contrasty"
-- [ ] `.wasm` compression on the live site (expected sizes in `docs/PERF-REPORT.md`)
+- [ ] `.wasm` compression on the live site (expected sizes in `docs/archive/PERF-REPORT.md`)
 - [ ] A licence statement for the lake photo behind three corpus images (`photo-text-cyan.jpg`, `photo-text-black.jpg`, `cursive-overlap.jpg`)
 
 Optional later (not scheduled)

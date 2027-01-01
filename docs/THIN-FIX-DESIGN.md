@@ -2,7 +2,7 @@
 
 2026-12-19, branch `thin-fix-design`. **Design only.** No product code was changed and the app was not run on any image.
 Adam approved fixes 1 to 3 the same day with the changes marked **Adam, 2026-12-19**, all made before any run. Fix 4 was added then and is not approved to build.
-It follows `docs/THIN-SWEEP-DIAGNOSIS.md` (causes and option names). Code is in `crates/contrasty-core/src/`.
+It follows `docs/archive/THIN-SWEEP-DIAGNOSIS.md` (causes and option names). Code is in `crates/contrasty-core/src/`.
 
 ## Summary
 
@@ -118,7 +118,7 @@ The tests for sharp edges, long runs and colour changes inside still apply to th
 
 An answer that exists today is never replaced.
 
-**Round 2 (Adam, 2026-12-20, before the run): 2a alone.** 2b broke rule 1 in round 1 (`docs/THIN-FIX-2-RESULT.md`), so 2b and 2c are left out. The estimated High that the
+**Round 2 (Adam, 2026-12-20, before the run): 2a alone.** 2b broke rule 1 in round 1 (`docs/archive/THIN-FIX-2-RESULT.md`), so 2b and 2c are left out. The estimated High that the
 experiment asked for at 250 and 200 px is dropped for this round, because 2a only removes a typed warning and cannot give a colour. What is left of rule 5 is the typed PASS at both
 thresholds, in sweep A as it is. The full registration is in `docs/DETECTOR-EVAL.md`, "Fix 2, round 2".
 
@@ -150,7 +150,7 @@ dropped; `estimate_area_colour` for 2c. `StandingOut` (`memory.rs`) gains the Lo
 
 ## Fix 3: C1, thin typed text needs more to fail
 
-**2026-12-20:** built, held rules 1 to 5, lost two right FAILs on sweep E and was reverted, so fix 3 stops. See `docs/THIN-FIX-3-RESULT.md`.
+**2026-12-20:** built, held rules 1 to 5, lost two right FAILs on sweep E and was reverted, so fix 3 stops. See `docs/archive/THIN-FIX-3-RESULT.md`.
 
 **Rule.** In `check_area`, for a typed colour that is not ticked as outlined, when the finder's text was used and is thin (`found.thin`, depth at most 2): a FAIL with at most
 **15%** failing (`THIN_FAIL_FACTOR`, 3 x the 5% limit) becomes CAN'T CONFIRM (new reason `thin_text_too_close`). The numbers shown do not change. It is the rule
@@ -191,7 +191,7 @@ new constant.
 
 ## Fix 4 (design only): measure thin text against the typed colour
 
-**2026-12-20:** 4c was built, broke two rules in its one round and was reverted, so all of fix 4 stops. See `docs/THIN-FIX-4C-RESULT.md`.
+**2026-12-20:** 4c was built, broke two rules in its one round and was reverted, so all of fix 4 stops. See `docs/archive/THIN-FIX-4C-RESULT.md`.
 
 Separate from fixes 1 to 3: its own branch, baseline and result. It must not be built or run without Adam's approval. It applies only to a typed colour that is not ticked as outlined. Estimated
 colours do not change. 4c and 4d are scored one after the other, 4c first.

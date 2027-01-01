@@ -41,7 +41,7 @@ Sweep F was not opened.
 | `high-contrast-10-ffffff-sharp-1block` | grown | 9.89% | right FAIL (hidden letters) |
 
 - Typed wrong FAIL on the drawn sets: 12 before, 11 after.
-- One of the row of 34 in `docs/HIDDEN-LETTERS-READING.md` becomes CAN'T CONFIRM: 34 before, 33 after.
+- One of the row of 34 in `docs/archive/HIDDEN-LETTERS-READING.md` becomes CAN'T CONFIRM: 34 before, 33 after.
 
 ## Rule 6: sweep E
 

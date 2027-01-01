@@ -3,7 +3,7 @@
 2026-12-21, branch `gradient-typed-large-design`. **Design only. Approved by Adam on 2026-12-21** (see "Adam's decisions" at the end). No product code was changed and nothing was run on any picture. The only code is the scoring
 module of the evaluation tool (see "The scoring fix").
 
-Adam's decision, 2026-12-21: after round 2 (G1b, `docs/GRADIENT-G1B-RESULT.md`) failed on small text only, design typed gradients for **large letters only**. This is a new feature with new rules
+Adam's decision, 2026-12-21: after round 2 (G1b, `docs/archive/GRADIENT-G1B-RESULT.md`) failed on small text only, design typed gradients for **large letters only**. This is a new feature with new rules
 and new held-out data, not a third round of G1. The measurement is option A of `docs/GRADIENT-G1-ROUND2-DESIGN.md`, unchanged. The page is the one in `docs/GRADIENT-TYPED-DESIGN.md`.
 
 ## Summary

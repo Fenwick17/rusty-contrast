@@ -3801,7 +3801,7 @@ above came from a prototype that did not model this; the held-out counts came fr
 
 ## Background compared with a blurred stroke (pre-registered 2026-12-18)
 
-Defect 2 of `docs/BACKGROUND-AUDIT.md`; design and alternatives in `docs/BACKGROUND-FIX-DESIGN.md`
+Defect 2 of `docs/BACKGROUND-AUDIT.md`; design and alternatives in `docs/archive/BACKGROUND-FIX-DESIGN.md`
 (2A). With a typed colour, background next to a faint stroke is compared with the stroke's diluted
 colour, so readable text of one colour can fail.
 
@@ -3872,7 +3872,7 @@ read as one colour.
 
 ## A fail that rests on blurred strokes (pre-registered 2026-12-18)
 
-Defect 1 of `docs/BACKGROUND-AUDIT.md`; design and alternatives in `docs/BACKGROUND-FIX-DESIGN.md`
+Defect 1 of `docs/BACKGROUND-AUDIT.md`; design and alternatives in `docs/archive/BACKGROUND-FIX-DESIGN.md`
 (E1, round 1, 1B). With a typed colour, a thin stroke that never reaches that colour is measured as
 background and fails against its own colour. 2A was rejected and is not part of this.
 
@@ -4035,11 +4035,11 @@ The text above does not say these. They were fixed before anything was measured.
 ### Result of fix 1 (2026-12-19)
 
 Every rule holds, also on the held-out sweeps B and C: no new wrong High, no new wrong PASS, no lost verdict and 40 of 100 allowed downgrades. One wrong High on sweep C at
-60 px stays. Numbers: `docs/THIN-FIX-1-RESULT.md`.
+60 px stays. Numbers: `docs/archive/THIN-FIX-1-RESULT.md`.
 
 ### Sweeps B and C are no longer held-out (2026-12-19)
 
-With Adam's permission, the pictures, areas files and truth blocks of sweeps B and C were opened for `docs/ESTIMATED-COLOUR-DIAGNOSIS.md`. From now on they are development
+With Adam's permission, the pictures, areas files and truth blocks of sweeps B and C were opened for `docs/archive/ESTIMATED-COLOUR-DIAGNOSIS.md`. From now on they are development
 sets: they can show harm, but a result on them is not held-out evidence. This also applies where the plan above scores fixes 2, 3 and 4 on B and C. Sweeps D, Db, E and F were not opened.
 
 ### Hidden letters: what "wrong FAIL" means from now on (2026-12-19)
@@ -4058,7 +4058,7 @@ A *hidden-letters box* is a box of the patch set whose picture has 1, 2 or 4 hid
 | Any other CAN'T CONFIRM | CAN'T CONFIRM, as before |
 | PASS | *Wrong PASS*. This follows from the label; it was not asked for by name |
 
-**Measured as in `docs/ESTIMATED-COLOUR-DIAGNOSIS.md`, section 4.** Taken out are the measured letter pixels outside the patch, and the failing pixels within 2 px of a letter
+**Measured as in `docs/archive/ESTIMATED-COLOUR-DIAGNOSIS.md`, section 4.** Taken out are the measured letter pixels outside the patch, and the failing pixels within 2 px of a letter
 outside the patch. If at most 5% of the rest fails, the reason is wrong. Every FAIL on a hidden-letters box is tested, also one that was right before. The edge of a cloud is drawn at
 random, so there the patch is taken at its widest, which can undercount the visible letters.
 
@@ -4068,12 +4068,12 @@ random, so there the patch is taken at its widest, which can undercount the visi
 cases with an estimated colour and 40 with a typed one. The category now takes out only letters whose ink touches the patch, also through other letters: 22 and 6. The other 34
 are right FAILs by the label and are listed apart. No verdict moves between right and wrong by this.
 
-Results: `docs/HIDDEN-LETTERS-READING.md`.
+Results: `docs/archive/HIDDEN-LETTERS-READING.md`.
 
 ### Result of fix 2 (2026-12-20): rule 1 missed, so it does not ship
 
 Two new wrong High, both boxes of sweep A at 200 px saved again at quality 75: `#000214`, 20 off in blue, where `main` has no colour. They come from 2b. Rules 2 to 5 hold and typed wrong
-PASS on the drawn sets stays 6. The code is reverted. Sweeps D and Db were not run or opened, so they are still blind. Numbers: `docs/THIN-FIX-2-RESULT.md`.
+PASS on the drawn sets stays 6. The code is reverted. Sweeps D and Db were not run or opened, so they are still blind. Numbers: `docs/archive/THIN-FIX-2-RESULT.md`.
 
 ### Fix 2, round 2: 2a alone (Adam, 2026-12-20, before the run)
 
@@ -4092,7 +4092,7 @@ commit ec857e8, with the same 10% limit. One round, nothing tuned.
 
 No new wrong High, no new wrong PASS and no lost verdict on any set. Typed wrong PASS on the drawn sets stays 6. Sweep A as it is, 250 and 200 px, is typed PASS at both thresholds. On the
 held-out sweeps, D goes from typed CAN'T CONFIRM to a right PASS, and Db, with the big blob, stays CAN'T CONFIRM. D and Db have now been opened and are no longer held-out; E and F are still
-blind. Numbers: `docs/THIN-FIX-2A-RESULT.md`.
+blind. Numbers: `docs/archive/THIN-FIX-2A-RESULT.md`.
 
 ### Fix 4c (Adam, 2026-12-20, before the run)
 
@@ -4105,7 +4105,7 @@ round, nothing tuned. `main` is c47bb9b.
   - **Rule 5:** sweep A as it is, 100 px typed, both boxes: PASS at both thresholds, typical and worst point within 0.05 of the truth in `docs/THIN-SWEEP.md`, at most 0.5% failing.
 - Cells that may change: typed `photo-contrast-small.jpg` line 2 at 0.7, a wrong FAIL, to PASS or CAN'T CONFIRM; and that line only in `--real`.
 - Sweeps B, C, D and Db are design data. Rules 1 to 3 are applied to them, but they are not held-out evidence.
-- The row of 34 in `docs/HIDDEN-LETTERS-READING.md` (FAIL only because thin strokes were measured as background) is scored and reported. It has no rule.
+- The row of 34 in `docs/archive/HIDDEN-LETTERS-READING.md` (FAIL only because thin strokes were measured as background) is scored and reported. It has no rule.
 - **Rule 6 is sweep E**, once, `main` and the fix in the same run, only if rules 1 to 5 hold, with the true verdict written down first. If its files are not there, the work stops after
   rule 5. Sweep F is not opened.
 - If any rule fails, the code is reverted and all of fix 4 stops.
@@ -4121,7 +4121,7 @@ round, nothing tuned. `main` is c47bb9b.
 
 Sweep A at 100 px becomes a right PASS on both boxes, but its worst point is 4.52 and the truth is 5.20 (0.05 allowed): the level strokes of the font are thinner than the upright ones and are
 taken for faded. There is also one new wrong FAIL on the sky set (3.36% to 5.29%). No new wrong High or wrong PASS, and estimates are identical. The row of 34 does not change. The code is
-reverted and all of fix 4 stops. Sweeps E and F were not opened. Numbers: `docs/THIN-FIX-4C-RESULT.md`.
+reverted and all of fix 4 stops. Sweeps E and F were not opened. Numbers: `docs/archive/THIN-FIX-4C-RESULT.md`.
 
 ### Sweep E: which box (Adam, 2026-12-20)
 
@@ -4149,7 +4149,7 @@ Fix 3 (C1) is built exactly as in `docs/THIN-FIX-DESIGN.md`: typed colour, follo
 
 Rules 1 to 5 hold: no new wrong High or wrong PASS, 3 of 15 allowed lost verdicts on the drawn sets, and sweep A at 100 px typed is CAN'T CONFIRM at 4.5:1. On sweep E the truth is a FAIL
 (12.74% below 4.5:1 and 9.65% below 3:1). `main` says so, and fix 3 turns both into CAN'T CONFIRM: two lost verdicts, none allowed. The code is reverted and fix 3 stops. Sweep E has now
-been opened and is no longer held-out. Sweep F is still blind. Numbers: `docs/THIN-FIX-3-RESULT.md`.
+been opened and is no longer held-out. Sweep F is still blind. Numbers: `docs/archive/THIN-FIX-3-RESULT.md`.
 
 ### A note on small fails of thin typed text (Adam, 2026-12-20, before any code or run)
 
@@ -4172,7 +4172,7 @@ rule fails, the code is wrong and is fixed, because the note has nothing to tune
 
 ### Result of the note (2026-12-20): both rules hold
 
-Every stored result is byte for byte the same as on `main`: no changed cell and no changed number. Details: `docs/THIN-FAIL-NOTE-RESULT.md`.
+Every stored result is byte for byte the same as on `main`: no changed cell and no changed number. Details: `docs/archive/THIN-FAIL-NOTE-RESULT.md`.
 
 ## Typed gradients (G1) (pre-registered 2026-12-20)
 
@@ -4244,7 +4244,7 @@ tests, so it can ship without G1 (then without "Set gradient colours").
 
 No wrong PASS in 2,388 typed checks, the existing sets are byte for byte the same, and the wrong way round is always caught. All 72 photo verdicts are right, but 7 failing shares are 2.1 to 2.9
 points off (2.0 allowed), all at quality 75. On `gradient-dev` 72.5% of the readable neat boxes pass (90% needed) and 3.6% of the readable boxes are wrong FAILs (2% allowed): in small letters, JPEG moves
-the colour more than 12 levels from the typed gradient. The code is reverted (last in 9433e50). The held-out pictures were not run or opened. Numbers: `docs/GRADIENT-G1-RESULT.md`.
+the colour more than 12 levels from the typed gradient. The code is reverted (last in 9433e50). The held-out pictures were not run or opened. Numbers: `docs/archive/GRADIENT-G1-RESULT.md`.
 
 ## Showing a found gradient (G2) (pre-registered 2026-12-20)
 
@@ -4265,7 +4265,7 @@ grad2 with copies at quality 90 and 75 and both boxes. If one differs, the code 
 
 ### Result of G2 (2026-12-20): the rule holds
 
-All 11 result files are byte for byte the same as on `main` without the new fields. Numbers: `docs/GRADIENT-G2-RESULT.md`.
+All 11 result files are byte for byte the same as on `main` without the new fields. Numbers: `docs/archive/GRADIENT-G2-RESULT.md`.
 
 ## Typed gradients, round 2 (G1b) (pre-registered 2026-12-21)
 
@@ -4364,7 +4364,7 @@ and 75 are scored against the truth of the picture as it is, as before. The draw
 Rules 1 to 5 hold, as forecast: no wrong PASS, the existing sets byte for byte the same, 72 of 72 photo verdicts within every limit, the wrong way round always caught, and PASS on 109 of 120
 readable neat boxes with 7 of 720 wrong FAILs. Rule 6 fails twice. On the photos every verdict is right and there is no wrong PASS, but P3 v saved again at 90 and 75 has a worst ratio 0.14 to 0.17
 off (8 checks). On `gradient-held-out` only 84 of 120 readable neat boxes pass (70.0%): small letters drop to 14 of 30 as PNG and 11 of 30 as JPEG. The code is reverted (last in 6ba2c71). This was
-the last round, so typed gradients stop. Numbers: `docs/GRADIENT-G1B-RESULT.md`.
+the last round, so typed gradients stop. Numbers: `docs/archive/GRADIENT-G1B-RESULT.md`.
 
 ## Typed gradients on large letters (pre-registered 2026-12-21)
 
@@ -4517,11 +4517,11 @@ True verdicts of the boxes of the typed fills (`subtle`, `vertical`, `sideways`,
 Rules 1 to 5 hold as forecast: no wrong PASS, all 12 existing result files byte for byte the same as `main`, 132 of 132 photo verdicts within every limit (copies against their own truth), 0 of 132
 swapped checks judged, and on the design sets 60 of 60 and 59 of 60 large readable neat boxes PASS with 0 of 360 wrong FAIL each, every small check CAN'T CONFIRM. Rule 6 holds on
 `gradient-large-held-out`: no wrong PASS, 175 of 180 large readable neat checks PASS, 2 of 1,440 large and near readable checks wrong FAIL, every small check CAN'T CONFIRM, and 0 of 360 backwards
-checks judged. Outside the rules: 42 wrong FAILs in the low group, all `word` boxes on `vanish`. Numbers: `docs/GRADIENT-TYPED-LARGE-RESULT.md`.
+checks judged. Outside the rules: 42 wrong FAILs in the low group, all `word` boxes on `vanish`. Numbers: `docs/archive/GRADIENT-TYPED-LARGE-RESULT.md`.
 
 ## Two lines in one box (pre-registered 2026-12-23)
 
-Copied before any code or run, from section 2, Fix 1, of `docs/SURE-VERDICT-DESIGN-2.md`, approved by Adam on 2026-12-23 (section 10 there). Branch `sure-two-lines`, `main` at 62906eb. This is round 1.
+Copied before any code or run, from section 2, Fix 1, of `docs/archive/SURE-VERDICT-DESIGN-2.md`, approved by Adam on 2026-12-23 (section 10 there). Branch `sure-two-lines`, `main` at 62906eb. This is round 1.
 
 **The fault.** Both lines are found and both are measured, so a strong line fails because of the faint line beside it. After the December check for cut letters, 228 estimated and 266 typed wrong FAILs are
 left in the group "strong by faint" of `neighbour-dev` (row 8 of the first design). 28 of each would be sure.
@@ -4606,12 +4606,12 @@ In all: 1,200 boxes truly PASS and 1,200 truly FAIL. Rules 2 and 3 are judged by
 
 One run on the opened sets, nothing tuned. Rules 1, 3, 5 and 6 hold. Rule 2 misses for typed colours: 29 of 266 stay (10.90%, limit 26). Rule 4 misses on `shadow-dev` (4.37% typed, 5.66% estimated) and `shadow-held-out`
 (3.16% and 3.61%), where at most 1% may be lost: right FAILs of plain text, 96 of 98 on the "moved" box. The code (626c5f7) and its tests (9be9588) are reverted, and with them the count of empty bands in the eval tool.
-`neighbour-held-out` was not scored and is still blind. The work stops here; a second round needs its own registered rules. All numbers: `docs/SURE-TWO-LINES-RESULT.md`.
+`neighbour-held-out` was not scored and is still blind. The work stops here; a second round needs its own registered rules. All numbers: `docs/archive/SURE-TWO-LINES-RESULT.md`.
 
 ## Two lines in one box, round 2 (pre-registered 2026-12-23)
 
 Written before any code, picture or run of this round. Branch `sure-two-lines-2`, `main` at 06f11fa. Adam approved round 2 on 2026-12-23. **It is the last one.** The result of round 1 above stays as it is: it failed its rules.
-Why rules 2 and 4 are corrected: `docs/SURE-TWO-LINES-DIAGNOSIS.md`. The shadow sets hold a headline above and below the text, so round 1 wrongly counted them as sets of one line.
+Why rules 2 and 4 are corrected: `docs/archive/SURE-TWO-LINES-DIAGNOSIS.md`. The shadow sets hold a headline above and below the text, so round 1 wrongly counted them as sets of one line.
 
 **The test** is the one of round 1, word for word, with one change between its first two sentences:
 
@@ -4661,7 +4661,7 @@ the sky sets.
 **Order.** This text; `single-held-out` drawn, its true verdicts written here and committed, with the script that judges the rules; the tests; the code; then one run, the opened sets first. The held-out sets are scored, once, only if all rules hold on the
 opened sets. `neighbour-held-out` was drawn in round 1 and its true verdicts are above. Sweep F is not opened. The stored results of `main` from round 1 are used again, because the core is the same.
 
-**Stop.** Nothing is tuned after a result. If any rule fails, the code is reverted, the record stays, and there is no third round. **The fallback** is then to use the test only inside the "sure" gate of `docs/SURE-VERDICT-DESIGN-2.md`: it would stop a verdict
+**Stop.** Nothing is tuned after a result. If any rule fails, the code is reverted, the record stays, and there is no third round. **The fallback** is then to use the test only inside the "sure" gate of `docs/archive/SURE-VERDICT-DESIGN-2.md`: it would stop a verdict
 from being called sure, and today's PASS and FAIL would stay on the page.
 
 ### Held-out truth of round 2, written down before scoring (2026-12-23)
@@ -4689,11 +4689,11 @@ Each box is checked as PNG and JPEG, typed and estimated. The rules are judged b
 
 One run, nothing tuned (commit 0844b55). On the opened sets none of the 28 stays, and 11 of 255 typed (4.31%) and 2 of 228 estimated (0.88%) of the rest. On `neighbour-held-out` no sure wrong FAIL stays (of 25 typed and 24 estimated), and 4 of 276
 (1.45%) and 1 of 267 (0.37%) of the rest. On `single-held-out` no right verdict is lost. The closest rule is rule 4 on `sky-dev`, estimated: 17 of 1,712 (0.99%). Counted as in round 1, the shadow sets still lose 3.16% to 5.86%, on boxes that hold part of a
-headline. The 178 wrong PASSes of `neighbour-dev` are not touched. All numbers: `docs/SURE-TWO-LINES-2-RESULT.md`. All sets of this section are now opened.
+headline. The 178 wrong PASSes of `neighbour-dev` are not touched. All numbers: `docs/archive/SURE-TWO-LINES-2-RESULT.md`. All sets of this section are now opened.
 
 ## Letters hidden behind bars, when the finder found the text (pre-registered 2026-12-24)
 
-Copied before any code, picture or run, from section 2, Fix 2, of `docs/SURE-VERDICT-DESIGN-2.md`, approved by Adam on 2026-12-23 (section 10 there). Branch `sure-hidden-found`, `main` at 6b509a4. This is round 1.
+Copied before any code, picture or run, from section 2, Fix 2, of `docs/archive/SURE-VERDICT-DESIGN-2.md`, approved by Adam on 2026-12-23 (section 10 there). Branch `sure-hidden-found`, `main` at 6b509a4. This is round 1.
 
 **The fault.** 14 wrong PASSes, typed and estimated each, from 3 pictures of `gradient-large-held-out`. Bars behind solid script letters are joined to the letters and never measured. 10.8 to 37.8% of the background fails, and 0% is measured.
 Today's check for hidden letters runs only when the finder did not find more text than the one colour, and it looks for the text colour within 12 levels. These bars are 14 to 15 levels away.
@@ -4793,7 +4793,7 @@ under the limit. The rules are judged by `tools/detector-eval/hidden-found.py op
 One run of commit 60897ae over the opened sets, nothing tuned. **4 of the 14 still pass, typed and estimated:** letter size 96 with the boxes neat, tight, loose and shifted. The other 10 are "CAN'T CONFIRM". Rules 4 (opened sets), 5 and 6 hold: 58 results changed, every one a wrong PASS, and
 no right PASS was lost. Rule 2: all 3 still pass, so the JPEG step stays for a PASS. Nothing changed on `patch-dev` and `patch-held-out`. Why the four stay was not measured.
 
-The code is reverted. **`bars-held-out` was not scored** and nothing about it is known beyond its truth. While judging, `hidden-found.py` stopped at `text-variety`, whose cases have no box; that was fixed, and no rule or count changed. All numbers: `docs/SURE-HIDDEN-FOUND-RESULT.md`.
+The code is reverted. **`bars-held-out` was not scored** and nothing about it is known beyond its truth. While judging, `hidden-found.py` stopped at `text-variety`, whose cases have no box; that was fixed, and no rule or count changed. All numbers: `docs/archive/SURE-HIDDEN-FOUND-RESULT.md`.
 
 ## Letters hidden behind bars: adoption check (registered 2026-12-24)
 
@@ -4815,7 +4815,7 @@ The code is reverted. **`bars-held-out` was not scored** and nothing about it is
 - **Known before the run.** 323 of the boxes have bars but at most 5% of their background fails, so their true verdict is PASS. The check looks at thickness, not at how much is hidden, so it can stop such a PASS. That would count against A and B. They are counted in A and also reported apart from the pictures without bars.
 - **The 2% limit of round 1's rule 3 is not used.** Its counts are reported.
 
-**The 16 opened sets are not run again,** because the code is identical to round 1. This is checked with `git diff 60897ae -- crates`, which must be empty. Round 1's numbers stand for them: 137,704 checks, 58 changed (29 typed, 29 estimated), every one a wrong PASS to CAN'T CONFIRM, 0 right PASSes lost (`docs/SURE-HIDDEN-FOUND-RESULT.md`).
+**The 16 opened sets are not run again,** because the code is identical to round 1. This is checked with `git diff 60897ae -- crates`, which must be empty. Round 1's numbers stand for them: 137,704 checks, 58 changed (29 typed, 29 estimated), every one a wrong PASS to CAN'T CONFIRM, 0 right PASSes lost (`docs/archive/SURE-HIDDEN-FOUND-RESULT.md`).
 
 **Order.** This text and the judging script (`tools/detector-eval/hidden-found.py adopt`); the code of round 1; `bars-held-out` scored once with the code of `main` and once with the change, on the pictures and the truth already committed above; then the corpus. Sweep F and Adam's local pictures are not opened.
 
@@ -4825,7 +4825,7 @@ The code is reverted. **`bars-held-out` was not scored** and nothing about it is
 
 **A:** 0 of 2,600 right PASSes lost typed, 0 of 2,560 estimated. **B:** nothing changed in 10,240 checks. **C:** 0 of 42 and 0 of 378 changed, typed and estimated. **Reported:** 0 of 51 typed wrong PASSes on `bars-held-out` were stopped; with an estimated colour there were none to stop.
 
-So the held-out set shows that the fix does no harm, and gives no evidence that it helps. What it is known to stop is on opened sets only (round 1). Why it did not fire on the 51 was not measured. `bars-held-out` is now open. All numbers: `docs/SURE-HIDDEN-FOUND-ADOPT-RESULT.md`.
+So the held-out set shows that the fix does no harm, and gives no evidence that it helps. What it is known to stop is on opened sets only (round 1). Why it did not fire on the 51 was not measured. `bars-held-out` is now open. All numbers: `docs/archive/SURE-HIDDEN-FOUND-ADOPT-RESULT.md`.
 
 ## Text with an outline, shadow or glow (pre-registered 2026-12-24)
 
@@ -5179,7 +5179,7 @@ number is the same with the code from before option C, with the colour typed and
 
 ## A typed gradient compared with the next word (pre-registered 2026-12-24)
 
-Fix 3 of `docs/SURE-VERDICT-DESIGN-2.md`, approved by Adam on 2026-12-23. Branch `sure-gradient-word`. Written and committed before any code or run. **Round 1 of at most 2;** a second round needs its own
+Fix 3 of `docs/archive/SURE-VERDICT-DESIGN-2.md`, approved by Adam on 2026-12-23. Branch `sure-gradient-word`. Written and committed before any code or run. **Round 1 of at most 2;** a second round needs its own
 registration and new held-out data.
 
 **The fault.** With a typed gradient and a box round the first word of a line that fades into the background, 42 of the checks on `gradient-large-held-out` are wrong FAILs (5.8 to 25.1% found, 0% true).
@@ -5317,7 +5317,7 @@ The largest change is the small box at the top right of `photo-contrast-2.jpg`: 
 
 ## Turned boxes from Find text (pre-registered 2026-12-25)
 
-Registered before any picture, code or run. Approved by Adam on 2026-12-25. "Sections 2 to 4", "section 4" and "section 9" are those of [ROTATED-BOXES-DESIGN.md](ROTATED-BOXES-DESIGN.md).
+Registered before any picture, code or run. Approved by Adam on 2026-12-25. "Sections 2 to 4", "section 4" and "section 9" are those of [ROTATED-BOXES-DESIGN.md](archive/ROTATED-BOXES-DESIGN.md).
 
 ### Section 8 of the design, as written, with one change
 

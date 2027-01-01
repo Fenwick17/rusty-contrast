@@ -102,7 +102,7 @@ The box sizes and the corpus have no true background, so their verdicts are only
 
 - The drawn sets were run again. All 1,200 verdicts, estimates and old labels are the same as the stored ones of fix 1.
 - The other sets were not run again: the core has changed only by a test since their stored results, and the reading does not touch them.
-- "Old" is today's `main`, with fix 1. `docs/THIN-FIX-BASELINE.md` is from before it, so its estimated numbers differ (94 wrong FAILs there, 91 here).
+- "Old" is today's `main`, with fix 1. `docs/archive/THIN-FIX-BASELINE.md` is from before it, so its estimated numbers differ (94 wrong FAILs there, 91 here).
 - The category was corrected once after the first run, because it did not ask whether a letter is joined to the patch. See the registered text.
 - Letters count as joined when their ink touches the widest place the patch can be. For clouds this can call too many joined, and can also hide visible letters under the patch.
 - Sweeps D, Db, E and F were not opened.

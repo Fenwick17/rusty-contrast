@@ -232,7 +232,7 @@ checked by the implementation, **M** = left for the manual audit.
   says which end is which. "Can't confirm" is a word, and the
   reason follows as normal text, never colour alone. The reason for a box with
   two lines also describes the row's button
-  ([TWO-LINES-WORDING.md](TWO-LINES-WORDING.md)).
+  ([TWO-LINES-WORDING.md](archive/TWO-LINES-WORDING.md)).
 - **Found gradient** (`web/main.js`, `web/explain.js`): a group named "Area 1 text
   colours, estimated from the image" takes the place of the colour field. No
   single colour is shown or announced beside it: the announcement, after the
@@ -247,7 +247,7 @@ checked by the implementation, **M** = left for the manual audit.
   name the place of each colour, errors are text linked to their field, and
   focus moves before a control it is on goes away. Every new text and
   announcement, for the manual NVDA and Orca check that is still to do, is in
-  `docs/GRADIENT-TYPED-LARGE-PAGE.md`.
+  `docs/archive/GRADIENT-TYPED-LARGE-PAGE.md`.
 - **Estimated text colour** (`web/main.js`, `web/results.js`): a High estimate
   from `estimate_text_colour` pre-fills the area's colour and sets
   `colourEstimated`. The area shows a visible text marker, "Estimated from the
@@ -457,7 +457,7 @@ before making any conformance statement.
   of the letter height on each side, or check the colour." as its description, after the name.
 - [ ] A CAN’T CONFIRM result for an estimated colour close to the limit reads "None of the
   background next to the text is below 4.5:1..." or "4.20% of the background..." in the open
-  result, and does not announce it. Both texts: [CANT-CONFIRM-WORDING.md](CANT-CONFIRM-WORDING.md).
+  result, and does not announce it. Both texts: [CANT-CONFIRM-WORDING.md](archive/CANT-CONFIRM-WORDING.md).
 - [ ] Ticked text that depends on its effect reads "Can't confirm: without its outline, shadow or
   glow, this text would not have enough contrast with the picture. Check by eye that the effect goes
   all the way round every letter." in the open result, before the figures. Ticking the box does not

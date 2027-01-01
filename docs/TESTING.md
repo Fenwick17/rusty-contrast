@@ -1333,7 +1333,7 @@ focus, axe and 320 px. It also checks that a suggested colour never passes, that
 alone stops the text and that following it gives a pass, and the confirm button with the keyboard. In `outlined.rs` a marked corpus line passes only when it passes unmarked, and none with a real outline does.
 
 `web/tests/cant-confirm-reasons.spec.js` draws white bars on `#767676` (4.54:1, published). It checks the
-two messages of `docs/CANT-CONFIRM-WORDING.md`, that a larger box does give the typed colour a result, the
+two messages of `docs/archive/CANT-CONFIRM-WORDING.md`, that a larger box does give the typed colour a result, the
 keyboard, axe and 320 px in the wider DejaVu Sans, and that statuses and ratios are as they were
 before the wording changed.
 
